@@ -312,13 +312,20 @@ export function extractQQDiscoveredSession(
 	data: Record<string, unknown>,
 ): QQDiscoveredSession | null {
 	const author = data.author as
-		| { id?: string; member_openid?: string; user_openid?: string; username?: string }
+		| {
+				id?: string;
+				member_openid?: string;
+				user_openid?: string;
+				username?: string;
+				member_nickname?: string;
+		  }
 		| undefined;
 	const hint = author?.username;
 	if (eventType === "GROUP_AT_MESSAGE_CREATE" || eventType === "GROUP_ADD_ROBOT") {
 		const openid = (data.group_openid ?? data.group_id) as string | undefined;
 		if (!openid) return null;
-		return { scope: "group", openid, ...(hint ? { displayHint: hint } : {}) };
+		const groupHint = author?.member_nickname?.trim() || author?.username?.trim() || undefined;
+		return { scope: "group", openid, ...(groupHint ? { displayHint: groupHint } : {}) };
 	}
 	if (eventType === "C2C_MESSAGE_CREATE" || eventType === "FRIEND_ADD") {
 		// 只认 C2C 用户 openid(author.user_openid)/ FRIEND_ADD 顶层 openid。绝不回退
