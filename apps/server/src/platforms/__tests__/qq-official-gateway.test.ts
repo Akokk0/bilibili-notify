@@ -12,8 +12,8 @@ import {
 } from "../qq-official";
 
 describe("qqApiBase — 沙箱/正式 REST host", () => {
-	it("正式 → api.sgroup.qq.com", () => {
-		expect(qqApiBase(false)).toBe("https://api.sgroup.qq.com");
+	it("正式 → api.bot.qq.com", () => {
+		expect(qqApiBase(false)).toBe("https://api.bot.qq.com");
 	});
 	it("沙箱 → sandbox.api.sgroup.qq.com", () => {
 		expect(qqApiBase(true)).toBe("https://sandbox.api.sgroup.qq.com");
@@ -22,11 +22,16 @@ describe("qqApiBase — 沙箱/正式 REST host", () => {
 
 describe("qqGatewayUrlForHost — /gateway 返回 url 的沙箱改写", () => {
 	it("正式:原样返回", () => {
-		expect(qqGatewayUrlForHost("wss://api.sgroup.qq.com/websocket", false)).toBe(
-			"wss://api.sgroup.qq.com/websocket",
+		expect(qqGatewayUrlForHost("wss://api.bot.qq.com/websocket/", false)).toBe(
+			"wss://api.bot.qq.com/websocket/",
 		);
 	});
-	it("沙箱:host 改写到 sandbox", () => {
+	it("沙箱:api.bot.qq.com host 改写到 sandbox", () => {
+		expect(qqGatewayUrlForHost("wss://api.bot.qq.com/websocket/", true)).toBe(
+			"wss://sandbox.api.sgroup.qq.com/websocket/",
+		);
+	});
+	it("沙箱:兼容旧 api.sgroup.qq.com host 改写到 sandbox", () => {
 		expect(qqGatewayUrlForHost("wss://api.sgroup.qq.com/websocket", true)).toBe(
 			"wss://sandbox.api.sgroup.qq.com/websocket",
 		);

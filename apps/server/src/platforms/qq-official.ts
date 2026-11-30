@@ -133,17 +133,25 @@ export const QQ_OPCODE = {
  */
 export const QQ_PUSH_INTENTS = ((1 << 0) | (1 << 25) | (1 << 27) | (1 << 30)) >>> 0;
 
-/** 正式 / 沙箱 REST API base host。沙箱在 api 前插 `sandbox.`(对齐上游 koishi 框架的 qq adapter)。 */
+/**
+ * 正式 / 沙箱 REST API base host。2026-08-10 起官方 OpenAPI 域名统一为 `api.bot.qq.com`;
+ * 沙箱环境沿用 `sandbox.api.sgroup.qq.com`。
+ */
 export function qqApiBase(sandbox: boolean): string {
-	return sandbox ? "https://sandbox.api.sgroup.qq.com" : "https://api.sgroup.qq.com";
+	return sandbox ? "https://sandbox.api.sgroup.qq.com" : "https://api.bot.qq.com";
 }
 
 /**
  * `GET /gateway` 返回的 wss url 改写到沙箱 host(正式原样)。沙箱网关与正式同路径、
- * 仅 host 不同 —— 对齐 @satorijs 的 `.replace('api.sgroup.qq.com', sandboxHost)`。
+ * 仅 host 不同,兼容官方统一后的 `api.bot.qq.com` 与旧 `api.sgroup.qq.com`。
  */
 export function qqGatewayUrlForHost(url: string, sandbox: boolean): string {
-	return sandbox ? url.replace("api.sgroup.qq.com", "sandbox.api.sgroup.qq.com") : url;
+	return sandbox
+		? url.replace(
+				/^wss:\/\/api\.(?:bot|sgroup)\.qq\.com(?=\/|$)/,
+				"wss://sandbox.api.sgroup.qq.com",
+			)
+		: url;
 }
 
 export interface QQFrame {
