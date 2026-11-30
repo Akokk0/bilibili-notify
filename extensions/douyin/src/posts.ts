@@ -80,14 +80,16 @@ export async function toPostReport(
 	ctx: ExtensionContext,
 	data: unknown,
 	signal: AbortSignal,
+	options: { fetchImages?: boolean } = {},
 ): Promise<Result<{ report: ExtensionPostReport }>> {
+	const fetchImages = options.fetchImages ?? true;
 	const row = object(data);
 	const identity = stamp(row);
 	if (!identity) return fail("unavailable", ctx.i18n.t("error.posts"));
 	const { id, time } = identity;
 	const author = object(row.author);
 	const name = text(author.nickname);
-	const avatar = await image(ctx, author.avatar_thumb, signal);
+	const avatar = fetchImages ? await image(ctx, author.avatar_thumb, signal) : undefined;
 	const caption = text(row.desc) ?? "";
 	const richText = captionTopics(caption, row.text_extra);
 	const stats = postStats(row.statistics);
@@ -100,15 +102,19 @@ export async function toPostReport(
 	};
 	const photos = Array.isArray(row.images) && row.images.length > 0;
 	if (photos && Array.isArray(row.images)) {
-		const images = [];
-		for (const field of row.images) {
-			const ref = await image(ctx, field, signal);
-			if (ref) images.push(ref);
+		if (fetchImages) {
+			const images = [];
+			for (const field of row.images) {
+				const ref = await image(ctx, field, signal);
+				if (ref) images.push(ref);
+			}
+			if (images.length) post.images = images;
 		}
-		if (images.length) post.images = images;
 	} else {
 		const video = object(row.video);
-		const cover = await image(ctx, video.cover ?? video.origin_cover, signal);
+		const cover = fetchImages
+			? await image(ctx, video.cover ?? video.origin_cover, signal)
+			: undefined;
 		const duration = count(video.duration);
 		post.video = {
 			...(cover && { cover }),
