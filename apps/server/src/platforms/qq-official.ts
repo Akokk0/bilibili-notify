@@ -459,6 +459,16 @@ function qqRawToString(raw: RawData): string {
 	return Buffer.from(raw as ArrayBuffer).toString("utf8");
 }
 
+function decodeCloseReason(raw: unknown): string {
+	if (Buffer.isBuffer(raw)) return raw.toString("utf8").trim();
+	if (typeof raw === "string") return raw.trim();
+	return "";
+}
+
+function formatCloseError(code: number, reason: string): string {
+	return reason ? `code ${code}: ${reason}` : `code ${code}`;
+}
+
 export interface QQGatewayConnOptions {
 	/** 网关长连经这个集成的请求客户端建(不带浏览器身份)。 */
 	http: HttpClient;
@@ -503,6 +513,8 @@ export interface QQGatewayConnOptions {
 
 /** 网关连续不在线多久才报,毫秒。 */
 const QQ_GATEWAY_OFFLINE_REPORT_MS = 60_000;
+/** 群聊与单聊基础事件 intent(1<<25),缺频道/审核权限吃 4014 时降级到它保住群/C2C 发现与入站。 */
+const QQ_GROUP_C2C_INTENTS = (1 << 25) >>> 0;
 
 export interface QQGatewayConn {
 	/** 是否已 READY/RESUMED 在线。 */
@@ -521,7 +533,7 @@ export interface QQGatewayConn {
  */
 export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 	const { connectionId, serviceCtx, logger } = opts;
-	const intents = opts.intents ?? QQ_PUSH_INTENTS;
+	let activeIntents = opts.intents ?? QQ_PUSH_INTENTS;
 	const reconnectBase = opts.reconnectBaseMs ?? QQ_RECONNECT_BASE_MS;
 	const reconnectMax = opts.reconnectMaxMs ?? QQ_RECONNECT_MAX_MS;
 
@@ -535,6 +547,7 @@ export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 	let sessionId = "";
 	let lastSeq: number | null = null;
 	let acked = true;
+	let expectingReconnectClose = false;
 	const state = { lastError: null as string | null };
 
 	// --- 连不上的上报 ---
@@ -606,7 +619,7 @@ export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 		// 有 sessionId(重连未失效)→ RESUME 续连;否则首次 IDENTIFY。
 		const frame = sessionId
 			? buildQQResume(token, sessionId, lastSeq ?? 0)
-			: buildQQIdentify(token, intents);
+			: buildQQIdentify(token, activeIntents);
 		try {
 			ws?.send(JSON.stringify(frame));
 		} catch {
@@ -686,9 +699,11 @@ export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 			case QQ_OPCODE.RECONNECT:
 				if (opts.shouldLogReconnects?.())
 					logger.warn(logText("log.qq.reconnectRequested"), { connectionId, event: "RECONNECT" });
+				expectingReconnectClose = true;
 				try {
 					ws?.close();
 				} catch {
+					expectingReconnectClose = false;
 					/* ignore */
 				}
 				break;
@@ -716,6 +731,7 @@ export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 			url = await opts.resolveGatewayUrl();
 		} catch (e) {
 			state.lastError = t("qqOfficial.gateway.resolveFailed", { error: String(e) });
+			logger.warn(logText("log.qq.gatewayResolveFailed"), { connectionId, error: e });
 			scheduleReconnect();
 			return;
 		}
@@ -725,6 +741,7 @@ export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 		if (!opened.ok) {
 			// 地址不合法 / 协议不收:与原来 `new WebSocket` 同步抛的那一路一样,记下原话、退避重连。
 			state.lastError = opened.message;
+			logger.warn(logText("log.qq.gatewayOpenFailed"), { connectionId, message: opened.message });
 			scheduleReconnect();
 			return;
 		}
@@ -737,18 +754,73 @@ export function createQQGatewayConn(opts: QQGatewayConnOptions): QQGatewayConn {
 		socket.on("message", (raw) => onMessage(raw as RawData));
 		socket.on("error", (err) => {
 			state.lastError = (err as Error).message;
+			logger.warn(logText("log.qq.gatewayError"), { connectionId, error: err });
 		});
-		socket.on("close", (code) => {
+		socket.on("close", (rawCode, rawReason) => {
+			const code = typeof rawCode === "number" ? rawCode : 0;
+			const reason = decodeCloseReason(rawReason);
+			const expectedReconnect = expectingReconnectClose;
+			expectingReconnectClose = false;
 			online = false;
 			armOfflineTimer();
 			clearHeartbeat();
 			if (ws === socket) ws = null;
 			// 4000+ 非限流/超时 → 清会话(强制重新 IDENTIFY);否则保留以便 RESUME。
-			if (qqShouldResetSessionOnClose(code as number)) {
+			if (qqShouldResetSessionOnClose(code)) {
 				sessionId = "";
 				lastSeq = null;
 			}
-			if (!closed) scheduleReconnect();
+			if (closed) return;
+			if (code === 4014) {
+				state.lastError = formatCloseError(code, reason);
+				if (
+					activeIntents !== QQ_GROUP_C2C_INTENTS &&
+					(activeIntents & QQ_GROUP_C2C_INTENTS) !== 0
+				) {
+					const previousIntents = activeIntents;
+					activeIntents = QQ_GROUP_C2C_INTENTS;
+					attempt = 0;
+					logger.warn(logText("log.qq.intentsFallback"), {
+						connectionId,
+						code,
+						...(reason ? { reason } : {}),
+						previousIntents,
+						fallbackIntents: activeIntents,
+					});
+					scheduleReconnect();
+					return;
+				}
+				logger.error(logText("log.qq.gatewayFatalClose"), {
+					connectionId,
+					code,
+					...(reason ? { reason } : {}),
+				});
+				return;
+			}
+			if (code === 4914 || code === 4915) {
+				state.lastError = formatCloseError(code, reason);
+				logger.error(logText("log.qq.gatewayFatalClose"), {
+					connectionId,
+					code,
+					...(reason ? { reason } : {}),
+				});
+				return;
+			}
+			if (code >= 4000) {
+				state.lastError = formatCloseError(code, reason);
+				logger.warn(logText("log.qq.gatewayClosed"), {
+					connectionId,
+					code,
+					...(reason ? { reason } : {}),
+				});
+			} else if (!expectedReconnect && opts.shouldLogReconnects?.()) {
+				logger.warn(logText("log.qq.gatewayClosed"), {
+					connectionId,
+					code,
+					...(reason ? { reason } : {}),
+				});
+			}
+			scheduleReconnect();
 		});
 	}
 
