@@ -49,6 +49,7 @@ const VIDEO_URL = "https://www.bilibili.com/video/BV1zMtU6uEEb";
 
 /** 假抓图服务存进「图库」后回的那个引用。 */
 const COVER_REF: ImageRef = `${"c".repeat(64)}.webp`;
+const AVATAR_REF: ImageRef = `${"a".repeat(64)}.webp`;
 
 /** 第一次调用的第一个参数;没被调过就让测试在这里死,别在后面报一串 undefined。 */
 function firstArg<A extends unknown[]>(calls: A[]): A[0] {
@@ -61,7 +62,9 @@ function makeResolver(video: VideoResponse = VIDEO, label: () => string = () => 
 	const fetchVideoInfo = vi.fn(async (_ref: VideoRef) => video);
 	const resolveShortLink = vi.fn(async (_url: string): Promise<string | null> => null);
 	/** 抓图服务的内存替身:缺省每张都抓得到;`h.fetchImage.mockResolvedValue(fail(…))` 演抓不到。 */
-	const fetchImage = vi.fn<ImagesDeps["images"]["fetchImage"]>(async () => ok({ ref: COVER_REF }));
+	const fetchImage = vi.fn<ImagesDeps["images"]["fetchImage"]>(async (url) =>
+		ok({ ref: url.includes("/bfs/face/") ? AVATAR_REF : COVER_REF }),
+	);
 	const warn = vi.fn();
 	const resolver = createBiliLinkResolver({
 		get label() {
@@ -89,12 +92,13 @@ describe("createBiliLinkResolver · 认哪些链接", () => {
 });
 
 describe("createBiliLinkResolver · resolve", () => {
-	it("BV 链接:取那个视频,交「投稿了视频」形态的作品、BV 号当规范 id", async () => {
+	it("BV 链接:取那个视频,resolve 阶段不抓图;prepareForCard 才并发抓封面和作者头像", async () => {
 		const h = makeResolver();
 		const result = await h.resolver.resolve(`${VIDEO_URL}/`, h.signal);
 		expect(h.fetchVideoInfo).toHaveBeenCalledWith({ bvid: "BV1zMtU6uEEb" });
 		if (!result.ok) throw new Error("应当成功");
 		expect(result.canonicalId).toBe("BV1zMtU6uEEb");
+		expect(h.fetchImage).not.toHaveBeenCalled();
 		// 直接造的作品,不是伪造的 B 站原始动态:「投稿了视频」是明说的 label,不靠 archive.badge 的隐含耦合。
 		expect(result.post).toEqual({
 			creator: { name: "示例UP" },
@@ -102,8 +106,7 @@ describe("createBiliLinkResolver · resolve", () => {
 			label: "投稿了视频",
 			text: "",
 			video: {
-				// 封面在交出前抓进图库:渲染页不联网,只有地址的图画不出来。
-				cover: { url: "http://i0.hdslb.com/bfs/archive/cover.jpg", ref: COVER_REF },
+				cover: { url: "http://i0.hdslb.com/bfs/archive/cover.jpg" },
 				title: "示例标题",
 				description: "示例简介",
 				durationSec: 754,
@@ -112,10 +115,27 @@ describe("createBiliLinkResolver · resolve", () => {
 			},
 			stats: { shares: 15, comments: 30, likes: 3000 },
 		});
+		const prepared = await result.prepareForCard?.(h.signal);
+		expect(prepared).toEqual(
+			ok({
+				post: {
+					...result.post,
+					creator: { name: "示例UP", avatar: AVATAR_REF },
+					video: {
+						...result.post.video,
+						cover: { url: "http://i0.hdslb.com/bfs/archive/cover.jpg", ref: COVER_REF },
+					},
+				},
+			}),
+		);
 		// 抓的是图床的缩放版,带站内引用头 —— 与推送的动态卡同一条抓图路(`bilibili/images.ts`)。
 		expect(h.fetchImage.mock.calls).toEqual([
 			[
 				"http://i0.hdslb.com/bfs/archive/cover.jpg@1280w_80q_1s.webp",
+				{ headers: { Referer: "https://www.bilibili.com/" } },
+			],
+			[
+				"http://i0.hdslb.com/bfs/face/face.jpg@480w_80q_1s.webp",
 				{ headers: { Referer: "https://www.bilibili.com/" } },
 			],
 		]);
@@ -202,13 +222,19 @@ describe("createBiliLinkResolver · resolve", () => {
 		});
 	});
 
-	it("封面抓不到:作品照交、封面那一格没有引用,记一条 warn", async () => {
+	it("封面抓不到:封面没有引用、作者头像照样填上,记一条 warn", async () => {
 		const h = makeResolver();
-		h.fetchImage.mockResolvedValue(fail("unavailable", "连不上"));
+		h.fetchImage.mockImplementation(async (url) =>
+			url.includes("/bfs/face/") ? ok({ ref: AVATAR_REF }) : fail("unavailable", "连不上"),
+		);
 		const result = await h.resolver.resolve(VIDEO_URL, h.signal);
-		expect(result.ok && result.post.video?.cover).toEqual({
+		if (!result.ok) throw new Error("应当成功");
+		const prepared = await result.prepareForCard?.(h.signal);
+		if (!prepared?.ok) throw new Error("应当成功");
+		expect(prepared.post.video?.cover).toEqual({
 			url: "http://i0.hdslb.com/bfs/archive/cover.jpg",
 		});
+		expect(prepared.post.creator).toEqual({ name: "示例UP", avatar: AVATAR_REF });
 		expect(h.warn).toHaveBeenCalledTimes(1);
 		// 地址不带参数、不带缩放后缀:报的是那张图本身。
 		expect(h.warn).toHaveBeenCalledWith(
@@ -220,11 +246,52 @@ describe("createBiliLinkResolver · resolve", () => {
 		);
 	});
 
-	it("抓图服务自己抛了:和抓不到一样,作品照交", async () => {
+	it("头像抓不到:作品照交、封面照有引用、creator 无 avatar,记一条 warn", async () => {
+		const h = makeResolver();
+		h.fetchImage.mockImplementation(async (url) =>
+			url.includes("/bfs/face/") ? fail("unavailable", "连不上") : ok({ ref: COVER_REF }),
+		);
+		const result = await h.resolver.resolve(VIDEO_URL, h.signal);
+		if (!result.ok) throw new Error("应当成功");
+		const prepared = await result.prepareForCard?.(h.signal);
+		if (!prepared?.ok) throw new Error("应当成功");
+		expect(prepared.post.creator).toEqual({ name: "示例UP" });
+		expect(prepared.post.video?.cover).toEqual({
+			url: "http://i0.hdslb.com/bfs/archive/cover.jpg",
+			ref: COVER_REF,
+		});
+		expect(h.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it("owner.face 为空串:只抓封面(1 次 fetchImage),creator 无 avatar", async () => {
+		const h = makeResolver({ ...VIDEO, owner: { ...VIDEO.owner, face: "" } });
+		const result = await h.resolver.resolve(VIDEO_URL, h.signal);
+		if (!result.ok) throw new Error("应当成功");
+		const prepared = await result.prepareForCard?.(h.signal);
+		if (!prepared?.ok) throw new Error("应当成功");
+		expect(h.fetchImage).toHaveBeenCalledTimes(1);
+		expect(prepared.post.creator).toEqual({ name: "示例UP" });
+		expect(prepared.post.video?.cover.ref).toBe(COVER_REF);
+	});
+
+	it("抓图服务自己抛了:和抓不到一样,prepareForCard 正常交回作品不抛", async () => {
 		const h = makeResolver();
 		h.fetchImage.mockRejectedValue(new Error("socket hang up"));
 		const result = await h.resolver.resolve(VIDEO_URL, h.signal);
 		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		await expect(result.prepareForCard?.(h.signal)).resolves.toEqual(ok({ post: result.post }));
+	});
+
+	it("prepareForCard 收到已中止的 signal 时直接返回作品,不再抓图", async () => {
+		const h = makeResolver();
+		const result = await h.resolver.resolve(VIDEO_URL, h.signal);
+		if (!result.ok) throw new Error("应当成功");
+		const ctl = new AbortController();
+		ctl.abort();
+		const prepared = await result.prepareForCard?.(ctl.signal);
+		expect(h.fetchImage).not.toHaveBeenCalled();
+		expect(prepared).toEqual(ok({ post: result.post }));
 	});
 });
 
@@ -250,7 +317,11 @@ async function feed(parser: LinkPreviewer, frame: Record<string, unknown>): Prom
 	await parser.handleMessage({ connectionId: ADAPTER, ...msg });
 }
 
-function makeGate(over: Partial<LinkPreviewSettings> = {}, capable = false) {
+function makeGate(
+	over: Partial<LinkPreviewSettings> = {},
+	capable = false,
+	replyFormOverride?: "image" | "nativeShare" | "text",
+) {
 	const h = makeResolver();
 	const linkResolvers = createLinkResolverRegistry();
 	linkResolvers.register(BILIBILI_SOURCE_KEY, h.resolver);
@@ -258,7 +329,7 @@ function makeGate(over: Partial<LinkPreviewSettings> = {}, capable = false) {
 		enabled: true,
 		cooldownSec: 60,
 		isOnByDefault: true,
-		replyForm: "image",
+		replyForm: replyFormOverride ?? "image",
 		byTarget: {},
 		...over,
 	};
@@ -283,25 +354,30 @@ function makeGate(over: Partial<LinkPreviewSettings> = {}, capable = false) {
 			sent.push({ dest, payload });
 			return { ok: true, latencyMs: 1 };
 		},
-		policyFor: () => ({ isOn: true, replyForm: capable ? "nativeShare" : "image" }),
+		policyFor: () => ({
+			isOn: true,
+			replyForm: replyFormOverride ?? (capable ? "nativeShare" : "image"),
+		}),
 		capabilities: () => (capable ? caps : undefined),
 	});
 	return { ...h, parser, generatePostCard, sent };
 }
 
 describe("B 站链接贴进群里(真解析器 + 真的门)", () => {
-	it("群里一条 BV 链接:取视频、抓封面、出图片卡、发回来源群", async () => {
+	it("群里一条 BV 链接:取视频、抓封面与作者头像、出图片卡、发回来源群", async () => {
 		const h = makeGate();
 		await feed(h.parser, groupFrame(`看这个 ${VIDEO_URL}/ 好看`));
 		expect(h.fetchVideoInfo).toHaveBeenCalledWith({ bvid: "BV1zMtU6uEEb" });
-		expect(firstArg(h.generatePostCard.mock.calls).video?.cover).toEqual({
+		const cardPost = firstArg(h.generatePostCard.mock.calls);
+		expect(cardPost.video?.cover).toEqual({
 			url: "http://i0.hdslb.com/bfs/archive/cover.jpg",
 			ref: COVER_REF,
 		});
+		expect(cardPost.creator).toEqual({ name: "示例UP", avatar: AVATAR_REF });
 		expect(h.sent.map((s) => s.payload.kind)).toEqual(["image"]);
 	});
 
-	it("形式=小程序卡且连接支持:发原生分享,载荷是解析器交的描述", async () => {
+	it("形式=小程序卡且连接支持:发原生分享,不抓封面和头像", async () => {
 		const h = makeGate({}, true);
 		await feed(h.parser, groupFrame(VIDEO_URL));
 		expect(h.sent.map((s) => s.payload)).toEqual([
@@ -316,6 +392,15 @@ describe("B 站链接贴进群里(真解析器 + 真的门)", () => {
 			},
 		]);
 		expect(h.generatePostCard).not.toHaveBeenCalled();
+		expect(h.fetchImage).not.toHaveBeenCalled();
+	});
+
+	it("形式=文字:只发文字,不抓封面和头像", async () => {
+		const h = makeGate({}, false, "text");
+		await feed(h.parser, groupFrame(VIDEO_URL));
+		expect(h.sent.map((s) => s.payload)).toEqual([{ kind: "text", text: "示例UP\n示例标题" }]);
+		expect(h.generatePostCard).not.toHaveBeenCalled();
+		expect(h.fetchImage).not.toHaveBeenCalled();
 	});
 
 	it("短链本身也吃冷却:同一条短链反复贴,那一跳只跟一次 —— 哪怕它解不出视频", async () => {
@@ -335,12 +420,13 @@ describe("B 站链接贴进群里(真解析器 + 真的门)", () => {
 		expect(h.sent).toHaveLength(1);
 	});
 
-	it("同一个视频换了写法(av 号、带参数)重贴:只出一张", async () => {
+	it("同一个视频换了写法(av 号、带参数)重贴:只出一张,且只为第一张抓一次图", async () => {
 		const h = makeGate();
 		await feed(h.parser, groupFrame(VIDEO_URL));
 		await feed(h.parser, groupFrame("https://www.bilibili.com/video/av114514"));
 		await feed(h.parser, groupFrame(`${VIDEO_URL}?p=2`));
 		expect(h.sent).toHaveLength(1);
+		expect(h.fetchImage).toHaveBeenCalledTimes(2);
 	});
 
 	it("链接坏了也吃冷却:同一条坏链接反复贴,接口只被打一次", async () => {

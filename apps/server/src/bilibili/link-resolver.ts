@@ -83,13 +83,24 @@ export function createBiliLinkResolver(deps: BiliLinkResolverDeps): LinkResolver
 				const ref = await toVideoRef(linkRef);
 				if (!ref) return fail("not_found", LINK_RESOLVER_TEXTS.shortLinkUnresolved);
 				const info = await deps.api.fetchVideoInfo(ref);
-				// 封面先抓进图库再交出作品;抓不到、抓图出错都不抛(那边记一条 warn),封面那一格没有引用。
-				const post = await fetchPostImages(videoToPost(info), {
-					images: { fetchImage: deps.fetchImage },
-					logger: deps.logger,
-				});
+				const post = videoToPost(info);
+				// 封面与作者头像推迟到确认要渲染图片卡前再并发抓进图库;文字 / 原生分享 / 命中冷却时不抓图。
 				// 规范 id 取 BV 号:av 号、带参数、移动端域名的写法落到同一个视频上。
-				return ok({ post, canonicalId: info.bvid, nativeShare: nativeShareOf(info) });
+				return ok({
+					post,
+					canonicalId: info.bvid,
+					nativeShare: nativeShareOf(info),
+					prepareForCard: async (signal: AbortSignal) => {
+						const prepared = signal.aborted
+							? post
+							: await fetchPostImages(
+									post,
+									{ images: { fetchImage: deps.fetchImage }, logger: deps.logger },
+									{ avatarUrl: info.owner.face },
+								);
+						return ok({ post: prepared });
+					},
+				});
 			} catch (err) {
 				// 接口失败(风控、网络、视频不存在)都收成失败结果;门静默。
 				return fail("unavailable", errorMessageOf(err));
