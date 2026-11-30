@@ -119,6 +119,7 @@ export type {
 	ExtensionFetchHandler,
 	ExtensionI18n,
 	ExtensionLinkPreview,
+	ExtensionLinkPreviewResult,
 	ExtensionLiveDetails,
 	ExtensionLiveInteractionReport,
 	ExtensionLiveSignalReport,

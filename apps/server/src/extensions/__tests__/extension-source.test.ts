@@ -11,15 +11,19 @@
 import {
 	type CreatorProfileReport,
 	type ExtensionManifest,
+	fail,
+	type LinkResolver,
 	type LiveInteractionReport,
 	type LiveSignalReport,
 	type Logger,
 	ok,
+	type Post,
 	type PostReport,
 	parseExtensionManifest,
 	type SourceContext,
 } from "@bilibili-notify/internal";
 import type {
+	ExtensionLinkPreview,
 	ExtensionLiveSignalReport,
 	ExtensionPostReport,
 	ExtensionSourceContext,
@@ -27,6 +31,8 @@ import type {
 } from "@bilibili-notify/internal/extension";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
+import { createLinkPreviewer } from "../../link-preview/link-previewer.js";
+import { createLinkResolverRegistry } from "../../link-preview/registry.js";
 import { readSourceHealth } from "../../runtime/status-command.js";
 import { subscriptionIdentityLabelOf } from "../../subscriptions/platform-label.js";
 import { createSourceRegistry } from "../../subscriptions/registry.js";
@@ -46,6 +52,7 @@ function manifestOf(
 	externalIdNoun?: string,
 	creatorNoun?: string,
 	apiRevision?: number,
+	linkResolver?: Array<{ host: string; pathPrefix: string }>,
 ): ExtensionManifest {
 	const read = parseExtensionManifest({
 		id: "douyin",
@@ -55,6 +62,7 @@ function manifestOf(
 		apiVersion: 1,
 		...(apiRevision !== undefined && { apiRevision }),
 		contributes: {
+			...(linkResolver && { linkResolver: { patterns: linkResolver } }),
 			subscription: {
 				label: "抖音",
 				shortLabel: "抖",
@@ -88,6 +96,7 @@ function coreContext() {
 	const lives: Array<[string, LiveSignalReport]> = [];
 	const interactions: Array<[string, LiveInteractionReport]> = [];
 	const profiles: Array<[string, CreatorProfileReport]> = [];
+	const linkResolvers: LinkResolver[] = [];
 	const signal = new AbortController().signal;
 	const ctx = {
 		logger: recordingLogger().logger,
@@ -110,10 +119,13 @@ function coreContext() {
 			profiles.push([externalId, report]),
 		reportLiveInteraction: (externalId: string, report: LiveInteractionReport) =>
 			interactions.push([externalId, report]),
-		registerLinkResolver: () => ({ dispose() {} }),
+		registerLinkResolver: (resolver: LinkResolver) => {
+			linkResolvers.push(resolver);
+			return { dispose() {} };
+		},
 		registerAiToolProvider: () => ({ dispose() {} }),
 	} as unknown as SourceContext;
-	return { ctx, posts, lives, profiles, interactions };
+	return { ctx, posts, lives, profiles, interactions, linkResolvers };
 }
 
 interface Made {
@@ -154,6 +166,7 @@ async function make(
 	opts: {
 		supportedFeatures?: string[];
 		apiRevision?: number;
+		linkResolver?: Array<{ host: string; pathPrefix: string }>;
 		images?: (ref: string) => Promise<Stored> | Stored;
 		start?: boolean;
 		externalIdNoun?: string;
@@ -174,7 +187,13 @@ async function make(
 	const source = createExtensionSource({
 		id: "douyin",
 		manifest: () =>
-			manifestOf(opts.supportedFeatures, opts.externalIdNoun, opts.creatorNoun, opts.apiRevision),
+			manifestOf(
+				opts.supportedFeatures,
+				opts.externalIdNoun,
+				opts.creatorNoun,
+				opts.apiRevision,
+				opts.linkResolver,
+			),
 		def: full,
 		logger,
 		images: { read: async (ref) => opts.images?.(ref) },
@@ -1580,5 +1599,323 @@ describe("createExtensionSource:拉取式直播状态", () => {
 			new AbortController().signal,
 		);
 		expect(result).toMatchObject({ ok: false, code: "unavailable" });
+	});
+});
+
+describe("createExtensionSource:resolveLink 与 prepareForCard", () => {
+	const LINK_PATTERNS = [{ host: "works.invalid", pathPrefix: "/video/" }];
+	const LINK_URL = "https://works.invalid/video/p1";
+	const BASE_PREVIEW: ExtensionLinkPreview = {
+		postId: "p1",
+		url: LINK_URL,
+		post: {
+			creator: { name: "未订阅作者" },
+			publishedAt: T_OFFSET,
+			text: "一条作品",
+			video: { durationSec: 12 },
+		},
+	};
+	const HYDRATED_PREVIEW: ExtensionLinkPreview = {
+		...BASE_PREVIEW,
+		post: {
+			...BASE_PREVIEW.post,
+			creator: { name: "未订阅作者", avatar: REF },
+			video: { cover: REF_B, durationSec: 12 },
+		},
+	};
+
+	it("apiRevision >= 8 且返回 prepareForCard：resolve 不触发补图，prepareForCard 补全头像封面并读图库宽高", async () => {
+		const prepareHook = vi.fn(async (_signal: AbortSignal) => ok(HYDRATED_PREVIEW));
+		const made = await make(
+			{
+				resolveLink: async () => ok({ ...BASE_PREVIEW, prepareForCard: prepareHook }),
+			},
+			{
+				apiRevision: 8,
+				linkResolver: LINK_PATTERNS,
+				images: (ref) => ({
+					bytes: Buffer.from(ref === REF ? pngBytes(64, 64) : gifBytes(120, 80)),
+					mime: ref === REF ? "image/png" : "image/gif",
+				}),
+			},
+		);
+		const resolver = made.core.linkResolvers[0];
+		if (!resolver) throw new Error("未登记 linkResolver");
+
+		const resolved = await resolver.resolve(LINK_URL, new AbortController().signal);
+		if (!resolved.ok) throw new Error("应当解析成功");
+		expect(prepareHook).not.toHaveBeenCalled();
+		expect(resolved.post.creator).toEqual({ name: "未订阅作者" });
+		expect(resolved.post.video?.cover).toEqual({});
+
+		const prepared = await resolved.prepareForCard?.(new AbortController().signal);
+		expect(prepareHook).toHaveBeenCalledTimes(1);
+		expect(prepareHook).toHaveBeenCalledWith(expect.any(AbortSignal));
+		if (!prepared?.ok) throw new Error("应当补图成功");
+		expect(prepared.post).toMatchObject({
+			creator: { name: "未订阅作者", avatar: REF },
+			publishedAt: T_ISO,
+			video: {
+				cover: { ref: REF_B, width: 120, height: 80, isAnimated: true },
+				durationSec: 12,
+			},
+		});
+	});
+
+	it("向后兼容与修订门控：旧小号不带 prepareForCard 照旧成功，apiRevision < 8 返回 prepareForCard 则拒收为 invalid", async () => {
+		const legacy = await make(
+			{
+				resolveLink: async () => ok(BASE_PREVIEW),
+			},
+			{ apiRevision: 1, linkResolver: LINK_PATTERNS },
+		);
+		const legacyResolver = legacy.core.linkResolvers[0];
+		if (!legacyResolver) throw new Error("未登记 linkResolver");
+		const legacyResolved = await legacyResolver.resolve(LINK_URL, new AbortController().signal);
+		if (!legacyResolved.ok) throw new Error("旧小号应解析成功");
+		expect(legacyResolved.prepareForCard).toBeUndefined();
+
+		const ungated = await make(
+			{
+				resolveLink: async () =>
+					ok({ ...BASE_PREVIEW, prepareForCard: async () => ok(HYDRATED_PREVIEW) }),
+			},
+			{ apiRevision: 7, linkResolver: LINK_PATTERNS },
+		);
+		const ungatedResolver = ungated.core.linkResolvers[0];
+		if (!ungatedResolver) throw new Error("未登记 linkResolver");
+		const ungatedResolved = await ungatedResolver.resolve(LINK_URL, new AbortController().signal);
+		expect(ungatedResolved).toMatchObject({ ok: false, code: "invalid" });
+	});
+
+	it("apiRevision >= 8 返回非函数的 prepareForCard 拒收为 invalid", async () => {
+		const made = await make(
+			{
+				resolveLink: async () => ok({ ...BASE_PREVIEW, prepareForCard: "bad" as never }),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const resolver = made.core.linkResolvers[0];
+		if (!resolver) throw new Error("未登记 linkResolver");
+		const resolved = await resolver.resolve(LINK_URL, new AbortController().signal);
+		expect(resolved).toMatchObject({ ok: false, code: "invalid" });
+		if (!resolved.ok) expect(resolved.message).toContain("prepareForCard");
+	});
+
+	it("prepareForCard 边界兜底：抛错、返回失败、结构非法、越界、嵌套 prepareForCard 与停用中止均安全收敛", async () => {
+		// 1. 抛错 → unavailable + warn
+		const throwing = await make(
+			{
+				resolveLink: async () =>
+					ok({
+						...BASE_PREVIEW,
+						prepareForCard: async () => {
+							throw new Error("抓图炸了");
+						},
+					}),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const res1 = await throwing.core.linkResolvers[0]?.resolve(
+			LINK_URL,
+			new AbortController().signal,
+		);
+		if (!res1?.ok) throw new Error("resolve 应成功");
+		expect(await res1.prepareForCard?.(new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			message: "抓图炸了",
+		});
+		expect(throwing.lines.some((line) => line.startsWith("warn "))).toBe(true);
+
+		// 2. 拓展显式返回失败 → 原样转发
+		const failing = await make(
+			{
+				resolveLink: async () =>
+					ok({
+						...BASE_PREVIEW,
+						prepareForCard: async () => fail("indeterminate", "stopped"),
+					}),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const res2 = await failing.core.linkResolvers[0]?.resolve(
+			LINK_URL,
+			new AbortController().signal,
+		);
+		if (!res2?.ok) throw new Error("resolve 应成功");
+		expect(await res2.prepareForCard?.(new AbortController().signal)).toEqual({
+			ok: false,
+			code: "indeterminate",
+			message: "stopped",
+		});
+
+		// 3. 结构非法 / 嵌套 prepareForCard → invalid
+		const invalidShape = await make(
+			{
+				resolveLink: async () =>
+					ok({
+						...BASE_PREVIEW,
+						prepareForCard: async () =>
+							ok({ ...HYDRATED_PREVIEW, prepareForCard: async () => ok(HYDRATED_PREVIEW) }),
+					}),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const res3 = await invalidShape.core.linkResolvers[0]?.resolve(
+			LINK_URL,
+			new AbortController().signal,
+		);
+		if (!res3?.ok) throw new Error("resolve 应成功");
+		expect(await res3.prepareForCard?.(new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "invalid",
+		});
+		expect(invalidShape.lines.some((line) => line.startsWith("warn "))).toBe(true);
+
+		// 4. postId 不一致或 url 越界 → invalid
+		const mismatch = await make(
+			{
+				resolveLink: async () =>
+					ok({
+						...BASE_PREVIEW,
+						prepareForCard: async () => ok({ ...HYDRATED_PREVIEW, postId: "other" }),
+					}),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const res4 = await mismatch.core.linkResolvers[0]?.resolve(
+			LINK_URL,
+			new AbortController().signal,
+		);
+		if (!res4?.ok) throw new Error("resolve 应成功");
+		expect(await res4.prepareForCard?.(new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "invalid",
+		});
+
+		const outsideUrl = await make(
+			{
+				resolveLink: async () =>
+					ok({
+						...BASE_PREVIEW,
+						prepareForCard: async () =>
+							ok({ ...HYDRATED_PREVIEW, url: "https://evil.invalid/video/p1" }),
+					}),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const res5 = await outsideUrl.core.linkResolvers[0]?.resolve(
+			LINK_URL,
+			new AbortController().signal,
+		);
+		if (!res5?.ok) throw new Error("resolve 应成功");
+		expect(await res5.prepareForCard?.(new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "invalid",
+		});
+
+		// 5. stop() 停用中止 prepareForCard 的 signal
+		let observedSignal: AbortSignal | undefined;
+		const stoppedSource = await make(
+			{
+				resolveLink: async () =>
+					ok({
+						...BASE_PREVIEW,
+						prepareForCard: async (signal: AbortSignal) => {
+							observedSignal = signal;
+							return ok(HYDRATED_PREVIEW);
+						},
+					}),
+			},
+			{ apiRevision: 8, linkResolver: LINK_PATTERNS },
+		);
+		const res6 = await stoppedSource.core.linkResolvers[0]?.resolve(
+			LINK_URL,
+			new AbortController().signal,
+		);
+		if (!res6?.ok) throw new Error("resolve 应成功");
+		await stoppedSource.source.stop();
+		expect(await res6.prepareForCard?.(new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "unavailable",
+		});
+		expect(observedSignal).toBeUndefined();
+	});
+
+	it("与 createLinkPreviewer 集成：文字形式不触发 prepareForCard，图片卡形式才抓图送入渲染器", async () => {
+		const prepareHook = vi.fn(async () => ok(HYDRATED_PREVIEW));
+		const made = await make(
+			{
+				resolveLink: async () => ok({ ...BASE_PREVIEW, prepareForCard: prepareHook }),
+			},
+			{
+				apiRevision: 8,
+				linkResolver: LINK_PATTERNS,
+				images: (ref) => ({
+					bytes: Buffer.from(ref === REF ? pngBytes(64, 64) : pngBytes(320, 180)),
+					mime: "image/png",
+				}),
+			},
+		);
+		const resolver = made.core.linkResolvers[0];
+		if (!resolver) throw new Error("未登记 linkResolver");
+		const registry = createLinkResolverRegistry();
+		registry.register("douyin", resolver);
+
+		const generatePostCard = vi.fn(async (_post: Post) => Buffer.from("card-png"));
+		const sent: unknown[] = [];
+		let replyForm: "text" | "image" = "text";
+		const previewer = createLinkPreviewer({
+			logger: { info() {}, warn() {}, error() {}, debug() {} },
+			settings: () => ({
+				enabled: true,
+				cooldownSec: 0,
+				isOnByDefault: true,
+				replyForm,
+				byTarget: {},
+			}),
+			linkResolvers: registry,
+			signal: new AbortController().signal,
+			renderer: () => ({ generatePostCard }),
+			presentation: () => ({}),
+			send: async (_dest, payload) => {
+				sent.push(payload);
+				return { ok: true, latencyMs: 1 };
+			},
+			policyFor: () => ({ isOn: true, replyForm }),
+			capabilities: () => undefined,
+		});
+
+		await previewer.handleMessage({
+			connectionId: "conn-1",
+			address: "1001",
+			senderId: "u1",
+			text: LINK_URL,
+			sharedLinks: [],
+		});
+		expect(prepareHook).not.toHaveBeenCalled();
+		expect(generatePostCard).not.toHaveBeenCalled();
+		expect(sent).toEqual([{ kind: "text", text: "未订阅作者\n一条作品" }]);
+
+		replyForm = "image";
+		await previewer.handleMessage({
+			connectionId: "conn-1",
+			address: "1001",
+			senderId: "u1",
+			text: LINK_URL,
+			sharedLinks: [],
+		});
+		expect(prepareHook).toHaveBeenCalledTimes(1);
+		expect(generatePostCard).toHaveBeenCalledWith(
+			expect.objectContaining({
+				creator: { name: "未订阅作者", avatar: REF },
+				video: expect.objectContaining({
+					cover: { ref: REF_B, width: 320, height: 180, isAnimated: false },
+				}),
+			}),
+			expect.anything(),
+			{ priority: "low" },
+		);
 	});
 });

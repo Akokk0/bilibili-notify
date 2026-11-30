@@ -6,6 +6,7 @@ import {
 	checkExtensionLiveStatus,
 	checkExtensionReport,
 	createSerialQueue,
+	EXTENSION_LINK_PREPARE_CARD_REVISION,
 	EXTENSION_LIVE_INTERACTIONS_REVISION,
 	EXTERNAL_ID_MAX,
 	EXTRA_KEYS,
@@ -33,6 +34,7 @@ import {
 	type PostImage,
 	type PostReport,
 	PUSH_EXTRAS,
+	type Result,
 	type RichText,
 	readImageSize,
 	type Source,
@@ -673,13 +675,79 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 				const result = readResult(raw);
 				if (result.kind === "failure") return result.failure;
 				if (result.kind === "malformed") return invalidResult(result.reasons);
-				const parsed = ExtensionLinkPreviewSchema.safeParse(result.body);
+				let previewBody: Record<string, unknown> = result.body;
+				let rawPrepare: unknown;
+				if (
+					apiRevision >= EXTENSION_LINK_PREPARE_CARD_REVISION &&
+					Object.hasOwn(result.body, "prepareForCard")
+				) {
+					const { prepareForCard: candidatePrepare, ...rest } = result.body;
+					if (candidatePrepare !== undefined && typeof candidatePrepare !== "function") {
+						return invalidResult([describeIssue({ path: ["prepareForCard"], code: "type" })]);
+					}
+					rawPrepare = candidatePrepare;
+					previewBody = rest;
+				}
+				const parsed = ExtensionLinkPreviewSchema.safeParse(previewBody);
 				if (!parsed.success) return invalidResult(formatZodIssues(parsed.error));
 				if (!matchedLink(parsed.data.url))
 					return invalidResult([describeIssue({ path: ["url"], code: "invalid" })]);
 				const report = await postReportFromExtension(parsed.data.post.creator, parsed.data);
 				if (signal.aborted) return fail("unavailable", reasonOf(signal.reason));
-				return ok({ post: report.post, canonicalId: report.postId });
+				if (typeof rawPrepare !== "function") {
+					return ok({ post: report.post, canonicalId: report.postId });
+				}
+				const canonicalId = report.postId;
+				const prepareHook = rawPrepare as (signal: AbortSignal) => Promise<unknown>;
+				const prepareForCard = async (
+					cardShutdown: AbortSignal,
+				): Promise<Result<{ post: Post }>> => {
+					const cardSignal = AbortSignal.any([lifetime.signal, cardShutdown]);
+					if (stopped || cardSignal.aborted) {
+						return fail("unavailable", reasonOf(cardSignal.reason));
+					}
+					const invalidPrepared = (reasons: readonly string[]): Failure => {
+						logger.warn(logText("log.extension.sourceResultInvalid"), {
+							operation: "resolveLink.prepareForCard",
+							reasons,
+						});
+						return invalidResult(reasons);
+					};
+					let preparedRaw: unknown;
+					try {
+						cardSignal.throwIfAborted();
+						preparedRaw = await prepareHook(cardSignal);
+						cardSignal.throwIfAborted();
+					} catch (error) {
+						logger.warn(logText("log.extension.sourceCallFailed"), {
+							operation: "resolveLink.prepareForCard",
+							error,
+						});
+						return fail("unavailable", reasonOf(error));
+					}
+					const preparedResult = readResult(preparedRaw);
+					if (preparedResult.kind === "failure") return preparedResult.failure;
+					if (preparedResult.kind === "malformed") return invalidPrepared(preparedResult.reasons);
+					const preparedParsed = ExtensionLinkPreviewSchema.safeParse(preparedResult.body);
+					if (!preparedParsed.success) {
+						return invalidPrepared(formatZodIssues(preparedParsed.error));
+					}
+					if (preparedParsed.data.postId !== canonicalId) {
+						return invalidPrepared([describeIssue({ path: ["postId"], code: "invalid" })]);
+					}
+					if (!matchedLink(preparedParsed.data.url)) {
+						return invalidPrepared([describeIssue({ path: ["url"], code: "invalid" })]);
+					}
+					const preparedReport = await postReportFromExtension(
+						preparedParsed.data.post.creator,
+						preparedParsed.data,
+					);
+					if (stopped || cardSignal.aborted) {
+						return fail("unavailable", reasonOf(cardSignal.reason));
+					}
+					return ok({ post: preparedReport.post });
+				};
+				return ok({ post: report.post, canonicalId, prepareForCard });
 			},
 		};
 	}

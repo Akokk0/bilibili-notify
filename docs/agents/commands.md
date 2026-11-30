@@ -28,7 +28,7 @@
 | `roast-command.ts` | 审批 y/n,以 `ConfirmationWindow` 的身份挂进分发器 |
 | `routes/commands.ts` | `GET /api/commands` —— 把注册表列给面板 |
 | `routes/command-alias-guard.ts` | `checkCommandAliases` —— 保存配置时的别名查重,挂在 `routes/settings.ts` 的 PATCH 上 |
-| `link-preview/`(`link-previewer.ts` 是门,不在 `runtime/` 下)/ `bilibili/link-resolver.ts` | 链接解析(见文末):群消息里挑出网址候选 → 问在册的解析器认不认 → B 站的解析器取视频、拼成作品、封面抓进图库（`fetchPostImages`，抓不到卡照出）→ 门喂动态卡渲染器 → 发回来源群 |
+| `link-preview/`(`link-previewer.ts` 是门,不在 `runtime/` 下)/ `bilibili/link-resolver.ts` | 链接解析(见文末):群消息里挑出网址候选 → 问在册的解析器认不认 → B 站的解析器取视频、拼成作品、确认出图片卡时再通过 `prepareForCard` 经 `fetchPostImages` 并发抓取封面与作者头像进图库（抓不到卡照出）→ 门喂动态卡渲染器 → 发回来源群 |
 
 `help` 那条不单独成文件,直接在 `index.ts` 里注册 —— 它要列出**包括自己在内**的全部指令,得拿到那张表本身。
 
@@ -272,9 +272,9 @@ interface ConfirmationWindow {
 
 群里有人贴了在册的链接解析器认得的链接,机器人回一张卡片;B 站内置来源认视频链接（`bilibili.com/video/BV…`、`/video/av…` 和 `b23.tv` 短链）。启用抖音拓展后，同一入口也认清单声明的视频、图文及分享短链。
 
-**门与解析器分两半**(3b-27 / 3b-28)。门是平台中立的 `link-preview/link-previewer.ts`(`createLinkPreviewer`):用 `link-preview/extract-urls.ts` 的通用网址正则(`extractUrls`)从正文与分享卡链接里挑候选,按登记先后问每个解析器的 `matches` 认不认(两个都认的,先登记的答),取前三个被认领的,再走下面的闸门;认哪些网址、怎么查、怎么翻成作品都在解析器里。解析器类型 `LinkResolver` / `LinkPreview` 住 `packages/internal/src/link-preview.ts`;登记表是 `link-preview/registry.ts` 的 `LinkResolverRegistry`(一个来源键一个主人),来源在自己的 `start(ctx)` 里经 `ctx.registerLinkResolver(…)` 登记,来源停下时随上下文自动撤,门每条消息现读登记表。B 站的解析器是 `bilibili/link-resolver.ts` 的 `createBiliLinkResolver`:视频链接怎么认(含 `b23.tv` 短链)在 `bilibili/video-links.ts`,视频信息翻成作品在 `bilibili/video-card.ts`,封面在解析器里抓进图库,规范 id 取 BV 号。
+**门与解析器分两半**(3b-27 / 3b-28)。门是平台中立的 `link-preview/link-previewer.ts`(`createLinkPreviewer`):用 `link-preview/extract-urls.ts` 的通用网址正则(`extractUrls`)从正文与分享卡链接里挑候选,按登记先后问每个解析器的 `matches` 认不认(两个都认的,先登记的答),取前三个被认领的,再走下面的闸门;认哪些网址、怎么查、怎么翻成作品都在解析器里。解析器类型 `LinkResolver` / `LinkPreview` 住 `packages/internal/src/link-preview.ts`;登记表是 `link-preview/registry.ts` 的 `LinkResolverRegistry`(一个来源键一个主人),来源在自己的 `start(ctx)` 里经 `ctx.registerLinkResolver(…)` 登记,来源停下时随上下文自动撤,门每条消息现读登记表。B 站的解析器是 `bilibili/link-resolver.ts` 的 `createBiliLinkResolver`:视频链接怎么认(含 `b23.tv` 短链)在 `bilibili/video-links.ts`,视频信息翻成作品在 `bilibili/video-card.ts`,封面与作者头像推迟到 `prepareForCard` 里(确认要出图片卡前)才并发抓进图库,规范 id 取 BV 号。
 
-拓展订阅源在小号 1 的清单中通过 `contributes.linkResolver.patterns` 声明域名与路径。宿主随来源登记、撤销解析器，只传命中的单条网址；`SourceDef.resolveLink` 返回的 `postId` 作为规范 ID，未订阅作者也可回卡。图片渲染期间停用来源时，迟到的图片不再发送。
+拓展订阅源在小号 1 的清单中通过 `contributes.linkResolver.patterns` 声明域名与路径。宿主随来源登记、撤销解析器，只传命中的单条网址；`SourceDef.resolveLink` 返回的 `postId` 作为规范 ID，未订阅作者也可回卡。契约小号 8 起 `resolveLink` 可返回 `prepareForCard` 回调，将头像、封面与配图抓取推迟到确认要渲染图片卡前（与内置 B 站解析器统一）；图片渲染或补图期间停用来源时，迟到的图片不再发送。
 
 与指令分发器各接 adapter 的一路出口(私聊 → 指令分发,群 → 链接解析;`index.ts` 里 `onInboundPrivate` / `onInboundGroup`),但它没有前缀、
 不认主人、群里谁贴都算 —— 正因为谁都能触发,它自己带一套闸门,和指令那三条约束是同一个道理:

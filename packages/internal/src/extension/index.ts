@@ -165,6 +165,16 @@ export type ExtensionLinkPreview = Simplify<
 >;
 
 /**
+ * 契约小号 8 起，`SourceDef.resolveLink` 可附加 `prepareForCard` 延迟抓图：
+ * 仅当宿主确认要渲染图片卡时调用，返回补齐图片引用的 {@link ExtensionLinkPreview}。
+ */
+export type ExtensionLinkPreviewResult = Simplify<
+	ExtensionLinkPreview & {
+		prepareForCard?: (signal: AbortSignal) => Promise<Result<ExtensionLinkPreview>>;
+	}
+>;
+
+/**
  * 从核心 `LiveDetails` 推导直播详情:只挑拓展开放的格,并把作者换成可缺的 {@link SubscriptionCreator}、
  * 封面换成图库引用。
  */
@@ -265,7 +275,7 @@ export interface SourceHandle {
  */
 export interface SourceDef {
 	/** 清单声明 contributes.linkResolver 时必交。只接收命中的单条网址，来源停用时取消。 */
-	resolveLink?(url: string, signal: AbortSignal): Promise<Result<ExtensionLinkPreview>>;
+	resolveLink?(url: string, signal: AbortSignal): Promise<Result<ExtensionLinkPreviewResult>>;
 	/** System account login. Requires manifest apiRevision >= 1. */
 	readonly auth?: SourceAuth;
 	/**
