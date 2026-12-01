@@ -108,9 +108,11 @@ describe("Cards 作品正文行数限制 (postMaxLines)", () => {
 		pickKindTab("作品 / 视频投稿");
 
 		expect(await screen.findByText("正文行数限制")).toBeTruthy();
+		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 
 		// 切到 不限制
 		fireEvent.click(screen.getByRole("button", { name: "不限制" }));
+		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		await waitFor(() =>
 			expect(vi.mocked(api.post).mock.calls).toContainEqual([
 				"/api/cards/preview",
@@ -124,6 +126,7 @@ describe("Cards 作品正文行数限制 (postMaxLines)", () => {
 
 		// 切到 自定义 并修改为 20
 		fireEvent.click(screen.getByRole("button", { name: "自定义" }));
+		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		const input = screen.getByRole("spinbutton", { name: "最大行数" });
 		fireEvent.change(input, { target: { value: "20" } });
 		await waitFor(() =>
@@ -187,8 +190,10 @@ describe("Cards 作品正文行数限制 (postMaxLines)", () => {
 		pickKindTab("作品 / 视频投稿");
 
 		expect(await screen.findByText("跟随全局（最多 12 行）", { exact: false })).toBeTruthy();
+		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		fireEvent.click(toggleOf("正文行数限制"));
 		fireEvent.click(screen.getByRole("button", { name: "不限制" }));
+		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		await act(async () => {
 			await useDraftStore.getState().current?.onSave();
 		});
@@ -210,6 +215,7 @@ describe("Cards 作品正文行数限制 (postMaxLines)", () => {
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
 		pickKindTab("作品 / 视频投稿");
 		fireEvent.click(await waitFor(() => toggleOf("正文行数限制")));
+		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		await act(async () => {
 			await useDraftStore.getState().current?.onSave();
 		});

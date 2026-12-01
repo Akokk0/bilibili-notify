@@ -567,30 +567,32 @@ function PerUpPostMaxLinesSection({
 		onChange(on ? (base ?? 0) : undefined);
 	};
 	return (
-		<GlassBox
-			title={t("cards.postMaxLines.title")}
-			subtitle={t("cards.postMaxLines.perSubSubtitle")}
-			accent={KIND_META.post.tone}
-			icon={<Icon.dyn size={14} />}
-			badge={active ? t("cards.postMaxLines.badgeOwn") : t("cards.postMaxLines.badgeInherit")}
-			right={<Toggle value={active} onChange={toggleOverride} />}
-		>
-			{active ? (
-				<PostMaxLinesControl
-					value={value}
-					onChange={(next) => onChange(next)}
-					allowDefault={false}
-				/>
-			) : (
-				<InheritNote>
-					{base === undefined
-						? t("cards.postMaxLines.inheritDefault")
-						: base === 0
-							? t("cards.postMaxLines.inheritUnlimited")
-							: t("cards.postMaxLines.inheritCount", { count: base })}
-				</InheritNote>
-			)}
-		</GlassBox>
+		<div data-code="postMaxLines" className="rounded-bn-card">
+			<GlassBox
+				title={t("cards.postMaxLines.title")}
+				subtitle={t("cards.postMaxLines.perSubSubtitle")}
+				accent={KIND_META.post.tone}
+				icon={<Icon.dyn size={14} />}
+				badge={active ? t("cards.postMaxLines.badgeOwn") : t("cards.postMaxLines.badgeInherit")}
+				right={<Toggle value={active} onChange={toggleOverride} />}
+			>
+				{active ? (
+					<PostMaxLinesControl
+						value={value}
+						onChange={(next) => onChange(next)}
+						allowDefault={false}
+					/>
+				) : (
+					<InheritNote>
+						{base === undefined
+							? t("cards.postMaxLines.inheritDefault")
+							: base === 0
+								? t("cards.postMaxLines.inheritUnlimited")
+								: t("cards.postMaxLines.inheritCount", { count: base })}
+					</InheritNote>
+				)}
+			</GlassBox>
+		</div>
 	);
 }
 
@@ -1402,19 +1404,21 @@ export default function Cards() {
 					{!isGlobalTab &&
 						kind === "post" &&
 						(isGlobalScope ? (
-							<GlassBox
-								title={t("cards.postMaxLines.title")}
-								subtitle={t("cards.postMaxLines.globalSubtitle")}
-								accent={KIND_META.post.tone}
-								icon={<Icon.dyn size={14} />}
-								badge="postMaxLines"
-							>
-								<PostMaxLinesControl
-									value={gCards.postMaxLines}
-									onChange={(next) => setGCards(withPostMaxLines(gCards, next))}
-									allowDefault
-								/>
-							</GlassBox>
+							<div data-code="postMaxLines" className="rounded-bn-card">
+								<GlassBox
+									title={t("cards.postMaxLines.title")}
+									subtitle={t("cards.postMaxLines.globalSubtitle")}
+									accent={KIND_META.post.tone}
+									icon={<Icon.dyn size={14} />}
+									badge="postMaxLines"
+								>
+									<PostMaxLinesControl
+										value={gCards.postMaxLines}
+										onChange={(next) => setGCards(withPostMaxLines(gCards, next))}
+										allowDefault
+									/>
+								</GlassBox>
+							</div>
 						) : (
 							<PerUpPostMaxLinesSection
 								base={gCards.postMaxLines}
