@@ -8,9 +8,21 @@ import type {
 	AiConversationView,
 	AiTestPushResponse,
 	AiToolTraceView,
+	CreatorMemoryDetailResponse,
+	CreatorMemoryDetailView,
+	CreatorMemoryItemResponse,
+	CreatorMemoryListResponse,
+	CreatorMemorySummaryView,
 } from "@bilibili-notify/contract";
-import { AI_TOOL_LOAD_SKILL } from "@bilibili-notify/contract";
 import {
+	AI_TOOL_CREATOR_MEMORY_DELETE,
+	AI_TOOL_CREATOR_MEMORY_GET,
+	AI_TOOL_CREATOR_MEMORY_SAVE,
+	AI_TOOL_CREATOR_MEMORY_UPDATE,
+	AI_TOOL_LOAD_SKILL,
+} from "@bilibili-notify/contract";
+import {
+	AI_MEMORY_ITEM_MAX_CHARS,
 	type AiSettings,
 	AiSettingsSchema,
 	aiProfileAt,
@@ -18,6 +30,8 @@ import {
 	canSendModelImages,
 	type Failure,
 	fail,
+	hasAnyCreatorMemoryEnabled,
+	type Identity,
 	type ImageRef,
 	isDeepSeekFlash,
 	issuesFromZod,
@@ -26,14 +40,19 @@ import {
 	ok,
 	resolveAIProfile,
 	resolveChatThinkingLevel,
+	resolveCreatorMemoryEnabled,
 	resolveJevService,
 	resolveSpeechService,
+	type Subscription,
+	sameIdentity,
 	sniffImageFormat,
+	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Conversation, ConversationMeta } from "../ai/conversation-store.js";
+import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
 import {
 	AUDIO_LIMIT,
 	DOCUMENT_LIMIT,
@@ -42,6 +61,7 @@ import {
 	uploadDocument,
 } from "../ai/deepseek-files.js";
 import { evaluateJevRules, listJevModels } from "../ai/jev.js";
+import { CREATOR_MEMORY_CHAT_GUIDANCE, createCreatorMemoryTools } from "../ai/memory-chat-tools.js";
 import { promptNounsOf } from "../ai/prompt-nouns.js";
 import { fetchSpeech } from "../ai/speech.js";
 import { LOAD_SKILL_LABEL } from "../ai/tool-label-texts.js";
@@ -52,6 +72,8 @@ import {
 	slimCardToolArgs,
 } from "../card-skins/chat-tools.js";
 import type { CardSkinStore } from "../card-skins/store.js";
+import { manifestSourceDescriptor } from "../extensions/extension-source.js";
+import { type ExtensionEntry, entryIdentity } from "../extensions/loader.js";
 import { logText, t as serverText } from "../i18n/index.js";
 import { type ImageStore, imageExtOf, isValidImageRef } from "../images/image-store.js";
 import { createSkillChatTool, skillInstruction } from "../maid-skills/chat-tool.js";
@@ -65,6 +87,7 @@ import {
 	SKIN_MODE_SYSTEM_PROMPT,
 } from "../skins/chat-tool.js";
 import type { SkinStore } from "../skins/store.js";
+import { platformLabelOf, subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
 import { maskedCellsFailure } from "./masked-cells.js";
 import {
 	errorBodyOf,
@@ -160,12 +183,30 @@ export function createAiRoute(
 			evaluate: typeof evaluateJevRules;
 			listModels: typeof listJevModels;
 		};
+		/** 拓展名单，用于解析拓展订阅的平台展示名称。 */
+		extensions?: () => readonly ExtensionEntry[];
 	},
 ): Hono {
 	const app = new Hono();
 	const jevClient = opts?.jevClient ?? {
 		evaluate: evaluateJevRules,
 		listModels: listJevModels,
+	};
+	const labelDeps = () => ({
+		sources: deps.runtime.sourceRegistry ?? { get: () => undefined },
+		extensionPlatformLabel: (sourceKey: string) => {
+			const entry = opts?.extensions?.().find((one) => one.id === sourceKey);
+			if (!entry) return undefined;
+			const descriptor = entry.manifest && manifestSourceDescriptor(entry.manifest);
+			return descriptor?.label ?? entryIdentity(entry)?.name;
+		},
+	});
+	const describeCreator = (identity: Identity) => {
+		const d = labelDeps();
+		return {
+			platformLabel: platformLabelOf(identity.sourceKey, d),
+			identityLabel: subscriptionIdentityLabelOf(identity, d),
+		};
 	};
 
 	const JevModelsRequestSchema = z
@@ -688,6 +729,38 @@ export function createAiRoute(
 			}
 		}
 
+		const creatorMemoryStore = deps.runtime.creatorMemoryStore;
+		const subs = deps.store.getSubscriptions?.() ?? [];
+		const memoryChatEnabled =
+			!skinMode &&
+			Boolean(creatorMemoryStore) &&
+			hasAnyCreatorMemoryEnabled(subs, deps.store.getGlobals().ai);
+		const memoryToolNames: ReadonlySet<string> = new Set([
+			AI_TOOL_CREATOR_MEMORY_GET,
+			AI_TOOL_CREATOR_MEMORY_SAVE,
+			AI_TOOL_CREATOR_MEMORY_UPDATE,
+			AI_TOOL_CREATOR_MEMORY_DELETE,
+		]);
+		const skillAllowsMemory =
+			!pickedSkill?.allowedTools ||
+			pickedSkill.allowedTools.some((name) => memoryToolNames.has(name));
+		const memoryTools =
+			memoryChatEnabled && creatorMemoryStore
+				? createCreatorMemoryTools({
+						memoryStore: creatorMemoryStore,
+						listSubscriptions: () => deps.store.getSubscriptions?.() ?? [],
+						getAiSettings: () => deps.store.getGlobals().ai,
+						describeCreator,
+					})
+				: [];
+		const normalExtraTools = [...(skillTool ? [skillTool] : []), ...memoryTools];
+		const mergedSystemSuffix = [
+			pickedSkill ? skillInstruction(pickedSkill) : "",
+			memoryTools.length > 0 && skillAllowsMemory ? CREATOR_MEMORY_CHAT_GUIDANCE : "",
+		]
+			.filter(Boolean)
+			.join("\n\n");
+
 		// 这一轮开跑。期间盘上仍是零消息(消息「拿到回复之后才落盘」,见上面那段),
 		// 不标一下的话 list() 会把主人正聊着的这一场当空壳藏起来 —— 皮肤生成要几
 		// 分钟,侧栏里却没有「我正在聊的那条」。
@@ -788,21 +861,15 @@ export function createAiRoute(
 						// 人格同样归会话所有。皮肤工坊那条路整段顶掉 system,人格本来就
 						// 不在场 —— 这个字段只对日常聊天起作用。
 						persona: conv.persona,
-						// 主人点名的那条技能:正文**追加**在人格之后(ADR 决策 14),工具面
-						// 开局就按它的 allowed-tools 收窄。
-						...(pickedSkill
-							? {
-									systemSuffix: skillInstruction(pickedSkill),
-									...(pickedSkill.allowedTools ? { restrictTools: pickedSkill.allowedTools } : {}),
-								}
-							: {}),
+						// 主人点名的那条技能 + 创作者记忆引导:按需拼接进 systemSuffix，工具面按 allowed-tools 收窄。
+						...(mergedSystemSuffix ? { systemSuffix: mergedSystemSuffix } : {}),
+						...(pickedSkill?.allowedTools ? { restrictTools: pickedSkill.allowedTools } : {}),
 						/**
-						 * 工坊与技能是**互斥**的两套装配。真正保证互斥的是上面那句
-						 * `!skinMode && opts?.skillReader`(工坊里 skillTool 必为 null);
+						 * 工坊与技能/记忆工具互斥。真正保证互斥的是上面的 `!skinMode` 判断;
 						 * 这里仍写成二选一,让互斥在一处看得见 —— 工坊的 system 与
 						 * builtinTools 只挂在它自己那支上,被顶掉就没了。
 						 */
-						...(workshop ?? (skillTool ? { extraTools: [skillTool] } : {})),
+						...(workshop ?? (normalExtraTools.length > 0 ? { extraTools: normalExtraTools } : {})),
 						onDelta: (text) => {
 							// 不 await:回调是同步的,这里排一次写就行。真要背压也轮不到
 							// 这一层管 —— SSE 的写在内存里排队,量级是几十 KB。
@@ -901,6 +968,195 @@ export function createAiRoute(
 				}
 			}
 		});
+	});
+
+	// ---- 创作者长期记忆与近期点评管理 -----------------------------------------
+	const memoryStoreOrFail = (): CreatorMemoryStore | Failure => {
+		const ms = deps.runtime.creatorMemoryStore;
+		return ms ?? fail("unavailable", serverText("memory.unavailable"));
+	};
+
+	const MemoryItemBodySchema = z.object({
+		content: z
+			.string()
+			.trim()
+			.min(1, { error: () => serverText("memory.emptyContent") })
+			.max(AI_MEMORY_ITEM_MAX_CHARS, {
+				error: () => serverText("memory.tooLong", { max: AI_MEMORY_ITEM_MAX_CHARS }),
+			}),
+	});
+
+	const buildCreatorSummary = (
+		identity: Identity,
+		data: Awaited<ReturnType<CreatorMemoryStore["get"]>>,
+		sub: Subscription | undefined,
+		aiSettings: AiSettings,
+	): CreatorMemorySummaryView => {
+		const { platformLabel, identityLabel } = describeCreator(identity);
+		const cachedProfile = sub
+			? deps.runtime.subscriptionStateStore?.get(sub.id)?.cachedProfile
+			: undefined;
+		const displayName = cachedProfile?.name?.trim() || identity.externalId;
+		const prompt = sub?.overrides.ai?.prompt?.trim() || undefined;
+		return {
+			identity: { sourceKey: identity.sourceKey, externalId: identity.externalId },
+			...(sub ? { subscriptionId: sub.id } : {}),
+			displayName,
+			...(cachedProfile?.avatar ? { avatar: cachedProfile.avatar } : {}),
+			platformLabel,
+			identityLabel,
+			memoryEnabled: resolveCreatorMemoryEnabled(sub?.overrides.ai, aiSettings),
+			...(sub?.overrides.ai?.memoryEnabled !== undefined
+				? { memoryOverride: sub.overrides.ai.memoryEnabled }
+				: {}),
+			...(prompt ? { prompt } : {}),
+			memoryCount: data.memories.length,
+			recentCommentCount: data.recentComments.length,
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {}),
+		};
+	};
+
+	const buildCreatorDetail = async (
+		ms: CreatorMemoryStore,
+		identity: Identity,
+	): Promise<CreatorMemoryDetailView> => {
+		const aiSettings = deps.store.getGlobals().ai;
+		const subs = deps.store.getSubscriptions?.() ?? [];
+		const sub = subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity));
+		const data = await ms.get(identity);
+		return {
+			...buildCreatorSummary(identity, data, sub, aiSettings),
+			memories: data.memories.map(({ id, content, source, createdAt, updatedAt }) => ({
+				id,
+				content,
+				source,
+				createdAt,
+				updatedAt,
+			})),
+			recentComments: data.recentComments,
+		};
+	};
+
+	const identityParams = (sourceKey: string, externalId: string): Identity | Failure => {
+		const sk = sourceKey.trim();
+		const eid = externalId.trim();
+		if (!sk || !eid) return fail("invalid", serverText("memory.invalidCreator"));
+		return { sourceKey: sk, externalId: eid };
+	};
+
+	app.get("/memories", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const aiSettings = deps.store.getGlobals().ai;
+		const subs = deps.store.getSubscriptions?.() ?? [];
+		const seen: Array<{ identity: Identity; sub?: Subscription }> = subs.map((sub) => ({
+			identity: subscriptionIdentityOf(sub),
+			sub,
+		}));
+		const diskIdentities = await ms.listIdentities();
+		for (const diskId of diskIdentities) {
+			if (!seen.some((entry) => sameIdentity(entry.identity, diskId))) {
+				seen.push({ identity: diskId });
+			}
+		}
+		const creators = await Promise.all(
+			seen.map(async ({ identity, sub }) =>
+				buildCreatorSummary(identity, await ms.get(identity), sub, aiSettings),
+			),
+		);
+		return c.json<CreatorMemoryListResponse>({ creators });
+	});
+
+	app.get("/memories/:sourceKey/:externalId", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
+		if ("ok" in identity) return respondFailure(c, identity);
+		return c.json<CreatorMemoryDetailResponse>({
+			creator: await buildCreatorDetail(ms, identity),
+		});
+	});
+
+	app.post("/memories/:sourceKey/:externalId/items", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
+		if ("ok" in identity) return respondFailure(c, identity);
+		const body = await c.req.json().catch(() => null);
+		const parsed = MemoryItemBodySchema.safeParse(body);
+		if (!parsed.success) {
+			return respondFailure(
+				c,
+				fail("invalid", parsed.error.issues[0]?.message ?? serverText("memory.emptyContent"), {
+					issues: issuesFromZod(parsed.error),
+				}),
+			);
+		}
+		const added = await ms.addMemory(identity, {
+			content: parsed.data.content,
+			source: "manual",
+			allowSuppressed: true,
+		});
+		if (!added.ok) return respondFailure(c, added);
+		const { id, content, source, createdAt, updatedAt } = added.item;
+		return c.json<CreatorMemoryItemResponse>(
+			ok({ item: { id, content, source, createdAt, updatedAt } }),
+		);
+	});
+
+	app.patch("/memories/:sourceKey/:externalId/items/:itemId", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
+		if ("ok" in identity) return respondFailure(c, identity);
+		const body = await c.req.json().catch(() => null);
+		const parsed = MemoryItemBodySchema.safeParse(body);
+		if (!parsed.success) {
+			return respondFailure(
+				c,
+				fail("invalid", parsed.error.issues[0]?.message ?? serverText("memory.emptyContent"), {
+					issues: issuesFromZod(parsed.error),
+				}),
+			);
+		}
+		const updated = await ms.updateMemory(identity, c.req.param("itemId"), {
+			content: parsed.data.content,
+			byUser: true,
+		});
+		if (!updated.ok) return respondFailure(c, updated);
+		const { id, content, source, createdAt, updatedAt } = updated.item;
+		return c.json<CreatorMemoryItemResponse>(
+			ok({ item: { id, content, source, createdAt, updatedAt } }),
+		);
+	});
+
+	app.delete("/memories/:sourceKey/:externalId/items/:itemId", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
+		if ("ok" in identity) return respondFailure(c, identity);
+		const deleted = await ms.deleteMemory(identity, c.req.param("itemId"));
+		if (!deleted.ok) return respondFailure(c, deleted);
+		return c.json(ok());
+	});
+
+	app.delete("/memories/:sourceKey/:externalId/comments/:postId", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
+		if ("ok" in identity) return respondFailure(c, identity);
+		const deleted = await ms.deleteComment(identity, c.req.param("postId"));
+		if (!deleted.ok) return respondFailure(c, deleted);
+		return c.json(ok());
+	});
+
+	app.delete("/memories/:sourceKey/:externalId/comments", async (c) => {
+		const ms = memoryStoreOrFail();
+		if ("ok" in ms) return respondFailure(c, ms);
+		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
+		if ("ok" in identity) return respondFailure(c, identity);
+		await ms.clearComments(identity);
+		return c.json(ok());
 	});
 
 	return app;

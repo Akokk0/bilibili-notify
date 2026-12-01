@@ -23,6 +23,7 @@ import {
 	type ActivePersonaShape,
 	type AIBuiltinPresetShape,
 	type AiSettings,
+	presetsOf,
 	resolveActivePersona,
 	resolveAIProfile,
 	resolveSubscriptionPersona,
@@ -84,9 +85,17 @@ export function resolveAiOverride(
 	ai: AiSettings,
 	builtins: readonly AIBuiltinPresetShape[],
 ): CommentaryCallOverride | undefined {
-	return sub.overrides.ai
-		? generatorPersona(resolveSubscriptionPersona(ai, sub.overrides.ai, builtins))
-		: undefined;
+	const override = sub.overrides.ai;
+	if (!override) return undefined;
+	const hasValidPreset =
+		typeof override.preset === "string" &&
+		presetsOf(ai, builtins).some((p) => p.id === override.preset);
+	const prompt = override.prompt?.trim();
+	if (!hasValidPreset && !prompt) return undefined;
+	return {
+		...(hasValidPreset ? generatorPersona(resolveSubscriptionPersona(ai, override, builtins)) : {}),
+		...(prompt ? { creatorContext: { prompt } } : {}),
+	};
 }
 
 function generatorPersona(active: ActivePersonaShape) {

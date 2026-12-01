@@ -103,6 +103,8 @@ interface Harness {
 	recordFiltered: ReturnType<typeof vi.fn>;
 	semanticFilter: ReturnType<typeof vi.fn>;
 	emitPipelineError: ReturnType<typeof vi.fn>;
+	readCreatorMemory: ReturnType<typeof vi.fn>;
+	recordPostComment: ReturnType<typeof vi.fn>;
 	logs: Array<{ level: string; msg: string; args: unknown[] }>;
 }
 
@@ -119,6 +121,7 @@ function harness(
 		images?: Map<ImageRef, { bytes: Uint8Array; mime: string }>;
 		cardFailures?: CardFailureTracker;
 		withSemanticFilter?: boolean;
+		withCreatorMemory?: boolean;
 	} = {},
 ): Harness {
 	const pushedMessage = vi.fn(async (..._args: unknown[]) => {});
@@ -137,6 +140,11 @@ function harness(
 	const recordFiltered = vi.fn();
 	const semanticFilter = vi.fn(async () => ({ ok: true as const, blocked: false }));
 	const emitPipelineError = vi.fn();
+	const readCreatorMemory = vi.fn(async () => ({
+		memories: [],
+		recentComments: [],
+	}));
+	const recordPostComment = vi.fn(async () => {});
 	const logs: Harness["logs"] = [];
 	const rec =
 		(level: string) =>
@@ -162,6 +170,7 @@ function harness(
 		recordFiltered,
 		...(over.withSemanticFilter === false ? {} : { semanticFilter }),
 		emitPipelineError,
+		...(over.withCreatorMemory ? { readCreatorMemory, recordPostComment } : {}),
 	} as unknown as DeliverPostDeps;
 	return {
 		event: eventOf({ ...over.event, post: postOf(over.post) }),
@@ -177,6 +186,8 @@ function harness(
 		recordFiltered,
 		semanticFilter,
 		emitPipelineError,
+		readCreatorMemory,
+		recordPostComment,
 		logs,
 	};
 }
@@ -1336,5 +1347,117 @@ describe("deliverPost — Jev 语义过滤", () => {
 		await run(emptyText);
 		expect(emptyText.semanticFilter).not.toHaveBeenCalled();
 		expect(emptyText.push).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("deliverPost — 创作者记忆读写与容错", () => {
+	it("aiMemoryEnabled=true 时注入长期记忆与近期点评，并在成功生成非空点评后写入近期记录", async () => {
+		const h = harness({
+			withImage: false,
+			withAi: true,
+			withCreatorMemory: true,
+			post: { text: "《夜航》第二期上线啦！" },
+			settings: {
+				aiMemoryEnabled: true,
+				aiOverride: { creatorContext: { prompt: "平时叫她阿绫" } },
+			},
+		});
+		h.readCreatorMemory.mockResolvedValueOnce({
+			memories: [
+				{
+					id: "m1",
+					content: "周五常更新夜航系列",
+					source: "chat",
+					createdAt: "2026-11-30T10:00:00.000Z",
+					updatedAt: "2026-11-30T10:00:00.000Z",
+				},
+			],
+			recentComments: [
+				{
+					postId: "p0",
+					postSummary: "第一期剪完了",
+					comment: "第一期氛围很棒！",
+					url: "https://example.com/p0",
+					createdAt: "2026-11-29T10:00:00.000Z",
+				},
+			],
+		});
+		h.comment.mockResolvedValueOnce("第二期来接力啦！");
+
+		await run(h);
+
+		expect(h.readCreatorMemory).toHaveBeenCalledWith({ sourceKey: "fake", externalId: "x1" });
+		expect(h.comment.mock.calls[0]?.[3]).toEqual({
+			creatorContext: {
+				prompt: "平时叫她阿绫",
+				memories: [{ content: "周五常更新夜航系列", source: "chat" }],
+				recentComments: [
+					{
+						postSummary: "第一期剪完了",
+						comment: "第一期氛围很棒！",
+						createdAt: "2026-11-29T10:00:00.000Z",
+					},
+				],
+			},
+		});
+		expect(h.recordPostComment).toHaveBeenCalledWith(
+			{ sourceKey: "fake", externalId: "x1" },
+			{
+				postId: "p1",
+				postSummary: "《夜航》第二期上线啦！",
+				comment: "第二期来接力啦！",
+				url: LINK,
+			},
+		);
+	});
+
+	it("aiMemoryEnabled=false 时不读写记忆，但仍保留手写提示词；空点评不落盘", async () => {
+		const off = harness({
+			withImage: false,
+			withAi: true,
+			withCreatorMemory: true,
+			post: { text: "新作品来了" },
+			settings: {
+				aiMemoryEnabled: false,
+				aiOverride: { creatorContext: { prompt: "关注配乐" } },
+			},
+		});
+		await run(off);
+		expect(off.readCreatorMemory).not.toHaveBeenCalled();
+		expect(off.recordPostComment).not.toHaveBeenCalled();
+		expect(off.comment.mock.calls[0]?.[3]).toEqual({
+			creatorContext: { prompt: "关注配乐" },
+		});
+
+		const emptyReply = harness({
+			withImage: false,
+			withAi: true,
+			withCreatorMemory: true,
+			post: { text: "新作品来了" },
+			settings: { aiMemoryEnabled: true },
+		});
+		emptyReply.comment.mockResolvedValueOnce("   ");
+		await run(emptyReply);
+		expect(emptyReply.readCreatorMemory).toHaveBeenCalledTimes(1);
+		expect(emptyReply.recordPostComment).not.toHaveBeenCalled();
+	});
+
+	it("记忆读/写抛错时 fail-open：记 warn 日志并继续生成点评或推送", async () => {
+		const h = harness({
+			withImage: false,
+			withAi: true,
+			withCreatorMemory: true,
+			post: { text: "哪怕读写记忆挂了也要推送" },
+			settings: { aiMemoryEnabled: true },
+		});
+		h.readCreatorMemory.mockRejectedValueOnce(new Error("read boom"));
+		h.recordPostComment.mockRejectedValueOnce(new Error("write boom"));
+		h.comment.mockResolvedValueOnce("照常写出来的点评");
+
+		await run(h);
+
+		expect(h.comment).toHaveBeenCalledTimes(1);
+		expect(h.push).toHaveBeenCalledTimes(1);
+		expect(h.logs.filter((l) => l.level === "warn").length).toBeGreaterThanOrEqual(2);
 	});
 });

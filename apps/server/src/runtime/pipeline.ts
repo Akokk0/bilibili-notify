@@ -53,6 +53,7 @@ import { PushRouter } from "@bilibili-notify/push";
 import { atomicWriteJsonSync } from "@bilibili-notify/storage";
 import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/commentary.js";
+import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
 import { evaluateJevRules } from "../ai/jev.js";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
@@ -258,6 +259,7 @@ export interface PipelineRuntimeOptions {
 	loadFontFace: (id: string) => Promise<string>;
 	configStore: ConfigStore;
 	historyStore: HistoryStore;
+	creatorMemoryStore?: CreatorMemoryStore;
 	subscriptionStore: SubscriptionStore;
 	/**
 	 * Display-cache source for uname/uavatar (history snapshot + source sub
@@ -640,6 +642,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	const profileAvatarOf = (subscriptionId: string): ImageRef | undefined =>
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
+	const creatorMemoryStore = opts.creatorMemoryStore;
 	const postQueue = createPostQueue({
 		logger: postsCtx.logger,
 		bus: opts.bus,
@@ -677,6 +680,13 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			// 一边刚报过,另一边这次出图失败的告警就被吞了。B 站与拓展两条路共用这一个。
 			emitPipelineError: (message) =>
 				opts.bus.emit("pipeline-error", { source: "post-delivery", message }),
+			...(creatorMemoryStore
+				? {
+						readCreatorMemory: (identity) => creatorMemoryStore.get(identity),
+						recordPostComment: (identity, entry) =>
+							creatorMemoryStore.recordComment(identity, entry),
+					}
+				: {}),
 		},
 	});
 

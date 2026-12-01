@@ -13,12 +13,19 @@ import { logText, t as serverText } from "../i18n/index.js";
 import {
 	type CommentaryCallOverride,
 	type CommentaryProvider,
+	type CreatorCommentContext,
 	PROMPT_NEUTRAL_NOUNS,
 } from "@bilibili-notify/ai";
-import { type SourceNouns, sourceNounsOf } from "@bilibili-notify/contract";
+import {
+	type CreatorMemoryItemView,
+	type CreatorRecentCommentView,
+	type SourceNouns,
+	sourceNounsOf,
+} from "@bilibili-notify/contract";
 import type { CardSkinChoice, ImageRenderer } from "@bilibili-notify/image";
 import {
 	assembleMessageGroups,
+	type Identity,
 	type ImageRef,
 	isBlockVisible,
 	type Logger,
@@ -77,6 +84,8 @@ export interface PostSettings extends CardSkinChoice {
 	 * (ADR-0032:没有任何目标会用到点评就不花这次调用)。
 	 */
 	aiEnabled: boolean;
+	/** 这位创作者是否开启记忆与近期点评参考（已折完全局 + 单订阅覆盖）。 */
+	aiMemoryEnabled?: boolean;
 	/** 点评时允不允许联网搜索:搜索按次付费,自动路径必须主人亲手点亮;装配只把它翻成 override.webSearch。 */
 	aiWebSearch: boolean;
 	/** Per-UP AI 覆盖;undefined 时用生成器的全局配置。 */
@@ -199,6 +208,14 @@ export interface DeliverPostDeps {
 	 * 同时点亮告警面板。同步;抛错 = 没发出去,下次失败再提醒。
 	 */
 	emitPipelineError(message: string): void;
+	readCreatorMemory?(identity: Identity): Promise<{
+		memories: readonly CreatorMemoryItemView[];
+		recentComments: readonly CreatorRecentCommentView[];
+	}>;
+	recordPostComment?(
+		identity: Identity,
+		entry: { postId: string; postSummary: string; comment: string; url: string },
+	): Promise<void>;
 }
 
 /**
@@ -411,24 +428,41 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 		const commentText = postText(post, "prompt");
 		if (commentText) {
 			const imageUrls = await commentImagesOf(post, deps);
+			let memorySnapshot:
+				| {
+						memories: readonly CreatorMemoryItemView[];
+						recentComments: readonly CreatorRecentCommentView[];
+				  }
+				| undefined;
+			if (settings.aiMemoryEnabled && deps.readCreatorMemory) {
+				try {
+					memorySnapshot = await deps.readCreatorMemory(event.identity);
+				} catch (e) {
+					logger.warn(
+						logText("log.posts.memoryReadFailed"),
+						{ event: "post.memory_read_failed", ...logContext },
+						e,
+					);
+				}
+			}
+			const commentOverride = mergeCommentOverride(
+				settings.aiOverride,
+				memorySnapshot,
+				settings.aiWebSearch,
+			);
 			logger.debug(logText("log.posts.commentStarted"), {
 				event: "post.comment_started",
 				...logContext,
 				textLength: commentText.length,
 				imageCount: imageUrls.length,
-				hasOverride: Boolean(settings.aiOverride),
+				hasOverride: Boolean(commentOverride),
 			});
 			try {
 				// 给模型看:提示词中性词写死中文,不随界面语言翻。
 				const prompt = `${post.creator.name}发布了一条${postNounsOf(event, PROMPT_NEUTRAL_NOUNS).postNoun}，内容如下：\n${commentText}`;
-				aiComment = await ai.comment(
-					prompt,
-					"post",
-					imageUrls,
-					// 联网搜索是全局开关,盖在 per-UP 覆盖之上(per-UP 没有这一项)。
-					settings.aiWebSearch ? { ...settings.aiOverride, webSearch: true } : settings.aiOverride,
-					[event.identity.sourceKey],
-				);
+				aiComment = await ai.comment(prompt, "post", imageUrls, commentOverride, [
+					event.identity.sourceKey,
+				]);
 				logger.debug(logText("log.posts.commentCompleted"), {
 					event: "post.comment_completed",
 					...logContext,
@@ -441,6 +475,22 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 						...logContext,
 					});
 					aiComment = undefined;
+				}
+				if (aiComment && settings.aiMemoryEnabled && deps.recordPostComment) {
+					try {
+						await deps.recordPostComment(event.identity, {
+							postId: event.postId,
+							postSummary: summarizePostForMemory(commentText),
+							comment: aiComment,
+							url: event.url,
+						});
+					} catch (e) {
+						logger.warn(
+							logText("log.posts.memoryWriteFailed"),
+							{ event: "post.memory_write_failed", ...logContext },
+							e,
+						);
+					}
 				}
 			} catch (e) {
 				logger.error(
@@ -563,4 +613,55 @@ function noteCardFailure(err: unknown, deps: DeliverPostDeps, event: PostEvent):
 			notifyErr,
 		);
 	}
+}
+
+const POST_MEMORY_SUMMARY_MAX_CHARS = 200;
+
+function summarizePostForMemory(commentText: string): string {
+	const collapsed = commentText.trim().replace(/\s+/g, " ");
+	return collapsed.length > POST_MEMORY_SUMMARY_MAX_CHARS
+		? `${collapsed.slice(0, POST_MEMORY_SUMMARY_MAX_CHARS - 1)}…`
+		: collapsed;
+}
+
+function mergeCommentOverride(
+	base: CommentaryCallOverride | undefined,
+	snapshot:
+		| {
+				memories: readonly CreatorMemoryItemView[];
+				recentComments: readonly CreatorRecentCommentView[];
+		  }
+		| undefined,
+	webSearch: boolean,
+): CommentaryCallOverride | undefined {
+	const prompt = base?.creatorContext?.prompt;
+	const memories =
+		snapshot && snapshot.memories.length > 0
+			? snapshot.memories.map((m) => ({ content: m.content, source: m.source }))
+			: undefined;
+	const recentComments =
+		snapshot && snapshot.recentComments.length > 0
+			? snapshot.recentComments.map((c) => ({
+					postSummary: c.postSummary,
+					comment: c.comment,
+					createdAt: c.createdAt,
+				}))
+			: undefined;
+
+	const creatorContext: CreatorCommentContext | undefined =
+		prompt || memories || recentComments
+			? {
+					...(prompt ? { prompt } : {}),
+					...(memories ? { memories } : {}),
+					...(recentComments ? { recentComments } : {}),
+				}
+			: undefined;
+
+	if (!base && !creatorContext && !webSearch) return undefined;
+	const merged: CommentaryCallOverride = {
+		...base,
+		...(creatorContext ? { creatorContext } : {}),
+		...(webSearch ? { webSearch: true } : {}),
+	};
+	return Object.keys(merged).length > 0 ? merged : undefined;
 }

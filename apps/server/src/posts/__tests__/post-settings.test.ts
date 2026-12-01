@@ -118,7 +118,7 @@ describe("postSettingsOf — 订阅覆盖与全局折成一层", () => {
 		const g = makeDefaultGlobalSettings();
 		expect(postSettingsOf(biliSub(), g, true).aiOverride).toBeUndefined();
 		expect(
-			postSettingsOf(biliSub({ ai: { preset: "inherit" } }), g, true).aiOverride,
+			postSettingsOf(biliSub({ ai: { preset: "tsundere" } }), g, true).aiOverride,
 		).toBeDefined();
 	});
 
@@ -350,4 +350,43 @@ it("普通作品和视频分别取来源模板，订阅和全局覆盖优先，�
 	globals.defaults.templates.postVideo = "global video";
 	sub.overrides.templates = { post: "subscription" };
 	expect(read(sub.id)).toMatchObject({ template: "subscription", videoTemplate: "global video" });
+});
+
+describe("单订阅 AI 提示词与记忆开关折叠", () => {
+	it("只写手写提示词不选人格时，不冻结全局人格并带着 creatorContext.prompt", () => {
+		const g = makeDefaultGlobalSettings();
+		const sub = biliSub();
+		sub.overrides.ai = { prompt: "这是固定系列《夜航》" };
+		const read = makePostSettingsReader({
+			subscription: () => sub,
+			globals: () => g,
+			sourceRunning: () => true,
+			postTemplates: () => undefined,
+			targetIds: () => [],
+		});
+		const s = read(sub.id);
+		expect(s?.aiOverride?.persona).toBeUndefined();
+		expect(s?.aiOverride?.creatorContext?.prompt).toBe("这是固定系列《夜航》");
+	});
+
+	it("aiMemoryEnabled 继承全局并支持 per-UP 强制开/关", () => {
+		const g = makeDefaultGlobalSettings();
+		g.ai.memory.enabled = false;
+		const sub = biliSub();
+		const read = makePostSettingsReader({
+			subscription: () => sub,
+			globals: () => g,
+			sourceRunning: () => true,
+			postTemplates: () => undefined,
+			targetIds: () => [],
+		});
+		expect(read(sub.id)?.aiMemoryEnabled).toBe(false);
+
+		sub.overrides.ai = { memoryEnabled: true };
+		expect(read(sub.id)?.aiMemoryEnabled).toBe(true);
+
+		g.ai.memory.enabled = true;
+		sub.overrides.ai = { memoryEnabled: false };
+		expect(read(sub.id)?.aiMemoryEnabled).toBe(false);
+	});
 });

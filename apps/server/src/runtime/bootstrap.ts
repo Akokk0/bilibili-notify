@@ -8,6 +8,7 @@ import { buildFontFace } from "@bilibili-notify/image";
 import { fail, type ImageRef, type MessageBus, resolve } from "@bilibili-notify/internal";
 import { createKeyProvider, type KeyProvider } from "@bilibili-notify/storage";
 import { type ConversationStore, createConversationStore } from "../ai/conversation-store.js";
+import { type CreatorMemoryStore, createCreatorMemoryStore } from "../ai/creator-memory-store.js";
 import {
 	type AiToolProviderRegistry,
 	createAiToolProviderRegistry,
@@ -214,6 +215,8 @@ export interface AppRuntime {
 	 * 填上」这句话。
 	 */
 	conversationStore: ConversationStore;
+	/** 创作者长期记忆与近期点评存储(按 identity 哈希分文件)。 */
+	creatorMemoryStore: CreatorMemoryStore;
 	/**
 	 * jsonl-by-day log archive. Fed (post-redaction) by the log sink installed
 	 * in index.ts; queried by the `/api/system/logs` route. No floor — level gating is
@@ -565,6 +568,11 @@ export function createAppRuntime(
 		logger: serviceCtx.logger,
 	});
 	serviceCtx.onDispose(() => conversationStore.close(), "flush");
+	const creatorMemoryStore = createCreatorMemoryStore({
+		dataRoot,
+		logger: serviceCtx.logger,
+	});
+	serviceCtx.onDispose(() => creatorMemoryStore.close(), "flush");
 	// 女仆对话是图库的一家引用方:会话里的图由会话库交名单,清扫据此留下还在对话里的图。关停顺序没有承重点 ——
 	// 登记只是把名单口交给图库,会话库不往图库写;清扫登记在 track 里,关停先等它跑完才进 flush 段。
 	const chatImages = imageStore.register({
@@ -697,6 +705,7 @@ export function createAppRuntime(
 		transitImages,
 		historyImages,
 		conversationStore,
+		creatorMemoryStore,
 		logStore,
 		liveTable,
 		get pipeline() {

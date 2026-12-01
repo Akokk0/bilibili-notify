@@ -976,6 +976,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			liveTable: runtime.liveTable,
 			configStore: runtime.configStore,
 			historyStore: runtime.historyStore,
+			creatorMemoryStore: runtime.creatorMemoryStore,
 			subscriptionStore: subBinding.store,
 			subscriptionStateStore: runtime.subscriptionStateStore,
 			bus: runtime.bus,

@@ -4,6 +4,7 @@ import {
 	type GlobalSettings,
 	type PostTemplates,
 	resolve,
+	resolveCreatorMemoryEnabled,
 	resolveTemplates,
 	type Subscription,
 } from "@bilibili-notify/internal";
@@ -47,6 +48,7 @@ export function postSettingsOf(
 		cardSkin: eff.cardSkin,
 		cardSkinKnobs: sub.overrides.cardSkinKnobs,
 		aiEnabled: globals.ai.enabled && aiWriting,
+		aiMemoryEnabled: resolveCreatorMemoryEnabled(sub.overrides.ai, globals.ai),
 		aiWebSearch: globals.ai.search.scenes.post,
 		aiOverride: resolveAiOverride(sub, globals.ai, builtinPersonasOf(globals)),
 		template: templates.post,
