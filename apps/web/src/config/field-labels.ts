@@ -737,6 +737,15 @@ export const FIELD_LABELS = {
 		},
 		section: "cardStyle",
 	},
+	postMaxLines: {
+		get label() {
+			return i18n.t("cards.postMaxLines.title");
+		},
+		get hint() {
+			return i18n.t("cards.postMaxLines.globalSubtitle");
+		},
+		section: "cardStyle",
+	},
 	// 卡片皮肤(ADR-0014):整套外观住皮肤包里,旧的一维版式编辑器已退役。全局那一档
 	// 由皮肤库当场启用(PUT /api/cards/skins/active),不走草稿;这个 code 只给 per-UP
 	// 的「这个 UP 用哪套」——「跟随全局」= 把 overrides.cardSkin 整个键清掉。
