@@ -319,12 +319,13 @@ export type AiProviderProfileView<S = SecretCellView> = Omit<
 	"vision"
 > & { vision: CellsAs<AiProviderProfile["vision"], "apiKey", S> };
 
-/** AI 设置下发时的样子:各实例、联网搜索和语音的 key。 */
+/** AI 设置下发时的样子:各实例、联网搜索、语音和 Jev 的 key。 */
 export type AiSettingsView<S = SecretCellView> = Omit<
 	AiSettings,
-	"providers" | "search" | "speech"
+	"providers" | "search" | "speech" | "jev"
 > & {
 	speech: CellsAs<AiSettings["speech"], "apiKey" | "deepseekApiKey", S>;
+	jev: CellsAs<AiSettings["jev"], "apiKey", S>;
 	providers: Record<string, AiProviderProfileView<S>>;
 	search: Omit<AiSettings["search"], "keys"> & {
 		keys: CellsAs<AiSettings["search"]["keys"], keyof AiSettings["search"]["keys"], S>;
@@ -1491,4 +1492,36 @@ export interface LibraryFontUploadResponse {
 	ok: true;
 	id: string;
 	name: string;
+}
+
+// ---- /api/ai/jev/* --------------------------------------------------------
+
+/** TypeSafe Jev model metadata mapped to camelCase for the UI. */
+export interface JevModelInfo {
+	name: string;
+	description: string;
+	releaseDate: string;
+}
+
+/** POST /api/ai/jev/models response. */
+export interface JevModelsResponse {
+	ok: true;
+	models: JevModelInfo[];
+}
+
+/** Per-rule evaluation score from TypeSafe Jev noul answer. */
+export interface JevRuleEvaluation {
+	rule: string;
+	score: number;
+	matched: boolean;
+}
+
+/** POST /api/ai/jev/test response. */
+export interface JevTestResponse {
+	ok: true;
+	model: string;
+	blocked: boolean;
+	threshold: number;
+	results: JevRuleEvaluation[];
+	usage?: { inputTokens: number; outputTokens: number };
 }

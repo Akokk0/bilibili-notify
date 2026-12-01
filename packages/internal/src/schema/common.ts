@@ -3,6 +3,7 @@ import {
 	AI_PROVIDER_IDS,
 	API_FLAVOR_IDS,
 	DEEPSEEK_SPEECH_VOICES,
+	JEV_DEFAULT_MODEL,
 	normalizeDeepSeekProfile,
 	SPEECH_PROVIDER_IDS,
 	THINKING_LEVELS,
@@ -83,18 +84,21 @@ export const ContentFiltersSchema = z.object({
 	blockRegex: z.array(UserRegexString),
 	allowKeywords: z.array(z.string()),
 	allowRegex: z.array(UserRegexString),
+	semanticEnabled: z.boolean().default(false),
+	semanticRules: z.array(z.string()).default([]),
 });
 export type ContentFilters = z.infer<typeof ContentFiltersSchema>;
 
 // `.partial()` 只把字段变可选,**不剥离 `.default()`**(与 TemplateBundlePartialSchema 同源问题):
 // per-UP 只覆盖一两个别的字段(早先是直播阈值域的 minScPrice/minGuardLevel,㉓d 起它们搬去了 superchat / membership
-// 两段)时,parse 会把带 default 的 blockImages/blockVideos 注入成 false → 前端据「字段 !== undefined」误判该 UP
-// 已覆盖动态过滤(isSectionCustomized / FilterOverrideBox 的 toggle)。
-// override 维度的 blockImages/blockVideos 必须是「无默认的纯可选」,与全局 ContentFiltersSchema(带
-// .default 供 globals.json 缺字段回填)分开。
+// 两段)时,parse 会把带 default 的 blockImages/blockVideos/semanticEnabled/semanticRules 注入成默认值 →
+// 前端据「字段 !== undefined」误判该 UP 已覆盖动态过滤(isSectionCustomized / FilterOverrideBox 的 toggle)。
+// override 维度的这些字段必须是「无默认的纯可选」,与全局 ContentFiltersSchema(带 .default 供 globals.json 缺字段回填)分开。
 export const ContentFiltersPartialSchema = ContentFiltersSchema.partial().extend({
 	blockImages: z.boolean().optional(),
 	blockVideos: z.boolean().optional(),
+	semanticEnabled: z.boolean().optional(),
+	semanticRules: z.array(z.string()).optional(),
 });
 export type ContentFiltersPartial = z.infer<typeof ContentFiltersPartialSchema>;
 
@@ -331,15 +335,16 @@ export type AiProviderProfile = z.infer<typeof AiProviderProfileSchema>;
 
 /** AI 总配置（在 GlobalSettings.ai 出现）。 */
 const speechMode = z.enum(["text", "both", "voice"]);
-const speechUrl = z.url({ protocol: /^https?$/ });
+const httpUrl = z.url({ protocol: /^https?$/ });
+const optionalHttpUrl = markBackupOnly(
+	z.string().refine((url) => url === "" || httpUrl.safeParse(url).success),
+	{
+		url: true,
+	},
+).default("");
 const speechSettings = z.object({
 	provider: z.enum(SPEECH_PROVIDER_IDS).optional(),
-	baseUrl: markBackupOnly(
-		z.string().refine((url) => url === "" || speechUrl.safeParse(url).success),
-		{
-			url: true,
-		},
-	).default(""),
+	baseUrl: optionalHttpUrl,
 	apiKey: markSecret(z.string()).default(""),
 	model: z.string().trim().default(""),
 	voice: z.string().trim().default(""),
@@ -347,6 +352,12 @@ const speechSettings = z.object({
 	deepseekVoice: z.enum(DEEPSEEK_SPEECH_VOICES).optional(),
 	mode: speechMode.default("text"),
 	byTarget: z.record(z.uuid(), speechMode).default({}),
+});
+
+const jevSettings = z.object({
+	baseUrl: optionalHttpUrl,
+	apiKey: markSecret(z.string()).default(""),
+	model: z.string().trim().default(JEV_DEFAULT_MODEL),
 });
 
 const AiSettingsObjectSchema = z.object({
@@ -440,6 +451,10 @@ const AiSettingsObjectSchema = z.object({
 	 * 默认两份都开、无例外 = 与今天一样;老设置与老备份里没有这一格,由默认值补。
 	 */
 	speech: speechSettings.default(() => speechSettings.parse({})),
+	/**
+	 * TypeSafe Jev 语义判断服务配置（仅作服务凭据/模型入口，本身不开启任何作品过滤，也不影响点评）。
+	 */
+	jev: jevSettings.default(() => jevSettings.parse({})),
 	writing: AiWritingSettingsSchema.default(() => ({
 		post: { isOnByDefault: true, byTarget: {} },
 		liveSummary: { isOnByDefault: true, byTarget: {} },
@@ -527,6 +542,8 @@ export const DEFAULT_CONTENT_FILTERS: ContentFilters = {
 	blockRegex: [],
 	allowKeywords: [],
 	allowRegex: [],
+	semanticEnabled: false,
+	semanticRules: [],
 };
 
 export const DEFAULT_SCHEDULE: ScheduleSettings = {

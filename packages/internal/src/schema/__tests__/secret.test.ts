@@ -176,6 +176,8 @@ describe("通用设置规则上的标记", () => {
 		});
 		g.ai.speech.apiKey = "k-speech";
 		g.ai.speech.baseUrl = "https://speech.example/v1";
+		g.ai.jev.apiKey = "k-jev";
+		g.ai.jev.baseUrl = "https://jev.example/v1";
 		g.ai.search.keys = { bocha: "k-bocha", tavily: "k-tavily" };
 		g.marketplace = { sources: [{ id: "s1", url: "https://m.example/index.json" }] };
 		const got = marked(GlobalSettingsSchema, g);
@@ -183,6 +185,8 @@ describe("通用设置规则上的标记", () => {
 			expect.arrayContaining([
 				{ mark: "secret", value: "k-speech" },
 				{ mark: "backupOnly", value: "https://speech.example/v1" },
+				{ mark: "secret", value: "k-jev" },
+				{ mark: "backupOnly", value: "https://jev.example/v1" },
 				{ mark: "secret", value: "k-main" },
 				{ mark: "backupOnly", value: "https://api.example/v1" },
 				{ mark: "secret", value: "k-vision" },
@@ -192,6 +196,6 @@ describe("通用设置规则上的标记", () => {
 				{ mark: "backupOnly", value: "https://m.example/index.json" },
 			]),
 		);
-		expect(got).toHaveLength(9);
+		expect(got).toHaveLength(11);
 	});
 });

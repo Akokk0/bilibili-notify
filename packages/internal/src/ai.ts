@@ -248,6 +248,32 @@ export function canSendModelImages(
 export const DEEPSEEK_SPEECH_VOICES = ["stella", "tide"] as const;
 export const SPEECH_PROVIDER_IDS = ["deepseek", "custom"] as const;
 
+export const JEV_DEFAULT_BASE_URL = "https://api.typesafe.ai";
+export const JEV_DEFAULT_MODEL = "jev-latest";
+export const JEV_HIGH_CONFIDENCE_THRESHOLD = 0.85;
+export const JEV_MAX_RULES = 20;
+
+export interface ResolvedJevService {
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+}
+
+/**
+ * 解析 Jev 语义判断服务配置：缺省时补 TypeSafe 官方地址与默认模型，去掉末尾斜杠并裁剪首尾空白。
+ */
+export function resolveJevService(jev?: {
+	baseUrl?: string;
+	apiKey?: string;
+	model?: string;
+}): ResolvedJevService {
+	const rawBaseUrl = jev?.baseUrl?.trim() ?? "";
+	const baseUrl = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, "") : JEV_DEFAULT_BASE_URL;
+	const apiKey = jev?.apiKey?.trim() ?? "";
+	const model = jev?.model?.trim() || JEV_DEFAULT_MODEL;
+	return { baseUrl, apiKey, model };
+}
+
 export function resolveSpeechService<S>(
 	speech: {
 		provider?: (typeof SPEECH_PROVIDER_IDS)[number];
