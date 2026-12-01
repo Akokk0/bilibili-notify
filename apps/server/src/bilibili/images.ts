@@ -210,6 +210,8 @@ export async function runLimited(
  * 现抓(头像那一档,见 {@link fetchAvatar}),抓不到就不画。作品不是转发就没有地方放,不抓。
  *
  * @param options.avatar 外层作者的头像(图库引用,通常取自订阅资料);填进 `creator.avatar`,不碰网络。
+ * @param options.avatarUrl 外层作者的头像地址(如链接解析拿到的 `owner.face`,未订阅的人没有资料引用);
+ *   未传 `options.avatar` 且 `post.creator.avatar` 为空时现抓,抓到的填进 `creator.avatar`。
  * @param options.repostAvatarUrl 被转发的原作者的头像地址(他通常不是订阅的人,资料里没有);
  *   现抓,抓到的填进 `repost.creator.avatar`。
  * @param options.emojiUrls 正文表情的「表情文字 → 图片地址」(`emojiUrlsOf` 从原始动态读出):作品里(外层与
@@ -221,6 +223,7 @@ export async function fetchPostImages(
 	deps: ImagesDeps,
 	options: {
 		avatar?: ImageRef;
+		avatarUrl?: string;
 		repostAvatarUrl?: string;
 		emojiUrls?: ReadonlyMap<string, string>;
 	} = {},
@@ -235,6 +238,13 @@ export async function fetchPostImages(
 		const ref = await fetchRef(url, deps);
 		if (ref !== undefined) refs.set(url, ref);
 	});
+	let fetchedAvatar: ImageRef | undefined;
+	const { avatar, avatarUrl } = options;
+	if (avatar === undefined && post.creator.avatar === undefined && avatarUrl) {
+		jobs.push(async () => {
+			fetchedAvatar = await fetchAvatar(avatarUrl, deps);
+		});
+	}
 	let repostAvatar: ImageRef | undefined;
 	const { repostAvatarUrl } = options;
 	if (post.repost !== undefined && repostAvatarUrl) {
@@ -265,7 +275,7 @@ export async function fetchPostImages(
 		return ref === undefined ? image : { ...image, ref };
 	});
 	const emojiFilled = mapPostEmojis(filled, (text, image) => image ?? emojiRefs.get(text));
-	return withAvatars(emojiFilled, options.avatar, repostAvatar);
+	return withAvatars(emojiFilled, avatar ?? fetchedAvatar, repostAvatar);
 }
 
 /** 把头像引用填进作品(外层作者、转发的原作者),回新对象;没有引用的那一处原样。 */

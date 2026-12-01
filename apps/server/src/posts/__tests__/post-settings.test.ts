@@ -140,6 +140,15 @@ describe("postSettingsOf — 订阅覆盖与全局折成一层", () => {
 		expect(JSON.stringify(s)).not.toContain("up-cover.png");
 	});
 
+	it("postMaxLines 按全局 defaults.cards 与逐订阅 overrides.cards 折叠（含 0 覆盖）", () => {
+		const g = makeDefaultGlobalSettings();
+		expect(postSettingsOf(biliSub(), g, true).postMaxLines).toBeUndefined();
+
+		g.defaults.cards.postMaxLines = 20;
+		expect(postSettingsOf(biliSub(), g, true).postMaxLines).toBe(20);
+		expect(postSettingsOf(biliSub({ cards: { postMaxLines: 0 } }), g, true).postMaxLines).toBe(0);
+	});
+
 	it("过滤的键名就是配置里的键:四个类型开关与关键词 / 正则 / 白名单原样可读", () => {
 		const sub = makeExtensionSubscription({
 			overrides: {

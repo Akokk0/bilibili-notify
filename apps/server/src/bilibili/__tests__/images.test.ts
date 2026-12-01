@@ -284,6 +284,79 @@ describe("fetchPostImages 的头像", () => {
 	});
 });
 
+describe("fetchPostImages 的外层作者头像地址", () => {
+	const faceUrl = "https://i0.hdslb.com/bfs/face/owner.jpg";
+
+	it("给 avatarUrl 时按头像缩放档(@480w_80q_1s.webp + Referer)抓进 creator.avatar，不改入参", async () => {
+		const { calls, deps } = fakeImages();
+		const post = basePost({ creator: { name: "UP" } });
+
+		const result = await fetchPostImages(post, deps, { avatarUrl: faceUrl });
+
+		expect(calls).toEqual([
+			{ url: `${faceUrl}@480w_80q_1s.webp`, headers: { Referer: "https://www.bilibili.com/" } },
+		]);
+		expect(result.creator).toEqual({ name: "UP", avatar: refOf(1) });
+		expect(post.creator).toEqual({ name: "UP" });
+	});
+
+	it("avatarUrl 抓不到时留空(不回退原图)、不抛，其它图(如视频封面)照抓", async () => {
+		const coverUrl = "https://i0.hdslb.com/bfs/archive/cover.jpg";
+		const { calls, deps } = fakeImages((url) => url.includes("owner.jpg"));
+		const post = basePost({
+			video: { cover: { url: coverUrl }, title: "视频", description: "简介" },
+		});
+
+		const result = await fetchPostImages(post, deps, { avatarUrl: faceUrl });
+
+		expect(calls.filter((c) => c.url.includes("owner.jpg"))).toHaveLength(1);
+		expect(result.creator).toEqual({ name: "UP" });
+		expect(result.video?.cover.ref).toBeDefined();
+	});
+
+	it("已有 options.avatar 或 post.creator.avatar 时不抓 avatarUrl，保留已有引用", async () => {
+		const { calls: calls1, deps: deps1 } = fakeImages();
+		const r1 = await fetchPostImages(basePost(), deps1, {
+			avatar: refOf(70),
+			avatarUrl: faceUrl,
+		});
+		expect(calls1).toEqual([]);
+		expect(r1.creator.avatar).toBe(refOf(70));
+
+		const { calls: calls2, deps: deps2 } = fakeImages();
+		const r2 = await fetchPostImages(
+			basePost({ creator: { name: "UP", avatar: refOf(71) } }),
+			deps2,
+			{ avatarUrl: faceUrl },
+		);
+		expect(calls2).toEqual([]);
+		expect(r2.creator.avatar).toBe(refOf(71));
+	});
+
+	it("avatarUrl 与作品配图共用同一个并发上限(同时在抓不超过 3 张)", async () => {
+		let inFlight = 0;
+		let peak = 0;
+		const fetchImage: ImagesDeps["images"]["fetchImage"] = async (url) => {
+			inFlight++;
+			peak = Math.max(peak, inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			inFlight--;
+			return ok({ ref: refOf(url.length) });
+		};
+		const images = Array.from({ length: 6 }, (_, i) => ({
+			url: `https://i0.hdslb.com/bfs/x/${"a".repeat(i + 1)}.jpg`,
+		}));
+
+		await fetchPostImages(
+			basePost({ images }),
+			{ images: { fetchImage }, logger: silentLogger() },
+			{ avatarUrl: faceUrl },
+		);
+
+		expect(peak).toBe(3);
+	});
+});
+
 describe("fetchPostImages 的转发原作者头像", () => {
 	const faceUrl = "https://i0.hdslb.com/bfs/face/orig.jpg";
 	const repostPost = () => basePost({ repost: basePost({ creator: { name: "原作者" } }) });

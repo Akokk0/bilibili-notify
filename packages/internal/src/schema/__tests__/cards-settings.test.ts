@@ -78,3 +78,48 @@ describe("CardsOverrides(逐订阅)", () => {
 		expect(own.cards.enabled).toBe(true);
 	});
 });
+
+describe("postMaxLines(正文行数上限)", () => {
+	const BASE = makeEmptySubscription({
+		id: "11111111-1111-4111-8111-111111111111",
+		identity: { sourceKey: "demo", externalId: "1" },
+	});
+
+	it("全局支持缺省、0(不限制)及 1..1000 整数，拒绝负数、小数和超上限数值", () => {
+		expect(CardsSettingsSchema.parse({}).postMaxLines).toBeUndefined();
+		expect(CardsSettingsSchema.parse({ postMaxLines: 0 }).postMaxLines).toBe(0);
+		expect(CardsSettingsSchema.parse({ postMaxLines: 1 }).postMaxLines).toBe(1);
+		expect(CardsSettingsSchema.parse({ postMaxLines: 1000 }).postMaxLines).toBe(1000);
+		expect(CardsSettingsSchema.safeParse({ postMaxLines: -1 }).success).toBe(false);
+		expect(CardsSettingsSchema.safeParse({ postMaxLines: 1.5 }).success).toBe(false);
+		expect(CardsSettingsSchema.safeParse({ postMaxLines: 1001 }).success).toBe(false);
+	});
+
+	it("逐订阅覆盖缺省不被默认值注入，且与全局折叠遵循覆盖语义", () => {
+		expect(CardsOverridesSchema.parse({})).toEqual({});
+		expect(CardsOverridesSchema.parse({ postMaxLines: 0 })).toEqual({ postMaxLines: 0 });
+		expect(CardsOverridesSchema.parse({ postMaxLines: 25 })).toEqual({ postMaxLines: 25 });
+		expect(CardsOverridesSchema.safeParse({ postMaxLines: -1 }).success).toBe(false);
+
+		const defaultsWithLimit = makeDefaultGlobalSettings().defaults;
+		defaultsWithLimit.cards.postMaxLines = 20;
+		expect(
+			resolve(SubscriptionSchema.parse({ ...BASE }), defaultsWithLimit).cards.postMaxLines,
+		).toBe(20);
+		expect(
+			resolve(
+				SubscriptionSchema.parse({ ...BASE, overrides: { cards: { postMaxLines: 0 } } }),
+				defaultsWithLimit,
+			).cards.postMaxLines,
+		).toBe(0);
+
+		const defaultsUnlimited = makeDefaultGlobalSettings().defaults;
+		defaultsUnlimited.cards.postMaxLines = 0;
+		expect(
+			resolve(
+				SubscriptionSchema.parse({ ...BASE, overrides: { cards: { postMaxLines: 15 } } }),
+				defaultsUnlimited,
+			).cards.postMaxLines,
+		).toBe(15);
+	});
+});

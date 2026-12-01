@@ -37,10 +37,11 @@ export interface ExtensionApiRange {
 	readonly revision: number;
 }
 export const EXTENSION_LIVE_INTERACTIONS_REVISION = 7;
+export const EXTENSION_LINK_PREPARE_CARD_REVISION = 8;
 export const EXTENSION_API_RANGE: ExtensionApiRange = Object.freeze({
 	min: 1,
 	current: 1,
-	revision: 7,
+	revision: 8,
 });
 
 /**

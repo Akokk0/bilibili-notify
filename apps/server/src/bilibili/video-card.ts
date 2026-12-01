@@ -20,7 +20,7 @@ function isoOfSeconds(seconds: number): string {
 
 export function videoToPost(info: VideoResponse): Post {
 	return {
-		// 头像不给:`Creator.avatar` 只收图库引用,B 站 3a 才存。
+		// 头像不给:Creator.avatar 只收图库引用,由调用方 fetchPostImages 按 info.owner.face 抓进图库后填入。
 		creator: { name: info.owner.name },
 		publishedAt: isoOfSeconds(info.pubdate),
 		get label() {

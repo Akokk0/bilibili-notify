@@ -20,7 +20,11 @@ import { CONNECTIONS_QUERY, SUBSCRIPTIONS_QUERY, TARGETS_QUERY } from "../servic
  */
 
 import type { PreviewResponse, TestPushResponse } from "@bilibili-notify/contract";
-import { CARD_KIND_EVENT_NAMES } from "@bilibili-notify/internal/card-skin";
+import {
+	CARD_KIND_EVENT_NAMES,
+	DEFAULT_POST_MAX_LINES,
+	POST_MAX_LINES_MAX,
+} from "@bilibili-notify/internal/card-skin";
 import { buildPatch } from "@bilibili-notify/internal/patch";
 import {
 	Btn,
@@ -69,9 +73,15 @@ import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
 type PreviewKind = "live" | "post" | "superchat" | "membership";
 const PREVIEW_KINDS = ["live", "post", "superchat", "membership"] as const;
 
-/** 预览与测试推送请求里的样式:只有直播封面(字体与玻璃归皮肤的旋钮)。 */
+/** 预览与测试推送请求里的样式:直播封面 + 作品正文行数上限(字体与玻璃归皮肤的旋钮)。 */
 interface PreviewStyle {
 	liveCoverImageIds: string[];
+	postMaxLines?: number;
+}
+
+function withPostMaxLines(cards: CardsSettings, next: number | undefined): CardsSettings {
+	const { postMaxLines: _omitted, ...rest } = cards;
+	return next === undefined ? rest : { ...rest, postMaxLines: next };
 }
 
 interface PreviewContent {
@@ -466,6 +476,126 @@ export function PerUpCoverSection({
 	);
 }
 
+type PostMaxLinesMode = "default" | "unlimited" | "custom";
+
+function postMaxLinesModeOf(value: number | undefined): PostMaxLinesMode {
+	if (value === undefined) return "default";
+	return value === 0 ? "unlimited" : "custom";
+}
+
+function PostMaxLinesControl({
+	value,
+	onChange,
+	allowDefault,
+}: {
+	value: number | undefined;
+	onChange: (next: number | undefined) => void;
+	allowDefault: boolean;
+}) {
+	const t = useT();
+	const mode = postMaxLinesModeOf(value);
+	const [lastCustomLines, setLastCustomLines] = useState<number>(() =>
+		value !== undefined && value > 0 ? value : DEFAULT_POST_MAX_LINES,
+	);
+	useEffect(() => {
+		if (value !== undefined && value > 0) setLastCustomLines(value);
+	}, [value]);
+
+	const options: { value: PostMaxLinesMode; label: string }[] = [
+		...(allowDefault
+			? [{ value: "default" as const, label: t("cards.postMaxLines.modeDefault") }]
+			: []),
+		{ value: "unlimited" as const, label: t("cards.postMaxLines.modeUnlimited") },
+		{ value: "custom" as const, label: t("cards.postMaxLines.modeCustom") },
+	];
+
+	return (
+		<div className="flex flex-col gap-3">
+			<Picker
+				value={mode}
+				onChange={(nextMode) => {
+					if (nextMode === "default") {
+						onChange(undefined);
+					} else if (nextMode === "unlimited") {
+						onChange(0);
+					} else {
+						onChange(value !== undefined && value > 0 ? value : lastCustomLines);
+					}
+				}}
+				options={options}
+			/>
+			{mode === "custom" ? (
+				<Field
+					code="postMaxLines"
+					label={t("cards.postMaxLines.linesLabel")}
+					hint={t("cards.postMaxLines.linesHint", { max: POST_MAX_LINES_MAX })}
+					full
+				>
+					<TNum
+						value={value ?? lastCustomLines}
+						onChange={(next) => {
+							if (!Number.isFinite(next)) return;
+							const clamped = Math.max(1, Math.min(POST_MAX_LINES_MAX, Math.floor(next)));
+							setLastCustomLines(clamped);
+							onChange(clamped);
+						}}
+						min={1}
+						max={POST_MAX_LINES_MAX}
+						step={1}
+						width={96}
+						suffix={t("cards.postMaxLines.unit")}
+						ariaLabel={t("cards.postMaxLines.linesLabel")}
+					/>
+				</Field>
+			) : null}
+		</div>
+	);
+}
+
+function PerUpPostMaxLinesSection({
+	base,
+	value,
+	onChange,
+}: {
+	base: number | undefined;
+	value: number | undefined;
+	onChange: (next: number | undefined) => void;
+}) {
+	const t = useT();
+	const active = value !== undefined;
+	const toggleOverride = (on: boolean) => {
+		onChange(on ? (base ?? 0) : undefined);
+	};
+	return (
+		<div data-code="postMaxLines" className="rounded-bn-card">
+			<GlassBox
+				title={t("cards.postMaxLines.title")}
+				subtitle={t("cards.postMaxLines.perSubSubtitle")}
+				accent={KIND_META.post.tone}
+				icon={<Icon.dyn size={14} />}
+				badge={active ? t("cards.postMaxLines.badgeOwn") : t("cards.postMaxLines.badgeInherit")}
+				right={<Toggle value={active} onChange={toggleOverride} />}
+			>
+				{active ? (
+					<PostMaxLinesControl
+						value={value}
+						onChange={(next) => onChange(next)}
+						allowDefault={false}
+					/>
+				) : (
+					<InheritNote>
+						{base === undefined
+							? t("cards.postMaxLines.inheritDefault")
+							: base === 0
+								? t("cards.postMaxLines.inheritUnlimited")
+								: t("cards.postMaxLines.inheritCount", { count: base })}
+					</InheritNote>
+				)}
+			</GlassBox>
+		</div>
+	);
+}
+
 /**
  * 「这条预览用的是真实数据」的绿色说明条。四个 kind 分支各自写了一遍,连
  * `realDataLabel` 缺省时的那句兜底也抄了两份;局部收编后又与 FontPicker /
@@ -673,21 +803,31 @@ function PreviewHead({ title, note }: { title: React.ReactNode; note: React.Reac
 function hasCoverOverride(sub: Subscription): boolean {
 	return sub.overrides.cards?.liveCoverImageIds !== undefined;
 }
+/** 该 UP 是否单独设了作品正文行数上限(`overrides.cards.postMaxLines`)。 */
+function hasPostMaxLinesOverride(sub: Subscription): boolean {
+	return sub.overrides.cards?.postMaxLines !== undefined;
+}
 /** 该 UP 单独拧过皮肤旋钮没有(非空才算;按皮肤 id 分层,哪一套拧过都算)。 */
 function hasCardSkinKnobs(sub: Subscription): boolean {
 	const k = sub.overrides.cardSkinKnobs;
 	return k !== undefined && Object.keys(k).length > 0;
 }
-/** 该 sub 已覆盖的卡片切片数(0..3),供 ScopeTabs 计数徽章。 */
+/** 该 sub 已覆盖的卡片切片数(0..4),供 ScopeTabs 计数徽章。 */
 function cardOverrideCount(sub: Subscription): number {
 	return (
 		(hasCoverOverride(sub) ? 1 : 0) +
+		(hasPostMaxLinesOverride(sub) ? 1 : 0) +
 		(sub.overrides.cardSkin ? 1 : 0) +
 		(hasCardSkinKnobs(sub) ? 1 : 0)
 	);
 }
 function hasCardCustomization(sub: Subscription): boolean {
-	return hasCoverOverride(sub) || sub.overrides.cardSkin !== undefined || hasCardSkinKnobs(sub);
+	return (
+		hasCoverOverride(sub) ||
+		hasPostMaxLinesOverride(sub) ||
+		sub.overrides.cardSkin !== undefined ||
+		hasCardSkinKnobs(sub)
+	);
 }
 
 export default function Cards() {
@@ -783,6 +923,7 @@ export default function Cards() {
 
 	// 选中 UP 的存储覆盖 → 编辑草稿。
 	const seededPuCover = focusedSub?.overrides.cards?.liveCoverImageIds;
+	const seededPuPostMaxLines = focusedSub?.overrides.cards?.postMaxLines;
 	const seededPuSkin = focusedSub?.overrides.cardSkin;
 	const seededPuKnobs = useMemo<CardSkinKnobsBySkin>(
 		() => focusedSub?.overrides.cardSkinKnobs ?? {},
@@ -792,10 +933,11 @@ export default function Cards() {
 	const perSubBaseline = useMemo(
 		() => ({
 			liveCoverImageIds: seededPuCover,
+			postMaxLines: seededPuPostMaxLines,
 			cardSkin: seededPuSkin,
 			cardSkinKnobs: seededPuKnobs,
 		}),
-		[seededPuCover, seededPuSkin, seededPuKnobs],
+		[seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
 	);
 	// 每条订阅单独识别基线；管理返回时合并新快照，显式切作用域仍从该订阅重新开始。
 	const [perSubDraft, setPerSubDraft] = useSettingsDraft(
@@ -803,10 +945,13 @@ export default function Cards() {
 		`cards.subscription.${scope}`,
 	);
 	const puCover = perSubDraft?.liveCoverImageIds;
+	const puPostMaxLines = perSubDraft?.postMaxLines;
 	const puSkin = perSubDraft?.cardSkin;
 	const puKnobs = perSubDraft?.cardSkinKnobs ?? {};
 	const setPuCover = (liveCoverImageIds: string[] | undefined) =>
 		setPerSubDraft((d) => (d ? { ...d, liveCoverImageIds } : d));
+	const setPuPostMaxLines = (postMaxLines: number | undefined) =>
+		setPerSubDraft((d) => (d ? { ...d, postMaxLines } : d));
 	const setPuSkin = (cardSkin: string | undefined) =>
 		setPerSubDraft((d) => (d ? { ...d, cardSkin } : d));
 	const setPuKnobs = (cardSkinKnobs: CardSkinKnobsBySkin) =>
@@ -863,14 +1008,17 @@ export default function Cards() {
 	// per-UP 保存:只下发卡片那几片(缺席键 = 不改其它 slice;null = 清除)。
 	const savePerUp = useMutation({
 		mutationFn: async (sub: Subscription) => {
+			const nextCards: Record<string, unknown> = {};
+			if (puCover !== undefined) nextCards.liveCoverImageIds = puCover;
+			if (puPostMaxLines !== undefined) nextCards.postMaxLines = puPostMaxLines;
 			await api.patch<Subscription>(`/api/subscriptions/${sub.id}`, {
 				overrides: {
-					// 封面覆盖:有(含空列表)→ 存 `{ liveCoverImageIds }`,与该 UP 服务端当前值做 diff
-					// (整列表替换);没有 = 「跟随全局」→ 显式 null 把 `cards` 整个清掉(undefined 在 JSON 里
-					// 表达不出来,键消失只会被读作「不改」,清不掉)。
+					// 卡片覆盖:任一有值(含空封面列表 / postMaxLines = 0)→ 与该 UP 服务端当前值做 diff
+					// (谁关了就变显式 null);都没开 = 「跟随全局」→ 显式 null 把 `cards` 整个清掉(undefined
+					// 在 JSON 里表达不出来,键消失只会被读作「不改」,清不掉)。
 					cards:
-						puCover !== undefined
-							? buildPatch({ liveCoverImageIds: puCover }, sub.overrides.cards ?? {})
+						Object.keys(nextCards).length > 0
+							? buildPatch(nextCards, sub.overrides.cards ?? {})
 							: null,
 					// 「跟随全局」= 把这个键清掉。同上,必须落成显式 null 才是删除哨兵。
 					cardSkin: puSkin ?? null,
@@ -953,18 +1101,20 @@ export default function Cards() {
 	const perUpIslandDraft = useMemo(
 		() => ({
 			liveCoverImageIds: puCover ?? null,
+			postMaxLines: puPostMaxLines ?? null,
 			cardSkin: puSkin ?? null,
 			cardSkinKnobs: puKnobs,
 		}),
-		[puCover, puSkin, puKnobs],
+		[puCover, puPostMaxLines, puSkin, puKnobs],
 	);
 	const perUpIslandBaseline = useMemo(
 		() => ({
 			liveCoverImageIds: seededPuCover ?? null,
+			postMaxLines: seededPuPostMaxLines ?? null,
 			cardSkin: seededPuSkin ?? null,
 			cardSkinKnobs: seededPuKnobs,
 		}),
-		[seededPuCover, seededPuSkin, seededPuKnobs],
+		[seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
 	);
 
 	// 预览内容:全局 = 挑的那条订阅(可不挑)+ 可编辑的示例消息;per-UP = 正在改的这条订阅。真数据由服务端问那条订阅的
@@ -1055,12 +1205,16 @@ export default function Cards() {
 		return <LoadingBlock label={t("cards.page.loading")} />;
 	}
 
-	// 预览请求带的样式:全局 = 全局封面;per-UP = 这位 UP 的封面覆盖(有就用,没有跟随全局)。
+	// 预览请求带的样式:全局 = 全局样式;per-UP = 这位 UP 的覆盖(有就用,没有跟随全局)。
 	// 与服务端出图的取法是同一条(订阅的 ?? 全局的),预览才是所见即所推。
+	const effPostMaxLines = isGlobalScope
+		? gCards.postMaxLines
+		: (puPostMaxLines ?? gCards.postMaxLines);
 	const effStyle: PreviewStyle = {
 		liveCoverImageIds: isGlobalScope
 			? gCards.liveCoverImageIds
 			: (puCover ?? gCards.liveCoverImageIds),
+		...(effPostMaxLines !== undefined ? { postMaxLines: effPostMaxLines } : {}),
 	};
 	// 全局 tab:右侧四张卡「全家福」,逐类型用同一份生效样式 + 各自内容渲染。
 	const familyPreviews = previewKinds
@@ -1175,7 +1329,7 @@ export default function Cards() {
 				<div className="flex flex-col gap-3">
 					{/* 字体与背景图 2026-09-14 退役成**皮肤自己的旋钮**(主人拍板);㉔e 又把「按卡种单独
 					    样式」那一层整个撤了(它只剩直播封面一个用途)。这一栏只剩直播封面一个盒子。 */}
-					{!isGlobalTab && kind !== "live" ? (
+					{!isGlobalTab && kind !== "live" && kind !== "post" ? (
 						<EmptyNote>{t("cards.skin.byCardHint")}</EmptyNote>
 					) : null}
 
@@ -1242,6 +1396,34 @@ export default function Cards() {
 								value={puCover}
 								onChange={setPuCover}
 								onAssetDeleted={sweepDeletedAsset}
+							/>
+						))}
+
+					{/* 正文行数限制 —— 仅「作品 / 视频投稿」tab。全局作用域改 `defaults.cards.postMaxLines`;
+					    per-UP 单独覆盖走 `overrides.cards.postMaxLines`。 */}
+					{!isGlobalTab &&
+						kind === "post" &&
+						(isGlobalScope ? (
+							<div data-code="postMaxLines" className="rounded-bn-card">
+								<GlassBox
+									title={t("cards.postMaxLines.title")}
+									subtitle={t("cards.postMaxLines.globalSubtitle")}
+									accent={KIND_META.post.tone}
+									icon={<Icon.dyn size={14} />}
+									badge="postMaxLines"
+								>
+									<PostMaxLinesControl
+										value={gCards.postMaxLines}
+										onChange={(next) => setGCards(withPostMaxLines(gCards, next))}
+										allowDefault
+									/>
+								</GlassBox>
+							</div>
+						) : (
+							<PerUpPostMaxLinesSection
+								base={gCards.postMaxLines}
+								value={puPostMaxLines}
+								onChange={setPuPostMaxLines}
 							/>
 						))}
 
@@ -1374,6 +1556,20 @@ export default function Cards() {
 									<span>
 										liveCoverImageIds:{" "}
 										<b className="text-bn-text-primary">{effStyle.liveCoverImageIds.length}</b>
+									</span>
+								) : null}
+								{kind === "post" ? (
+									<span>
+										postMaxLines:{" "}
+										<b className="text-bn-text-primary">
+											{effStyle.postMaxLines === undefined
+												? t("cards.postMaxLines.readoutDefault")
+												: effStyle.postMaxLines === 0
+													? t("cards.postMaxLines.readoutUnlimited")
+													: t("cards.postMaxLines.readoutLines", {
+															count: effStyle.postMaxLines,
+														})}
+										</b>
 									</span>
 								) : null}
 								<span className="italic text-bn-text-secondary">

@@ -454,3 +454,25 @@ describe("generatePostCard — 图库引用由注入的解析口事先解析", (
 		expect(html).toContain('<span class="text-[#00AEEC]">链接</span>');
 	});
 });
+
+describe("generatePostCard — postMaxLines 正文行数控制", () => {
+	it("传 0 时外层与转发内层长正文都全文展示；传正整数按该行数截断", async () => {
+		const longBody = Array.from({ length: 12 }, (_, i) => `第${i + 1}行`).join("\n");
+		const { renderer, captured } = makeRenderer();
+		await renderer.generatePostCard(
+			post({
+				text: longBody,
+				repost: post({ text: Array.from({ length: 12 }, (_, i) => `转发第${i + 1}行`).join("\n") }),
+			}),
+			{ postMaxLines: 0 },
+		);
+		expect(captured[0]).toContain("第12行");
+		expect(captured[0]).toContain("转发第12行");
+		expect(captured[0]).not.toContain("已省略");
+
+		await renderer.generatePostCard(post({ text: longBody }), { postMaxLines: 2 });
+		expect(captured[1]).toContain("第2行");
+		expect(captured[1]).not.toContain("第3行");
+		expect(captured[1]).toContain("已省略");
+	});
+});

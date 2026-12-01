@@ -21,7 +21,7 @@ async function installedVersion(name) {
 }
 
 const CONSUMER_SOURCE = `
-import type { AuthState, CreatorProfileReport, ExtensionContext, ExtensionLinkPreview, SourceAccount, SourceAuth, SourceDef } from "@bilibili-notify/extension";
+import type { AuthState, CreatorProfileReport, ExtensionContext, ExtensionLinkPreview, ExtensionResolvedLinkPreview, SourceAccount, SourceAuth, SourceDef } from "@bilibili-notify/extension";
 import { ok } from "@bilibili-notify/extension";
 import type { ExtensionEntrySchemas } from "@bilibili-notify/extension/build";
 import { z } from "zod";
@@ -47,7 +47,14 @@ export const source: SourceDef = {
     const preview: ExtensionLinkPreview = {postId: "123", url, post: {
       creator: {name: "Author"}, text: "Post", publishedAt: "2026-11-13T00:00:00Z",
     }};
-    return ok(preview);
+    const result: ExtensionResolvedLinkPreview = {
+      ...preview,
+      prepareForCard: async (cardSignal) => {
+        cardSignal.throwIfAborted();
+        return ok(preview);
+      },
+    };
+    return ok(result);
   },
   start(ctx) { ctx.reportProfile("stable-key", { name: "Author", displayId: "public_42" }); },
   stop() {},

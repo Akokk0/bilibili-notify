@@ -21,6 +21,8 @@ export type CardColorOptions = {
 	 * 宿主的订阅快照里要是折进了全局值,全局再改就改不动这位 UP 了。
 	 */
 	cardSkinKnobs?: Readonly<Record<string, CardSkinKnobOverrides>>;
+	/** 作品卡片正文最大行数：`0` = 不限制全文展示，`1..1000` = 自定义上限，缺省 = 出厂默认（普通 9 / 专栏 5）。 */
+	postMaxLines?: number;
 };
 
 /** 只管「用哪套皮肤、这位 UP 怎么拧它」的那两格 —— 词云这类不收别的样式的卡用它。 */

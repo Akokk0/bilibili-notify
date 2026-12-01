@@ -25,6 +25,11 @@ export interface LinkPreview {
 	 * 描述只说「分享什么」,签名由适配器去签(解析器不碰任何平台的签名接口)。
 	 */
 	nativeShare?: NativeShare;
+	/**
+	 * 仅在确认要渲染图片卡前才调用的补图钩子(比如把封面与作者头像抓进图库);
+	 * 走文字、原生分享成功或命中冷却时不会触发。
+	 */
+	prepareForCard?: (signal: AbortSignal) => Promise<Result<{ post: Post }>>;
 }
 
 /** 一个平台的链接解析器。 */

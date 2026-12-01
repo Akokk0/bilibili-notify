@@ -41,6 +41,7 @@ import {
 	type LiveCardView,
 	type PostCardView,
 	renderCardWithSkin,
+	renderRichText,
 	resolveKnobAssets,
 	sampleCard,
 	shrinkImageForCssVar,
@@ -64,6 +65,7 @@ import {
 	type NotificationPayload,
 	ok,
 	type Post,
+	PostMaxLinesSchema,
 	type PreviewOptions,
 	type PreviewReport,
 	type Result,
@@ -147,6 +149,8 @@ export interface CardsRouteOptions {
 const StyleSchema = z.object({
 	/** 直播封面资产 id 列表(空 = B 站封面;>1 = 轮换,预览端取首张)。仅 live 卡。 */
 	liveCoverImageIds: z.array(z.string()).optional(),
+	/** 作品卡片正文最大行数：`0` = 不限制，`1..1000` = 自定义上限，缺省 = 出厂默认。 */
+	postMaxLines: PostMaxLinesSchema.optional(),
 });
 
 const ContentSchema = z
@@ -730,7 +734,13 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 					avatar === undefined || avatar === post.creator.avatar
 						? post
 						: { ...post, creator: { ...post.creator, avatar } };
-				return { buffer: await renderer.generatePostCard(forCard, skin), mime: "image/jpeg" };
+				return {
+					buffer: await renderer.generatePostCard(forCard, {
+						...skin,
+						...(style.postMaxLines === undefined ? {} : { postMaxLines: style.postMaxLines }),
+					}),
+					mime: "image/jpeg",
+				};
 			}
 			// 直播:翻成中立的卡片输入(封面与头像本来就是图库引用),恒按「直播中」画 —— 没在播的房间也看得到样子。
 			const startedAt = real.startedAt === undefined ? undefined : Date.parse(real.startedAt);
@@ -770,6 +780,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		]);
 		const spec = await buildPreviewSpec(kind, {
 			coverDataUrl,
+			postMaxLines: style.postMaxLines,
 			sourceKey: sourceKey === defaultSourceKey ? undefined : sourceKey,
 			sourceLabel: descriptor?.label,
 			accountName: account?.name,
@@ -1004,12 +1015,14 @@ async function buildPreviewSpec(
 	kind: "live" | "post",
 	{
 		coverDataUrl,
+		postMaxLines,
 		sourceKey,
 		sourceLabel,
 		accountName,
 		avatarUrl,
 	}: {
 		coverDataUrl?: string;
+		postMaxLines?: number;
 		sourceKey?: string;
 		sourceLabel?: string;
 		accountName?: string;
@@ -1031,7 +1044,7 @@ async function buildPreviewSpec(
 		};
 	}
 	if (sourceKey) {
-		const { props } = await sampleCard("post", "pics");
+		const { props } = await sampleCard("post", "pics", { postMaxLines });
 		const { node } = props;
 		return {
 			kind,
@@ -1047,7 +1060,7 @@ async function buildPreviewSpec(
 			title: t("cards.sample.titlePost"),
 		};
 	}
-	const props = buildDynamicPreviewProps();
+	const props = buildDynamicPreviewProps(postMaxLines);
 	return {
 		kind,
 		props: { node: { ...props.node, ...creator } },
@@ -1094,13 +1107,13 @@ function buildLivePreviewProps(coverDataUrl?: string): LiveCardView {
 	};
 }
 
-function buildDynamicPreviewProps(): PostCardView {
-	const text = h(
-		"div",
-		{
-			style: "font-size:14px;line-height:1.7;color:#444;white-space:pre-line;",
-		},
-		t("cards.sample.post.text"),
+function buildDynamicPreviewProps(postMaxLines?: number): PostCardView {
+	const text = renderRichText(
+		[{ kind: "text", text: t("cards.sample.post.text") }],
+		undefined,
+		false,
+		undefined,
+		postMaxLines,
 	);
 	// 附加内容块的示例(预约样式),让用户在预览里看到 attachment 块独立排版的位置。
 	const attachment = h(

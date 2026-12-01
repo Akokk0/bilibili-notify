@@ -689,4 +689,166 @@ describe("QQ 网关诊断", () => {
 			vi.mocked(logger.warn).mockClear();
 		}
 	});
+
+	it("网关地址获取失败时打 warn 日志并带原错误", async () => {
+		const error = new Error("gateway 502");
+		const logger = makeLogger();
+		const conn = createQQGatewayConn(
+			connOpts({ url: "" } as FakeGateway, {
+				logger,
+				reconnectBaseMs: 1000,
+				resolveGatewayUrl: async () => {
+					throw error;
+				},
+			}),
+		);
+		cleanups.push(() => conn.close());
+		await waitFor(() => vi.mocked(logger.warn).mock.calls.length > 0);
+		expect(logger.warn).toHaveBeenCalledWith("QQ 网关地址获取失败，稍后重试", {
+			connectionId: "a1",
+			error,
+		});
+	});
+
+	it("网关地址协议不合法时打 warn 日志并带原因", async () => {
+		const logger = makeLogger();
+		const conn = createQQGatewayConn(
+			connOpts({ url: "" } as FakeGateway, {
+				logger,
+				reconnectBaseMs: 1000,
+				resolveGatewayUrl: async () => "ftp://nope",
+			}),
+		);
+		cleanups.push(() => conn.close());
+		await waitFor(() => vi.mocked(logger.warn).mock.calls.length > 0);
+		expect(logger.warn).toHaveBeenCalledWith(
+			"QQ 网关连接建立失败，稍后重试",
+			expect.objectContaining({
+				connectionId: "a1",
+				message: expect.stringContaining("ftp://nope"),
+			}),
+		);
+	});
+
+	it("网关带 4006 关闭时记 warn 日志与 lastError，并重新 IDENTIFY", async () => {
+		const gw = await startFakeGateway();
+		const logger = makeLogger();
+		let allowReconnect!: () => void;
+		const reconnectGate = new Promise<void>((resolve) => {
+			allowReconnect = resolve;
+		});
+		let resolveCalls = 0;
+		const conn = createQQGatewayConn(
+			connOpts(gw, {
+				logger,
+				resolveGatewayUrl: async () => {
+					resolveCalls += 1;
+					if (resolveCalls > 1) await reconnectGate;
+					return gw.url;
+				},
+			}),
+		);
+		cleanups.push(() => {
+			allowReconnect();
+			conn.close();
+		});
+		await waitFor(() => lastIdentify(gw) !== undefined);
+		gw.dispatch("READY", { session_id: "SID" });
+		await waitFor(() => conn.isOnline());
+
+		gw.conns.at(-1)?.close(4006, "invalid session");
+		await waitFor(() => vi.mocked(logger.warn).mock.calls.length > 0);
+		expect(logger.warn).toHaveBeenCalledWith("QQ 网关连接已关闭，准备重连", {
+			connectionId: "a1",
+			code: 4006,
+			reason: "invalid session",
+		});
+		expect(conn.lastError).toBe("code 4006: invalid session");
+		allowReconnect();
+		await waitFor(() => gw.received.filter((f) => f.op === QQ_OPCODE.IDENTIFY).length >= 2, 5000);
+	});
+
+	it("4014 无权限关闭时降级为群聊与单聊事件(1<<25)重试，并打 warn 日志", async () => {
+		const gw = await startFakeGateway();
+		const logger = makeLogger();
+		const conn = createQQGatewayConn(connOpts(gw, { logger }));
+		cleanups.push(() => conn.close());
+		await waitFor(() => lastIdentify(gw) !== undefined);
+
+		gw.conns.at(-1)?.close(4014, "disallowed intents");
+		await waitFor(() => gw.received.filter((f) => f.op === QQ_OPCODE.IDENTIFY).length >= 2, 5000);
+		const secondIdentify = gw.received.filter((f) => f.op === QQ_OPCODE.IDENTIFY)[1] as {
+			d: { intents: number };
+		};
+		expect(secondIdentify.d.intents).toBe((1 << 25) >>> 0);
+		expect(logger.warn).toHaveBeenCalledWith(
+			"QQ 网关拒绝当前事件订阅权限，降级为仅订阅群聊与单聊事件后重试",
+			expect.objectContaining({
+				connectionId: "a1",
+				code: 4014,
+				reason: "disallowed intents",
+				fallbackIntents: (1 << 25) >>> 0,
+			}),
+		);
+
+		gw.dispatch("READY", { session_id: "SID_FALLBACK" });
+		await waitFor(() => conn.isOnline());
+		expect(conn.isOnline()).toBe(true);
+	});
+
+	it("已降级到 1<<25 后仍收 4014 时记 error 并停止重连，且满窗口触发 onOffline", async () => {
+		const gw = await startFakeGateway();
+		const logger = makeLogger();
+		const onOffline = vi.fn();
+		const conn = createQQGatewayConn(
+			connOpts(gw, {
+				logger,
+				intents: (1 << 25) >>> 0,
+				reconnectBaseMs: 10,
+				reconnectMaxMs: 20,
+				offlineReportMs: 80,
+				onOffline,
+			}),
+		);
+		cleanups.push(() => conn.close());
+		await waitFor(() => lastIdentify(gw) !== undefined);
+
+		gw.conns.at(-1)?.close(4014, "disallowed intents");
+		await waitFor(() => vi.mocked(logger.error).mock.calls.length > 0);
+		expect(logger.error).toHaveBeenCalledWith("QQ 网关返回不可自动重连的关闭码，停止重连", {
+			connectionId: "a1",
+			code: 4014,
+			reason: "disallowed intents",
+		});
+		expect(conn.lastError).toBe("code 4014: disallowed intents");
+		const connCountAfterClose = gw.conns.length;
+		await waitFor(() => onOffline.mock.calls.length > 0);
+		expect(onOffline.mock.calls[0]?.[0]).toContain("4014");
+		expect(gw.conns.length).toBe(connCountAfterClose);
+	});
+
+	it.each([
+		[4914, "bot offline"],
+		[4915, "bot banned"],
+	] as const)("网关返回 %i 时记 error 并停止重连", async (code, reason) => {
+		const gw = await startFakeGateway();
+		const logger = makeLogger();
+		const conn = createQQGatewayConn(
+			connOpts(gw, { logger, reconnectBaseMs: 10, reconnectMaxMs: 20 }),
+		);
+		cleanups.push(() => conn.close());
+		await waitFor(() => lastIdentify(gw) !== undefined);
+
+		gw.conns.at(-1)?.close(code, reason);
+		await waitFor(() => vi.mocked(logger.error).mock.calls.length > 0);
+		expect(logger.error).toHaveBeenCalledWith("QQ 网关返回不可自动重连的关闭码，停止重连", {
+			connectionId: "a1",
+			code,
+			reason,
+		});
+		expect(conn.lastError).toBe(`code ${code}: ${reason}`);
+		const connCountAfterClose = gw.conns.length;
+		await sleep(60);
+		expect(gw.conns.length).toBe(connCountAfterClose);
+	});
 });

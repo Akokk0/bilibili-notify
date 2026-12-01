@@ -18,6 +18,39 @@ describe("extractQQDiscoveredSession — 从入站事件捞 group/C2C openid", (
 		});
 	});
 
+	it("GROUP_AT_MESSAGE_CREATE 优先用 author.member_nickname，空白时回退 username", () => {
+		expect(
+			extractQQDiscoveredSession("GROUP_AT_MESSAGE_CREATE", {
+				group_openid: "G_OPENID",
+				author: { member_openid: "M1", member_nickname: "群名片" },
+			}),
+		).toEqual({
+			scope: "group",
+			openid: "G_OPENID",
+			displayHint: "群名片",
+		});
+		expect(
+			extractQQDiscoveredSession("GROUP_AT_MESSAGE_CREATE", {
+				group_openid: "G_OPENID",
+				author: { member_openid: "M1", member_nickname: "群名片", username: "原昵称" },
+			}),
+		).toEqual({
+			scope: "group",
+			openid: "G_OPENID",
+			displayHint: "群名片",
+		});
+		expect(
+			extractQQDiscoveredSession("GROUP_AT_MESSAGE_CREATE", {
+				group_openid: "G_OPENID",
+				author: { member_openid: "M1", member_nickname: "  ", username: "原昵称" },
+			}),
+		).toEqual({
+			scope: "group",
+			openid: "G_OPENID",
+			displayHint: "原昵称",
+		});
+	});
+
 	it("C2C_MESSAGE_CREATE → private session(author.user_openid)", () => {
 		const data = { author: { id: "x", user_openid: "U_OPENID", username: "小明" } };
 		expect(extractQQDiscoveredSession("C2C_MESSAGE_CREATE", data)).toEqual({

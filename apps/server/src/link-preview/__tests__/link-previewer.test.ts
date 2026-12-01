@@ -105,6 +105,8 @@ function makeParser(
 		sendResult?: (payload: NotificationPayload) => DeliveryResult;
 		/** 假解析器怎么回(缺省按链接尾巴的 id 交预览)。 */
 		resolve?: LinkResolver["resolve"];
+		/** 呈现设置(皮肤、正文行数上限);缺省 `{ cardSkin: SKIN }`。 */
+		presentation?: () => { cardSkin?: string; postMaxLines?: number };
 	} = {},
 ) {
 	const settings: LinkPreviewSettings = {
@@ -155,7 +157,7 @@ function makeParser(
 			linkResolvers,
 			signal,
 			renderer: rendererOverride ?? renderer,
-			presentation: () => ({ cardSkin: SKIN }),
+			presentation: extra.presentation ?? (() => ({ cardSkin: SKIN })),
 			send,
 			now: () => now,
 			policyFor: extra.policyFor ?? (() => ({ isOn: true, replyForm: "image" })),
@@ -201,6 +203,15 @@ describe("createLinkPreviewer", () => {
 		// 低优先级:群里谁都能触发的卡,不能排在开播 / 动态卡前面 —— 让路这件事由渲染
 		// 队列按车道做,不靠这里数自己发了几张。
 		expect(h.generatePostCard.mock.calls[0]?.[2]).toEqual({ priority: "low" });
+
+		const hWithLimit = makeParser({}, undefined, {
+			presentation: () => ({ cardSkin: SKIN, postMaxLines: 0 }),
+		});
+		await feed(hWithLimit.parser, groupFrame(LINK));
+		expect(hWithLimit.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			cardSkin: SKIN,
+			postMaxLines: 0,
+		});
 
 		expect(h.sent).toEqual([
 			{
@@ -946,6 +957,140 @@ describe("createLinkPreviewer", () => {
 			expect(h.sent.map((s) => s.payload.kind)).toEqual(["text"]);
 			expect(h.generatePostCard).not.toHaveBeenCalled();
 			expect(h.warn).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe("出卡前按需补图(prepareForCard)", () => {
+		const miniapp = () => ({ isOn: true, replyForm: "nativeShare" as const });
+		const textForm = () => ({ isOn: true, replyForm: "text" as const });
+		const supportedCaps: ConnectionCapabilities = {
+			atAll: { state: "unknown" },
+			inbound: { state: "unknown" },
+			nativeShare: { state: "supported", checkedAt: "2026-10-26T00:00:00.000Z" },
+		};
+		const preparedPost = (id: string): Post => ({
+			creator: { name: "链接作者", avatar: `${"a".repeat(64)}.webp` },
+			publishedAt: "2026-10-01T08:00:00.000Z",
+			text: `正文-${id}`,
+			video: {
+				cover: { url: `https://acme.invalid/${id}.png`, ref: `${"c".repeat(64)}.webp` },
+				title: id,
+				description: `视频简介-${id}`,
+			},
+		});
+
+		it("图片卡路径:渲染前调用一次 prepareForCard，并把补图后的 Post 喂给渲染器", async () => {
+			const prepareForCard = vi.fn(async (_signal: AbortSignal) =>
+				ok({ post: preparedPost("a1") }),
+			);
+			const h = makeParser({}, undefined, {
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard }),
+			});
+			await feed(h.parser, groupFrame(LINK));
+			expect(prepareForCard).toHaveBeenCalledTimes(1);
+			expect(prepareForCard).toHaveBeenCalledWith(expect.any(AbortSignal));
+			expect(firstArg(h.generatePostCard.mock.calls)).toEqual(preparedPost("a1"));
+		});
+
+		it("文字路径:不调用 prepareForCard", async () => {
+			const prepareForCard = vi.fn(async () => ok({ post: preparedPost("a1") }));
+			const h = makeParser({}, undefined, {
+				policyFor: textForm,
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard }),
+			});
+			await feed(h.parser, groupFrame(LINK));
+			expect(h.sent.map((s) => s.payload.kind)).toEqual(["text"]);
+			expect(prepareForCard).not.toHaveBeenCalled();
+		});
+
+		it("原生分享成功不调用 prepareForCard；原生分享明确失败回落图片卡时才调用", async () => {
+			const okPrepare = vi.fn(async () => ok({ post: preparedPost("a1") }));
+			const okHarness = makeParser({}, undefined, {
+				policyFor: miniapp,
+				capabilities: () => supportedCaps,
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard: okPrepare }),
+			});
+			await feed(okHarness.parser, groupFrame(LINK));
+			expect(okHarness.sent.map((s) => s.payload.kind)).toEqual(["native-share"]);
+			expect(okPrepare).not.toHaveBeenCalled();
+
+			const fallbackPrepare = vi.fn(async () => ok({ post: preparedPost("a1") }));
+			const fallbackHarness = makeParser({}, undefined, {
+				policyFor: miniapp,
+				capabilities: () => supportedCaps,
+				sendResult: (p) =>
+					p.kind === "native-share"
+						? fail("unavailable", "签小程序卡失败")
+						: { ok: true, latencyMs: 1 },
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard: fallbackPrepare }),
+			});
+			await feed(fallbackHarness.parser, groupFrame(LINK));
+			expect(fallbackHarness.sent.map((s) => s.payload.kind)).toEqual(["native-share", "image"]);
+			expect(fallbackPrepare).toHaveBeenCalledTimes(1);
+			expect(firstArg(fallbackHarness.generatePostCard.mock.calls)).toEqual(preparedPost("a1"));
+		});
+
+		it("同规范 id 去重/冷却只调用一次 prepareForCard", async () => {
+			const prepareForCard = vi.fn(async () => ok({ post: preparedPost("a1") }));
+			const h = makeParser({}, undefined, {
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard }),
+			});
+			await feed(h.parser, groupFrame(`${link("a1")} ${link("a1")}?from=share`));
+			expect(h.resolve).toHaveBeenCalledTimes(2);
+			expect(prepareForCard).toHaveBeenCalledTimes(1);
+			expect(h.sent).toHaveLength(1);
+		});
+
+		it("prepareForCard 挂起期间解析器被注销时放弃渲染和发送", async () => {
+			let finish!: (res: ReturnType<typeof ok<{ post: Post }>>) => void;
+			const prepareForCard = vi.fn(
+				() =>
+					new Promise<ReturnType<typeof ok<{ post: Post }>>>((resolve) => {
+						finish = resolve;
+					}),
+			);
+			const h = makeParser({}, undefined, {
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard }),
+			});
+			const other = createLinkResolverRegistry();
+			const handle = other.register(RESOLVER_KEY, h.resolver);
+			const parser = createLinkPreviewer({
+				logger: { info() {}, warn() {}, error() {}, debug() {} },
+				settings: h.readSettings,
+				linkResolvers: other,
+				signal: h.signal,
+				renderer: h.renderer,
+				presentation: () => ({ cardSkin: SKIN }),
+				send: h.send,
+				policyFor: () => ({ isOn: true, replyForm: "image" }),
+				capabilities: () => undefined,
+			});
+			const pending = feed(parser, groupFrame(LINK));
+			await vi.waitFor(() => expect(prepareForCard).toHaveBeenCalledTimes(1));
+			handle.dispose();
+			finish(ok({ post: preparedPost("a1") }));
+			await pending;
+			expect(h.generatePostCard).not.toHaveBeenCalled();
+			expect(h.sent).toHaveLength(0);
+		});
+
+		it("prepareForCard 返回失败结果时放弃渲染和发送，并记录一条 warn", async () => {
+			const prepareForCard = vi.fn(async () => fail("indeterminate", "账号已退出"));
+			const h = makeParser({}, undefined, {
+				resolve: async () => ok({ ...previewOf("a1"), prepareForCard }),
+			});
+			await feed(h.parser, groupFrame(LINK));
+			expect(prepareForCard).toHaveBeenCalledTimes(1);
+			expect(h.generatePostCard).not.toHaveBeenCalled();
+			expect(h.sent).toHaveLength(0);
+			expect(h.warn).toHaveBeenCalledWith(
+				"链接解析器未返回结果",
+				expect.objectContaining({
+					resolverLabel: "对拍源",
+					code: "indeterminate",
+					message: "账号已退出",
+				}),
+			);
 		});
 	});
 });

@@ -89,6 +89,8 @@ interface InboundLinkMessage extends InboundGroupMessage {
 interface LinkCardPresentation {
 	/** 用哪套卡片皮肤(ADR-0014)。链接卡没有 UP 可言,吃的是全局那套。 */
 	cardSkin?: string;
+	/** 作品卡片正文最大行数：全局默认设置。 */
+	postMaxLines?: number;
 }
 
 export interface LinkPreviewerOptions {
@@ -213,6 +215,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 		preview: LinkPreview,
 		route: ReplyRoute,
 		registered: () => boolean,
+		resolverLabel: string,
 	) {
 		if (route === "text") {
 			await replyWithText(dest, preview);
@@ -241,7 +244,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 			);
 			if (uncertain) return;
 		}
-		await replyWithImageCard(dest, preview, registered);
+		await replyWithImageCard(dest, preview, registered, resolverLabel);
 	}
 
 	/** 回文字:最轻的一档,发失败只记一行 warn,不回落(文字都发不出去,图更发不出去)。 */
@@ -267,14 +270,35 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 		dest: LinkReplyDestination,
 		preview: LinkPreview,
 		registered: () => boolean,
+		resolverLabel: string,
 	) {
 		const renderer = opts.renderer();
 		if (!renderer) return;
 		// 低优先级:谁都能触发的卡,不能排在开播 / 动态卡前面。让路由渲染队列按车道做
 		// (渲染器那级与浏览器闸那级都认),不靠这里数自己发了几张。
-		const { cardSkin } = opts.presentation();
-		// 作品里的图(封面等)已由解析器抓进图库,这里直接出卡。
-		const buffer = await renderer.generatePostCard(preview.post, { cardSkin }, { priority: "low" });
+		const { cardSkin, postMaxLines } = opts.presentation();
+		// 确认要出图片卡时才按需补图(封面/头像等抓进图库),文字/原生分享/命中冷却不抓图。
+		let post = preview.post;
+		if (preview.prepareForCard) {
+			const prepared = await preview.prepareForCard(opts.signal);
+			if (!registered() || opts.signal.aborted) return;
+			if (!prepared.ok) {
+				opts.logger.warn(logText("log.link.resolveFailed"), {
+					destination: dest,
+					resolverLabel,
+					code: prepared.code,
+					message: prepared.message,
+				});
+				return;
+			}
+			post = prepared.post;
+		}
+		if (!registered() || opts.signal.aborted) return;
+		const buffer = await renderer.generatePostCard(
+			post,
+			{ cardSkin, ...(postMaxLines === undefined ? {} : { postMaxLines }) },
+			{ priority: "low" },
+		);
 		if (!registered()) return;
 		const result = await opts.send(dest, { kind: "image", image: { buffer, mime: "image/jpeg" } });
 		if (!result.ok) {
@@ -388,7 +412,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 						const canonicalKey = canonicalCooldownKey(scope, resolverKey, resolved.canonicalId);
 						if (coolingDown(canonicalKey, cooldownMs)) continue;
 						markCooldown(canonicalKey, cooldownMs);
-						await reply(dest, resolved, route, registered);
+						await reply(dest, resolved, route, registered, resolver.label);
 					} finally {
 						inflight--;
 					}

@@ -12,6 +12,7 @@ function setup(
 	let source!: SourceDef;
 	const calls: URL[] = [];
 	const requestHeaders: Headers[] = [];
+	const fetchedImages: string[] = [];
 	const secrets = new Map<string, string>();
 	if (savedCookies) secrets.set("login.cookies", savedCookies);
 	const ctx = {
@@ -39,7 +40,10 @@ function setup(
 			source = s;
 		},
 		redact: vi.fn(),
-		fetchImage: async () => ({ ok: true, ref: "image:ref" }),
+		fetchImage: async (url: string) => {
+			fetchedImages.push(url);
+			return { ok: true, ref: "image:ref" };
+		},
 		http: {
 			fetch: async (input: URL | string, options: FetchOptions) => {
 				const u = new URL(input);
@@ -75,6 +79,7 @@ function setup(
 		},
 		calls,
 		requestHeaders,
+		fetchedImages,
 		ctx,
 	};
 }
@@ -323,7 +328,7 @@ it("keeps the application identity and public content when resolving a photo pos
 		statistics: { digg_count: 0, comment_count: -1, collect_count: 201 },
 		images: [{ url_list: ["https://images.example/photo.jpg"] }],
 	};
-	const { source } = setup(
+	const { source, fetchedImages } = setup(
 		(url) =>
 			url.searchParams.get("aid") === "6383"
 				? { body: { status_code: 0, aweme_detail: photo } }
@@ -336,9 +341,9 @@ it("keeps the application identity and public content when resolving a photo pos
 					},
 		"UIFID=synthetic-visitor; Domain=douyin.com; Path=/; Secure",
 	);
-	expect(
-		await source.resolveLink(direct.replace("/video/", "/note/"), new AbortController().signal),
-	).toMatchObject({
+	const signal = new AbortController().signal;
+	const resolved = await source.resolveLink(direct.replace("/video/", "/note/"), signal);
+	expect(resolved).toMatchObject({
 		ok: true,
 		postId: photo.aweme_id,
 		post: {
@@ -348,7 +353,62 @@ it("keeps the application identity and public content when resolving a photo pos
 				{ kind: "topic", text: "#回顾", name: "回顾" },
 			],
 			stats: { likes: 0, saves: 201 },
+		},
+	});
+	if (!resolved.ok) throw new Error("Expected photo resolveLink success");
+	expect(fetchedImages).toEqual([]);
+	expect(resolved.post.images).toBeUndefined();
+	expect(resolved.post.creator.avatar).toBeUndefined();
+	expect(typeof resolved.prepareForCard).toBe("function");
+
+	const prepared = await resolved.prepareForCard?.(signal);
+	expect(prepared).toMatchObject({
+		ok: true,
+		postId: photo.aweme_id,
+		post: {
 			images: ["image:ref"],
+		},
+	});
+	expect(fetchedImages).toEqual(["https://images.example/photo.jpg"]);
+});
+
+it("defers video avatar and cover fetching until prepareForCard", async () => {
+	const videoDetail = {
+		...detail,
+		author: {
+			...detail.author,
+			avatar_thumb: { url_list: ["https://images.example/avatar.jpg"] },
+		},
+		video: {
+			duration: 2000,
+			cover: { url_list: ["https://images.example/cover.jpg"] },
+		},
+	};
+	const { source, fetchedImages, ctx } = setup(() => ({
+		body: { status_code: 0, aweme_detail: videoDetail },
+	}));
+	ctx.fetchImage = async (url: string) => {
+		fetchedImages.push(url);
+		return { ok: true, ref: url.includes("avatar") ? "image:avatar" : "image:cover" };
+	};
+	const signal = new AbortController().signal;
+	const resolved = await source.resolveLink(direct, signal);
+	if (!resolved.ok) throw new Error("Expected video resolveLink success");
+	expect(fetchedImages).toEqual([]);
+	expect(resolved.post.creator).toEqual({ name: "Alice" });
+	expect(resolved.post.video).toEqual({ durationSec: 2 });
+
+	const prepared = await resolved.prepareForCard?.(signal);
+	expect(fetchedImages).toEqual([
+		"https://images.example/avatar.jpg",
+		"https://images.example/cover.jpg",
+	]);
+	expect(prepared).toMatchObject({
+		ok: true,
+		postId: videoDetail.aweme_id,
+		post: {
+			creator: { name: "Alice", avatar: "image:avatar" },
+			video: { cover: "image:cover", durationSec: 2 },
 		},
 	});
 });
@@ -469,11 +529,31 @@ it("does not return the previous account's preview after logout during image loa
 		await waiting;
 		return { ok: true, ref: "image:ref" };
 	};
-	const preview = source.resolveLink(direct, new AbortController().signal);
+	const signal = new AbortController().signal;
+	const resolved = await source.resolveLink(direct, signal);
+	if (!resolved.ok || !resolved.prepareForCard)
+		throw new Error("Expected resolveLink with prepareForCard");
+	const prepared = resolved.prepareForCard(signal);
 	await loading;
 	await source.auth.logout();
 	release();
-	expect((await preview).ok).toBe(false);
+	expect(await prepared).toMatchObject({ ok: false, code: "indeterminate" });
+});
+
+it("stops prepareForCard cleanly when logged out before card preparation starts", async () => {
+	const { source, fetchedImages } = setup(() => ({
+		body: {
+			status_code: 0,
+			aweme_detail: { ...detail, images: [{ url_list: ["https://img.example/sample.jpg"] }] },
+		},
+	}));
+	const signal = new AbortController().signal;
+	const resolved = await source.resolveLink(direct, signal);
+	if (!resolved.ok || !resolved.prepareForCard)
+		throw new Error("Expected resolveLink with prepareForCard");
+	await source.auth.logout();
+	expect(await resolved.prepareForCard(signal)).toMatchObject({ ok: false, code: "indeterminate" });
+	expect(fetchedImages).toEqual([]);
 });
 
 function deferred<T>() {

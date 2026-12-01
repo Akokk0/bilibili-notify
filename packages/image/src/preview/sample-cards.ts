@@ -42,6 +42,8 @@ export const SAMPLE_AVATAR_REF = `${"0".repeat(63)}1.png`;
 export interface SampleCardOptions {
 	/** 上会员卡示例用的那一档(取自在册来源声明的会员体系);画 `membership` 卡时必给,没给就抛。 */
 	membershipTier?: MembershipTier;
+	/** 作品卡片正文最大行数：`0` = 不限制，正整数 = 自定义上限，缺省 = 出厂默认。 */
+	postMaxLines?: number;
 }
 
 function createSamples() {
@@ -313,8 +315,13 @@ function createSamples() {
 		forward: SAMPLE_FORWARD_POST,
 	};
 
-	function dynamicSample(scene: string): SampleProps<"post"> {
-		return { node: nodeFromPost(DYNAMIC_SCENES[scene] ?? SAMPLE_TEXT_POST, FMT) };
+	function dynamicSample(scene: string, options: SampleCardOptions): SampleProps<"post"> {
+		return {
+			node: nodeFromPost(DYNAMIC_SCENES[scene] ?? SAMPLE_TEXT_POST, {
+				...FMT,
+				...(options.postMaxLines === undefined ? {} : { postMaxLines: options.postMaxLines }),
+			}),
+		};
 	}
 
 	// ── 醒目留言卡 ────────────────────────────────────────────────────────────────

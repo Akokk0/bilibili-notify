@@ -1,6 +1,6 @@
 # 1.0 拓展契约 v3
 
-🔗当前作者入口：当前宿主使用 `apiVersion: 1`、`apiRevision: 7`，兼容小号 0 到 7。直播弹幕和礼物件数从 1/7 开放。作品收藏数从 1/3 开放，适配器 `send` 的单次发送选项 `singleAttempt` 从 1/4 开放。群聊作品与来源账号从1/1开放，独立展示账号从1/2开放，见[ADR-0050](../adr/0050-creator-display-id.md)。本页标题及下文“v3”保留历史设计语境。仓外开发请先读[随SDK分发的作者指南](../../packages/extension/DEVELOPMENT.md)，完整字段取SDK公开声明。当前起号与旧同号包的处理见本页4-55现状记录。
+🔗当前作者入口：当前宿主使用 `apiVersion: 1`、`apiRevision: 8`，兼容小号 0 到 8。群聊作品按需补图回调 `prepareForCard` 从 1/8 开放。直播弹幕和礼物件数从 1/7 开放。作品收藏数从 1/3 开放，适配器 `send` 的单次发送选项 `singleAttempt` 从 1/4 开放。群聊作品与来源账号从1/1开放，独立展示账号从1/2开放，见[ADR-0050](../adr/0050-creator-display-id.md)。本页标题及下文“v3”保留历史设计语境。仓外开发请先读[随SDK分发的作者指南](../../packages/extension/DEVELOPMENT.md)，完整字段取SDK公开声明。当前起号与旧同号包的处理见本页4-55现状记录。
 
 > 施工参考，未定稿。施工中可能推翻或修改，以代码为准；1.0 完工后定稿并入 docs/agents/。决策与理由见 ADR-0021 ～ 0031。
 
@@ -39,7 +39,7 @@ v3 与 v2 不兼容：ctx 改成 `IntegrationContext`，推送口改成平台适
 - 宿主启用拓展时以拓展 id 登进对应的表（`bilibili`、三个内置平台适配器的键 `onebot`、`qq-official`、`webhook` 与 `core` 是保留 id，拓展不许用），撤销把手交给生命周期；停用、卸载即撤，不用重启。登记表的键类型叫 `IntegrationKey`，来源的 `SourceKey` 是它的一部分。
 - 注册的口必须是清单开了的口；清单是面板能按哪些钮、能画哪些口的全集。
 - 清单只装静态的描述（脸、叫法、设置字段）。推送侧能挑哪些平台不住清单，由运行期的连接候选给，所以新建连接要拓展在跑。
-- `contributes.linkResolver.patterns` 按完整域名和路径段匹配；启用的来源只接收命中的单条网址和取消信号。长短链共用返回的规范 `postId`，作品自带作者名，未订阅也可回图或文字。宿主在停用时撤回登记。[作者指南](../../packages/extension/DEVELOPMENT.md#群聊作品链接)
+- `contributes.linkResolver.patterns` 按完整域名和路径段匹配；启用的来源只接收命中的单条网址和取消信号。长短链共用返回的规范 `postId`，作品自带作者名，未订阅也可回图或文字；契约 1/8 起可在结果中附带 `prepareForCard` 把头像、封面和配图推迟到确认出图片卡前再抓。宿主在停用时撤回登记。[作者指南](../../packages/extension/DEVELOPMENT.md#群聊作品链接)
 - B 站使用宿主的链接解析器和 AI 工具登记表。拓展的群聊作品共用链接解析器登记表。
 
 ## ctx 能用的全部

@@ -193,9 +193,9 @@ export interface PipelineRuntime extends Disposable {
 	 */
 	linkPolicyFor(key: string): LinkPreviewPolicy;
 	/**
-	 * 链接卡的呈现 = 全局那套皮肤(链接卡没有 UP 可言)。每张卡调一次,别攥着。
+	 * 链接卡的呈现 = 全局那套皮肤与正文行数限制(链接卡没有 UP 可言)。每张卡调一次,别攥着。
 	 */
-	linkCardPresentation(): { cardSkin: string };
+	linkCardPresentation(): { cardSkin: string; postMaxLines?: number };
 	/**
 	 * 主人点「测试」(`/api/connections/:id/probe`):顺路把还没探出来的平台能力再探一次(与定时
 	 * 健康探测同一条路),结果每次都写进连接的 `probeState`;通了当场清「连不上」,不通不算进失败次数。
@@ -741,6 +741,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		settings: g.linkPreview,
 		// 链接卡没有 UP 可言,吃的就是全局那套皮肤(与推送动态卡在没有 per-UP 覆盖时同源)。
 		cardSkin: g.defaults.cardSkin,
+		postMaxLines: g.defaults.cards.postMaxLines,
 	});
 	let linkCard = linkCardViewOf(initialGlobals);
 	// 逐群答案从默认行 + 例外 + 目标表 + 连接表算出来,三者任一变了都重算(见接口上的说明)。
@@ -1008,6 +1009,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		linkPolicyFor: (key: string) => linkPolicies.policyFor(key),
 		linkCardPresentation: () => ({
 			cardSkin: linkCard.cardSkin,
+			...(linkCard.postMaxLines === undefined ? {} : { postMaxLines: linkCard.postMaxLines }),
 		}),
 		getModuleState: (): ModuleState => {
 			const g = globals();

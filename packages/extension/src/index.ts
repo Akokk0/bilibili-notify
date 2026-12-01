@@ -124,6 +124,7 @@ export type {
 	ExtensionLiveSignalReport,
 	ExtensionLiveStatusResult,
 	ExtensionPostReport,
+	ExtensionResolvedLinkPreview,
 	ExtensionRichText,
 	ExtensionRichTextSegment,
 	ExtensionSourceContext,

@@ -156,7 +156,7 @@ export function activate(ctx: ExtensionContext): void {
 
 `host` 填小写完整域名，每个子域分别列出。路径按段匹配，`/video` 匹配该路径和它的子路径，`/video/` 从该目录开始匹配。宿主只分派标准端口的 HTTP(S) 链接，裸域名补 HTTPS。来源在 `SourceDef.resolveLink(url, signal)` 收到命中的单条完整网址。把 `signal` 接到所有请求；短链展开用 `ctx.http.fetch` 的 `beforeHop` 在请求每一跳前检查协议、域名和端口，匿名展开时使用 `bare`。
 
-成功返回 `ok({ postId, url, post })`，即 `Result<ExtensionLinkPreview>`。同一作品的各种链接都返回相同的 `postId`，`url` 填声明范围内的规范网址。即使没有该作者的订阅，`post.creator.name` 也必须有值；作品时刻、正文和图库引用沿用 `ExtensionPostReport`。获取失败返回 `fail(code, message)`。宿主执行逐群开关、额度与冷却，按配置回图片或文字，选原生分享时这类作品回落图片。停用来源会撤销解析并中止在途请求。
+成功返回 `ok({ postId, url, post })`（`Result<ExtensionLinkPreview>` 或小号 8 起的 `Result<ExtensionResolvedLinkPreview>`）。同一作品的各种链接都返回相同的 `postId`，`url` 填声明范围内的规范网址。即使没有该作者的订阅，`post.creator.name` 也必须有值；作品时刻、正文和图库引用沿用 `ExtensionPostReport`。清单声明 `apiRevision: 8` 或更高修订时，`resolveLink` 可先只返回文字等基础信息并附带 `prepareForCard(signal)` 回调：仅当宿主确认要渲染图片卡时才会调用 `prepareForCard`（返回 `Promise<Result<ExtensionLinkPreview>>`，保留一致的 `postId` 与声明范围内的 `url`），供来源按需将作者头像、封面与配图抓入图库；走文字回复或命中冷却时不触发抓图。获取失败返回 `fail(code, message)`。宿主执行逐群开关、额度与冷却，按配置回图片或文字，选原生分享时这类作品回落图片。停用来源会撤销解析并中止在途请求与补图。
 
 ## 设置与副作用
 

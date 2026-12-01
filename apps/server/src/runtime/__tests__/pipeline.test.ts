@@ -2603,6 +2603,7 @@ describe("createPipelineRuntime — 链接卡的呈现与开关", () => {
 		expect(c.runtime.linkCardPresentation().cardSkin).toBe(
 			c.configStore.getGlobals().defaults.cardSkin,
 		);
+		expect(c.runtime.linkCardPresentation().postMaxLines).toBeUndefined();
 
 		patchGlobals(c, (g) => {
 			g.linkPreview = {
@@ -2613,6 +2614,7 @@ describe("createPipelineRuntime — 链接卡的呈现与开关", () => {
 				cooldownSec: 5,
 			};
 			g.defaults.cardSkin = "skin-link";
+			g.defaults.cards.postMaxLines = 0;
 		});
 		c.bus.emit("config-changed", { scope: "globals" });
 
@@ -2623,7 +2625,10 @@ describe("createPipelineRuntime — 链接卡的呈现与开关", () => {
 			byTarget: {},
 			cooldownSec: 5,
 		});
-		expect(c.runtime.linkCardPresentation().cardSkin).toBe("skin-link");
+		expect(c.runtime.linkCardPresentation()).toEqual({
+			cardSkin: "skin-link",
+			postMaxLines: 0,
+		});
 	});
 
 	// 例外引用的是目标:目标或连接停用、删掉都会改变答案,所以逐群表要跟着
