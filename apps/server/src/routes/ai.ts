@@ -21,10 +21,12 @@ import {
 	type ImageRef,
 	isDeepSeekFlash,
 	issuesFromZod,
+	JEV_MAX_RULES,
 	type NotificationPayload,
 	ok,
 	resolveAIProfile,
 	resolveChatThinkingLevel,
+	resolveJevService,
 	resolveSpeechService,
 	sniffImageFormat,
 } from "@bilibili-notify/internal";
@@ -39,6 +41,7 @@ import {
 	removeDocument,
 	uploadDocument,
 } from "../ai/deepseek-files.js";
+import { evaluateJevRules, listJevModels } from "../ai/jev.js";
 import { promptNounsOf } from "../ai/prompt-nouns.js";
 import { fetchSpeech } from "../ai/speech.js";
 import { LOAD_SKILL_LABEL } from "../ai/tool-label-texts.js";
@@ -152,9 +155,83 @@ export function createAiRoute(
 		 * 不给就当截不了(决策 19 的 🔗:看不见不报错)。
 		 */
 		cardSkinShot?: (skinId: string, kind: CardKind) => Promise<string | null>;
+		/** 可注入的 Jev 客户端（单测用）。 */
+		jevClient?: {
+			evaluate: typeof evaluateJevRules;
+			listModels: typeof listJevModels;
+		};
 	},
 ): Hono {
 	const app = new Hono();
+	const jevClient = opts?.jevClient ?? {
+		evaluate: evaluateJevRules,
+		listModels: listJevModels,
+	};
+
+	const JevModelsRequestSchema = z
+		.object({
+			apiKey: z.string().optional(),
+			baseUrl: z.string().optional(),
+		})
+		.default({});
+
+	const JevTestRequestSchema = z.object({
+		text: z.string().trim().min(1),
+		rules: z.array(z.string().trim().min(1)).min(1).max(JEV_MAX_RULES),
+		apiKey: z.string().optional(),
+		baseUrl: z.string().optional(),
+		model: z.string().optional(),
+	});
+
+	app.post("/jev/models", async (c) => {
+		const rawBody = (await c.req.json().catch(() => null)) as unknown;
+		const masked = maskedCellsFailure(rawBody);
+		if (masked) return respondFailure(c, masked);
+		const parsed = JevModelsRequestSchema.safeParse(rawBody ?? {});
+		if (!parsed.success) {
+			return respondFailure(
+				c,
+				fail("invalid", serverText("service.routes.ai.text.6"), {
+					issues: issuesFromZod(parsed.error),
+				}),
+			);
+		}
+		const saved = deps.store.getGlobals().ai.jev;
+		const service = resolveJevService({
+			baseUrl: parsed.data.baseUrl ?? saved.baseUrl,
+			apiKey: parsed.data.apiKey ?? saved.apiKey,
+			model: saved.model,
+		});
+		const result = await jevClient.listModels(service, { signal: c.req.raw.signal });
+		return result.ok ? c.json(result) : respondFailure(c, result);
+	});
+
+	app.post("/jev/test", async (c) => {
+		const rawBody = (await c.req.json().catch(() => null)) as unknown;
+		const masked = maskedCellsFailure(rawBody);
+		if (masked) return respondFailure(c, masked);
+		const parsed = JevTestRequestSchema.safeParse(rawBody);
+		if (!parsed.success) {
+			return respondFailure(
+				c,
+				fail("invalid", serverText("service.routes.ai.text.6"), {
+					issues: issuesFromZod(parsed.error),
+				}),
+			);
+		}
+		const saved = deps.store.getGlobals().ai.jev;
+		const service = resolveJevService({
+			baseUrl: parsed.data.baseUrl ?? saved.baseUrl,
+			apiKey: parsed.data.apiKey ?? saved.apiKey,
+			model: parsed.data.model ?? saved.model,
+		});
+		const result = await jevClient.evaluate(
+			service,
+			{ text: parsed.data.text, rules: parsed.data.rules },
+			{ signal: c.req.raw.signal },
+		);
+		return result.ok ? c.json(result) : respondFailure(c, result);
+	});
 
 	for (const kind of ["asr", "ocr"] as const) {
 		const limit = kind === "asr" ? AUDIO_LIMIT : DOCUMENT_LIMIT;

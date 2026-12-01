@@ -41,8 +41,10 @@ import type {
 import {
 	isReachabilityEvidence,
 	needsLiveMonitor,
+	ok,
 	resolve,
 	resolveAIProfile,
+	resolveJevService,
 	resolveSpeechService,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
@@ -52,6 +54,7 @@ import { atomicWriteJsonSync } from "@bilibili-notify/storage";
 import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/commentary.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
+import { evaluateJevRules } from "../ai/jev.js";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
 import type { ConfigStore } from "../config/store.js";
 import type { HistoryStore } from "../history/store.js";
@@ -659,6 +662,16 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			readImage: opts.readImage,
 			push: (subscriptionId, anchors) => boundPostPush(push, subscriptionId)(anchors),
 			recordFiltered: recordFilteredPost,
+			// 语义过滤独立于 ai.enabled：每次按最新全局 ai.jev 现取配置并调 Jev 接口。
+			semanticFilter: async (text, rules) => {
+				const res = await evaluateJevRules(resolveJevService(globals().ai.jev), { text, rules });
+				if (!res.ok) return res;
+				const matched = res.results.find((r) => r.matched);
+				return ok({
+					blocked: res.blocked,
+					...(matched ? { matchedRule: matched.rule, score: matched.score } : {}),
+				});
+			},
 			// 出图失败的提醒只剩这一路推送链路错误(`MasterNotifier` 私聊一条 + 面板红条)。
 			// 单列一个来源:主人私聊的 60 秒节流按来源算,与别的推送链路错误共用一个的话,
 			// 一边刚报过,另一边这次出图失败的告警就被吞了。B 站与拓展两条路共用这一个。

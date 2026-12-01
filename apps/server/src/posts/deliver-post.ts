@@ -17,16 +17,19 @@ import {
 } from "@bilibili-notify/ai";
 import { type SourceNouns, sourceNounsOf } from "@bilibili-notify/contract";
 import type { CardSkinChoice, ImageRenderer } from "@bilibili-notify/image";
-import type {
-	ImageRef,
-	Logger,
-	MessageKindLayout,
-	MessagePartType,
-	Post,
-	PostEvent,
-	PostImage,
+import {
+	assembleMessageGroups,
+	type ImageRef,
+	isBlockVisible,
+	type Logger,
+	type MessageKindLayout,
+	type MessagePartType,
+	type Post,
+	type PostEvent,
+	PostFilterReason,
+	type PostImage,
+	type Result,
 } from "@bilibili-notify/internal";
-import { assembleMessageGroups, isBlockVisible } from "@bilibili-notify/internal";
 import { t } from "../i18n/index.js";
 import { bytesDataUrl } from "../images/image-data-url.js";
 import { errorMessageOf } from "../util/error-message.js";
@@ -57,8 +60,11 @@ export const POST_COMMENT_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
  * 旋钮不折全局值:渲染器出图时与它 config 里的全局那份逐枚合并,所以快照不会把全局冻住。
  */
 export interface PostSettings extends CardSkinChoice {
-	/** 过滤规则(折好的 `ContentFilters`)。 */
-	filter: PostFilterRules;
+	/** 过滤规则(折好的 `ContentFilters`，同步 8 格 + 可选 Jev 语义过滤两格)。 */
+	filter: PostFilterRules & {
+		semanticEnabled?: boolean;
+		semanticRules?: readonly string[];
+	};
 	/** 消息版式的作品切片(块顺序 / 显隐 / 分条符 + 分隔符):文本模板以 url='' 渲染,链接独立成部件。 */
 	messageLayout: MessageKindLayout;
 	/** 是否出图片卡片。`false` 时不调渲染器,推送降级为纯文字。 */
@@ -181,6 +187,14 @@ export interface DeliverPostDeps {
 	/** 被过滤的作品在推送历史里留一行(只留痕,不是推送)。同步调、不等它;抛错只记 warn。 */
 	recordFiltered(filtered: FilteredPost): void;
 	/**
+	 * 异步语义过滤（TypeSafe Jev）。仅在同步 `filterPost` 放行且启用语义过滤、规则非空时调用。
+	 * 报错或超时一律降级放行（fail-open），不阻塞正常推送。
+	 */
+	semanticFilter?(
+		text: string,
+		rules: readonly string[],
+	): Promise<Result<{ blocked: boolean; matchedRule?: string; score?: number }>>;
+	/**
 	 * 出图失败、这一串还没提醒过时发一次推送链路错误(`pipeline-error`):经主人私聊的限流通知器私聊一条,
 	 * 同时点亮告警面板。同步;抛错 = 没发出去,下次失败再提醒。
 	 */
@@ -238,6 +252,39 @@ async function commentImagesOf(post: Post, deps: DeliverPostDeps): Promise<strin
 	return urls;
 }
 
+function recordFilteredPost(
+	deps: DeliverPostDeps,
+	logger: Logger,
+	logContext: { subscriptionId: string; identity: PostEvent["identity"]; postId: string },
+	subscriptionId: string,
+	reason: PostFilterReason,
+	text: string,
+	url: string,
+	extraLog?: Record<string, unknown>,
+): void {
+	logger.debug(logText("log.posts.filtered"), {
+		event: "post.filtered",
+		...logContext,
+		reason,
+		...extraLog,
+	});
+	// best-effort:记不下就算了,绝不因此让装配往外抛。
+	try {
+		deps.recordFiltered({
+			subscriptionId,
+			filteredBy: reason,
+			text,
+			url,
+		});
+	} catch (e) {
+		logger.warn(
+			logText("log.posts.filteredRecordFailed"),
+			{ event: "post.filtered_record_failed", ...logContext },
+			e,
+		);
+	}
+}
+
 /**
  * 把一条作品装配好推出去。
  *
@@ -261,29 +308,64 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 	}
 
 	// 过滤:吃中立的 `Post`,一份实现所有来源同一个。挡下的只在推送历史里留一行,不出卡、不点评、不推。
+	const plainText = postText(post, "plain");
 	const filtered = filterPost(post, settings.filter, logger);
 	if (filtered.blocked && filtered.reason) {
-		logger.debug(logText("log.posts.filtered"), {
-			event: "post.filtered",
-			...logContext,
-			reason: filtered.reason,
-		});
-		// best-effort:记不下就算了,绝不因此让装配往外抛。
-		try {
-			deps.recordFiltered({
-				subscriptionId,
-				filteredBy: filtered.reason,
-				text: postText(post, "plain"),
-				url: event.url,
-			});
-		} catch (e) {
-			logger.warn(
-				logText("log.posts.filteredRecordFailed"),
-				{ event: "post.filtered_record_failed", ...logContext },
-				e,
-			);
-		}
+		recordFilteredPost(
+			deps,
+			logger,
+			logContext,
+			subscriptionId,
+			filtered.reason,
+			plainText,
+			event.url,
+		);
 		return;
+	}
+
+	// 同步过滤通过后再跑异步语义过滤（独立于 ai.enabled 开关，仅传纯文本，任何异常/失败 fail-open 放行）。
+	if (settings.filter.semanticEnabled && deps.semanticFilter) {
+		const rules = (settings.filter.semanticRules ?? []).map((r) => r.trim()).filter(Boolean);
+		if (rules.length > 0 && plainText.trim().length > 0) {
+			try {
+				const semantic = await deps.semanticFilter(plainText, rules);
+				if (semantic.ok) {
+					if (semantic.blocked) {
+						recordFilteredPost(
+							deps,
+							logger,
+							logContext,
+							subscriptionId,
+							PostFilterReason.SemanticFilter,
+							plainText,
+							event.url,
+							{ matchedRule: semantic.matchedRule, score: semantic.score },
+						);
+						return;
+					}
+				} else if (semantic.code === "not_configured") {
+					logger.debug(logText("log.posts.semanticFilterFailed"), {
+						event: "post.semantic_filter_skipped",
+						...logContext,
+						code: semantic.code,
+						message: semantic.message,
+					});
+				} else {
+					logger.warn(logText("log.posts.semanticFilterFailed"), {
+						event: "post.semantic_filter_failed",
+						...logContext,
+						code: semantic.code,
+						message: semantic.message,
+					});
+				}
+			} catch (e) {
+				logger.warn(
+					logText("log.posts.semanticFilterFailed"),
+					{ event: "post.semantic_filter_failed", ...logContext },
+					e,
+				);
+			}
+		}
 	}
 
 	const layout = settings.messageLayout;

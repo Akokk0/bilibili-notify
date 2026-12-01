@@ -101,6 +101,7 @@ interface Harness {
 	avatar: ReturnType<typeof vi.fn>;
 	readImage: ReturnType<typeof vi.fn>;
 	recordFiltered: ReturnType<typeof vi.fn>;
+	semanticFilter: ReturnType<typeof vi.fn>;
 	emitPipelineError: ReturnType<typeof vi.fn>;
 	logs: Array<{ level: string; msg: string; args: unknown[] }>;
 }
@@ -117,6 +118,7 @@ function harness(
 		avatarRef?: ImageRef;
 		images?: Map<ImageRef, { bytes: Uint8Array; mime: string }>;
 		cardFailures?: CardFailureTracker;
+		withSemanticFilter?: boolean;
 	} = {},
 ): Harness {
 	const pushedMessage = vi.fn(async (..._args: unknown[]) => {});
@@ -133,6 +135,7 @@ function harness(
 	const avatar = vi.fn((_id: string): ImageRef | undefined => over.avatarRef);
 	const readImage = vi.fn(async (ref: ImageRef) => over.images?.get(ref));
 	const recordFiltered = vi.fn();
+	const semanticFilter = vi.fn(async () => ({ ok: true as const, blocked: false }));
 	const emitPipelineError = vi.fn();
 	const logs: Harness["logs"] = [];
 	const rec =
@@ -157,6 +160,7 @@ function harness(
 		readImage,
 		push,
 		recordFiltered,
+		...(over.withSemanticFilter === false ? {} : { semanticFilter }),
 		emitPipelineError,
 	} as unknown as DeliverPostDeps;
 	return {
@@ -171,6 +175,7 @@ function harness(
 		avatar,
 		readImage,
 		recordFiltered,
+		semanticFilter,
 		emitPipelineError,
 		logs,
 	};
@@ -1152,4 +1157,184 @@ it("出卡失败用平实英文记录原错误及计数，降级推送和告警�
 	} finally {
 		i18n.set(previous);
 	}
+});
+
+describe("deliverPost — Jev 语义过滤", () => {
+	it("先跑同步规则：关键字/类型挡下时不调用语义过滤", async () => {
+		const h = harness({
+			post: { text: "含广告关键词的推广" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					blockKeywords: ["广告"],
+					semanticEnabled: true,
+					semanticRules: ["推广商品"],
+				},
+			},
+		});
+		await run(h);
+		expect(h.semanticFilter).not.toHaveBeenCalled();
+		expect(h.recordFiltered).toHaveBeenCalledWith(
+			expect.objectContaining({ filteredBy: "blocked-keyword" }),
+		);
+		expect(h.push).not.toHaveBeenCalled();
+	});
+
+	it("高置信命中时记入 semantic-filter 历史并跳过出卡/点评/推送（即使 aiEnabled=false）", async () => {
+		const h = harness({
+			post: { text: "点击链接领取限时优惠券购买课程" },
+			withAi: true,
+			settings: {
+				aiEnabled: false,
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["推广商品或付费课程", "  "],
+				},
+			},
+		});
+		h.semanticFilter.mockResolvedValue({
+			ok: true,
+			blocked: true,
+			matchedRule: "推广商品或付费课程",
+			score: 0.94,
+		});
+
+		await run(h);
+
+		expect(h.semanticFilter).toHaveBeenCalledTimes(1);
+		expect(h.semanticFilter).toHaveBeenCalledWith("点击链接领取限时优惠券购买课程", [
+			"推广商品或付费课程",
+		]);
+		expect(h.recordFiltered).toHaveBeenCalledWith({
+			subscriptionId: "s1",
+			filteredBy: "semantic-filter",
+			text: "点击链接领取限时优惠券购买课程",
+			url: LINK,
+		});
+		expect(h.generatePostCard).not.toHaveBeenCalled();
+		expect(h.comment).not.toHaveBeenCalled();
+		expect(h.push).not.toHaveBeenCalled();
+	});
+
+	it("未高置信命中时正常继续出卡并推送", async () => {
+		const h = harness({
+			post: { text: "今天做了一顿好吃的晚饭" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["推广商品或付费课程"],
+				},
+			},
+		});
+		h.semanticFilter.mockResolvedValue({ ok: true, blocked: false });
+
+		await run(h);
+
+		expect(h.semanticFilter).toHaveBeenCalledTimes(1);
+		expect(h.recordFiltered).not.toHaveBeenCalled();
+		expect(h.push).toHaveBeenCalledTimes(1);
+	});
+
+	it("fail-open：Jev 报错、未配置或抛异常时记录日志并继续正常推送", async () => {
+		const upstreamFail = harness({
+			post: { text: "普通分享内容" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["推广商品"],
+				},
+			},
+		});
+		upstreamFail.semanticFilter.mockResolvedValue({
+			ok: false,
+			code: "unavailable",
+			message: "HTTP 502",
+		});
+		await run(upstreamFail);
+		expect(upstreamFail.push).toHaveBeenCalledTimes(1);
+		expect(upstreamFail.recordFiltered).not.toHaveBeenCalled();
+		expect(upstreamFail.logs.some((l) => l.level === "warn")).toBe(true);
+
+		const notConfigured = harness({
+			post: { text: "普通分享内容" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["推广商品"],
+				},
+			},
+		});
+		notConfigured.semanticFilter.mockResolvedValue({
+			ok: false,
+			code: "not_configured",
+			message: "missing key",
+		});
+		await run(notConfigured);
+		expect(notConfigured.push).toHaveBeenCalledTimes(1);
+		expect(notConfigured.logs.some((l) => l.level === "debug")).toBe(true);
+		expect(notConfigured.logs.some((l) => l.level === "warn")).toBe(false);
+
+		const threw = harness({
+			post: { text: "普通分享内容" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["推广商品"],
+				},
+			},
+		});
+		threw.semanticFilter.mockRejectedValue(new Error("boom"));
+		await run(threw);
+		expect(threw.push).toHaveBeenCalledTimes(1);
+		expect(threw.logs.some((l) => l.level === "warn")).toBe(true);
+	});
+
+	it("开关关着、规则为空或作品无文本时不调用语义过滤并正常推送", async () => {
+		const disabled = harness({
+			post: { text: "推广广告" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: false,
+					semanticRules: ["推广商品"],
+				},
+			},
+		});
+		await run(disabled);
+		expect(disabled.semanticFilter).not.toHaveBeenCalled();
+		expect(disabled.push).toHaveBeenCalledTimes(1);
+
+		const emptyRules = harness({
+			post: { text: "推广广告" },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["", "   "],
+				},
+			},
+		});
+		await run(emptyRules);
+		expect(emptyRules.semanticFilter).not.toHaveBeenCalled();
+		expect(emptyRules.push).toHaveBeenCalledTimes(1);
+
+		const emptyText = harness({
+			post: { text: "   " },
+			settings: {
+				filter: {
+					...DEFAULT_CONTENT_FILTERS,
+					semanticEnabled: true,
+					semanticRules: ["推广商品"],
+				},
+			},
+		});
+		await run(emptyText);
+		expect(emptyText.semanticFilter).not.toHaveBeenCalled();
+		expect(emptyText.push).toHaveBeenCalledTimes(1);
+	});
 });
