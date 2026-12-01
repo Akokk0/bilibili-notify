@@ -253,3 +253,43 @@ describe("ai 在顶层(3a-38 提交 ④)", () => {
 		expect(JSON.stringify(stripAiSecrets(g))).not.toContain("sk-main-");
 	});
 });
+
+describe("Jev 的 key 也走袋子与剥离", () => {
+	it("strip 把 ai.jev.apiKey 抠成空串且保持键序、不碰 model/baseUrl", () => {
+		const g = makeDefaultGlobalSettings();
+		g.ai.jev = {
+			baseUrl: "https://jev.example.com",
+			apiKey: "sk-jev-secret",
+			model: "jev-latest",
+		};
+		const keysBefore = Object.keys(g.ai.jev);
+		const stripped = stripAiSecrets(g);
+		expect(stripped.ai.jev).toEqual({
+			baseUrl: "https://jev.example.com",
+			apiKey: "",
+			model: "jev-latest",
+		});
+		expect(Object.keys(stripped.ai.jev)).toEqual(keysBefore);
+		expect(g.ai.jev.apiKey).toBe("sk-jev-secret");
+	});
+
+	it("apply 从 extraSecrets.jevApiKey 回填到 ai.jev.apiKey", () => {
+		const g = makeDefaultGlobalSettings();
+		g.ai.jev = {
+			baseUrl: "https://jev.example.com",
+			apiKey: "sk-jev-secret",
+			model: "jev-latest",
+		};
+		const stripped = stripAiSecrets(g);
+		expect(stripped.ai.jev.apiKey).toBe("");
+		const restored = applyAiSecrets(stripped, {}, { jevApiKey: "sk-jev-secret" });
+		expect(restored.ai.jev).toEqual(g.ai.jev);
+	});
+
+	it("缺 ai.jev 段的老备份不抛错", () => {
+		const g = makeDefaultGlobalSettings();
+		delete (g.ai as Record<string, unknown>).jev;
+		expect(() => stripAiSecrets(g)).not.toThrow();
+		expect(() => applyAiSecrets(g, {}, { jevApiKey: "sk-jev-secret" })).not.toThrow();
+	});
+});

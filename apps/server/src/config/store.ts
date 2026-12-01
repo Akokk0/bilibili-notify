@@ -1213,7 +1213,8 @@ class NodeConfigStore implements ConfigStore {
 			!this.plaintextApiKeyWarned &&
 			(Object.keys(collectAiSecrets(g)).length > 0 ||
 				!!g.ai.speech.apiKey ||
-				!!g.ai.speech.deepseekApiKey)
+				!!g.ai.speech.deepseekApiKey ||
+				!!g.ai.jev.apiKey)
 		) {
 			this.plaintextApiKeyWarned = true;
 			this.serviceCtx.logger.warn(logText("log.config.plaintextKeys"), {
@@ -1237,7 +1238,9 @@ class NodeConfigStore implements ConfigStore {
 		// 盘上出现非空的 key 就是明文 —— 主人手改写进去的,或 0.x 加密上线前留下的。开机抬进加密袋、抹掉盘上那份。
 		const plaintext = collectAiSecrets(this.globals);
 		const { apiKey: speechKey, deepseekApiKey: deepseekSpeechKey } = this.globals.ai.speech;
-		const hadPlaintext = Object.keys(plaintext).length > 0 || !!speechKey || !!deepseekSpeechKey;
+		const { apiKey: jevKey } = this.globals.ai.jev;
+		const hadPlaintext =
+			Object.keys(plaintext).length > 0 || !!speechKey || !!deepseekSpeechKey || !!jevKey;
 		if (hadPlaintext) {
 			// 明文优先:每次抬完盘上都会抹掉,所以盘上的明文只可能是之后写进去的,袋里那把才是旧的(主人手改换
 			// key 就是这样)。抬到一半崩了(袋已存、盘上还没抹)时两边是同一把,谁优先都一样。
@@ -1246,6 +1249,7 @@ class NodeConfigStore implements ConfigStore {
 				aiApiKeys: { ...(this.secretBag.aiApiKeys ?? {}), ...plaintext },
 				...(speechKey ? { speechApiKey: speechKey } : {}),
 				...(deepseekSpeechKey ? { deepseekSpeechApiKey: deepseekSpeechKey } : {}),
+				...(jevKey ? { jevApiKey: jevKey } : {}),
 			};
 			await this.secretStore.save(this.secretBag);
 			this.serviceCtx.logger.info(logText("log.config.keysMigrated"), {
@@ -1695,6 +1699,9 @@ class NodeConfigStore implements ConfigStore {
 			const speechIsolated = retained.some(
 				(e) => e.path[0] === "ai" && (e.path.length === 1 || e.path[1] === "speech"),
 			);
+			const jevIsolated = retained.some(
+				(e) => e.path[0] === "ai" && (e.path.length === 1 || e.path[1] === "jev"),
+			);
 			const nextBag = {
 				...this.secretBag,
 				aiApiKey: undefined,
@@ -1702,6 +1709,7 @@ class NodeConfigStore implements ConfigStore {
 				deepseekSpeechApiKey: speechIsolated
 					? prevBag.deepseekSpeechApiKey
 					: g.ai.speech.deepseekApiKey || undefined,
+				jevApiKey: jevIsolated ? prevBag.jevApiKey : g.ai.jev.apiKey || undefined,
 				aiApiKeys: {
 					...isolatedSecrets(this.secretBag.aiApiKeys ?? {}, retained),
 					...collectAiSecrets(g),
