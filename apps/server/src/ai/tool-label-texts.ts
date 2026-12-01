@@ -87,3 +87,32 @@ export const CARD_WORKSHOP_LABELS: Readonly<Record<keyof typeof CARD, LabelTexts
 		labelArg: { keys: ["name"] },
 	},
 };
+
+export const CREATOR_MEMORY_LABELS: Readonly<
+	Record<"get" | "save" | "update" | "delete", LabelTexts>
+> = {
+	get: {
+		get label() {
+			return serverText("service.ai.tool-label-texts.text.11");
+		},
+		labelArg: { keys: ["creator"] },
+	},
+	save: {
+		get label() {
+			return serverText("service.ai.tool-label-texts.text.12");
+		},
+		labelArg: { keys: ["creator"] },
+	},
+	update: {
+		get label() {
+			return serverText("service.ai.tool-label-texts.text.13");
+		},
+		labelArg: { keys: ["creator"] },
+	},
+	delete: {
+		get label() {
+			return serverText("service.ai.tool-label-texts.text.14");
+		},
+		labelArg: { keys: ["creator"] },
+	},
+};
