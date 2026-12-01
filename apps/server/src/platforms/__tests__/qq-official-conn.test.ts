@@ -733,8 +733,25 @@ describe("QQ 网关诊断", () => {
 	it("网关带 4006 关闭时记 warn 日志与 lastError，并重新 IDENTIFY", async () => {
 		const gw = await startFakeGateway();
 		const logger = makeLogger();
-		const conn = createQQGatewayConn(connOpts(gw, { logger }));
-		cleanups.push(() => conn.close());
+		let allowReconnect!: () => void;
+		const reconnectGate = new Promise<void>((resolve) => {
+			allowReconnect = resolve;
+		});
+		let resolveCalls = 0;
+		const conn = createQQGatewayConn(
+			connOpts(gw, {
+				logger,
+				resolveGatewayUrl: async () => {
+					resolveCalls += 1;
+					if (resolveCalls > 1) await reconnectGate;
+					return gw.url;
+				},
+			}),
+		);
+		cleanups.push(() => {
+			allowReconnect();
+			conn.close();
+		});
 		await waitFor(() => lastIdentify(gw) !== undefined);
 		gw.dispatch("READY", { session_id: "SID" });
 		await waitFor(() => conn.isOnline());
@@ -747,6 +764,7 @@ describe("QQ 网关诊断", () => {
 			reason: "invalid session",
 		});
 		expect(conn.lastError).toBe("code 4006: invalid session");
+		allowReconnect();
 		await waitFor(() => gw.received.filter((f) => f.op === QQ_OPCODE.IDENTIFY).length >= 2, 5000);
 	});
 
