@@ -333,6 +333,13 @@ export type CardSkinKnobUnit = (typeof CARD_SKIN_KNOB_UNITS)[number];
 
 // ---- 上限 -------------------------------------------------------------------
 
+/** 作品卡片正文默认截断行数（普通作品）。 */
+export const DEFAULT_POST_MAX_LINES = 9;
+/** 作品卡片正文默认截断段数（文章 / 长文）。 */
+export const DEFAULT_ARTICLE_MAX_LINES = 5;
+/** 自定义作品正文行数上限的最大允许值。 */
+export const POST_MAX_LINES_MAX = 1000;
+
 /** 取值域的唯一事实源:server 的清洗 / 装包与 web 的编辑器都从这里读。 */
 export const CARD_SKIN_LIMITS = {
 	/** 网格列数,固定(CSS grid 惯例,2 / 3 / 4 等分都整除)。 */

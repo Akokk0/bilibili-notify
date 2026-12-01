@@ -8,6 +8,7 @@ import {
 	THINKING_LEVELS,
 	WEB_SEARCH_BACKEND_IDS,
 } from "../ai";
+import { POST_MAX_LINES_MAX } from "../card-skin";
 import { extrasRecord, FEATURE_KEYS, featuresRecord } from "../features";
 import { packageText } from "../texts/index";
 import { checkUserRegex } from "../util/regex-safety";
@@ -496,19 +497,24 @@ export type AiSettings = z.infer<typeof AiSettingsSchema>;
  * 退役的 `font` / `fontAsset` / `glassOpacity` / `glassClear`(字体与玻璃归皮肤自己的旋钮)与没人读的逐订阅 / 按卡种
  * `enabled` 都不再存在;0.x 的老数据由迁移(`apps/server/src/migration/card-moves.ts`)搬家并丢掉它们。
  */
+/** 作品卡片正文行数上限：`0` = 不限制全文展示，`1..1000` = 最大行数；缺省 = 使用出厂默认（普通 9 / 长文 5）。 */
+export const PostMaxLinesSchema = z.number().int().min(0).max(POST_MAX_LINES_MAX);
+
 export const CardsSettingsSchema = z.object({
 	enabled: z.boolean().default(true),
 	liveCoverImageIds: z.array(z.string()).default([]),
+	postMaxLines: PostMaxLinesSchema.optional(),
 });
 export type CardsSettings = z.infer<typeof CardsSettingsSchema>;
 
 /**
- * 逐订阅的卡片设置覆盖:只有直播封面这一格能覆盖(出图总开关是全局的,订阅上没有)。
- * **无默认的纯可选** —— `.default([])` 会让「没覆盖」被注入成「覆盖成空」,合并时盖掉全局的封面
+ * 逐订阅的卡片设置覆盖:支持直播封面与作品正文行数上限(出图总开关是全局的,订阅上没有)。
+ * **无默认的纯可选** —— `.default([])` 会让「没覆盖」被注入成「覆盖成空」,合并时盖掉全局的设定
  * (与 ContentFilters / TemplateBundle 的 Partial 同源问题)。
  */
 export const CardsOverridesSchema = z.object({
 	liveCoverImageIds: z.array(z.string()).optional(),
+	postMaxLines: PostMaxLinesSchema.optional(),
 });
 export type CardsOverrides = z.infer<typeof CardsOverridesSchema>;
 
