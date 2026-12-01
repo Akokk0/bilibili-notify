@@ -63,6 +63,8 @@ export interface PostSettings extends CardSkinChoice {
 	messageLayout: MessageKindLayout;
 	/** 是否出图片卡片。`false` 时不调渲染器,推送降级为纯文字。 */
 	cardEnabled: boolean;
+	/** 作品卡片正文最大行数：`0` = 不限制，正整数 = 自定义上限，缺省 = 出厂默认。 */
+	postMaxLines?: number;
 	/**
 	 * 要不要生成 AI 点评。`false` 时不调 `CommentaryProvider.comment()`,推送只用模板文字。
 	 * 折好的结果:AI 总开关开着,且「写正文」(`ai.writing.post`)默认开、或某个现存目标的例外开
@@ -302,6 +304,7 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 			card = await image.generatePostCard(forCard, {
 				cardSkin: settings.cardSkin,
 				cardSkinKnobs: settings.cardSkinKnobs,
+				...(settings.postMaxLines === undefined ? {} : { postMaxLines: settings.postMaxLines }),
 			});
 		} catch (e) {
 			noteCardFailure(e, deps, event);

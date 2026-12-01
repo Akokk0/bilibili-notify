@@ -785,6 +785,51 @@ describe("cards route — /preview 示例数据", () => {
 			await rm(dir, { recursive: true, force: true });
 		}
 	});
+
+	it("mock post 预览:style.postMaxLines 截断或全文展示示例正文，越界数值拒收 400", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "bn-preview-maxlines-"));
+		try {
+			const captured = { html: "" };
+			const page = {
+				setContent: vi.fn(async (html: string) => {
+					captured.html = html;
+				}),
+				waitForFunction: vi.fn(async () => undefined),
+				$: vi.fn(async () => ({
+					boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
+					dispose: async () => {},
+				})),
+				screenshot: vi.fn(async () => Buffer.from("png")),
+				close: vi.fn(async () => {}),
+			};
+			const puppeteer = { page: async () => page } as unknown as PuppeteerAdapter;
+			const app = createCardsRoute({ deps: depsWithDataDir(dir), puppeteer });
+
+			const clamped = await postPreview(app, {
+				kind: "post",
+				style: { postMaxLines: 1 },
+			});
+			expect(clamped.status).toBe(200);
+			expect(captured.html).toContain("已省略");
+			expect(captured.html).not.toContain("第二行用来演示换行和留白");
+
+			const full = await postPreview(app, {
+				kind: "post",
+				style: { postMaxLines: 0 },
+			});
+			expect(full.status).toBe(200);
+			expect(captured.html).toContain("第二行用来演示换行和留白");
+			expect(captured.html).not.toContain("已省略");
+
+			const bad = await postPreview(app, {
+				kind: "post",
+				style: { postMaxLines: -1 },
+			});
+			expect(bad.status).toBe(400);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
 });
 
 /**
@@ -848,7 +893,7 @@ describe("cards route — /preview 挑了订阅:真数据问来源", () => {
 			});
 			const res = await postPreview(app, {
 				kind: "post",
-				style: STYLE,
+				style: { postMaxLines: 15 },
 				content: { subscriptionId: SUB_ID, nth: 3 },
 				cardSkin: DEFAULT_CARD_SKIN_ID,
 			});
@@ -867,7 +912,7 @@ describe("cards route — /preview 挑了订阅:真数据问来源", () => {
 				text: "来源交的正文",
 				creator: { name: "来源里的作者名", avatar: SUBSCRIBED_AVATAR },
 			});
-			expect(colorOptions).toMatchObject({ cardSkin: DEFAULT_CARD_SKIN_ID });
+			expect(colorOptions).toMatchObject({ cardSkin: DEFAULT_CARD_SKIN_ID, postMaxLines: 15 });
 		} finally {
 			spy.mockRestore();
 		}

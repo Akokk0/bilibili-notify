@@ -42,6 +42,7 @@ export function postSettingsOf(
 		// per-UP 解析后的消息版式动态切片,恒有值(默认 = 复刻现状:卡片+文本+链接合并一条)。
 		messageLayout: eff.messageLayout.post,
 		cardEnabled: d.cards.enabled,
+		...(eff.cards.postMaxLines === undefined ? {} : { postMaxLines: eff.cards.postMaxLines }),
 		// per-UP 解析后的卡片皮肤 id(eff = per-UP 指了就是它,否则全局)。
 		cardSkin: eff.cardSkin,
 		cardSkinKnobs: sub.overrides.cardSkinKnobs,

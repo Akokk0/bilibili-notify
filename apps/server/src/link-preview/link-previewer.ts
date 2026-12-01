@@ -89,6 +89,8 @@ interface InboundLinkMessage extends InboundGroupMessage {
 interface LinkCardPresentation {
 	/** 用哪套卡片皮肤(ADR-0014)。链接卡没有 UP 可言,吃的是全局那套。 */
 	cardSkin?: string;
+	/** 作品卡片正文最大行数：全局默认设置。 */
+	postMaxLines?: number;
 }
 
 export interface LinkPreviewerOptions {
@@ -274,7 +276,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 		if (!renderer) return;
 		// 低优先级:谁都能触发的卡,不能排在开播 / 动态卡前面。让路由渲染队列按车道做
 		// (渲染器那级与浏览器闸那级都认),不靠这里数自己发了几张。
-		const { cardSkin } = opts.presentation();
+		const { cardSkin, postMaxLines } = opts.presentation();
 		// 确认要出图片卡时才按需补图(封面/头像等抓进图库),文字/原生分享/命中冷却不抓图。
 		let post = preview.post;
 		if (preview.prepareForCard) {
@@ -292,7 +294,11 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 			post = prepared.post;
 		}
 		if (!registered() || opts.signal.aborted) return;
-		const buffer = await renderer.generatePostCard(post, { cardSkin }, { priority: "low" });
+		const buffer = await renderer.generatePostCard(
+			post,
+			{ cardSkin, ...(postMaxLines === undefined ? {} : { postMaxLines }) },
+			{ priority: "low" },
+		);
 		if (!registered()) return;
 		const result = await opts.send(dest, { kind: "image", image: { buffer, mime: "image/jpeg" } });
 		if (!result.ok) {

@@ -301,6 +301,15 @@ describe("deliverPost — 出卡", () => {
 		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({ cardSkin: "skin-1", cardSkinKnobs });
 	});
 
+	it("postMaxLines 随皮肤选项一并传给 generatePostCard", async () => {
+		const h = harness({ settings: { cardSkin: "skin-1", postMaxLines: 0 } });
+		await run(h);
+		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			cardSkin: "skin-1",
+			postMaxLines: 0,
+		});
+	});
+
 	it("关了出图 / 没有渲染器 / 版式藏起卡片 → 不出卡,纯文字;对照:默认就出卡", async () => {
 		const cases = [
 			harness({ settings: { cardEnabled: false } }),

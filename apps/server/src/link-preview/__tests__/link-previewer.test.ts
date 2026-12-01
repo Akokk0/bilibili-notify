@@ -105,6 +105,8 @@ function makeParser(
 		sendResult?: (payload: NotificationPayload) => DeliveryResult;
 		/** 假解析器怎么回(缺省按链接尾巴的 id 交预览)。 */
 		resolve?: LinkResolver["resolve"];
+		/** 呈现设置(皮肤、正文行数上限);缺省 `{ cardSkin: SKIN }`。 */
+		presentation?: () => { cardSkin?: string; postMaxLines?: number };
 	} = {},
 ) {
 	const settings: LinkPreviewSettings = {
@@ -155,7 +157,7 @@ function makeParser(
 			linkResolvers,
 			signal,
 			renderer: rendererOverride ?? renderer,
-			presentation: () => ({ cardSkin: SKIN }),
+			presentation: extra.presentation ?? (() => ({ cardSkin: SKIN })),
 			send,
 			now: () => now,
 			policyFor: extra.policyFor ?? (() => ({ isOn: true, replyForm: "image" })),
@@ -201,6 +203,15 @@ describe("createLinkPreviewer", () => {
 		// 低优先级:群里谁都能触发的卡,不能排在开播 / 动态卡前面 —— 让路这件事由渲染
 		// 队列按车道做,不靠这里数自己发了几张。
 		expect(h.generatePostCard.mock.calls[0]?.[2]).toEqual({ priority: "low" });
+
+		const hWithLimit = makeParser({}, undefined, {
+			presentation: () => ({ cardSkin: SKIN, postMaxLines: 0 }),
+		});
+		await feed(hWithLimit.parser, groupFrame(LINK));
+		expect(hWithLimit.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			cardSkin: SKIN,
+			postMaxLines: 0,
+		});
 
 		expect(h.sent).toEqual([
 			{
