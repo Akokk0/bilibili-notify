@@ -1525,3 +1525,61 @@ export interface JevTestResponse {
 	results: JevRuleEvaluation[];
 	usage?: { inputTokens: number; outputTokens: number };
 }
+
+// ---- /api/ai/memories/* & chat memory tools -------------------------------
+
+export const AI_TOOL_CREATOR_MEMORY_GET = "get_creator_memory";
+export const AI_TOOL_CREATOR_MEMORY_SAVE = "save_creator_memory";
+export const AI_TOOL_CREATOR_MEMORY_UPDATE = "update_creator_memory";
+export const AI_TOOL_CREATOR_MEMORY_DELETE = "delete_creator_memory";
+
+export type CreatorMemorySource = "chat" | "manual";
+
+export interface CreatorMemoryItemView {
+	id: string;
+	content: string;
+	source: CreatorMemorySource;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface CreatorRecentCommentView {
+	postId: string;
+	postSummary: string;
+	comment: string;
+	url: string;
+	createdAt: string;
+}
+
+export interface CreatorMemorySummaryView {
+	identity: Identity;
+	subscriptionId?: string;
+	displayName: string;
+	avatar?: ImageRef;
+	platformLabel: string;
+	identityLabel: string;
+	memoryEnabled: boolean;
+	memoryOverride?: boolean;
+	prompt?: string;
+	memoryCount: number;
+	recentCommentCount: number;
+	updatedAt?: string;
+}
+
+export interface CreatorMemoryDetailView extends CreatorMemorySummaryView {
+	memories: CreatorMemoryItemView[];
+	recentComments: CreatorRecentCommentView[];
+}
+
+export interface CreatorMemoryListResponse {
+	creators: CreatorMemorySummaryView[];
+}
+
+export interface CreatorMemoryDetailResponse {
+	creator: CreatorMemoryDetailView;
+}
+
+export interface CreatorMemoryItemResponse {
+	ok: true;
+	item: CreatorMemoryItemView;
+}

@@ -274,6 +274,36 @@ export function resolveJevService(jev?: {
 	return { baseUrl, apiKey, model };
 }
 
+export const AI_CREATOR_PROMPT_MAX = 2000;
+export const AI_MEMORY_MAX_ITEMS = 50;
+export const AI_MEMORY_ITEM_MAX_CHARS = 300;
+export const AI_RECENT_COMMENTS_MAX = 8;
+export const AI_RECENT_COMMENTS_PROMPT_LIMIT = 5;
+
+/**
+ * 判定单个创作者是否启用记忆（ChatGPT 风格单开关 + 单订阅覆盖）：
+ * per-UP 明确设置时优先；未设置则继承全局 `ai.memory.enabled`（默认 false）。
+ */
+export function resolveCreatorMemoryEnabled(
+	aiOverride: { memoryEnabled?: boolean } | undefined,
+	ai: { memory?: { enabled?: boolean } },
+): boolean {
+	if (aiOverride?.memoryEnabled !== undefined) return aiOverride.memoryEnabled;
+	return ai.memory?.enabled === true;
+}
+
+/**
+ * 判定管理台日常对话是否需要挂载创作者记忆工具：
+ * 全局开关开着，或任一已启用订阅明确打开了单创作者记忆覆盖。
+ */
+export function hasAnyCreatorMemoryEnabled(
+	subscriptions: readonly { enabled: boolean; overrides?: { ai?: { memoryEnabled?: boolean } } }[],
+	ai: { memory?: { enabled?: boolean } },
+): boolean {
+	if (ai.memory?.enabled === true) return true;
+	return subscriptions.some((sub) => sub.enabled && sub.overrides?.ai?.memoryEnabled === true);
+}
+
 export function resolveSpeechService<S>(
 	speech: {
 		provider?: (typeof SPEECH_PROVIDER_IDS)[number];

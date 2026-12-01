@@ -455,6 +455,14 @@ const AiSettingsObjectSchema = z.object({
 	 * TypeSafe Jev 语义判断服务配置（仅作服务凭据/模型入口，本身不开启任何作品过滤，也不影响点评）。
 	 */
 	jev: jevSettings.default(() => jevSettings.parse({})),
+	/**
+	 * 创作者长期记忆总开关（默认关闭；单个订阅可在 overrides.ai.memoryEnabled 覆盖）。
+	 */
+	memory: z
+		.object({
+			enabled: z.boolean().default(false),
+		})
+		.default({ enabled: false }),
 	writing: AiWritingSettingsSchema.default(() => ({
 		post: { isOnByDefault: true, byTarget: {} },
 		liveSummary: { isOnByDefault: true, byTarget: {} },

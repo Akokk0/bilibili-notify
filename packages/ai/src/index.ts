@@ -8,6 +8,7 @@ export {
 	type CommentaryProvider,
 	type ConversationMessage,
 	type ConversationRole,
+	type CreatorCommentContext,
 	type ToolTraceEvent,
 } from "./commentary-generator";
 export { creatorOf, parseCreator } from "./creator";
