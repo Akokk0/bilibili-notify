@@ -34,6 +34,8 @@ export const FILTER_CONTENT_KEYS = [
 	"blockArticles",
 	"blockImages",
 	"blockVideos",
+	"semanticEnabled",
+	"semanticRules",
 ] as const satisfies readonly (keyof ContentFiltersOverride)[];
 
 /** 「动态过滤」域是否有任何覆盖字段。 */

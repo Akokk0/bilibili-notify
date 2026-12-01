@@ -77,6 +77,7 @@ import {
 	GuardVariableHints,
 	LiveMsgVariableHints,
 	type SectionId,
+	SemanticFilterCollapse,
 	SpecialDanmakuVariableHints,
 	SpecialEnterVariableHints,
 	StopWordsHint,
@@ -131,6 +132,7 @@ export interface SubscriptionRulesEditorProps {
 	/** 全局的人格库(没删的内置 + 主人自己的,内置取当前语言):「AI 人格」那一节从里面挑一份。 */
 	presets: AiSettings["presets"];
 	section: SectionId;
+	jevConfigured?: boolean;
 }
 
 interface SubscriptionRulesDraft {
@@ -145,6 +147,7 @@ export function SubscriptionRulesEditor({
 	factory,
 	presets,
 	section,
+	jevConfigured,
 }: SubscriptionRulesEditorProps) {
 	const tx = useT();
 	const qc = useQueryClient();
@@ -286,6 +289,7 @@ export function SubscriptionRulesEditor({
 					value={draft.overrides.filters}
 					onChange={(v) => setSlice("filters", v)}
 					baseline={defaults.filters}
+					jevConfigured={jevConfigured}
 				/>
 			) : null}
 			{section === "live" ? (
@@ -396,10 +400,12 @@ function FilterOverrideBox({
 	value,
 	onChange,
 	baseline,
+	jevConfigured,
 }: {
 	value: ContentFiltersOverride | undefined;
 	onChange: (next: ContentFiltersOverride | undefined) => void;
 	baseline: GlobalDefaults["filters"];
+	jevConfigured?: boolean;
 }) {
 	const tx = useT();
 	const enabled = hasFilterContentOverride(value);
@@ -471,6 +477,13 @@ function FilterOverrideBox({
 					</div>
 				</Field>
 			</div>
+			<SemanticFilterCollapse
+				enabled={get("semanticEnabled")}
+				rules={get("semanticRules")}
+				jevConfigured={jevConfigured}
+				onToggle={(on) => set("semanticEnabled", on)}
+				onChangeRules={(n) => set("semanticRules", n)}
+			/>
 		</OverrideBox>
 	);
 }

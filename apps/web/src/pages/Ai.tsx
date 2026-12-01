@@ -69,6 +69,7 @@ import type {
 	AiSettingsDraft,
 	GlobalSettingsPatch,
 } from "../types/globals";
+import { JevSettings } from "./ai/JevSettings";
 import {
 	addProfile,
 	globalPersonaRailId,
@@ -84,7 +85,7 @@ import { SpeechSettings } from "./ai/SpeechSettings";
 import { AiTestPanel } from "./ai/TestPanel";
 import { WritingSettings } from "./ai/WritingSettings";
 
-type TopTab = "global" | "model" | "search" | "speech";
+type TopTab = "global" | "model" | "search" | "speech" | "jev";
 
 /** 顶部配置tab。技能管理另走资源库，配置条仍共用`TabBar`原语。 */
 
@@ -125,10 +126,11 @@ function packIsland(ai: AiSettingsDraft, providerKeys: readonly string[]) {
 		ai: {
 			// `ai.chat`(聊天页的思考等级)**不在**这里:它的编辑口在聊天侧栏的
 			// 「设置」弹层,点档位立即 PATCH,不走本页的草稿 + 保存条。
-			// 正文偏好和联网搜索。两侧都经 schema 补齐,恒为完整对象,
+			// 正文偏好、语音、Jev 和联网搜索。两侧都经 schema 补齐,恒为完整对象,
 			// 不会踩「一侧 undefined 整块当叶子」那个明文 key 外泄的坑。
 			writing,
 			speech: ai.speech,
+			jev: ai.jev,
 			search: {
 				backend: search.backend,
 				keys: search.keys,
@@ -190,11 +192,13 @@ export default function Ai() {
 			icon: <Icon.search size={14} />,
 		},
 		{ id: "speech", label: tx("speech.tab"), code: "speech", icon: <Icon.waveform size={14} /> },
+		{ id: "jev", label: tx("jev.tab"), code: "jev", icon: <Icon.filter size={14} /> },
 	] as const;
 
 	const TAB_HINTS: Record<TopTab, string> = {
 		search: tx("aiSettings.page.search.subtitle"),
 		speech: tx("speech.tabHint"),
+		jev: tx("jev.tabHint"),
 		global: tx("aiSettings.page.tabs.globalHint"),
 		model: tx("aiSettings.page.tabs.modelHint"),
 	};
@@ -491,6 +495,12 @@ export default function Ai() {
 					ai={draft}
 					saved={globalsQuery.data?.ai}
 					onChange={(speech) => setDraft((d) => (d ? { ...d, speech } : d))}
+				/>
+			) : tab === "jev" ? (
+				<JevSettings
+					jev={draft.jev}
+					saved={globalsQuery.data?.ai.jev}
+					onChange={(jev) => setDraft((d) => (d ? { ...d, jev } : d))}
 				/>
 			) : tab === "search" ? (
 				<GlassBox

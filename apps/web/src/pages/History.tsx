@@ -256,6 +256,7 @@ const filterReasonLabelOf = (): Record<NonNullable<HistoryEntryView["filteredBy"
 	"blocked-images": i18n.t("sourceUi.pages.History.blockedimages.15"),
 	"blocked-videos": i18n.t("sourceUi.pages.History.blockedvideos.16"),
 	"allowlist-unmatched": i18n.t("sourceUi.pages.History.allowlistunmatched.17"),
+	"semantic-filter": i18n.t("history.semanticFilter"),
 });
 
 /** 目标列:没有目标的行(无目标行、被过滤的行)写「—」;目标事后被删写「已删除目标」。 */

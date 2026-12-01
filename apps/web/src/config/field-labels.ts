@@ -443,6 +443,34 @@ export const FIELD_LABELS = {
 		},
 		section: "ai",
 	},
+	"ai.jev.apiKey": {
+		get label() {
+			return i18n.t("jev.apiKeyLabel");
+		},
+		get hint() {
+			return i18n.t("jev.apiKeyHint");
+		},
+		section: "ai",
+		secret: true,
+	},
+	"ai.jev.model": {
+		get label() {
+			return i18n.t("jev.modelLabel");
+		},
+		get hint() {
+			return i18n.t("jev.modelHint");
+		},
+		section: "ai",
+	},
+	"ai.jev.baseUrl": {
+		get label() {
+			return i18n.t("jev.baseUrlLabel");
+		},
+		get hint() {
+			return i18n.t("jev.baseUrlHint");
+		},
+		section: "ai",
+	},
 	"ai.search.backend": {
 		get label() {
 			return i18n.t("sourceUi.config.field.labels.label.42");
@@ -874,6 +902,24 @@ export const FIELD_LABELS = {
 	blockVideos: {
 		get label() {
 			return i18n.t("sourceUi.config.field.labels.label.106");
+		},
+		section: "filter",
+	},
+	semanticEnabled: {
+		get label() {
+			return i18n.t("semanticFilter.label");
+		},
+		get hint() {
+			return i18n.t("semanticFilter.hint");
+		},
+		section: "filter",
+	},
+	semanticRules: {
+		get label() {
+			return i18n.t("semanticFilter.rulesLabel");
+		},
+		get hint() {
+			return i18n.t("semanticFilter.rulesHint");
 		},
 		section: "filter",
 	},

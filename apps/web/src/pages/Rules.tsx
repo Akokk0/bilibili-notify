@@ -551,9 +551,14 @@ export default function Rules() {
 								}}
 								presets={personaList}
 								section={shownSection}
+								jevConfigured={Boolean(draft.ai.jev.apiKey)}
 							/>
 						) : section === "filter" ? (
-							<FilterSection value={draft.defaults.filters} onPatch={patchDraft} />
+							<FilterSection
+								value={draft.defaults.filters}
+								onPatch={patchDraft}
+								jevConfigured={Boolean(draft.ai.jev.apiKey)}
+							/>
 						) : section === "imageGroup" ? (
 							<ImageGroupSection value={draft.defaults.imageGroup} onPatch={patchDraft} />
 						) : section === "live" ? (
