@@ -56,6 +56,7 @@ function settings(over: Partial<AiSettings> = {}): AiSettings {
 			post: { isOnByDefault: true, byTarget: {} },
 			liveSummary: { isOnByDefault: true, byTarget: {} },
 		},
+		memory: { enabled: false },
 		presets: [],
 		...over,
 	};

@@ -63,6 +63,7 @@ export function makeAi(): GlobalSettings["ai"] {
 			post: { isOnByDefault: true, byTarget: {} },
 			liveSummary: { isOnByDefault: true, byTarget: {} },
 		},
+		memory: { enabled: false },
 		presets: [],
 	};
 }

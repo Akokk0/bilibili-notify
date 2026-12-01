@@ -12,6 +12,7 @@ import { useT } from "../../i18n";
  * at a time — matching the design's "侧栏选 section · 主体只看一项" pattern.
  */
 
+import { AI_CREATOR_PROMPT_MAX } from "@bilibili-notify/internal/ai";
 import {
 	type BuiltinTemplates,
 	type EffectiveMembershipTemplate,
@@ -133,6 +134,8 @@ export interface SubscriptionRulesEditorProps {
 	presets: AiSettings["presets"];
 	section: SectionId;
 	jevConfigured?: boolean;
+	/** 全局「创作者长期记忆」是否开启，用于「跟随全局」选项的状态提示。 */
+	globalMemoryEnabled?: boolean;
 }
 
 interface SubscriptionRulesDraft {
@@ -148,6 +151,7 @@ export function SubscriptionRulesEditor({
 	presets,
 	section,
 	jevConfigured,
+	globalMemoryEnabled = false,
 }: SubscriptionRulesEditorProps) {
 	const tx = useT();
 	const qc = useQueryClient();
@@ -377,11 +381,18 @@ export function SubscriptionRulesEditor({
 				/>
 			) : null}
 			{section === "ai" ? (
-				<AiOverrideBox
-					value={draft.overrides.ai}
-					onChange={(v) => setSlice("ai", v)}
-					presets={presets}
-				/>
+				<div className="space-y-4">
+					<AiOverrideBox
+						value={draft.overrides.ai}
+						onChange={(v) => setSlice("ai", v)}
+						presets={presets}
+					/>
+					<CreatorPromptMemoryBox
+						value={draft.overrides.ai}
+						onChange={(v) => setSlice("ai", v)}
+						globalMemoryEnabled={globalMemoryEnabled}
+					/>
+				</div>
 			) : null}
 			{section === "imageGroup" ? (
 				<ImageGroupOverrideBox
@@ -1304,8 +1315,21 @@ function SpecialViewerBox({
  * schema/subscriptions.ts 的说明)。原样带上就等于把一份死配置重新写回盘上,下一个人
  * 打开文件照样看得见,还以为它在起作用;从零造之后 buildPatch 会对它们发显式 null。
  */
-function pickAiOverride(presetId: string): AiOverrides {
-	return { preset: presetId };
+function normalizeAiOverrides(
+	current: AiOverrides | undefined,
+	patch: { preset?: string | null; prompt?: string | null; memoryEnabled?: boolean | null },
+): AiOverrides | undefined {
+	const preset = patch.preset === null ? undefined : (patch.preset ?? current?.preset);
+	const promptRaw = patch.prompt === null ? undefined : (patch.prompt ?? current?.prompt);
+	const prompt = promptRaw && promptRaw.length > 0 ? promptRaw : undefined;
+	const memoryEnabled =
+		patch.memoryEnabled === null ? undefined : (patch.memoryEnabled ?? current?.memoryEnabled);
+	const next: AiOverrides = {
+		...(preset !== undefined ? { preset } : {}),
+		...(prompt !== undefined ? { prompt } : {}),
+		...(memoryEnabled !== undefined ? { memoryEnabled } : {}),
+	};
+	return Object.keys(next).length > 0 ? next : undefined;
 }
 
 function AiOverrideBox({
@@ -1343,9 +1367,11 @@ function AiOverrideBox({
 			accent={AI_PURPLE}
 			icon={<Icon.ai size={14} />}
 			enabled={enabled}
-			// 开:落到第一份人格。关:整个 override 拿掉 —— 那才是「继承全局」,
-			// 不必再往里塞一个表示同一件事的值。
-			onToggle={(on) => onChange(on ? pickAiOverride(firstPresetId) : undefined)}
+			// 开:落到第一份人格并剥掉历史脏字段(同时保留手写提示词与记忆开关)。
+			// 关:仅清除 preset;当提示词和记忆开关也为空时整块回 undefined。
+			onToggle={(on) =>
+				onChange(normalizeAiOverrides(value, { preset: on ? firstPresetId : null }))
+			}
 			inheritNote={tx("sourceUi.pages.rules.PerUpEditor.inheritNote.53")}
 		>
 			{/* 开着却索引不到预设(理论不可达)时沿用继承文案兜底 —— 与收编前行为一致。 */}
@@ -1354,7 +1380,7 @@ function AiOverrideBox({
 					<Field code="ai.preset" full>
 						<Picker
 							value={activePreset.id}
-							onChange={(v) => onChange(pickAiOverride(v))}
+							onChange={(v) => onChange(normalizeAiOverrides(value, { preset: v }))}
 							options={presetOptions}
 						/>
 					</Field>
@@ -1373,6 +1399,76 @@ function AiOverrideBox({
 				<InheritNote>{tx("sourceUi.pages.rules.PerUpEditor.inheritNote.53")}</InheritNote>
 			)}
 		</OverrideBox>
+	);
+}
+
+type MemoryOverrideMode = "inherit" | "on" | "off";
+
+function CreatorPromptMemoryBox({
+	value,
+	onChange,
+	globalMemoryEnabled,
+}: {
+	value: AiOverrides | undefined;
+	onChange: (next: AiOverrides | undefined) => void;
+	globalMemoryEnabled: boolean;
+}) {
+	const tx = useT();
+	const mode: MemoryOverrideMode =
+		value?.memoryEnabled === undefined ? "inherit" : value.memoryEnabled ? "on" : "off";
+
+	return (
+		<GlassBox
+			title={tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.title")}
+			subtitle={tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.subtitle")}
+			accent={AI_PURPLE}
+			icon={<Icon.edit size={14} />}
+		>
+			<Field code="ai.prompt" full>
+				<TArea
+					value={value?.prompt ?? ""}
+					onChange={(next) =>
+						onChange(
+							normalizeAiOverrides(value, {
+								prompt: next.length === 0 ? null : next.slice(0, AI_CREATOR_PROMPT_MAX),
+							}),
+						)
+					}
+					rows={4}
+					placeholder={tx(
+						"sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.promptPlaceholder",
+					)}
+				/>
+			</Field>
+			<Field code="ai.memoryEnabled" full>
+				<Picker<MemoryOverrideMode>
+					value={mode}
+					onChange={(nextMode) =>
+						onChange(
+							normalizeAiOverrides(value, {
+								memoryEnabled: nextMode === "inherit" ? null : nextMode === "on",
+							}),
+						)
+					}
+					options={[
+						{
+							value: "inherit",
+							label: globalMemoryEnabled
+								? tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOn")
+								: tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOff"),
+						},
+						{
+							value: "on",
+							label: tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.forceOn"),
+						},
+						{
+							value: "off",
+							label: tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.forceOff"),
+						},
+					]}
+				/>
+			</Field>
+		</GlassBox>
 	);
 }
 

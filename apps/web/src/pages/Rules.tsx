@@ -552,6 +552,7 @@ export default function Rules() {
 								presets={personaList}
 								section={shownSection}
 								jevConfigured={Boolean(draft.ai.jev.apiKey)}
+								globalMemoryEnabled={Boolean(draft.ai.memory?.enabled)}
 							/>
 						) : section === "filter" ? (
 							<FilterSection

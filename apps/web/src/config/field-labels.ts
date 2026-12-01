@@ -652,6 +652,33 @@ export const FIELD_LABELS = {
 		},
 		section: "ai",
 	},
+	"ai.prompt": {
+		get label() {
+			return i18n.t("aiSettings.field.promptLabel");
+		},
+		get hint() {
+			return i18n.t("aiSettings.field.promptHint");
+		},
+		section: "ai",
+	},
+	"ai.memoryEnabled": {
+		get label() {
+			return i18n.t("aiSettings.field.memoryEnabledLabel");
+		},
+		get hint() {
+			return i18n.t("aiSettings.field.memoryEnabledHint");
+		},
+		section: "ai",
+	},
+	"ai.memory.enabled": {
+		get label() {
+			return i18n.t("aiSettings.field.globalMemoryLabel");
+		},
+		get hint() {
+			return i18n.t("aiSettings.field.globalMemoryHint");
+		},
+		section: "ai",
+	},
 	"ai.activePreset": {
 		get label() {
 			return i18n.t("sourceUi.config.field.labels.label.68");
