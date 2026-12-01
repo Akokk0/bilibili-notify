@@ -15,6 +15,10 @@ import { packageText } from "@bilibili-notify/internal/texts";
  */
 
 import type { ImageRef, RichText } from "@bilibili-notify/internal";
+import {
+	DEFAULT_ARTICLE_MAX_LINES,
+	DEFAULT_POST_MAX_LINES,
+} from "@bilibili-notify/internal/card-skin";
 import { escapeHtml } from "./html-escape";
 
 /** 图库引用 → 可画的地址;解析不到回 `undefined`(调用方预先解析好的表,同步查)。 */
@@ -30,12 +34,13 @@ export function renderRichText(
 	title?: string,
 	isArticle = false,
 	imageUrl?: ImageUrlOf,
+	maxLines?: number,
 ) {
 	if (isArticle) {
-		return parseRichTextArticle(rt, title, imageUrl);
+		return parseRichTextArticle(rt, title, imageUrl, maxLines);
 	}
 
-	const MAX_LINES = 9;
+	const limit = maxLines === undefined ? DEFAULT_POST_MAX_LINES : maxLines;
 
 	type Seg =
 		| { kind: "text"; text: string }
@@ -74,9 +79,8 @@ export function renderRichText(
 		for (let i = 0; i < parts.length; i++) {
 			if (i > 0) {
 				lineCount++;
-				if (lineCount >= MAX_LINES) {
+				if (limit > 0 && lineCount >= limit) {
 					truncated = true;
-					if (parts[i]) segs.push({ kind, text: parts[i] } as Seg);
 					break outer;
 				}
 				segs.push({ kind: "break" });
@@ -138,8 +142,13 @@ export function renderRichText(
  * 任何注入的 <script>/<iframe>/onerror/@import 均被转义为纯文本。代价:专栏内的
  * HTML 排版退化为纯文本(安全优先;对齐 SCCard 转义策略)。
  */
-function parseRichTextArticle(rt: RichText, title?: string, imageUrl?: ImageUrlOf) {
-	const MAX_LINES = 5;
+function parseRichTextArticle(
+	rt: RichText,
+	title?: string,
+	imageUrl?: ImageUrlOf,
+	maxLines?: number,
+) {
+	const limit = maxLines === undefined ? DEFAULT_ARTICLE_MAX_LINES : maxLines;
 
 	const rawHtml = rt.reduce((acc, node) => {
 		// 表情有图(引用解析得到)就拼一个受控的 <img>,地址转义;否则同样当文字:`node.text` 转义后拼进去。
@@ -155,8 +164,8 @@ function parseRichTextArticle(rt: RichText, title?: string, imageUrl?: ImageUrlO
 	const lines = rawHtml.split("\n");
 	let displayHtml: string;
 	let truncated = false;
-	if (lines.length > MAX_LINES) {
-		displayHtml = lines.slice(0, MAX_LINES).join("<br><br>");
+	if (limit > 0 && lines.length > limit) {
+		displayHtml = lines.slice(0, limit).join("<br><br>");
 		truncated = true;
 	} else {
 		displayHtml = rawHtml.replace(/\n/g, "<br><br>");

@@ -52,6 +52,7 @@ export { isEmbeddedUrl } from "./puppeteer";
 // `buildFontFace` / `USER_FONT_FAMILY` 给绕开 ImageRenderer 直接调 renderCard 的那条
 // 预览路径用 —— 两边必须拼出同一条 @font-face,否则「预览是这款、推出去是另一款」。
 export { buildFontFace, renderCard, USER_FONT_FAMILY } from "./render";
+export { renderRichText } from "./rich-text";
 // 卡片皮肤的对外数据契约(ADR-0014 决策 14):内部 props → `CARD_SKIN_FIELDS` 那张表。
 export {
 	type CardFields,

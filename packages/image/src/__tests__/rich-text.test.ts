@@ -142,6 +142,44 @@ describe("renderRichText — 没有解析口 / 没有引用:链接只剩文字,�
 		expect(html).not.toContain("第6行");
 		expect(html).toContain("已省略");
 	});
+
+	it("可调行数 maxLines：单节点换行不粘连、0 不限制全文展示、正整数按需截断普通与专栏", async () => {
+		const singleMultiLine = [text("第一行\n第二行\n第三行\n第四行")];
+		const clampedHtml = await htmlOf(
+			renderRichText(singleMultiLine, undefined, false, undefined, 2),
+		);
+		expect(clampedHtml).toContain("第一行<br>第二行");
+		expect(clampedHtml).not.toContain("第三行");
+		expect(clampedHtml).toContain("...（全文过长，已省略）");
+
+		const manyLines = Array.from({ length: 15 }, (_, i) => text(`第${i + 1}行\n`));
+		const unlimitedHtml = await htmlOf(renderRichText(manyLines, undefined, false, undefined, 0));
+		expect(unlimitedHtml).toContain("第15行");
+		expect(unlimitedHtml).not.toContain("已省略");
+
+		const customHtml = await htmlOf(renderRichText(manyLines, undefined, false, undefined, 12));
+		expect(customHtml).toContain("第12行");
+		expect(customHtml).not.toContain("第13行");
+		expect(customHtml).toContain("已省略");
+
+		const articleLines = Array.from({ length: 8 }, (_, i) => text(`第${i + 1}段\n`));
+		const articleUnlimited = (
+			renderRichText(articleLines, undefined, true, undefined, 0) as unknown as {
+				props?: { innerHTML?: string };
+			}
+		).props?.innerHTML;
+		expect(articleUnlimited).toContain("第8段");
+		expect(articleUnlimited).not.toContain("已省略");
+
+		const articleCustom = (
+			renderRichText(articleLines, undefined, true, undefined, 7) as unknown as {
+				props?: { innerHTML?: string };
+			}
+		).props?.innerHTML;
+		expect(articleCustom).toContain("第7段");
+		expect(articleCustom).not.toContain("第8段");
+		expect(articleCustom).toContain("已省略");
+	});
 });
 
 /**

@@ -37,6 +37,8 @@ export interface PostNodeFormatters {
 	 * 图库引用 → 可画的地址(调用方事先把这张作品里用到的引用都解析好,这里同步查)。不给或解析不到的引用画占位。
 	 */
 	imageUrl?: ImageUrlOf;
+	/** 正文最大行数：`0` = 不限制，正整数 = 自定义上限，缺省 = 默认（普通 9 / 专栏 5）。 */
+	postMaxLines?: number;
 }
 
 /**
@@ -87,13 +89,13 @@ function statsOf(stats: Post["stats"]): PostNode["stats"] {
  * 正文:有 `article` 走专栏那条路(五行截断,全文转义拼进 innerHTML),标题是 `article.title`;否则是普通正文,
  * 标题是 `title`,画在正文上方。没有字也没有标题就不画。
  */
-function bodyOf(post: Post, imageUrl: ImageUrlOf | undefined): VNode | null {
+function bodyOf(post: Post, imageUrl: ImageUrlOf | undefined, postMaxLines?: number): VNode | null {
 	const asArticle = post.article !== undefined;
 	const title = (asArticle ? post.article?.title : post.title) || undefined;
 	const segments =
 		post.richText ?? (post.text === "" ? [] : [{ kind: "text" as const, text: post.text }]);
 	if (segments.length === 0 && !title) return null;
-	return renderRichText(segments, title, asArticle, imageUrl);
+	return renderRichText(segments, title, asArticle, imageUrl, postMaxLines);
 }
 
 /** 充电专属占位:徽标图(有地址才画)+ 标题 + 说明。颜色是出卡器自己的(B 站粉 / 灰),不动。 */
@@ -115,9 +117,9 @@ function lockedNode(locked: NonNullable<Post["locked"]>, imageUrl: ImageUrlOf | 
 }
 
 /** 正文那一格:充电专属替掉正文;`notice` 紧跟在正文之后(正文没字时只剩这一句)。 */
-function textOf(post: Post, imageUrl: ImageUrlOf | undefined): VNode | null {
+function textOf(post: Post, imageUrl: ImageUrlOf | undefined, postMaxLines?: number): VNode | null {
 	if (post.locked) return lockedNode(post.locked, imageUrl);
-	const body = bodyOf(post, imageUrl);
+	const body = bodyOf(post, imageUrl, postMaxLines);
 	if (post.notice === undefined) return body;
 	return body ? (
 		<>
@@ -148,7 +150,7 @@ function build(post: Post, fmt: PostNodeFormatters, isRepost: boolean): PostNode
 	if (post.creator.avatar !== undefined) {
 		node.creatorAvatarUrl = fmt.imageUrl?.(post.creator.avatar) ?? BLOCKED_IMG_PLACEHOLDER;
 	}
-	const text = textOf(post, fmt.imageUrl);
+	const text = textOf(post, fmt.imageUrl, fmt.postMaxLines);
 	if (text) node.text = text;
 	const images = galleryOf(post.article ? post.article.images : post.images, fmt.imageUrl);
 	if (images.length > 0) node.images = images;

@@ -714,6 +714,9 @@ export class ImageRenderer {
 		const node = nodeFromPost(post, {
 			time: (seconds) => this.unixTimestampToString(seconds),
 			imageUrl: (ref) => resolved.get(ref),
+			...(colorOptions.postMaxLines === undefined
+				? {}
+				: { postMaxLines: colorOptions.postMaxLines }),
 		});
 		this.logger.debug(packageText("image.log.renderStarted"), {
 			cardKind: "post",
