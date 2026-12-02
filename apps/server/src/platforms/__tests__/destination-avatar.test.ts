@@ -335,4 +335,58 @@ describe("fetchDestinationAvatar", () => {
 			),
 		).toMatchObject({ ok: false, code: "unavailable" });
 	});
+
+	it("瞬时失败与未中止异常不写负缓存，永久缺失结果（not_found）才写负缓存", async () => {
+		const fake = fakeAdapterContext([]);
+		const fetchImage = vi
+			.fn()
+			.mockResolvedValueOnce(fail("unavailable", "transient 503"))
+			.mockResolvedValueOnce(fail("timeout", "transient timeout"))
+			.mockResolvedValueOnce(fail("rate_limited", "429"))
+			.mockRejectedValueOnce(new Error("socket reset"))
+			.mockResolvedValueOnce(ok({ ref: REF_C }));
+		const ad = createOnebotAdapter({ logger: makeLogger(), serviceCtx: makeServiceCtx() });
+		ad.start({ ...fake.ctx, fetchImage });
+
+		const sig = new AbortController().signal;
+		for (let i = 0; i < 4; i++) {
+			expect(
+				await ad.fetchDestinationAvatar?.(
+					obConnection(),
+					{ kind: "session", scope: "group", address: "555666" },
+					sig,
+				),
+			).toEqual({ ok: true });
+		}
+		expect(
+			await ad.fetchDestinationAvatar?.(
+				obConnection(),
+				{ kind: "session", scope: "group", address: "555666" },
+				sig,
+			),
+		).toEqual({ ok: true, avatar: REF_C });
+		expect(fetchImage).toHaveBeenCalledTimes(5);
+
+		// 确定性缺失 (not_found) 应进入负缓存，短时间内不重复打远端
+		const fetchNotFound = vi.fn().mockResolvedValueOnce(fail("not_found", "404"));
+		ad.stop();
+		const ad2 = createOnebotAdapter({ logger: makeLogger(), serviceCtx: makeServiceCtx() });
+		ad2.start({ ...fake.ctx, fetchImage: fetchNotFound });
+		expect(
+			await ad2.fetchDestinationAvatar?.(
+				obConnection(),
+				{ kind: "session", scope: "group", address: "777888" },
+				sig,
+			),
+		).toEqual({ ok: true });
+		expect(
+			await ad2.fetchDestinationAvatar?.(
+				obConnection(),
+				{ kind: "session", scope: "group", address: "777888" },
+				sig,
+			),
+		).toEqual({ ok: true });
+		expect(fetchNotFound).toHaveBeenCalledTimes(1);
+		ad2.stop();
+	});
 });

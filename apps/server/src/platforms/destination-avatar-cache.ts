@@ -1,9 +1,16 @@
-import type { ImageRef, PlatformAdapterContext } from "@bilibili-notify/internal";
+import type { FailureCode, ImageRef, PlatformAdapterContext } from "@bilibili-notify/internal";
 
-export interface AvatarCacheOutcome {
+export interface AvatarFetchResult {
 	avatar?: ImageRef;
 	cacheable: boolean;
 }
+
+const TRANSIENT_AVATAR_CODES = new Set<FailureCode>([
+	"timeout",
+	"unavailable",
+	"rate_limited",
+	"indeterminate",
+]);
 
 export interface DestinationAvatarCacheOptions {
 	hitTtlMs?: number;
@@ -25,7 +32,7 @@ export function createDestinationAvatarCache({
 		clear() {
 			entries.clear();
 		},
-		read(key: string, load: () => Promise<AvatarCacheOutcome>): Promise<ImageRef | undefined> {
+		read(key: string, load: () => Promise<AvatarFetchResult>): Promise<ImageRef | undefined> {
 			const now = Date.now();
 			const old = entries.get(key);
 			if (old && (old.pending || old.until > now)) return old.result;
@@ -62,17 +69,19 @@ export function createDestinationAvatarCache({
 	};
 }
 
-/** 抓一张远端头像进图库并翻成缓存结果；中止或被打断时不写入负缓存。 */
+/** 抓一张远端头像进图库并翻成缓存结果；中止、异常或瞬时失败时不写入负缓存。 */
 export async function fetchAvatarIntoCache(
 	context: Pick<PlatformAdapterContext, "fetchImage" | "signal">,
 	url: string,
-): Promise<AvatarCacheOutcome> {
+): Promise<AvatarFetchResult> {
 	try {
 		const res = await context.fetchImage(url, { signal: context.signal });
 		if (res.ok) return { avatar: res.ref, cacheable: true };
-		if (res.code === "indeterminate" || context.signal.aborted) return { cacheable: false };
+		if (context.signal.aborted || TRANSIENT_AVATAR_CODES.has(res.code)) {
+			return { cacheable: false };
+		}
 		return { cacheable: true };
 	} catch {
-		return { cacheable: !context.signal.aborted };
+		return { cacheable: false };
 	}
 }
