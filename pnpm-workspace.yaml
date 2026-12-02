@@ -89,14 +89,20 @@ catalog:
 
 # pnpm 11+ makes postinstall opt-in by default to mitigate supply-chain
 # risk. Each entry below is a transitive dep that ships a build script.
-# All four are widely-used, well-known packages whose postinstalls are
+# All three are widely-used, well-known packages whose postinstalls are
 # benign (native binary builds + git-hook installer). Re-evaluate when
 # bumping versions; CI fails install if a *new* unapproved entry appears.
 allowBuilds:
-  "@parcel/watcher": true # native fsevents/inotify shim used by vite watcher
   esbuild: true # downloads matching native binary
   lefthook: true # repo's git hooks installer (root prepare script)
   protobufjs: true # generates .js from .proto at install time
+
+# pnpm 12 asks to approve Agent Skills shipped inside packages (`skills/*/SKILL.md`).
+# `@bilibili-notify/extension` ships one for downstream extension projects;
+# deny auto-linking here so this repo's skills directories stay clean.
+permissions:
+  "@bilibili-notify/extension":
+    skills: false
 
 patchedDependencies:
   css-tree: patches/css-tree.patch
