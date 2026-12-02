@@ -92,6 +92,11 @@ export interface DestinationStatusResponse {
 	status: DestinationStatus;
 }
 
+/** GET /api/targets/:id/avatar；只读，返回图库引用（无头像时省略 `avatar`）。 */
+export interface TargetAvatarResponse {
+	avatar?: ImageRef;
+}
+
 /**
  * `GET /api/connections/:id/addresses?scope=group|private|channel` 响应 —— 这条连接上可挑的地址,
  * 只含 `scope` 那一种。一排平的项;分组靠 `parentAddress` / `parentName`(QQ 频道:频道服务器)。
@@ -120,6 +125,7 @@ export interface AdapterEntry {
 		connectionAuth: boolean;
 		listAddressCandidates: boolean;
 		fetchDestinationStatus?: boolean;
+		fetchDestinationAvatar?: boolean;
 	};
 }
 

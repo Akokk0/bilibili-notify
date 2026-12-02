@@ -11,6 +11,7 @@ import type {
 	FetchOptions,
 	HttpClient,
 	HttpResponse,
+	ImageRef,
 	InboundGroupMessage,
 	InboundPrivateMessage,
 	Logger,
@@ -30,6 +31,7 @@ import type { IntegrationSettingsSegment } from "../config/store.js";
 import { logText, t } from "../i18n/index.js";
 import type { LocaleReader } from "../i18n/locale-reader.js";
 import { builtinCandidatesFor } from "./builtin-candidates.js";
+import { createDestinationAvatarCache, fetchAvatarIntoCache } from "./destination-avatar-cache.js";
 import { describeDestination } from "./destination-label.js";
 import { createGroupRoleCache } from "./group-role-cache.js";
 import { httpFailure } from "./http-failure.js";
@@ -1352,8 +1354,9 @@ export function createQQOfficialAdapter(opts: QQOfficialAdapterOptions): Platfor
 	const gatewayDown = new Map<string, string | null>();
 	/** `start(ctx)` 接住的上报口与语言订阅;`stop()` 摘掉。 */
 	let reporter: Pick<PlatformAdapterContext, "reportProblem"> | undefined;
-	let statusContext: Pick<PlatformAdapterContext, "state" | "signal"> | undefined;
+	let statusContext: Pick<PlatformAdapterContext, "state" | "signal" | "fetchImage"> | undefined;
 	const groupRoles = createGroupRoleCache(() => t("targets.status.rateLimited"), 30);
+	const avatarCache = createDestinationAvatarCache();
 	const atAllUsage = createQQAtAllUsage((message) =>
 		logger.warn(logText("log.qq.atAllUsageWriteFailed"), { message }),
 	);
@@ -1720,6 +1723,63 @@ export function createQQOfficialAdapter(opts: QQOfficialAdapterOptions): Platfor
 				status: { role, atAllUsage: atAllUsage.read(context.state, settings, destination.address) },
 			});
 		},
+		async fetchDestinationAvatar(connection, destination, signal) {
+			if (!isMine(connection) || destination.kind !== "session") return ok({});
+			const context = statusContext;
+			const client = http;
+			if (!context || !client || context.signal.aborted) {
+				return fail("unavailable", t("connection.adapterNotStarted"));
+			}
+			if (destination.scope === "group") return ok({});
+			const settings = connection.settings;
+			let avatar: ImageRef | undefined;
+			if (destination.scope === "private") {
+				const appId = settings.appId.trim();
+				const userOpenid = destination.address.trim();
+				if (!appId || !userOpenid) return ok({});
+				const url = `https://q.qlogo.cn/qqapp/${encodeURIComponent(appId)}/${encodeURIComponent(userOpenid)}/100`;
+				avatar = await avatarCache.read(JSON.stringify(["private", appId, userOpenid]), () =>
+					fetchAvatarIntoCache(context, url),
+				);
+			} else if (destination.scope === "channel") {
+				const guildId = destination.parentAddress?.trim() ?? "";
+				if (!guildId) return ok({});
+				avatar = await avatarCache.read(
+					JSON.stringify(["channel", settings.appId, settings.sandbox, guildId]),
+					async () => {
+						try {
+							const { token } = await fetchAppAccessToken(
+								client,
+								settings.appId,
+								settings.appSecret,
+								context.signal,
+							);
+							const res = await qqFetch(client, `${qqApiBase(settings.sandbox)}/users/@me/guilds`, {
+								headers: qqRestHeaders(token, settings.appId),
+								signal: context.signal,
+							});
+							if (!res.ok || !res.isSuccess) {
+								return { cacheable: !context.signal.aborted };
+							}
+							const parsed = res.json();
+							const guilds = (parsed.ok ? parsed.value : []) as Array<{
+								id?: string;
+								icon?: string;
+							}>;
+							const icon = guilds.find((g) => g.id === guildId)?.icon?.trim();
+							if (!icon) return { cacheable: true };
+							return fetchAvatarIntoCache(context, icon);
+						} catch {
+							return { cacheable: !context.signal.aborted };
+						}
+					},
+				);
+			}
+			if (signal.aborted || context !== statusContext || context.signal.aborted) {
+				return fail("unavailable", t("targets.status.cancelled"));
+			}
+			return ok(avatar ? { avatar } : {});
+		},
 		capabilities(connection: Connection, destination?: DestinationRef): ConnectionCapabilities {
 			return {
 				image: { state: "supported", checkedAt: adapterStartedAt },
@@ -1781,6 +1841,7 @@ export function createQQOfficialAdapter(opts: QQOfficialAdapterOptions): Platfor
 		stop(): void {
 			statusContext = undefined;
 			groupRoles.clear();
+			avatarCache.clear();
 			http = undefined;
 			reporter = undefined;
 			localeSub?.dispose();

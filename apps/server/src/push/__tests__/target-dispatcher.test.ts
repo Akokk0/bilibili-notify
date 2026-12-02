@@ -256,6 +256,110 @@ describe("createTargetDispatcher — adapter 注册表", () => {
 		expect(adapter.send).not.toHaveBeenCalled();
 		expect(onDelivery).not.toHaveBeenCalled();
 	});
+	it.each(["target", "connection"] as const)("目标头像的 %s 闸在请求上游前生效", async (kind) => {
+		const fetchDestinationAvatar = vi.fn(async () => ({
+			ok: true as const,
+			avatar: `${"a".repeat(64)}.png` as const,
+		}));
+		const adapter = makePlatformAdapter("onebot", { fetchDestinationAvatar });
+		const dispatcher = createTargetDispatcher({
+			store: makeStore(
+				[makeConnection({ id: "a1", platform: "onebot", enabled: kind !== "connection" })],
+				[
+					makeTarget({
+						id: "t1",
+						connectionId: "a1",
+						kind: "session",
+						scope: "private",
+						address: "123",
+						enabled: kind !== "target",
+					}),
+				],
+			),
+			adapters: registryOf([adapter]),
+			logger: makeLogger(),
+		});
+		expect(await dispatcher.fetchTargetAvatar("t1", new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "not_configured",
+		});
+		expect(fetchDestinationAvatar).not.toHaveBeenCalled();
+	});
+	it("端点目标或未实现抓取头像的适配器返回空头像结果", async () => {
+		const adapter = makePlatformAdapter("webhook");
+		const dispatcher = createTargetDispatcher({
+			store: makeStore(
+				[makeConnection({ id: "a1", platform: "webhook" })],
+				[makeTarget({ id: "t1", connectionId: "a1", kind: "endpoint" })],
+			),
+			adapters: registryOf([adapter]),
+			logger: makeLogger(),
+		});
+		expect(await dispatcher.fetchTargetAvatar("t1", new AbortController().signal)).toEqual({
+			ok: true,
+		});
+	});
+	it.each(["address", "credentials", "abort"] as const)(
+		"头像请求中 %s 变化后拒绝迟到结果",
+		async (kind) => {
+			let finish!: (result: { ok: true; avatar?: `${string}.${string}` }) => void;
+			const adapter = makePlatformAdapter("onebot", {
+				fetchDestinationAvatar: () =>
+					new Promise((resolve) => {
+						finish = resolve;
+					}),
+			});
+			const connection = makeConnection({ id: "a1", platform: "onebot" });
+			const target = makeTarget({ id: "t1", connectionId: "a1", kind: "session", address: "123" });
+			const controller = new AbortController();
+			const dispatcher = createTargetDispatcher({
+				store: makeStore([connection], [target]),
+				adapters: registryOf([adapter]),
+				logger: makeLogger(),
+			});
+			const pending = dispatcher.fetchTargetAvatar("t1", controller.signal);
+			if (kind === "address" && target.kind === "session") target.address = "456";
+			if (kind === "credentials") connection.settings = { token: "new" };
+			if (kind === "abort") controller.abort();
+			finish({ ok: true, avatar: `${"a".repeat(64)}.png` });
+			expect(await pending).toMatchObject({
+				ok: false,
+				code: kind === "abort" ? "unavailable" : "conflict",
+			});
+		},
+	);
+	it("目标头像经所属适配器只读查询并传回图库引用", async () => {
+		const avatar = `${"a".repeat(64)}.png` as const;
+		const fetchDestinationAvatar = vi.fn(async () => ({ ok: true as const, avatar }));
+		const adapter = makePlatformAdapter("onebot", { fetchDestinationAvatar });
+		const onDelivery = vi.fn();
+		const dispatcher = createTargetDispatcher({
+			store: makeStore(
+				[makeConnection({ id: "a1", platform: "onebot" })],
+				[
+					makeTarget({
+						id: "t1",
+						connectionId: "a1",
+						kind: "session",
+						scope: "private",
+						address: "123",
+					}),
+				],
+			),
+			adapters: registryOf([adapter]),
+			logger: makeLogger(),
+			onDelivery,
+		});
+		const signal = new AbortController().signal;
+		expect(await dispatcher.fetchTargetAvatar("t1", signal)).toEqual({ ok: true, avatar });
+		expect(fetchDestinationAvatar).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "a1" }),
+			expect.objectContaining({ kind: "session", scope: "private", address: "123" }),
+			signal,
+		);
+		expect(adapter.send).not.toHaveBeenCalled();
+		expect(onDelivery).not.toHaveBeenCalled();
+	});
 	it("adapter 声明的键进表,连接按 adapterKey 找到它", () => {
 		const pa = makePlatformAdapter("onebot");
 		const dispatcher = createTargetDispatcher({

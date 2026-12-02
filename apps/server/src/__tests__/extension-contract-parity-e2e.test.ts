@@ -374,6 +374,14 @@ const ADAPTER_ROWS = {
 			title: "这一版不对拓展开放的成员(列地址候选、连接认证)带了也不认,别的成员照收",
 		},
 	),
+	fetchDestinationAvatar: closed(
+		"目标头像抓取暂只供内置适配器实现；拓展尚无此协议，类型与运行时同时摘掉。",
+		THIS(TITLE.closedPorts),
+		{
+			file: CONTEXT_GRANTS_TEST,
+			title: "这一版不对拓展开放的成员(列地址候选、连接认证)带了也不认,别的成员照收",
+		},
+	),
 	connectionAuth: closed(
 		"这一版不对拓展开放(ADR-0024 决策 11;契约「推送」表 `connectionAuth` 一行 10-11):类型里排除、宿主登记拓展适配器时摘掉,带了也不认。",
 		THIS(TITLE.closedPorts),
@@ -391,6 +399,7 @@ const ADAPTER_DEF_OMITTED = [
 	"listAddressCandidates",
 	"connectionAuth",
 	"fetchDestinationStatus",
+	"fetchDestinationAvatar",
 ] as const satisfies readonly Exclude<keyof PlatformAdapter, keyof PlatformAdapterDef>[];
 /** 反过来也要全:`PlatformAdapterDef` 再多摘一个成员,这一行就类型检查不过。 */
 const ADAPTER_DEF_OMITTED_IS_COMPLETE: Exclude<
@@ -1049,7 +1058,13 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 			status: 400,
 			body: { code: "unsupported" },
 		});
-		drove("PlatformAdapter", "listAddressCandidates", "connectionAuth", "fetchDestinationStatus");
+		drove(
+			"PlatformAdapter",
+			"listAddressCandidates",
+			"connectionAuth",
+			"fetchDestinationStatus",
+			"fetchDestinationAvatar",
+		);
 	});
 
 	// 验红:`routes/connections.ts` 的能力快照对拓展连接不问适配器(跳过),这一条红。
@@ -1629,16 +1644,16 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 			expect(size("Source")).toBe(11);
 			expect(size("SubscriptionCell")).toBe(15);
 			expect(size("SourceContext")).toBe(8);
-			expect(size("PlatformAdapter")).toBe(15);
+			expect(size("PlatformAdapter")).toBe(16);
 			expect(size("PushCell")).toBe(5);
 			expect(size("AdapterContext")).toBe(3);
 			expect(size("IntegrationContext")).toBe(14);
-			expect(entries).toHaveLength(71);
+			expect(entries).toHaveLength(72);
 			const of = (state: Row["state"]) => entries.filter((e) => e.row.state === state);
-			// 本文件驱动40行，引用测试覆盖21行，不开9行，宿主填1行。
+			// 本文件驱动40行，引用测试覆盖21行，不开10行，宿主填1行。
 			expect(of("driven")).toHaveLength(40);
 			expect(of("elsewhere")).toHaveLength(21);
-			expect(of("closed")).toHaveLength(9);
+			expect(of("closed")).toHaveLength(10);
 			expect(of("hostFilled")).toHaveLength(1);
 			expect(
 				of("closed")
@@ -1648,6 +1663,7 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 				[
 					"PlatformAdapter.connectionAuth",
 					"PlatformAdapter.descriptor",
+					"PlatformAdapter.fetchDestinationAvatar",
 					"PlatformAdapter.fetchDestinationStatus",
 					"PlatformAdapter.listAddressCandidates",
 					"Source.descriptor",

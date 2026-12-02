@@ -208,6 +208,7 @@ export interface PipelineRuntime extends Disposable {
 	/** 这条连接所在平台的能力快照(能不能签小程序卡);没有能力概念的平台是 undefined。 */
 	connectionCapabilities(connectionId: string): ConnectionCapabilities | undefined;
 	fetchTargetStatus: HostTargetDispatcher["fetchTargetStatus"];
+	fetchTargetAvatar: HostTargetDispatcher["fetchTargetAvatar"];
 	targetTests: ReturnType<typeof createTargetTester>;
 	/** 主动探一次平台能力(还没探出来时)。与上一条同源,都走 dispatcher 的连接寻址。 */
 	probeConnectionCapabilities(connectionId: string): Promise<ConnectionCapabilities | undefined>;
@@ -1022,6 +1023,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		connectionCapabilities: (connectionId: string) =>
 			dispatcher.connectionCapabilities(connectionId),
 		fetchTargetStatus: dispatcher.fetchTargetStatus,
+		fetchTargetAvatar: dispatcher.fetchTargetAvatar,
 		probeConnectionCapabilities: (connectionId: string) =>
 			dispatcher.probeConnectionCapabilities(connectionId),
 		listAddressCandidates: (connectionId, scope, signal) =>
