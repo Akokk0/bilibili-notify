@@ -174,4 +174,12 @@ describe("NAV_ITEMS", () => {
 	it("「系统」真的在表里,否则 ALWAYS_VISIBLE_PATH 就是个指不着的常量", () => {
 		expect(NAV_ITEMS.some((i) => i.to === ALWAYS_VISIBLE_PATH)).toBe(true);
 	});
+
+	it("订阅、推送目标、卡片、AI 顶栏入口图标与概览系统状态一致", () => {
+		const iconOf = (path: string) => NAV_ITEMS.find((i) => i.to === path)?.icon;
+		expect(iconOf("/subs")).toBe("users");
+		expect(iconOf("/targets")).toBe("send");
+		expect(iconOf("/cards")).toBe("image");
+		expect(iconOf("/ai")).toBe("aiOutline");
+	});
 });

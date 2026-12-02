@@ -86,7 +86,7 @@ const SYSTEM_SECTIONS = [
 		get desc() {
 			return i18n.t("storageUsage.navHint");
 		},
-		glyph: Icon.list,
+		glyph: Icon.database,
 	},
 	{
 		id: "maintenance",
