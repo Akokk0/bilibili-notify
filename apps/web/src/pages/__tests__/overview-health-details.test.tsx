@@ -289,6 +289,8 @@ describe("首页各模块的状态读详情口", () => {
 		const integrationsGroup = okBtn.closest('[aria-label="集成"]') as HTMLElement | null;
 		expect(integrationsGroup).not.toBeNull();
 		expect(screen.queryByRole("heading", { name: /集成/ })).toBeNull();
+		expect(okBtn.parentElement?.className).toContain("@min-[500px]/integrations:grid-cols-3");
+		expect(okBtn.parentElement?.className).not.toMatch(/grid-cols-[45]/);
 
 		const storageBtn = screen.getByRole("button", { name: "存储 · 运行中，查看详情" });
 		const statusCard = storageBtn.closest(".bn-glass");
@@ -564,23 +566,20 @@ describe("首页各模块的状态读详情口", () => {
 		);
 		expect(screen.queryByRole("button", { name: /合并|删除/ })).toBeNull();
 	});
-	it("默认显示五个集成，超过五个才折叠且可以展开完整列表", async () => {
+	it("集成节点不设上限，全部直接展示且不折叠", async () => {
 		mockApi({
 			loggedIn: false,
 			details: async () =>
 				runningHealth({
-					integrations: Array.from({ length: 6 }, (_, index) =>
+					integrations: Array.from({ length: 7 }, (_, index) =>
 						integrationHealth({ key: `source-${index}`, descriptor: { label: `来源${index}` } }),
 					),
 				}),
 		});
 		renderDashboard();
-		expect(await screen.findByRole("button", { name: "来源4 · 运行中，查看详情" })).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "来源5 · 运行中，查看详情" })).toBeNull();
-		await userEvent.click(screen.getByRole("button", { name: "其余 1 个集成" }));
-		expect(screen.getByRole("button", { name: "来源5 · 运行中，查看详情" })).toBeTruthy();
-		await userEvent.click(screen.getByRole("button", { name: "收起集成" }));
-		expect(screen.queryByRole("button", { name: "来源5 · 运行中，查看详情" })).toBeNull();
+		expect(await screen.findByRole("button", { name: "来源0 · 运行中，查看详情" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "来源6 · 运行中，查看详情" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /其余 .* 个集成|收起集成/ })).toBeNull();
 	});
 
 	it("直播提示依据运行数据，不被单个来源的登录态阻断", async () => {

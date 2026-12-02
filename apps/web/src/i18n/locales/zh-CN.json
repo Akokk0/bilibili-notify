@@ -3267,8 +3267,6 @@
 	"healthCard.duplicateHint": "这些订阅指向同一身份，可逐条前往检查。",
 	"healthCard.collapse": "收起",
 	"healthCard.view": "查看",
-	"healthCard.moreIntegrations": "其余 {count} 个集成",
-	"healthCard.collapseIntegrations": "收起集成",
 	"healthCard.insightUnknown": "直播状态尚未确认，读取完成后会显示提示。",
 	"healthCard.emptyHint": "来源及已配置连接的推送集成会出现在这里。",
 	"healthCard.viewExtensions": "查看拓展",

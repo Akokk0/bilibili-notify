@@ -850,7 +850,7 @@ export default function Overview() {
 					} as CSSProperties
 				}
 			>
-				<div className="grid grid-cols-1 items-start gap-3.5 @min-[760px]/system-row:grid-cols-2 @min-[1160px]/system-row:grid-cols-[minmax(330px,1fr)_minmax(330px,1fr)_minmax(390px,1.25fr)]">
+				<div className="grid grid-cols-1 items-start gap-3.5 @min-[760px]/system-row:grid-cols-2 @min-[1160px]/system-row:grid-cols-[minmax(320px,1fr)_minmax(320px,1fr)_minmax(460px,1.45fr)]">
 					<SystemResourceCard
 						state={resources}
 						reachable={reachable}

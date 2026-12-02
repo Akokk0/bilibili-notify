@@ -55,7 +55,7 @@ const SEGMENT_TONE = {
 	gray: "bg-bn-text-disabled",
 } as const satisfies Record<HealthLightStatus, string>;
 const INTEGRATION_GRID =
-	"grid grid-cols-1 gap-2.5 @min-[340px]/integrations:grid-cols-2 @min-[580px]/integrations:grid-cols-3 @min-[820px]/integrations:grid-cols-4 @min-[1020px]/integrations:grid-cols-5";
+	"grid grid-cols-1 gap-2.5 @min-[340px]/integrations:grid-cols-2 @min-[500px]/integrations:grid-cols-3";
 const CORE_META = {
 	storage: {
 		path: "/system#storage",
@@ -137,7 +137,6 @@ export function SystemHealthCard({
 	}
 
 	const [facts, setFacts] = useState(false);
-	const [more, setMore] = useState(false);
 	const [duplicatesOpen, setDuplicatesOpen] = useState(false);
 	const problems = useProblems();
 	function openProblems(reporter?: string) {
@@ -259,7 +258,7 @@ export function SystemHealthCard({
 							name: item.descriptor.label,
 							status: integrationStatus(item),
 						})}
-						className={`bn-glass group relative flex h-full min-h-[108px] min-w-0 flex-col overflow-hidden rounded-bn-card p-3.5 text-left shadow-bn-card transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-bn-elev active:opacity-80 focus-visible:outline-2 focus-visible:outline-bn-pink motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${ringClass}`}
+						className={`bn-glass group relative flex h-full min-h-[108px] min-w-0 flex-col overflow-hidden rounded-bn-card p-3 text-left shadow-bn-card transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-bn-elev active:opacity-80 focus-visible:outline-2 focus-visible:outline-bn-pink motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${ringClass}`}
 					>
 						<div
 							aria-hidden="true"
@@ -654,20 +653,7 @@ export function SystemHealthCard({
 								</EmptyNote>
 							</div>
 						) : (
-							<>
-								{integrationTiles(details.integrations.slice(0, more ? undefined : 5))}
-								{details.integrations.length > 5 ? (
-									<div className="text-center">
-										<DisclosurePill open={more} onToggle={() => setMore(!more)}>
-											{more
-												? t("healthCard.collapseIntegrations")
-												: t("healthCard.moreIntegrations", {
-														count: details.integrations.length - 5,
-													})}
-										</DisclosurePill>
-									</div>
-								) : null}
-							</>
+							integrationTiles(details.integrations)
 						)}
 					</section>
 				) : null}

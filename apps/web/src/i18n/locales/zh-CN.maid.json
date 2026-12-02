@@ -620,8 +620,6 @@
 	"healthCard.duplicateHint": "主人，这些订阅指向同一身份，可以逐条前往检查哦。",
 	"healthCard.collapse": "收起",
 	"healthCard.view": "查看",
-	"healthCard.moreIntegrations": "其余 {count} 个集成",
-	"healthCard.collapseIntegrations": "收起集成",
 	"healthCard.insightUnknown": "主人，直播状态还没确认，读到后再给您提示哦。",
 	"healthCard.emptyHint": "主人，来源和配好推送连接的集成，会在这里出现哦。",
 	"healthCard.viewExtensions": "查看拓展",

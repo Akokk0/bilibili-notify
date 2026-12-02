@@ -348,8 +348,6 @@
 	"healthCard.duplicateHint": "These subscriptions refer to the same identity. Open each one to review it.",
 	"healthCard.collapse": "Collapse",
 	"healthCard.view": "View",
-	"healthCard.moreIntegrations": "Other integrations: {count}",
-	"healthCard.collapseIntegrations": "Collapse integrations",
 	"healthCard.insightUnknown": "Live status is not yet confirmed. A hint appears after it loads.",
 	"healthCard.emptyHint": "Sources and push integrations with configured connections appear here.",
 	"healthCard.viewExtensions": "View extensions",
