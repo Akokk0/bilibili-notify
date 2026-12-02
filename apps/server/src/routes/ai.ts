@@ -87,7 +87,7 @@ import {
 	SKIN_MODE_SYSTEM_PROMPT,
 } from "../skins/chat-tool.js";
 import type { SkinStore } from "../skins/store.js";
-import { platformLabelOf, subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
+import { creatorAccountLabelOf, platformLabelOf } from "../subscriptions/platform-label.js";
 import { maskedCellsFailure } from "./masked-cells.js";
 import {
 	errorBodyOf,
@@ -193,7 +193,15 @@ export function createAiRoute(
 		listModels: listJevModels,
 	};
 	const labelDeps = () => ({
-		sources: deps.runtime.sourceRegistry ?? { get: () => undefined },
+		sources: {
+			get(sourceKey: string) {
+				const live = deps.runtime.sourceRegistry?.get(sourceKey);
+				if (live) return live;
+				const entry = opts?.extensions?.().find((one) => one.id === sourceKey);
+				const descriptor = entry?.manifest && manifestSourceDescriptor(entry.manifest);
+				return descriptor ? { descriptor } : undefined;
+			},
+		},
 		extensionPlatformLabel: (sourceKey: string) => {
 			const entry = opts?.extensions?.().find((one) => one.id === sourceKey);
 			if (!entry) return undefined;
@@ -201,11 +209,11 @@ export function createAiRoute(
 			return descriptor?.label ?? entryIdentity(entry)?.name;
 		},
 	});
-	const describeCreator = (identity: Identity) => {
+	const describeCreator = (identity: Identity, displayId?: string) => {
 		const d = labelDeps();
 		return {
 			platformLabel: platformLabelOf(identity.sourceKey, d),
-			identityLabel: subscriptionIdentityLabelOf(identity, d),
+			identityLabel: creatorAccountLabelOf(identity, d, displayId),
 		};
 	};
 
@@ -992,11 +1000,11 @@ export function createAiRoute(
 		sub: Subscription | undefined,
 		aiSettings: AiSettings,
 	): CreatorMemorySummaryView => {
-		const { platformLabel, identityLabel } = describeCreator(identity);
 		const cachedProfile = sub
 			? deps.runtime.subscriptionStateStore?.get(sub.id)?.cachedProfile
 			: undefined;
-		const displayName = cachedProfile?.name?.trim() || identity.externalId;
+		const { platformLabel, identityLabel } = describeCreator(identity, cachedProfile?.displayId);
+		const displayName = cachedProfile?.name?.trim() || identityLabel;
 		const prompt = sub?.overrides.ai?.prompt?.trim() || undefined;
 		return {
 			identity: { sourceKey: identity.sourceKey, externalId: identity.externalId },

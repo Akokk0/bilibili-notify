@@ -36,7 +36,7 @@ import {
 	readFontAsset,
 	saveFontAsset,
 } from "../runtime/font-assets.js";
-import { subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
+import { creatorAccountLabelOf } from "../subscriptions/platform-label.js";
 import { describeUsers } from "../util/failure-text.js";
 import { respondFailure } from "./respond-failure.js";
 import type { RouteDeps } from "./types.js";
@@ -146,11 +146,15 @@ function fontAssetReferences(
 
 export function createLibraryRoute(deps: RouteDeps): Hono {
 	const app = new Hono();
-	/** 删前查引用时怎么称呼一条订阅(身份标签,按在册来源现取)。 */
+	/** 删前查引用时怎么称呼一条订阅(优先展示账号,缺失时回落身份标签,按在册来源现取)。 */
 	const subscriptionLabelOf: SubscriptionLabeler = (s) =>
-		subscriptionIdentityLabelOf(subscriptionIdentityOf(s), {
-			sources: deps.runtime.sourceRegistry,
-		});
+		creatorAccountLabelOf(
+			subscriptionIdentityOf(s),
+			{
+				sources: deps.runtime.sourceRegistry,
+			},
+			deps.runtime.subscriptionStateStore?.get(s.id)?.cachedProfile?.displayId,
+		);
 
 	app.post(
 		"/images/import-preview",

@@ -54,6 +54,7 @@ const toolNames = (): string[] =>
 interface SubWithProfile {
 	sub: Subscription;
 	name: string;
+	displayId?: string;
 }
 
 function makeSub(
@@ -62,10 +63,11 @@ function makeSub(
 	externalId: string,
 	name: string,
 	aiOverride?: Subscription["overrides"]["ai"],
+	displayId?: string,
 ): SubWithProfile {
 	const sub = makeEmptySubscription({ id, identity: { sourceKey, externalId } });
 	if (aiOverride) sub.overrides = { ai: aiOverride };
-	return { sub, name };
+	return { sub, name, displayId };
 }
 
 async function setupRoute(opts: { globalMemoryEnabled?: boolean; subs?: SubWithProfile[] } = {}) {
@@ -104,6 +106,7 @@ async function setupRoute(opts: { globalMemoryEnabled?: boolean; subs?: SubWithP
 			{
 				cachedProfile: {
 					name: i.name,
+					...(i.displayId !== undefined ? { displayId: i.displayId } : {}),
 					avatar: i.sub.identity.sourceKey === "bilibili" ? "sha256-avatar1" : undefined,
 				},
 			},
@@ -130,7 +133,15 @@ async function setupRoute(opts: { globalMemoryEnabled?: boolean; subs?: SubWithP
 						? { descriptor: { label: "YouTube", externalIdNoun: "频道" } }
 						: sourceKey === "bilibili"
 							? { descriptor: { label: "哔哩哔哩", externalIdNoun: "UID" } }
-							: undefined,
+							: sourceKey === "douyin"
+								? {
+										descriptor: {
+											label: "抖音",
+											externalIdNoun: "作者 ID",
+											displayIdNoun: "抖音号",
+										},
+									}
+								: undefined,
 			},
 			pipeline: { commentary: { chatStatelessStream } },
 		},
@@ -276,6 +287,43 @@ describe("/api/ai/memories REST API", () => {
 		const afterAll = (await (await app.request("/memories/bilibili/1001")).json()) as any;
 		expect(afterAll.creator.memories).toEqual([]);
 		expect(afterAll.creator.recentComments).toEqual([]);
+	});
+
+	it("prefers cachedProfile.displayId and displayIdNoun for identityLabel while keeping identity.externalId", async () => {
+		const { app } = await setupRoute({
+			subs: [
+				makeSub("s-dy-1", "douyin", "MS4wLjABAAAA-long-sec-uid", "陈泽", undefined, "chenze_42"),
+				makeSub("s-dy-2", "douyin", "MS4wLjABAAAA-no-handle", "无抖音号博主"),
+			],
+		});
+
+		const listBody = (await (await app.request("/memories")).json()) as any;
+		expect(listBody.creators).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					identity: { sourceKey: "douyin", externalId: "MS4wLjABAAAA-long-sec-uid" },
+					displayName: "陈泽",
+					platformLabel: "抖音",
+					identityLabel: "抖音号 chenze_42",
+				}),
+				expect.objectContaining({
+					identity: { sourceKey: "douyin", externalId: "MS4wLjABAAAA-no-handle" },
+					displayName: "无抖音号博主",
+					platformLabel: "抖音",
+					identityLabel: "作者 ID MS4wLjABAAAA-no-handle",
+				}),
+			]),
+		);
+
+		const detailBody = (await (
+			await app.request("/memories/douyin/MS4wLjABAAAA-long-sec-uid")
+		).json()) as any;
+		expect(detailBody.creator).toEqual(
+			expect.objectContaining({
+				identity: { sourceKey: "douyin", externalId: "MS4wLjABAAAA-long-sec-uid" },
+				identityLabel: "抖音号 chenze_42",
+			}),
+		);
 	});
 });
 
