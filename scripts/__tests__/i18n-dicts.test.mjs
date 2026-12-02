@@ -398,13 +398,18 @@ export function checkExtensionLocaleDir(dir, root = REPO_ROOT) {
 	return problems;
 }
 
-/** 找 `roots` 底下所有名叫 `locales` 的目录(仓库相对路径,排好序)。不进点开头的、node_modules、dist、lib、target。 */
+/**
+ * 找 `roots` 底下所有名叫 `locales` 的目录(仓库相对路径,排好序)。不进点开头的、node_modules、dist、lib、target,
+ * 也不进 `apps/<app>/data` 与 `apps/<app>/data.test-*`(本机运行期数据,被 git 忽略,里面有拓展代际副本)。
+ */
 export function findLocalesDirs(root, roots = ["apps", "packages", "extensions"]) {
 	const skipped = new Set(["node_modules", "dist", "lib", "target"]);
 	const found = [];
 	const walk = (directory) => {
+		const isAppDir = /^apps\/[^/]+$/.test(relative(root, directory).split("\\").join("/"));
 		for (const entry of readdirSync(directory, { withFileTypes: true })) {
 			if (!entry.isDirectory() || entry.name.startsWith(".") || skipped.has(entry.name)) continue;
+			if (isAppDir && (entry.name === "data" || entry.name.startsWith("data.test-"))) continue;
 			const path = join(directory, entry.name);
 			if (entry.name === "locales") found.push(relative(root, path).split("\\").join("/"));
 			walk(path);
@@ -732,10 +737,13 @@ describe("读目录的两个函数(临时目录样例)", () => {
 		);
 	});
 
-	it("findLocalesDirs:看 apps、packages 与 extensions,不进 node_modules、dist、lib、target 与点开头的目录", () => {
+	it("findLocalesDirs:看 apps、packages 与 extensions,不进 node_modules、dist、lib、target、点开头的目录与 apps/<app>/data、data.test-* 运行期数据目录", () => {
 		withTree(
 			(root) => {
 				put(root, "apps/a/src/i18n/locales/en.json");
+				put(root, "apps/a/data/generations/4/extensions/bridge/locales/en.json");
+				put(root, "apps/a/data.test-20260830/extensions/bridge/locales/en.json");
+				put(root, "apps/a/src/data/locales/en.json");
 				put(root, "packages/b/locales/en.json");
 				put(root, "apps/a/node_modules/x/locales/en.json");
 				put(root, "apps/a/dist/locales/en.json");
@@ -748,6 +756,7 @@ describe("读目录的两个函数(临时目录样例)", () => {
 			},
 			(root) =>
 				expect(findLocalesDirs(root)).toEqual([
+					"apps/a/src/data/locales",
 					"apps/a/src/i18n/locales",
 					"extensions/e/locales",
 					"packages/b/locales",
