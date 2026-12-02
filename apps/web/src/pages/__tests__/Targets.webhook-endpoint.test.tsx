@@ -93,12 +93,13 @@ function renderPage(connections: Connection[], targets: PushTarget[]) {
 	);
 }
 
-/** 右栏那张「单向投递目标」卡。 */
+/** 右栏「投递目标」区域（直接浮在背景上的目标网格或空态）。 */
 async function endpointPanel(): Promise<HTMLElement> {
-	const heading = await screen.findByText("单向投递目标");
-	const panel = heading.closest("div.bn-glass");
-	if (!panel) throw new Error("找不到 单向投递目标那张卡");
-	return panel as HTMLElement;
+	return await waitFor(() => {
+		const panel = document.querySelector<HTMLElement>('[data-tour="target-list"]');
+		if (!panel) throw new Error("找不到目标列表区域");
+		return panel;
+	});
 }
 
 afterEach(() => {

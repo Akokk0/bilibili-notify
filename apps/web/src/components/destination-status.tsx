@@ -1,5 +1,5 @@
 import type { ConnectionView, DestinationStatusResponse } from "@bilibili-notify/contract";
-import { Btn, HintNote, Icon, StatusDot } from "@bilibili-notify/ui";
+import { HintNote, Icon, IconButton, StatusDot } from "@bilibili-notify/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 import { useT } from "../i18n";
@@ -62,74 +62,77 @@ export function DestinationStatusPanel({
 					: query.isError
 						? t("targets.status.noRecordedUse")
 						: t("targets.status.notRecorded");
+	const rolePrefix =
+		query.isError && role?.state === "known"
+			? t("targets.status.lastConfirmed")
+			: t("targets.status.role");
+	const roleTitle =
+		role?.state === "known"
+			? `${rolePrefix} · ${role.checkedAt}`
+			: role?.reason
+				? `${rolePrefix} · ${role.reason}`
+				: rolePrefix;
 	return (
 		<section
 			aria-label={t("targets.status.region", { name })}
 			aria-busy={query.isFetching}
-			className="mt-3 border-t border-bn-border/60 pt-3"
+			className="inline-flex max-w-full flex-wrap items-center gap-1.5"
 		>
 			<h4 className="sr-only">{t("targets.status.title")}</h4>
-			<div className="flex items-start gap-2">
-				<dl className="m-0 grid min-h-11 min-w-0 flex-1 grid-cols-2 gap-x-3 gap-y-2 text-bn-xs">
-					<div className="min-w-0">
-						<dt className="mb-1 text-bn-2xs text-bn-text-tertiary">
-							{query.isError && role?.state === "known"
-								? t("targets.status.lastConfirmed")
-								: t("targets.status.role")}
-						</dt>
-						<dd
-							className="m-0 flex items-center gap-1.5 font-semibold text-bn-text-primary"
-							title={role?.state === "known" ? role.checkedAt : role?.reason}
-						>
-							<StatusDot kind={role?.state === "known" ? "ok" : "pending"} size="sm" />
-							{roleLabel}
-						</dd>
-					</div>
-					{usage ? (
-						<div className="min-w-0">
-							<dt className="mb-1 text-bn-2xs text-bn-text-tertiary">
-								{query.isError
-									? t("targets.status.lastUsage", { date: usage.date })
-									: t("targets.status.atAllUsage")}
-							</dt>
-							<dd className="m-0 font-semibold leading-relaxed text-bn-text-primary">
-								{usageLabel}
-							</dd>
-						</div>
-					) : null}
-				</dl>
-				<Btn
-					size="sm"
-					variant="ghost"
-					icon={<Icon.refresh size={12} />}
-					disabled={!enabled || query.isFetching}
-					aria-label={t("targets.status.refreshFor", { name })}
-					title={query.isFetching ? t("targets.status.refreshing") : t("targets.status.refresh")}
-					onClick={() => {
-						force.current = true;
-						void query.refetch();
-					}}
-				>
-					{null}
-				</Btn>
-			</div>
+			<span
+				className="inline-flex items-center gap-1.5 rounded-bn-xs bg-bn-surface-muted/75 px-2 py-0.5 text-bn-xs font-medium text-bn-text-secondary"
+				title={roleTitle}
+			>
+				<StatusDot kind={role?.state === "known" ? "ok" : "pending"} size="sm" />
+				<span className="sr-only">{rolePrefix}：</span>
+				<span>{roleLabel}</span>
+			</span>
 			{usage ? (
-				<p className="mb-0 mt-2 text-bn-2xs leading-relaxed text-bn-text-tertiary">
-					{t("targets.status.usageHint")}
-				</p>
+				<span
+					className="inline-flex items-center gap-1.5 rounded-bn-xs bg-bn-surface-muted/75 px-2 py-0.5 text-bn-xs font-medium text-bn-text-secondary"
+					title={`${query.isError ? t("targets.status.lastUsage", { date: usage.date }) : t("targets.status.atAllUsage")} · ${t("targets.status.usageHint")}`}
+				>
+					{query.isError ? (
+						<span className="text-bn-text-tertiary">
+							{t("targets.status.lastUsage", { date: usage.date })}
+						</span>
+					) : (
+						<span className="sr-only">{t("targets.status.atAllUsage")}：</span>
+					)}
+					<span>{usageLabel}</span>
+				</span>
 			) : null}
+			<IconButton
+				size="sm"
+				tone="neutral"
+				icon={
+					<Icon.refresh
+						size={12}
+						className={query.isFetching ? "bn-spin motion-reduce:animate-none" : ""}
+					/>
+				}
+				disabled={!enabled || query.isFetching}
+				label={t("targets.status.refreshFor", { name })}
+				title={query.isFetching ? t("targets.status.refreshing") : t("targets.status.refresh")}
+				onClick={() => {
+					force.current = true;
+					void query.refetch();
+				}}
+			/>
 			{!enabled ? (
-				<p className="mb-0 mt-2 text-bn-2xs text-bn-text-tertiary">
+				<p className="m-0 basis-full text-bn-2xs leading-snug text-bn-text-tertiary">
 					{!target.enabled || !connection?.enabled
 						? t("targets.status.disabled")
 						: t("targets.status.unavailable")}
 				</p>
 			) : null}
 			{role?.state === "unknown" && role.reason ? (
-				<p className="mb-0 mt-2 text-bn-2xs text-bn-text-tertiary">{role.reason}</p>
+				<p className="m-0 basis-full text-bn-2xs leading-snug text-bn-text-tertiary">
+					{role.reason}
+				</p>
 			) : null}
 			{query.isError ? (
-				<HintNote className="mt-2">
+				<HintNote className="mt-1 w-full basis-full">
 					{t("targets.status.readFailed")}：{errorTextOf(query.error)}
 				</HintNote>
 			) : null}

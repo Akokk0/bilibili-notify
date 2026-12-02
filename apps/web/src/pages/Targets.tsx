@@ -3,18 +3,23 @@ import type {
 	ConnectionCandidatesResponse,
 	ConnectionTestResponse,
 	ExtensionEntryView,
+	TargetAvatarResponse,
 	TestResponse,
 } from "@bilibili-notify/contract";
 import type { PlatformSnapshot } from "@bilibili-notify/internal";
 import {
 	AddCard,
+	Avatar,
+	accentRadial,
 	Btn,
 	EmptyNote,
 	ErrorNote,
 	HintNote,
 	Icon,
+	IconButton,
 	LoadingBlock,
 	ModalShell,
+	Pill,
 	PlatformIcon,
 	SavedSecretControl,
 	SectionNav,
@@ -35,7 +40,7 @@ import { DestinationStatusPanel } from "../components/destination-status";
 import { ExtensionSettingsButton } from "../components/extension-settings-button";
 import { FIELD_ROW_CHROME, Field, Picker, TInput, TNum } from "../components/forms";
 import { DescriptorIcon, useConnectionFace } from "../components/platform-meta";
-import { TargetLabel } from "../components/target-display";
+import { targetDisplay } from "../components/target-display";
 import { TargetTestModal } from "../components/target-test-modal";
 import { useAdapters } from "../hooks/useAdapters";
 import {
@@ -51,6 +56,7 @@ import { CONNECTIONS_QUERY, TARGETS_QUERY } from "../services/list-queries";
 import {
 	clearedCredentials,
 	connectionPatch,
+	type DisplayConnection,
 	displayConnection,
 	savedMasksOf,
 	settingsAreMasked,
@@ -70,6 +76,7 @@ import {
 	targetReachabilityOf,
 } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
+import { imageUrl } from "../utils/image-url";
 
 /**
  * Targets page — two-layer "connection → target" model.
@@ -179,13 +186,14 @@ function targetStatusFor(t: PushTarget): "ok" | "warn" | "err" | "off" | "pendin
 
 interface TargetCardProps {
 	target: PushTarget;
-	connection: Connection | undefined;
+	connection: DisplayConnection | undefined;
 	onEdit: () => void;
 	onDelete: () => void;
 	onTest: () => void;
 	testing: TestState | undefined;
 	readOnly?: boolean;
 	canQueryStatus?: boolean;
+	canQueryAvatar?: boolean;
 }
 
 /** 左竖条色标的一行小状态(「上次推送/测试 OK · 12ms」)。三色查表,别在调用点拼 token 名。 */
@@ -230,7 +238,7 @@ function EdgeBadge({
 }
 
 const TARGET_CARD_GRID =
-	"grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] items-start gap-3";
+	"grid grid-cols-[repeat(auto-fill,minmax(min(100%,20.5rem),1fr))] items-stretch gap-3.5";
 
 function TargetCard({
 	target,
@@ -241,106 +249,183 @@ function TargetCard({
 	testing,
 	readOnly,
 	canQueryStatus = false,
+	canQueryAvatar = false,
 }: TargetCardProps) {
 	const tx = useT();
+	const platformTint = usePlatformTint();
+	const face = useConnectionFace();
 	const connectionMissing = !connection;
 	const status = targetStatusFor(target);
 	const reachability = targetReachabilityOf(target);
 	const address = targetSessionSummary(target, connection?.platformSnapshot);
+	const tint = connection ? platformTint(face(connection)) : "var(--color-bn-inactive)";
+	const display = targetDisplay(target, connection ? [connection] : []);
+	const glowColor = connectionMissing
+		? "var(--color-bn-danger)"
+		: target.kind === "session" && target.scope === "private"
+			? "var(--color-bn-blue)"
+			: "var(--color-bn-success)";
+	const avatarEnabled =
+		canQueryAvatar &&
+		target.kind === "session" &&
+		target.enabled &&
+		!!connection?.enabled &&
+		!connection.settingsIssues?.length &&
+		target.address.trim().length > 0;
+	const avatarQuery = useQuery({
+		queryKey: [
+			"target-avatar",
+			target.id,
+			target.kind === "session" ? [target.scope, target.address, target.parentAddress] : null,
+			connection?.id,
+			connection?.settings,
+			avatarEnabled,
+		],
+		queryFn: () => api.get<TargetAvatarResponse>(`/api/targets/${target.id}/avatar`),
+		enabled: avatarEnabled,
+		retry: false,
+		staleTime: 10 * 60_000,
+	});
+	const avatarUrl = avatarQuery.data?.avatar ? imageUrl(avatarQuery.data.avatar) : undefined;
+	const okLabel =
+		reachability.status === "ok"
+			? tx("targets.targetCard.text2", {
+					value0: reachability.latencyMs != null ? ` · ${reachability.latencyMs}ms` : "",
+				})
+			: "";
 
 	return (
 		<article
 			aria-label={target.name || target.id}
-			className={`flex min-w-0 flex-col overflow-hidden rounded-bn-card border bg-bn-surface ${connectionMissing ? "border-bn-danger-border" : "border-bn-border"}`}
+			className={`bn-glass group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl p-4 shadow-bn-card transition hover:-translate-y-0.5 hover:shadow-bn-elev motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+				connectionMissing ? "ring-1 ring-bn-danger-border" : ""
+			} ${target.enabled ? "" : "opacity-75"}`}
 		>
-			<div className="p-4">
-				<div className="flex items-start justify-between gap-3">
-					<div className="min-w-0 text-bn-base text-bn-text-primary">
-						<TargetLabel target={target} connections={connection ? [connection] : []} />
+			<div
+				aria-hidden="true"
+				className="pointer-events-none absolute right-0 top-0 h-36 w-36"
+				style={accentRadial(glowColor)}
+			/>
+			<div className="relative flex min-w-0 flex-1 flex-col">
+				<div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+					<div className="flex min-w-0 flex-1 items-center gap-2.5">
+						{avatarUrl ? (
+							<Avatar name={display.label} color={tint} size={38} url={avatarUrl} />
+						) : null}
+						<div className="min-w-0 flex-1">
+							<div className="flex min-w-0 items-center gap-1.5">
+								<span
+									className="truncate text-bn-md font-bold tracking-tight text-bn-text-primary"
+									title={display.label}
+								>
+									{display.label}
+								</span>
+								{reachability.status !== "ok" ? <StatusDot kind={status} size="sm" /> : null}
+								{!target.enabled ? (
+									<span className="shrink-0 text-bn-2xs text-bn-text-tertiary">
+										{tx("targets.targetCard.text6")}
+									</span>
+								) : null}
+							</div>
+							<div
+								className="mt-0.5 truncate font-mono text-bn-xs text-bn-text-tertiary"
+								title={address}
+							>
+								{address}
+							</div>
+						</div>
 					</div>
-					<div className="flex shrink-0 items-center gap-1.5 pt-0.5 text-bn-2xs text-bn-text-tertiary">
-						<StatusDot kind={status} size="sm" />
-						{scopeLabel(target.kind === "session" ? target.scope : "channel")}
-					</div>
-				</div>
-				<div className="mt-3 truncate font-mono text-bn-2xs text-bn-text-tertiary" title={address}>
-					{address}
-				</div>
-				{reachability.status !== "pending" ? (
-					<div
-						className={`mt-2 flex items-center gap-1.5 text-bn-2xs leading-relaxed ${reachability.status === "ok" ? "text-bn-success-text" : "text-bn-danger-text"}`}
-					>
-						<StatusDot kind={reachability.status} size="sm" />
-						<span className="min-w-0 break-words">
-							{reachability.status === "ok"
-								? tx("targets.targetCard.text2", {
-										value0: reachability.latencyMs != null ? ` · ${reachability.latencyMs}ms` : "",
-									})
-								: tx("targets.targetCard.text3", {
-										value0: reachability.message ? ` — ${reachability.message}` : "",
-									})}
+					{reachability.status === "ok" ? (
+						<span
+							className="inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-bn-pill bg-bn-success-soft px-2.5 py-0.5 text-bn-2xs font-semibold tabular-nums text-bn-success-text"
+							title={okLabel}
+						>
+							<StatusDot kind="ok" size="sm" />
+							<span className="truncate">{okLabel}</span>
 						</span>
-					</div>
+					) : null}
+				</div>
+
+				{reachability.status === "err" ? (
+					<ErrorNote size="sm" icon={<Icon.warning size={12} />} className="mt-2.5">
+						{tx("targets.targetCard.text3", {
+							value0: reachability.message ? ` — ${reachability.message}` : "",
+						})}
+					</ErrorNote>
 				) : null}
 
-				{target.kind === "session" && target.scope === "group" ? (
-					<DestinationStatusPanel
-						target={target}
-						connection={connection}
-						canQuery={canQueryStatus}
-					/>
-				) : null}
-			</div>
-			<div className="mt-auto flex min-h-12 items-center justify-between gap-2 border-t border-bn-border/60 px-3 py-2">
-				<span className="min-w-0 text-bn-2xs text-bn-text-tertiary">
-					{connectionMissing && (
-						<span className="text-bn-danger-text">{tx("targets.targetCard.text4")}</span>
-					)}
-					{target.enabled ? null : (
-						<span className="ml-1.5 text-bn-text-tertiary">{tx("targets.targetCard.text6")}</span>
-					)}
-				</span>
-				<div className="flex shrink-0 items-center gap-1">
-					{/* 导览「发送测试推送」的控件级灯位 —— 只挂在**还没测通**的行上,
-					    待测的每一行一起亮(同名实例=等价入口) */}
-					<Btn
-						data-tour={reachability.status === "ok" ? undefined : "target-test"}
-						size="sm"
-						variant="outline"
-						onClick={onTest}
-						disabled={testing === "pending" || !target.enabled || connectionMissing}
-						title={tx("targets.targetCard.text7")}
+				<div className="mt-3 flex flex-wrap items-center gap-1.5">
+					<Pill color={tint} subtle size="sm">
+						{scopeLabel(target.kind === "session" ? target.scope : "channel")}
+					</Pill>
+					{connectionMissing ? (
+						<Pill color="var(--color-bn-danger)" subtle size="sm">
+							{tx("targets.targetCard.text4")}
+						</Pill>
+					) : null}
+					{target.kind === "session" && target.scope === "group" ? (
+						<DestinationStatusPanel
+							target={target}
+							connection={connection}
+							canQuery={canQueryStatus}
+						/>
+					) : null}
+				</div>
+
+				<div className="mt-auto flex items-center justify-between gap-2 pt-4">
+					<div
+						className="flex min-w-0 items-center gap-1.5 text-bn-xs text-bn-text-tertiary"
+						title={display.description}
 					>
-						{testing === "pending"
-							? tx("targets.targetCard.text8")
-							: testing === "ok"
-								? tx("targets.targetCard.text9")
-								: testing === "fail"
-									? tx("targets.targetCard.text10")
-									: tx("targets.targetCard.text11")}
-					</Btn>
-					{readOnly ? null : (
-						<>
-							{/* 导览失败链的灯位:测试失败的行才亮 —— 不改配置,重测永远失败 */}
-							<Btn
-								data-tour={reachability.status === "err" ? "target-config" : undefined}
-								size="sm"
-								variant="ghost"
-								onClick={onEdit}
-							>
-								{tx("targets.targetCard.text12")}
-							</Btn>
-							<Btn
-								size="sm"
-								variant="danger"
-								onClick={onDelete}
-								title={tx("targets.targetCard.text13")}
-								icon={<Icon.trash size={11} />}
-							>
-								{null}
-							</Btn>
-						</>
-					)}
+						<span aria-hidden="true" className="inline-flex shrink-0 opacity-80">
+							{connection?.platformSnapshot ? (
+								<DescriptorIcon descriptor={connection.platformSnapshot} size={13} />
+							) : (
+								<PlatformIcon platform={connection?.platform ?? ""} size={13} />
+							)}
+						</span>
+						<span className="truncate">{display.description}</span>
+					</div>
+					<div className="flex shrink-0 items-center gap-1.5">
+						{/* 导览「发送测试推送」的控件级灯位 —— 只挂在**还没测通**的行上,
+						    待测的每一行一起亮(同名实例=等价入口) */}
+						<Btn
+							data-tour={reachability.status === "ok" ? undefined : "target-test"}
+							size="sm"
+							variant="outline"
+							onClick={onTest}
+							disabled={testing === "pending" || !target.enabled || connectionMissing}
+							title={tx("targets.targetCard.text7")}
+						>
+							{testing === "pending"
+								? tx("targets.targetCard.text8")
+								: testing === "ok"
+									? tx("targets.targetCard.text9")
+									: testing === "fail"
+										? tx("targets.targetCard.text10")
+										: tx("targets.targetCard.text11")}
+						</Btn>
+						{readOnly ? null : (
+							<>
+								{/* 导览失败链的灯位:测试失败的行才亮 —— 不改配置,重测永远失败 */}
+								<Btn
+									data-tour={reachability.status === "err" ? "target-config" : undefined}
+									size="sm"
+									variant="ghost"
+									onClick={onEdit}
+								>
+									{tx("targets.targetCard.text12")}
+								</Btn>
+								<IconButton
+									size="md"
+									tone="danger"
+									label={tx("targets.targetCard.text13")}
+									icon={<Icon.trash size={13} />}
+									onClick={onDelete}
+								/>
+							</>
+						)}
+					</div>
 				</div>
 			</div>
 		</article>
@@ -1589,6 +1674,7 @@ export default function Targets() {
 			qc.invalidateQueries({ queryKey: ["targets"] });
 			qc.invalidateQueries({ queryKey: ["connection-capabilities"] });
 			qc.invalidateQueries({ queryKey: ["target-status"] });
+			qc.invalidateQueries({ queryKey: ["target-avatar"] });
 			// 🔴 bot 名单里的 `boundTo` 跟着连接走,而那条查询有 5 秒 staleTime:不作废它的话,
 			// 5 秒内再开一次弹窗读到的还是旧名单 —— 刚绑走的那个仍然「挑得动」,于是同一个
 			// bot 建出两条连接,每条推一遍。整个前缀一起失效:哪个拓展的名单变了这里说不准。
@@ -1636,6 +1722,7 @@ export default function Targets() {
 		},
 		onSuccess: () => {
 			qc.invalidateQueries({ queryKey: ["targets"] });
+			qc.invalidateQueries({ queryKey: ["target-avatar"] });
 			showToast(
 				targetDraft?.mode === "add" ? { kind: "target-created" } : { kind: "target-saved" },
 			);
@@ -1656,6 +1743,7 @@ export default function Targets() {
 		},
 		onSuccess: () => {
 			qc.invalidateQueries({ queryKey: ["targets"] });
+			qc.invalidateQueries({ queryKey: ["target-avatar"] });
 			showToast({ kind: "target-removed" });
 			setConfirmDelete(null);
 		},
@@ -1733,6 +1821,7 @@ export default function Targets() {
 		} finally {
 			qc.invalidateQueries({ queryKey: ["connection-capabilities"] });
 			qc.invalidateQueries({ queryKey: ["target-status"] });
+			qc.invalidateQueries({ queryKey: ["target-avatar"] });
 		}
 		window.setTimeout(() => {
 			setTesting((p) => {
@@ -2031,34 +2120,13 @@ export default function Targets() {
 								<ConnectionCapabilitiesPanel connection={selectedConnection} />
 							</section>
 
-							{/* Targets bound to this adapter。data-tour:导览「发送测试推送」一步聚这整卡 */}
-							<div data-tour="target-list" className="bn-glass rounded-bn-card p-4 shadow-bn-card">
-								<div className="mb-3 flex items-baseline justify-between">
-									<div>
-										<div className="text-bn-md font-bold text-bn-text-primary">
-											{isEndpointConnection(selectedConnection)
-												? tx("targets.targets.text26")
-												: tx("targets.targets.text27")}
-										</div>
-										<div className="text-bn-xs text-bn-text-tertiary">
-											{isEndpointConnection(selectedConnection)
-												? tx("targets.targets.text28")
-												: tx("targets.targets.text29")}
-										</div>
-									</div>
-									{isEndpointConnection(selectedConnection) ? null : (
-										<Btn
-											data-tour="target-add"
-											size="sm"
-											variant="outline"
-											onClick={() => startNewTarget(selectedConnection)}
-										>
-											{tx("targets.targets.text30")}
-										</Btn>
-									)}
-								</div>
+							{/* Targets bound to this adapter。data-tour:导览「发送测试推送」一步聚这组卡 */}
+							<div
+								data-tour="target-list"
+								className={isEndpointConnection(selectedConnection) ? "space-y-3" : undefined}
+							>
 								{isEndpointConnection(selectedConnection) ? (
-									<div className="space-y-2.5">
+									<>
 										<div className="rounded-bn-sm border border-bn-success-border bg-bn-success-soft/70 px-3 py-2 text-bn-xs leading-relaxed text-bn-success-text">
 											{tx("targets.targets.text31")}
 										</div>
@@ -2077,20 +2145,7 @@ export default function Targets() {
 										) : (
 											<EmptyNote size="sm">{tx("targets.targets.text32")}</EmptyNote>
 										)}
-									</div>
-								) : selectedTargets.length === 0 ? (
-									<div className={TARGET_CARD_GRID}>
-										{/* 与右上「+ 新建推送目标」同名挂点 —— 等价入口,聚光灯一起亮 */}
-										<div className="h-36">
-											<AddCard
-												data-tour="target-add"
-												className="w-full"
-												label={tx("targets.targetEditorModal.text1")}
-												hint={tx("targets.targets.text33")}
-												onClick={() => startNewTarget(selectedConnection)}
-											/>
-										</div>
-									</div>
+									</>
 								) : (
 									<div className={TARGET_CARD_GRID}>
 										{selectedTargets.map((t) => (
@@ -2102,6 +2157,10 @@ export default function Targets() {
 													adapters.find((entry) => entry.key === selectedConnection.adapterKey)?.has
 														.fetchDestinationStatus === true && selectedAbsent === undefined
 												}
+												canQueryAvatar={
+													adapters.find((entry) => entry.key === selectedConnection.adapterKey)?.has
+														.fetchDestinationAvatar === true && selectedAbsent === undefined
+												}
 												onEdit={() => startEditTarget(t)}
 												onDelete={() => {
 													setDeleteError(null);
@@ -2112,14 +2171,13 @@ export default function Targets() {
 												readOnly={t.managedBy === "connection"}
 											/>
 										))}
-										<div className="h-36">
-											<AddCard
-												className="w-full"
-												label={tx("targets.targetEditorModal.text1")}
-												hint={tx("targets.targets.text33")}
-												onClick={() => startNewTarget(selectedConnection)}
-											/>
-										</div>
+										<AddCard
+											data-tour="target-add"
+											className="min-h-36 w-full"
+											label={tx("targets.targetEditorModal.text1")}
+											hint={tx("targets.targets.text33")}
+											onClick={() => startNewTarget(selectedConnection)}
+										/>
 									</div>
 								)}
 							</div>

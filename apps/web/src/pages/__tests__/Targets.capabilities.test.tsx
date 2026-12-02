@@ -119,7 +119,9 @@ it("目标小卡独立命名,状态和配置操作始终归属对应目标", asy
 	const groupCard = await screen.findByRole("article", { name: "群甲" });
 	const privateCard = screen.getByRole("article", { name: "私聊甲" });
 	expect(await within(groupCard).findByText("管理员")).toBeTruthy();
+	expect(within(groupCard).getByRole("button", { name: "刷新群甲的群内状态" })).toBeTruthy();
 	expect(within(privateCard).queryByRole("region")).toBeNull();
+	expect(within(privateCard).getByRole("button", { name: "删除" })).toBeTruthy();
 	fireEvent.click(within(privateCard).getByRole("button", { name: "配置" }));
 	expect(await screen.findByDisplayValue("私聊甲")).toBeTruthy();
 	expect(api.post).not.toHaveBeenCalled();
