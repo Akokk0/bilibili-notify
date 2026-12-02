@@ -38,6 +38,7 @@ import {
 	JEV_MAX_RULES,
 	type NotificationPayload,
 	ok,
+	type Result,
 	resolveAIProfile,
 	resolveChatThinkingLevel,
 	resolveCreatorMemoryEnabled,
@@ -48,7 +49,7 @@ import {
 	sniffImageFormat,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Conversation, ConversationMeta } from "../ai/conversation-store.js";
@@ -758,7 +759,15 @@ export function createAiRoute(
 						memoryStore: creatorMemoryStore,
 						listSubscriptions: () => deps.store.getSubscriptions?.() ?? [],
 						getAiSettings: () => deps.store.getGlobals().ai,
-						describeCreator,
+						describeCreator: (identity) => {
+							const sub = (deps.store.getSubscriptions?.() ?? []).find((s) =>
+								sameIdentity(subscriptionIdentityOf(s), identity),
+							);
+							const displayId = sub
+								? deps.runtime.subscriptionStateStore?.get(sub.id)?.cachedProfile?.displayId
+								: undefined;
+							return describeCreator(identity, displayId);
+						},
 					})
 				: [];
 		const normalExtraTools = [...(skillTool ? [skillTool] : []), ...memoryTools];
@@ -979,9 +988,9 @@ export function createAiRoute(
 	});
 
 	// ---- 创作者长期记忆与近期点评管理 -----------------------------------------
-	const memoryStoreOrFail = (): CreatorMemoryStore | Failure => {
-		const ms = deps.runtime.creatorMemoryStore;
-		return ms ?? fail("unavailable", serverText("memory.unavailable"));
+	const memoryStoreOrFail = (): Result<{ store: CreatorMemoryStore }> => {
+		const store = deps.runtime.creatorMemoryStore;
+		return store ? ok({ store }) : fail("unavailable", serverText("memory.unavailable"));
 	};
 
 	const MemoryItemBodySchema = z.object({
@@ -1045,16 +1054,41 @@ export function createAiRoute(
 		};
 	};
 
-	const identityParams = (sourceKey: string, externalId: string): Identity | Failure => {
+	const identityParams = (
+		sourceKey: string,
+		externalId: string,
+	): Result<{ identity: Identity }> => {
 		const sk = sourceKey.trim();
 		const eid = externalId.trim();
 		if (!sk || !eid) return fail("invalid", serverText("memory.invalidCreator"));
-		return { sourceKey: sk, externalId: eid };
+		return ok({ identity: { sourceKey: sk, externalId: eid } });
+	};
+
+	const requireMemoryTarget = (
+		c: Context,
+	): Result<{ store: CreatorMemoryStore; identity: Identity }> => {
+		const storeRes = memoryStoreOrFail();
+		if (!storeRes.ok) return storeRes;
+		const idRes = identityParams(c.req.param("sourceKey") ?? "", c.req.param("externalId") ?? "");
+		if (!idRes.ok) return idRes;
+		return ok({ store: storeRes.store, identity: idRes.identity });
+	};
+
+	const parseMemoryContent = async (c: Context): Promise<Result<{ content: string }>> => {
+		const body = await c.req.json().catch(() => null);
+		const parsed = MemoryItemBodySchema.safeParse(body);
+		if (!parsed.success) {
+			return fail("invalid", parsed.error.issues[0]?.message ?? serverText("memory.emptyContent"), {
+				issues: issuesFromZod(parsed.error),
+			});
+		}
+		return ok({ content: parsed.data.content });
 	};
 
 	app.get("/memories", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
+		const storeRes = memoryStoreOrFail();
+		if (!storeRes.ok) return respondFailure(c, storeRes);
+		const ms = storeRes.store;
 		const aiSettings = deps.store.getGlobals().ai;
 		const subs = deps.store.getSubscriptions?.() ?? [];
 		const seen: Array<{ identity: Identity; sub?: Subscription }> = subs.map((sub) => ({
@@ -1076,32 +1110,20 @@ export function createAiRoute(
 	});
 
 	app.get("/memories/:sourceKey/:externalId", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
-		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
-		if ("ok" in identity) return respondFailure(c, identity);
+		const target = requireMemoryTarget(c);
+		if (!target.ok) return respondFailure(c, target);
 		return c.json<CreatorMemoryDetailResponse>({
-			creator: await buildCreatorDetail(ms, identity),
+			creator: await buildCreatorDetail(target.store, target.identity),
 		});
 	});
 
 	app.post("/memories/:sourceKey/:externalId/items", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
-		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
-		if ("ok" in identity) return respondFailure(c, identity);
-		const body = await c.req.json().catch(() => null);
-		const parsed = MemoryItemBodySchema.safeParse(body);
-		if (!parsed.success) {
-			return respondFailure(
-				c,
-				fail("invalid", parsed.error.issues[0]?.message ?? serverText("memory.emptyContent"), {
-					issues: issuesFromZod(parsed.error),
-				}),
-			);
-		}
-		const added = await ms.addMemory(identity, {
-			content: parsed.data.content,
+		const target = requireMemoryTarget(c);
+		if (!target.ok) return respondFailure(c, target);
+		const parsed = await parseMemoryContent(c);
+		if (!parsed.ok) return respondFailure(c, parsed);
+		const added = await target.store.addMemory(target.identity, {
+			content: parsed.content,
 			source: "manual",
 			allowSuppressed: true,
 		});
@@ -1113,22 +1135,12 @@ export function createAiRoute(
 	});
 
 	app.patch("/memories/:sourceKey/:externalId/items/:itemId", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
-		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
-		if ("ok" in identity) return respondFailure(c, identity);
-		const body = await c.req.json().catch(() => null);
-		const parsed = MemoryItemBodySchema.safeParse(body);
-		if (!parsed.success) {
-			return respondFailure(
-				c,
-				fail("invalid", parsed.error.issues[0]?.message ?? serverText("memory.emptyContent"), {
-					issues: issuesFromZod(parsed.error),
-				}),
-			);
-		}
-		const updated = await ms.updateMemory(identity, c.req.param("itemId"), {
-			content: parsed.data.content,
+		const target = requireMemoryTarget(c);
+		if (!target.ok) return respondFailure(c, target);
+		const parsed = await parseMemoryContent(c);
+		if (!parsed.ok) return respondFailure(c, parsed);
+		const updated = await target.store.updateMemory(target.identity, c.req.param("itemId"), {
+			content: parsed.content,
 			byUser: true,
 		});
 		if (!updated.ok) return respondFailure(c, updated);
@@ -1139,31 +1151,25 @@ export function createAiRoute(
 	});
 
 	app.delete("/memories/:sourceKey/:externalId/items/:itemId", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
-		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
-		if ("ok" in identity) return respondFailure(c, identity);
-		const deleted = await ms.deleteMemory(identity, c.req.param("itemId"));
+		const target = requireMemoryTarget(c);
+		if (!target.ok) return respondFailure(c, target);
+		const deleted = await target.store.deleteMemory(target.identity, c.req.param("itemId"));
 		if (!deleted.ok) return respondFailure(c, deleted);
 		return c.json(ok());
 	});
 
 	app.delete("/memories/:sourceKey/:externalId/comments/:postId", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
-		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
-		if ("ok" in identity) return respondFailure(c, identity);
-		const deleted = await ms.deleteComment(identity, c.req.param("postId"));
+		const target = requireMemoryTarget(c);
+		if (!target.ok) return respondFailure(c, target);
+		const deleted = await target.store.deleteComment(target.identity, c.req.param("postId"));
 		if (!deleted.ok) return respondFailure(c, deleted);
 		return c.json(ok());
 	});
 
 	app.delete("/memories/:sourceKey/:externalId/comments", async (c) => {
-		const ms = memoryStoreOrFail();
-		if ("ok" in ms) return respondFailure(c, ms);
-		const identity = identityParams(c.req.param("sourceKey"), c.req.param("externalId"));
-		if ("ok" in identity) return respondFailure(c, identity);
-		await ms.clearComments(identity);
+		const target = requireMemoryTarget(c);
+		if (!target.ok) return respondFailure(c, target);
+		await target.store.clearComments(target.identity);
 		return c.json(ok());
 	});
 

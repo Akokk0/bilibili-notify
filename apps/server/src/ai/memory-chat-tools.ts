@@ -175,6 +175,11 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 							type: "string",
 							description: CREATOR_MEMORY_TOOL_TEXTS.updateContentParam,
 						},
+						trigger: {
+							type: "string",
+							enum: ["auto", "user_explicit"],
+							description: CREATOR_MEMORY_TOOL_TEXTS.updateTriggerParam,
+						},
 					},
 					required: ["creator", "id", "content"],
 				},
@@ -187,7 +192,7 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 			if (!id) return fail("invalid", serverText("memory.notFound"));
 			const res = await deps.memoryStore.updateMemory(target.identity, id, {
 				content: typeof args.content === "string" ? args.content : "",
-				byUser: false,
+				byUser: args.trigger === "user_explicit",
 			});
 			if (!res.ok) return res;
 			return ok({ text: CREATOR_MEMORY_TOOL_TEXTS.updated(res.item.id, res.item.content) });

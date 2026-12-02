@@ -370,4 +370,23 @@ describe("POST /conversations/:id/chat memory tool wiring", () => {
 		expect(H.lastOpts.systemSuffix).toContain("仅调用 list_subscriptions。");
 		expect(H.lastOpts.restrictTools).toEqual(["list_subscriptions"]);
 	});
+
+	it("passes cachedProfile.displayId when describing creator in chat get_creator_memory tool", async () => {
+		const { app } = await setupRoute({
+			globalMemoryEnabled: true,
+			subs: [
+				makeSub("s-dy-1", "douyin", "MS4wLjABAAAA-long-sec-uid", "陈泽", undefined, "chenze_42"),
+			],
+		});
+		await say(app, { message: "看看陈泽的记忆" });
+		const tools = (H.lastOpts?.extraTools ?? []) as AiTool[];
+		const getTool = tools.find((t) => t.definition.function.name === AI_TOOL_CREATOR_MEMORY_GET);
+		expect(getTool).toBeDefined();
+		if (!getTool) throw new Error("missing get_creator_memory");
+		const res = await getTool.execute({ creator: "douyin:MS4wLjABAAAA-long-sec-uid" });
+		expect(res.ok).toBe(true);
+		if (res.ok) {
+			expect(res.text).toContain("抖音号 chenze_42");
+		}
+	});
 });

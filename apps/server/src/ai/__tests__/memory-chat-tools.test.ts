@@ -14,6 +14,7 @@ import {
 } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createCreatorMemoryStore } from "../creator-memory-store.js";
+import { CREATOR_MEMORY_TOOL_TEXTS } from "../memory-chat-tool-texts.js";
 import { createCreatorMemoryTools } from "../memory-chat-tools.js";
 
 function makeSub(
@@ -163,12 +164,27 @@ describe("createCreatorMemoryTools", () => {
 		});
 		expect(blockedUpdate.ok).toBe(false);
 
+		const explicitUpdate = await update.execute({
+			creator: "bilibili:1001",
+			id: itemId,
+			content: "最近改喝乌龙茶了",
+			trigger: "user_explicit",
+		});
+		expect(explicitUpdate.ok).toBe(true);
+
+		const suppressedOld = await save.execute({
+			creator: "bilibili:1001",
+			content: "最喜欢抹茶大福",
+			trigger: "auto",
+		});
+		expect(suppressedOld.ok).toBe(false);
+
 		const deleted = await del.execute({ creator: "bilibili:1001", id: itemId });
 		expect(deleted.ok).toBe(true);
 
 		const autoBlocked = await save.execute({
 			creator: "bilibili:1001",
-			content: "最喜欢抹茶大福",
+			content: "最近改喝乌龙茶了",
 			trigger: "auto",
 		});
 		expect(autoBlocked.ok).toBe(false);
@@ -179,5 +195,9 @@ describe("createCreatorMemoryTools", () => {
 			trigger: "user_explicit",
 		});
 		expect(explicitReAdd.ok).toBe(true);
+	});
+
+	it("keeps neutral core prompt descriptions free of hardcoded platform ids", () => {
+		expect(CREATOR_MEMORY_TOOL_TEXTS.getCreatorParam.toLowerCase()).not.toContain("bilibili");
 	});
 });
