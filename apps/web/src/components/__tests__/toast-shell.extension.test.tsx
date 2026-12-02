@@ -12,7 +12,9 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeSource } from "../../pages/rules/__tests__/fixtures";
+import { SUBSCRIPTIONS_QUERY } from "../../services/list-queries";
 import { type PushEventView, useToastStore } from "../../store/notifications";
+import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import { ToastShell } from "../toast-shell";
 
 /** 装着的抖音订阅源。 */
@@ -67,8 +69,9 @@ function extView(over: Partial<PushEventView> = {}): PushEventView {
 	return pushView({ identity: { sourceKey: "douyin", externalId: "sec-1" }, ...over });
 }
 
-function renderShell() {
+function renderShell(subs?: Subscription[]) {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	if (subs) qc.setQueryData(SUBSCRIPTIONS_QUERY.queryKey, subs);
 	return render(
 		<QueryClientProvider client={qc}>
 			<MemoryRouter initialEntries={["/"]}>
@@ -109,5 +112,28 @@ describe("推送小卡 · 这是谁", () => {
 		act(() => useToastStore.getState().push(extView()));
 		await vi.waitFor(() => expect(apiGet).toHaveBeenCalledWith("/api/sources"));
 		expect(await screen.findByText("douyin · sec-1")).toBeTruthy();
+	});
+
+	it("已缓存订阅的 displayId 且来源声明 displayIdNoun 时优先显示「抖音号 xxx」，不触发 /api/subscriptions 请求", async () => {
+		installed.sources = [
+			makeSource(),
+			{
+				...DOUYIN_SOURCE,
+				descriptor: {
+					...DOUYIN_SOURCE.descriptor,
+					externalIdNoun: "作者 ID",
+					displayIdNoun: "抖音号",
+				},
+			},
+		];
+		const cachedSub: Subscription = {
+			...makeEmptySubscription({ sourceKey: "douyin", externalId: "sec-1" }),
+			id: "s1",
+			cachedProfile: { name: "陈泽", followers: 0, refreshedAt: "t", displayId: "chenze_42" },
+		};
+		renderShell([cachedSub]);
+		act(() => useToastStore.getState().push(extView({ subscriptionId: "s1" })));
+		expect(await screen.findByText("抖音号 chenze_42")).toBeTruthy();
+		expect(apiGet).not.toHaveBeenCalledWith("/api/subscriptions");
 	});
 });

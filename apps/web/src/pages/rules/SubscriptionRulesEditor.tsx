@@ -1,4 +1,4 @@
-import { subscriptionIdentityLabel } from "@bilibili-notify/contract";
+import { creatorAccountLabel } from "@bilibili-notify/contract";
 import { useT } from "../../i18n";
 /**
  * Per-UP overrides editor — Subscription.overrides + Subscription.specialViewers
@@ -282,7 +282,7 @@ export function SubscriptionRulesEditor({
 						{displayName(sub, displayPlatform)}
 					</div>
 					<div className="text-bn-sm text-bn-text-secondary tabular-nums">
-						{subscriptionIdentityLabel(identity, displayPlatform)}{" "}
+						{creatorAccountLabel(identity, displayPlatform, sub.cachedProfile?.displayId)}{" "}
 						{tx("sourceUi.pages.rules.PerUpEditor.PerUpEditor.2")}
 					</div>
 				</div>

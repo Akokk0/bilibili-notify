@@ -19,7 +19,11 @@ import { CONNECTIONS_QUERY, SUBSCRIPTIONS_QUERY, TARGETS_QUERY } from "../servic
  * 面板里现在搜不到它,那个键只剩服务端一次性迁移时读一遍。
  */
 
-import type { PreviewResponse, TestPushResponse } from "@bilibili-notify/contract";
+import {
+	creatorAccountLabel,
+	type PreviewResponse,
+	type TestPushResponse,
+} from "@bilibili-notify/contract";
 import {
 	CARD_KIND_EVENT_NAMES,
 	DEFAULT_POST_MAX_LINES,
@@ -1289,7 +1293,11 @@ export default function Cards() {
 					sub ? (
 						<EmphasizedName
 							text={t("cards.scope.perSubHint", { name: NAME_MARK })}
-							name={subscriptionIdentityOf(sub).externalId}
+							name={creatorAccountLabel(
+								subscriptionIdentityOf(sub),
+								subscriptionPlatformOf(sub.identity, sourceEntries),
+								sub.cachedProfile?.displayId,
+							)}
 							className="text-bn-pink"
 						/>
 					) : null

@@ -258,7 +258,7 @@ describe("数据展示不吃 --font-mono", () => {
 /** Identity display slots use skin typography and tabular numerals. */
 const identitySlots = (source: string) => [
 	...blankComments(source).matchAll(
-		/<(?:span|div|b)\b([^<>]*)>\s*\{(?:subscriptionIdentityLabel\(|(?:focusedIdLabel|accountLabel)\})/g,
+		/<(?:span|div|b)\b([^<>]*)>\s*\{(?:(?:subscriptionIdentityLabel|creatorAccountLabel)\(|(?:focusedIdLabel|accountLabel)\})/g,
 	),
 ];
 
@@ -284,6 +284,11 @@ describe("identity display uses tabular-nums", () => {
 		expect(
 			identitySlots(
 				'<span className="tabular-nums">\n{subscriptionIdentityLabel(identity, source)}</span>',
+			),
+		).toHaveLength(1);
+		expect(
+			identitySlots(
+				'<div className="tabular-nums">\n{creatorAccountLabel(identity, source, displayId)}</div>',
 			),
 		).toHaveLength(1);
 		expect(identitySlots('<b className="tabular-nums">{focusedIdLabel}</b>')).toHaveLength(1);

@@ -620,8 +620,9 @@ export default function Subscriptions() {
 			}
 			if (!ql) return true;
 			return (
-				// 按身份里的外部 id 搜:B 站就是 uid,拓展订阅没有 uid、是它的外部 id(ADR-0019 决策 9)。
+				// 按身份里的外部 id 或可读展示账号搜:B 站就是 uid,抖音也可按抖音号搜。
 				subscriptionIdentityOf(s).externalId.toLowerCase().includes(ql) ||
+				(s.cachedProfile?.displayId ?? "").toLowerCase().includes(ql) ||
 				displayName(s, subscriptionPlatformOf(subscriptionIdentityOf(s), sourceTable))
 					.toLowerCase()
 					.includes(ql) ||

@@ -214,6 +214,51 @@ describe("ScopeTabs 的「是谁」那一行", () => {
 		expect(screen.getByText("UID 111")).toBeTruthy();
 		expect(screen.getByText("抖音 · sec-2")).toBeTruthy();
 	});
+
+	it("拓展带有 displayId 且声明 displayIdNoun 时，右侧提示与下拉均优先展示「抖音号 xxx」", () => {
+		const extWithHandle: Subscription = {
+			...makeEmptySubscription({ sourceKey: "douyin", externalId: "sec-2" }),
+			cachedProfile: { name: "陈泽", followers: 0, refreshedAt: "t", displayId: "chenze_42" },
+		};
+		const renderDouyin = (scope: string, subToUse: Subscription) =>
+			render(
+				<ScopeTabs
+					scope={scope}
+					onChange={vi.fn()}
+					tabSubs={[SUB, subToUse]}
+					availableSubs={[SUB, subToUse]}
+					onAddSub={vi.fn()}
+					onRemoveSub={vi.fn()}
+					overridesCountFor={() => 0}
+					platformOf={(identity) =>
+						subscriptionPlatformOf(identity, [
+							makeSource(),
+							makeSource({
+								key: "douyin",
+								descriptor: {
+									label: "抖音",
+									externalIdNoun: "作者 ID",
+									displayIdNoun: "抖音号",
+									supportedFeatures: ["post"],
+								},
+							}),
+						])
+					}
+				/>,
+			);
+
+		const { unmount } = renderDouyin(extWithHandle.id, extWithHandle);
+		expect(screen.getByText("抖音号 chenze_42", { selector: "b" })).toBeTruthy();
+		unmount();
+
+		const view = renderDouyin("__global", extWithHandle);
+		fireEvent.click(screen.getByTitle("从订阅列表添加个性化配置"));
+		expect(screen.getByText("抖音号 chenze_42")).toBeTruthy();
+		view.unmount();
+
+		renderDouyin(EXT.id, EXT);
+		expect(screen.getByText("作者 ID sec-2", { selector: "b" })).toBeTruthy();
+	});
 });
 
 it("scope labels translate while keeping the selected subscription and open add menu", () => {

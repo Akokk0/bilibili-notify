@@ -1,8 +1,8 @@
 import {
+	creatorAccountLabel,
 	displayNameOf,
 	type ExtensionEntryView,
 	type SourceEntry,
-	subscriptionIdentityLabel,
 } from "@bilibili-notify/contract";
 import {
 	Avatar,
@@ -124,6 +124,7 @@ export default function History() {
 				e.id,
 				[
 					e.identity.externalId,
+					sub?.cachedProfile?.displayId ?? "",
 					sub ? displayName(sub, subscriptionPlatformOf(sub.identity, sources)) : "",
 					e.targetId ? (targetById.get(e.targetId)?.name ?? "") : "",
 					...e.messages.map((x) => x.text ?? ""),
@@ -285,18 +286,18 @@ function HistoryRow({
 	const [repushOpen, setRepushOpen] = useState(false);
 	const tone = familyTone(entry.feature);
 	const status = PUSH_STATUS_META[entry.status];
-	// 优先 entry 写入期的 snapshot,订阅事后被删也能稳定显示。都没有就写身份的外部 id:B 站行就是
-	// uid(ADR-0019 决策 73)。
+	// 平台显隐由来源投影决定，作者信息按头像、平台图标、名称排列。
+	const platform = subscriptionPlatformOf(entry.identity, sources);
+	// 优先 entry 写入期的 snapshot,订阅事后被删也能稳定显示。都没有就优先可读账号 / 身份标签(B 站行就是
+	// uid,抖音优先抖音号,ADR-0019 决策 73 / ADR-0050)。
 	const upName = displayNameOf(
 		{ eventName: entry.nameSnapshot, profileName: sub?.cachedProfile?.name },
-		subscriptionIdentityLabel(entry.identity, subscriptionPlatformOf(entry.identity, sources)),
+		creatorAccountLabel(entry.identity, platform, sub?.cachedProfile?.displayId),
 	);
 	// 头像快照是图库引用(只有拓展行有);没有快照 / 过了保留期就退到订阅现在的头像,再没有就是默认占位。
 	const upAvatar = historyRowAvatarUrl(entry, sub?.cachedProfile);
 	// 颜色跟着人走,与订阅卡同一个颜色(决策 73)。
-	const creatorColor = historyRowColor(entry, subscriptionPlatformOf(entry.identity, sources));
-	// 平台显隐由来源投影决定，作者信息按头像、平台图标、名称排列。
-	const platform = subscriptionPlatformOf(entry.identity, sources);
+	const creatorColor = historyRowColor(entry, platform);
 	const headline = headlineOf(entry);
 	const count = messageCountOf(entry);
 	const expandable = hasDetails(entry);

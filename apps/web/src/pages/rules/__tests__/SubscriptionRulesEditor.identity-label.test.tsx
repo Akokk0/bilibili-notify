@@ -90,4 +90,31 @@ describe("SubscriptionRulesEditor 头部的「是谁」", () => {
 		renderEditor(sub);
 		expect(screen.getByText(/^douyin · sec-2 · 关闭一个分组/)).toBeTruthy();
 	});
+
+	it("拓展订阅有 displayId 与 displayIdNoun 时显示「抖音号 xxx」，无 displayId 时回落「作者 ID sec-2」", () => {
+		const platform: SubscriptionPlatform = {
+			label: "抖音",
+			externalIdNoun: "作者 ID",
+			displayIdNoun: "抖音号",
+			features: ["post"],
+			absent: false,
+			supportedExtras: [],
+			status: "running",
+			showBadge: true,
+		};
+		const withDisplayId: Subscription = {
+			...makeEmptySubscription({ sourceKey: "douyin", externalId: "sec-2" }),
+			cachedProfile: { ...PROFILE, displayId: "chenze_42" },
+		};
+		const { unmount } = renderEditor(withDisplayId, platform);
+		expect(screen.getByText(/^抖音号 chenze_42 · 关闭一个分组/)).toBeTruthy();
+		unmount();
+
+		const withoutDisplayId: Subscription = {
+			...makeEmptySubscription({ sourceKey: "douyin", externalId: "sec-2" }),
+			cachedProfile: PROFILE,
+		};
+		renderEditor(withoutDisplayId, platform);
+		expect(screen.getByText(/^作者 ID sec-2 · 关闭一个分组/)).toBeTruthy();
+	});
 });
