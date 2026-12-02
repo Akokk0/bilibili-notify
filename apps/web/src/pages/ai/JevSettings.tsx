@@ -26,9 +26,9 @@ import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import type { AiSettingsDraft } from "../../types/globals";
 
-type JevConfig = AiSettingsDraft["jev"];
+type JevDraftSettings = AiSettingsDraft["jev"];
 
-function credentialPayload(jev: JevConfig) {
+function credentialPayload(jev: JevDraftSettings) {
 	return {
 		...(typeof jev.apiKey === "string" ? { apiKey: jev.apiKey } : {}),
 		baseUrl: jev.baseUrl.trim(),
@@ -40,9 +40,9 @@ export function JevSettings({
 	saved,
 	onChange,
 }: {
-	jev: JevConfig;
-	saved?: JevConfig;
-	onChange: (next: JevConfig) => void;
+	jev: JevDraftSettings;
+	saved?: JevDraftSettings;
+	onChange: (next: JevDraftSettings) => void;
 }) {
 	const tx = useT();
 	const [sampleText, setSampleText] = useState("");

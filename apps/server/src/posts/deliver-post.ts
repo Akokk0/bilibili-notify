@@ -13,7 +13,7 @@ import { logText, t as serverText } from "../i18n/index.js";
 import {
 	type CommentaryCallOverride,
 	type CommentaryProvider,
-	type CreatorCommentContext,
+	type CreatorCommentFields,
 	PROMPT_NEUTRAL_NOUNS,
 } from "@bilibili-notify/ai";
 import {
@@ -648,7 +648,7 @@ function mergeCommentOverride(
 				}))
 			: undefined;
 
-	const creatorContext: CreatorCommentContext | undefined =
+	const creatorContext: CreatorCommentFields | undefined =
 		prompt || memories || recentComments
 			? {
 					...(prompt ? { prompt } : {}),

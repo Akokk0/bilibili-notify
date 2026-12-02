@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
 	CreatorMemoryItemView,
-	CreatorMemorySource,
+	CreatorMemoryOrigin,
 	CreatorRecentCommentView,
 } from "@bilibili-notify/contract";
 import {
@@ -32,7 +32,7 @@ export interface StoredCreatorMemoryItem extends CreatorMemoryItemView {
 	lockedByUser?: boolean;
 }
 
-export interface CreatorMemoryData {
+export interface CreatorMemoryState {
 	identity: Identity;
 	memories: StoredCreatorMemoryItem[];
 	recentComments: CreatorRecentCommentView[];
@@ -72,10 +72,10 @@ type CreatorMemoryFile = z.infer<typeof CreatorMemoryFileSchema>;
 
 export interface CreatorMemoryStore {
 	listIdentities(): Promise<Identity[]>;
-	get(identity: Identity): Promise<CreatorMemoryData>;
+	get(identity: Identity): Promise<CreatorMemoryState>;
 	addMemory(
 		identity: Identity,
-		input: { content: string; source: CreatorMemorySource; allowSuppressed: boolean },
+		input: { content: string; source: CreatorMemoryOrigin; allowSuppressed: boolean },
 	): Promise<Result<{ item: StoredCreatorMemoryItem; deduplicated: boolean }>>;
 	updateMemory(
 		identity: Identity,

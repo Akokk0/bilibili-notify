@@ -261,7 +261,7 @@ export function MemorySettings() {
 								{tx("aiSettings.page.memory.memoriesHeading")}
 							</div>
 							{detailQuery.isLoading ? (
-								<LoadingBlock label={tx("shell.loadingPage")} />
+								<LoadingBlock variant="inset" label={tx("shell.loadingPage")} />
 							) : (detail?.memories.length ?? 0) === 0 ? (
 								<EmptyNote size="sm">{tx("aiSettings.page.memory.emptyMemories")}</EmptyNote>
 							) : (

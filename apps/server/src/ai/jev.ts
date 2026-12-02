@@ -1,4 +1,4 @@
-import type { JevModelInfo, JevRuleEvaluation } from "@bilibili-notify/contract";
+import type { JevModelView, JevRuleEvaluation } from "@bilibili-notify/contract";
 import {
 	fail,
 	JEV_HIGH_CONFIDENCE_THRESHOLD,
@@ -59,17 +59,19 @@ async function requestJevJson(
 ): Promise<Result<{ data: unknown }>> {
 	const timeoutSignal = AbortSignal.timeout(opts.timeoutMs ?? JEV_DEFAULT_TIMEOUT_MS);
 	const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
-	const request = opts.fetch ?? fetch;
+	const requestInit: RequestInit = {
+		...init,
+		headers: {
+			Authorization: `Bearer ${apiKey}`,
+			...init.headers,
+		},
+		redirect: "error",
+		signal,
+	};
 	try {
-		const response = await request(url, {
-			...init,
-			headers: {
-				Authorization: `Bearer ${apiKey}`,
-				...init.headers,
-			},
-			redirect: "error",
-			signal,
-		});
+		const response = opts.fetch
+			? await opts.fetch(url, requestInit)
+			: await fetch(url, requestInit);
 		if (!response.ok) {
 			await response.body?.cancel();
 			return fail(
@@ -195,7 +197,7 @@ export async function evaluateJevRules(
 export async function listJevModels(
 	service: ResolvedJevService,
 	opts?: JevClientOptions,
-): Promise<Result<{ models: JevModelInfo[] }>> {
+): Promise<Result<{ models: JevModelView[] }>> {
 	const creds = validateCredentials(service);
 	if (!creds.ok) return creds;
 
@@ -212,7 +214,7 @@ export async function listJevModels(
 		return fail("unavailable", t("jev.badResponse"));
 	}
 
-	const models: JevModelInfo[] = [];
+	const models: JevModelView[] = [];
 	for (const item of payload.models) {
 		if (!isPlainRecord(item) || typeof item.name !== "string" || !item.name.trim()) {
 			return fail("unavailable", t("jev.badResponse"));

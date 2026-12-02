@@ -343,7 +343,7 @@ export interface CommentaryGeneratorSettings {
  * persona 是「整体替换」而非字段级合并 —— adapter 在产生 override 之前已经做完
  * preset / inherit / partial 折叠（见 `@bilibili-notify/internal#resolve`)。
  */
-export interface CreatorCommentContext {
+export interface CreatorCommentFields {
 	/** 用户在单创作者设置里手写的补充提示词，叠加在当前人格之上，不由女仆自动改写。 */
 	prompt?: string;
 	/** 关于该创作者的长期记忆列表。 */
@@ -363,7 +363,7 @@ export interface CommentaryCallOverride {
 	liveSummaryPrompt?: string;
 	model?: string;
 	/** 单个创作者的手写提示词、长期记忆与近期点评上下文（仅作品点评场景注入）。 */
-	creatorContext?: CreatorCommentContext;
+	creatorContext?: CreatorCommentFields;
 	/**
 	 * 这一次调用的思考开关 / 深度,压过全局配置。dashboard 聊天用它 —— 聊天页的
 	 * 思考设置与自动生成(点评 / 总结)分了家,不传则照旧用全局的。方言翻译仍按
@@ -762,7 +762,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 		return sceneAddition ? `${personaPrompt}\n${sceneAddition}` : personaPrompt;
 	}
 
-	private creatorContextAddition(ctx: CreatorCommentContext | undefined): string {
+	private creatorContextAddition(ctx: CreatorCommentFields | undefined): string {
 		if (!ctx) return "";
 		const sections: string[] = [];
 		const prompt = ctx.prompt?.trim();

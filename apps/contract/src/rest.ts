@@ -1503,7 +1503,7 @@ export interface LibraryFontUploadResponse {
 // ---- /api/ai/jev/* --------------------------------------------------------
 
 /** TypeSafe Jev model metadata mapped to camelCase for the UI. */
-export interface JevModelInfo {
+export interface JevModelView {
 	name: string;
 	description: string;
 	releaseDate: string;
@@ -1512,7 +1512,7 @@ export interface JevModelInfo {
 /** POST /api/ai/jev/models response. */
 export interface JevModelsResponse {
 	ok: true;
-	models: JevModelInfo[];
+	models: JevModelView[];
 }
 
 /** Per-rule evaluation score from TypeSafe Jev noul answer. */
@@ -1539,12 +1539,12 @@ export const AI_TOOL_CREATOR_MEMORY_SAVE = "save_creator_memory";
 export const AI_TOOL_CREATOR_MEMORY_UPDATE = "update_creator_memory";
 export const AI_TOOL_CREATOR_MEMORY_DELETE = "delete_creator_memory";
 
-export type CreatorMemorySource = "chat" | "manual";
+export type CreatorMemoryOrigin = "chat" | "manual";
 
 export interface CreatorMemoryItemView {
 	id: string;
 	content: string;
-	source: CreatorMemorySource;
+	source: CreatorMemoryOrigin;
 	createdAt: string;
 	updatedAt: string;
 }
