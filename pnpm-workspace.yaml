@@ -48,8 +48,8 @@ packages:
 # vitest, and @vitest/spy would then have two identities (mocks stop matching,
 # which surfaces as absurd test failures, not as a version error).
 overrides:
-  "@bilibili-notify/web>vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000"
-  "@bilibili-notify/desktop>vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000"
+  "@bilibili-notify/web>vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+  "@bilibili-notify/desktop>vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
 
 # Shared dependency versions. Every package declares these as `"<dep>": "catalog:"`;
 # the version lives only here, so a bump is one edit and per-package drift (the
