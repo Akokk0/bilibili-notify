@@ -299,6 +299,8 @@
 	"healthCard.notReady": "準備未完了",
 	"healthCard.unknown": "状態不明",
 	"healthCard.fixed": "固定の5項目",
+	"healthCard.coreAllReady": "コアモジュールはすべて稼働中",
+	"healthCard.coreAttention": "{count}件要確認",
 	"healthCard.openItem": "{name} · {status}、詳細を表示",
 	"healthCard.subscriptionCount": "{count}件",
 	"healthCard.targetCount": "送信先 {count}件",

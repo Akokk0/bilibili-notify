@@ -70,4 +70,15 @@ describe("accent / color 收 CSS 变量", () => {
 		expect(css).toContain(TOKEN);
 		expect(css.toLowerCase()).not.toContain("#fb7299");
 	});
+
+	it("GlassBox 支持底部 footer 槽", () => {
+		const { container, getByText } = render(
+			<GlassBox title="盒" footer={<span>底部状态栏</span>}>
+				内容
+			</GlassBox>,
+		);
+		const footer = container.querySelector("[data-glass-footer]");
+		expect(footer).not.toBeNull();
+		expect(getByText("底部状态栏").closest("[data-glass-footer]")).toBe(footer);
+	});
 });

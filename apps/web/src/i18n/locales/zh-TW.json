@@ -299,6 +299,8 @@
 	"healthCard.notReady": "尚未就緒",
 	"healthCard.unknown": "狀態不明",
 	"healthCard.fixed": "固定 5 項",
+	"healthCard.coreAllReady": "核心模組全部就緒",
+	"healthCard.coreAttention": "{count} 項待關注",
 	"healthCard.openItem": "{name} · {status}，檢視詳細資料",
 	"healthCard.subscriptionCount": "{count} 筆",
 	"healthCard.targetCount": "{count} 個目標",

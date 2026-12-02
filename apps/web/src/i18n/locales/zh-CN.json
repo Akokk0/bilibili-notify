@@ -3219,6 +3219,8 @@
 	"healthCard.notReady": "未就绪",
 	"healthCard.unknown": "状态未知",
 	"healthCard.fixed": "固定 5 项",
+	"healthCard.coreAllReady": "核心模块全部就绪",
+	"healthCard.coreAttention": "{count} 项待关注",
 	"healthCard.openItem": "{name} · {status}，查看详情",
 	"healthCard.subscriptionCount": "{count} 条",
 	"healthCard.targetCount": "{count} 个目标",

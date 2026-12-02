@@ -398,6 +398,30 @@ export const Icon = {
 	// 脉搏线:资源监控那张卡。与 gear(设置)/ wrench(devtools)语义不同 —— 它不是
 	// 「去调什么」,是「盯着读数」。
 	pulse: stroke(<path d="M3 12h4l3-7 4 14 3-7h4" />),
+	database: stroke(
+		<>
+			<ellipse cx="12" cy="5" rx="9" ry="3" />
+			<path d="M3 5v14a9 3 0 0 0 18 0V5" />
+			<path d="M3 12a9 3 0 0 0 18 0" />
+		</>,
+	),
+	users: stroke(
+		<>
+			<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+			<circle cx="9" cy="7" r="4" />
+			<path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+			<path d="M16 3.13a4 4 0 0 1 0 7.75" />
+		</>,
+	),
+	send: stroke(
+		<>
+			<path d="m22 2-7 20-4-9-9-4Z" />
+			<path d="M22 2 11 13" />
+		</>,
+	),
+	aiOutline: stroke(
+		<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />,
+	),
 	// 脑:长期记忆功能与「记忆」标签页,与普通列表图标区分开。
 	brain: stroke(
 		<>

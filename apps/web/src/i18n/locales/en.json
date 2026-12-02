@@ -300,6 +300,8 @@
 	"healthCard.notReady": "Not ready",
 	"healthCard.unknown": "Status unknown",
 	"healthCard.fixed": "5 fixed items",
+	"healthCard.coreAllReady": "All core modules ready",
+	"healthCard.coreAttention": "{count} need attention",
 	"healthCard.openItem": "{name} · {status}, view details",
 	"healthCard.subscriptionCount": "Subscriptions: {count}",
 	"healthCard.targetCount": "Targets: {count}",

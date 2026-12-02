@@ -10,6 +10,7 @@ import type {
 import { subscriptionIdentityLabel } from "@bilibili-notify/contract";
 import { formatDuration } from "@bilibili-notify/internal/format";
 import {
+	accentRadial,
 	Btn,
 	DisclosurePill,
 	EmptyNote,
@@ -47,14 +48,45 @@ const LIGHT_KIND = {
 	red: "err",
 	gray: "off",
 } as const satisfies Record<HealthLightStatus, string>;
+const SEGMENT_TONE = {
+	green: "bg-bn-success",
+	orange: "bg-bn-warning",
+	red: "bg-bn-danger",
+	gray: "bg-bn-text-disabled",
+} as const satisfies Record<HealthLightStatus, string>;
 const INTEGRATION_GRID =
-	"grid grid-cols-1 gap-x-3 @min-[421px]/health:grid-cols-2 @min-[600px]/health:grid-cols-3 @min-[800px]/health:grid-cols-4 @min-[1000px]/health:grid-cols-5";
+	"grid grid-cols-1 gap-2.5 @min-[340px]/integrations:grid-cols-2 @min-[580px]/integrations:grid-cols-3 @min-[820px]/integrations:grid-cols-4 @min-[1020px]/integrations:grid-cols-5";
 const CORE_META = {
-	storage: { path: "/system#storage", logKey: "core" },
-	subscription: { path: "/subs", logKey: "core" },
-	push: { path: "/targets", logKey: "core" },
-	image: { path: "/cards", logKey: "image" },
-	ai: { path: "/ai", logKey: "ai" },
+	storage: {
+		path: "/system#storage",
+		logKey: "core",
+		icon: "database",
+		color: "var(--color-bn-blue)",
+	},
+	subscription: {
+		path: "/subs",
+		logKey: "core",
+		icon: "users",
+		color: "var(--color-bn-pink)",
+	},
+	push: {
+		path: "/targets",
+		logKey: "core",
+		icon: "send",
+		color: "var(--color-bn-success)",
+	},
+	image: {
+		path: "/cards",
+		logKey: "image",
+		icon: "image",
+		color: "var(--color-bn-purple)",
+	},
+	ai: {
+		path: "/ai",
+		logKey: "ai",
+		icon: "aiOutline",
+		color: "var(--color-bn-warning)",
+	},
 } as const;
 
 export function SystemHealthCard({
@@ -175,181 +207,457 @@ export function SystemHealthCard({
 			: undefined;
 	const selected = coreItems.find((item) => item.key === selectedCore);
 	const updateLabel = reachable && update && newerVersionOf(update) ? phaseLabel(update) : null;
+	const readyCount = coreItems.filter((item) => item.status === "running").length;
+	const attentionCount = coreItems.length - readyCount;
+	const hasRedCore = coreItems.some((item) => item.light === "red");
+	const summaryAttention = attentionCount > 0 ? attentionCount : (details?.core.problemCount ?? 0);
 	const integrationTiles = (items: IntegrationHealthView[]) => (
 		<div className={INTEGRATION_GRID}>
-			{items.map((item) => (
-				<button
-					type="button"
-					key={item.key}
-					onClick={() => setSelection({ type: "integration", key: item.key })}
-					data-bn="option"
-					aria-haspopup="dialog"
-					className="flex min-w-0 flex-col gap-1.5 rounded-lg p-2 text-left active:opacity-70 hover:bg-bn-surface-muted focus-visible:outline-2 focus-visible:outline-bn-pink"
-					aria-label={t("healthCard.openItem", {
-						name: item.descriptor.label,
-						status: integrationStatus(item),
-					})}
-				>
-					<span className="flex min-w-0 items-center gap-2">
-						<DescriptorIcon
-							descriptor={{
-								...item.descriptor,
-								shortLabel: item.descriptor.shortLabel ?? item.descriptor.label,
-								color: item.descriptor.color ?? "var(--color-bn-blue)",
-							}}
-							manifestSvg={
-								item.kind === "extension" && item.descriptor.icon?.startsWith("<svg")
-									? item.descriptor.icon
-									: undefined
-							}
-							label={item.descriptor.label}
-							fallbackIcon="extension"
-							size={19}
+			{items.map((item) => {
+				const brandColor = item.descriptor.color ?? "var(--color-bn-blue)";
+				const glowColor =
+					item.light === "red"
+						? "var(--color-bn-danger)"
+						: item.light === "orange"
+							? "var(--color-bn-warning)"
+							: brandColor;
+				const ringClass =
+					item.light === "red"
+						? "ring-1 ring-bn-danger-border"
+						: item.light === "orange"
+							? "ring-1 ring-bn-warning-border"
+							: "";
+				const accountInfo = accountOf(item);
+				const connectionSummary =
+					item.connectionCount > 0
+						? t("healthCard.connectionCount", { count: item.connectionCount })
+						: null;
+				const healthSummary = item.health?.ok ? item.health.summary : null;
+				const usedConnectionAsMiddle =
+					!item.failure && !(item.health && !item.health.ok) && !accountInfo && !!connectionSummary;
+				const usedHealthAsMiddle =
+					!item.failure &&
+					!(item.health && !item.health.ok) &&
+					!accountInfo &&
+					!connectionSummary &&
+					!!healthSummary;
+				const secondaryChip =
+					!usedConnectionAsMiddle && connectionSummary
+						? connectionSummary
+						: !usedHealthAsMiddle && healthSummary
+							? healthSummary
+							: null;
+
+				return (
+					<button
+						type="button"
+						key={item.key}
+						onClick={() => setSelection({ type: "integration", key: item.key })}
+						data-bn="glass"
+						aria-haspopup="dialog"
+						aria-label={t("healthCard.openItem", {
+							name: item.descriptor.label,
+							status: integrationStatus(item),
+						})}
+						className={`bn-glass group relative flex h-full min-h-[108px] min-w-0 flex-col overflow-hidden rounded-bn-card p-3.5 text-left shadow-bn-card transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-bn-elev active:opacity-80 focus-visible:outline-2 focus-visible:outline-bn-pink motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${ringClass}`}
+					>
+						<div
+							aria-hidden="true"
+							className="pointer-events-none absolute right-0 top-0 h-28 w-28"
+							style={accentRadial(glowColor)}
 						/>
-						<span className="min-w-0 flex-1 truncate text-bn-xs font-semibold">
-							{item.descriptor.label}
-						</span>
-						<Icon.chevronRight size={11} />
-					</span>
-					<span className="flex flex-wrap items-center gap-1.5 text-bn-2xs text-bn-text-secondary">
-						<StatusDot kind={LIGHT_KIND[item.light]} size="sm" />
-						{integrationStatus(item)}
-						{item.problemCount > 0 ? (
-							<span className="ml-auto text-bn-text-primary">
-								{t("healthCard.problemsCount", { count: item.problemCount })}
-							</span>
-						) : null}
-					</span>
-					<span className="line-clamp-2 break-words text-bn-2xs leading-relaxed text-bn-text-secondary">
-						{item.failure?.message ??
-							(item.health && !item.health.ok
-								? t("healthCard.summaryFailed")
-								: item.connectionCount > 0
-									? t("healthCard.connectionCount", { count: item.connectionCount })
-									: item.health?.ok
-										? item.health.summary
-										: null)}
-					</span>
-					{accountOf(item) ? <AccountSummary info={accountOf(item)} /> : null}
-				</button>
-			))}
+						<div className="relative flex min-w-0 flex-1 flex-col">
+							<div className="flex min-w-0 items-center gap-2">
+								<DescriptorIcon
+									descriptor={{
+										...item.descriptor,
+										shortLabel: item.descriptor.shortLabel ?? item.descriptor.label,
+										color: brandColor,
+									}}
+									manifestSvg={
+										item.kind === "extension" && item.descriptor.icon?.startsWith("<svg")
+											? item.descriptor.icon
+											: undefined
+									}
+									label={item.descriptor.label}
+									fallbackIcon="extension"
+									size={18}
+								/>
+								<span className="min-w-0 flex-1 truncate text-bn-sm font-semibold text-bn-text-primary">
+									{item.descriptor.label}
+								</span>
+								<Icon.chevronRight
+									size={12}
+									className="shrink-0 text-bn-text-tertiary transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+								/>
+							</div>
+
+							<div className="mt-2 min-w-0">
+								{item.failure ? (
+									<span className="block truncate text-bn-2xs text-bn-danger-text">
+										{item.failure.message}
+									</span>
+								) : item.health && !item.health.ok ? (
+									<span className="block truncate text-bn-2xs text-bn-warning-text">
+										{t("healthCard.summaryFailed")}
+									</span>
+								) : accountInfo ? (
+									<AccountSummary info={accountInfo} />
+								) : connectionSummary ? (
+									<span className="block truncate text-bn-2xs text-bn-text-secondary">
+										{connectionSummary}
+									</span>
+								) : healthSummary ? (
+									<span className="block truncate text-bn-2xs text-bn-text-secondary">
+										{healthSummary}
+									</span>
+								) : (
+									<span className="block truncate text-bn-2xs text-bn-text-tertiary">
+										{integrationKind(item.kind)}
+									</span>
+								)}
+							</div>
+
+							<div className="mt-auto flex items-center justify-between gap-2 pt-3">
+								<span
+									className={`inline-flex min-w-0 items-center gap-1.5 truncate text-bn-2xs font-medium ${
+										item.light === "red"
+											? "text-bn-danger-text"
+											: item.light === "orange"
+												? "text-bn-warning-text"
+												: "text-bn-text-secondary"
+									}`}
+								>
+									<StatusDot kind={LIGHT_KIND[item.light]} size="sm" />
+									<span className="truncate">{integrationStatus(item)}</span>
+								</span>
+								{item.problemCount > 0 ? (
+									<Pill
+										color={
+											item.light === "orange" ? "var(--color-bn-warning)" : "var(--color-bn-danger)"
+										}
+										subtle
+										size="sm"
+										className="shrink-0"
+									>
+										{t("healthCard.problemsCount", { count: item.problemCount })}
+									</Pill>
+								) : secondaryChip ? (
+									<span
+										title={secondaryChip}
+										className="max-w-full truncate rounded-bn-pill bg-bn-surface-muted px-2 py-0.5 text-bn-2xs text-bn-text-tertiary"
+									>
+										{secondaryChip}
+									</span>
+								) : null}
+							</div>
+						</div>
+					</button>
+				);
+			})}
 		</div>
+	);
+	const statusFooter = (
+		<>
+			<div className="flex items-center justify-between gap-2 text-bn-2xs text-bn-text-tertiary">
+				<span className="tabular-nums">
+					{reachable && health
+						? t("healthCard.uptime", { value: formatDuration(0, health.uptime * 1000) })
+						: t("healthCard.statePending")}
+				</span>
+				<DisclosurePill open={facts} onToggle={() => setFacts(!facts)}>
+					{t("healthCard.facts")} {facts ? "−" : "＋"}
+				</DisclosurePill>
+			</div>
+			<div data-health-expansion className="flow-root">
+				{facts ? (
+					<dl className="mt-2 space-y-2 text-bn-xs">
+						<Fact label={t("healthCard.serverVersion")}>{health?.version ?? "—"}</Fact>
+						<Fact label={t("healthCard.webVersion")}>{__WEB_VERSION__}</Fact>
+						<Fact label={t("healthCard.defaultLog")}>
+							<LogValue level={logging?.level} />
+						</Fact>
+					</dl>
+				) : null}
+			</div>
+			{updateLabel ? (
+				<div className="mt-3 flex items-center justify-between gap-2 border-t border-bn-border-subtle pt-3">
+					<span className="text-bn-xs text-bn-text-secondary">{updateLabel}</span>
+					<Link to={UPDATE_SECTION_PATH}>
+						<Btn size="sm" variant="outline">
+							{t("healthCard.update")}
+						</Btn>
+					</Link>
+				</div>
+			) : null}
+		</>
 	);
 	return (
 		<>
-			<section
-				aria-label={t("healthCard.title")}
-				className="@container/health flex min-w-0 flex-col"
-			>
-				<GlassBox
-					className="@min-[1104px]/system-row:min-h-[var(--system-default-height,0px)]"
-					title={t("healthCard.title")}
-					subtitle={t("healthCard.subtitle")}
-					accent="var(--color-bn-success)"
-					icon={<Icon.pulse size={16} />}
-					right={
-						details ? (
-							details.problemCount > 0 ? (
-								<Btn size="sm" variant="outline" onClick={() => openProblems()}>
-									{t("healthCard.openProblems", { count: details.problemCount })}
-								</Btn>
-							) : (
-								<span className="inline-flex items-center gap-1.5 whitespace-nowrap text-bn-2xs text-bn-text-secondary">
-									<StatusDot kind="ok" size="sm" />
-									{t("healthCard.noProblems")}
-								</span>
-							)
-						) : undefined
-					}
+			<section aria-label={t("healthCard.title")} className="contents">
+				<div
+					className={`@container/health flex min-w-0 flex-col ${
+						!details ? "@min-[1160px]/system-row:col-span-2" : ""
+					}`}
 				>
-					<div ref={content} className="flow-root">
-						{details ? (
-							<>
-								<div className="mb-2 flex items-center justify-between">
-									<h2 className="text-bn-xs font-semibold">{t("healthCard.core")}</h2>
-									{details.core.problemCount > 0 ? (
-										<Btn size="sm" variant="ghost" onClick={() => openProblems("core")}>
-											{t("healthCard.coreProblemsCount", { count: details.core.problemCount })}
-										</Btn>
+					<GlassBox
+						className="@min-[760px]/system-row:min-h-[var(--system-default-height,0px)]"
+						title={t("healthCard.title")}
+						subtitle={t("healthCard.subtitle")}
+						accent={
+							details && details.problemCount > 0
+								? "var(--color-bn-danger)"
+								: "var(--color-bn-success)"
+						}
+						icon={<Icon.pulse size={16} />}
+						right={
+							details ? (
+								details.problemCount > 0 ? (
+									<Btn size="sm" variant="outline" onClick={() => openProblems()}>
+										{t("healthCard.openProblems", { count: details.problemCount })}
+									</Btn>
+								) : (
+									<Pill color="var(--color-bn-success)" subtle size="sm">
+										{t("healthCard.noProblems")}
+									</Pill>
+								)
+							) : undefined
+						}
+						footer={statusFooter}
+					>
+						<div ref={content} className="flow-root">
+							{details ? (
+								<>
+									<div className="mb-3 border-b border-bn-border-subtle pb-3">
+										<div className="flex items-baseline justify-between gap-2">
+											<div className="inline-flex items-baseline gap-1">
+												<span className="tabular-nums text-bn-xl font-bold leading-none tracking-tight text-bn-text-primary">
+													{readyCount}
+												</span>
+												<span className="tabular-nums text-bn-xs font-semibold text-bn-text-tertiary">
+													/ {coreItems.length}
+												</span>
+											</div>
+											<span
+												className={`text-bn-xs font-medium ${
+													summaryAttention === 0
+														? "text-bn-success-text"
+														: hasRedCore
+															? "text-bn-danger-text"
+															: "text-bn-warning-text"
+												}`}
+											>
+												{summaryAttention === 0
+													? t("healthCard.coreAllReady")
+													: t("healthCard.coreAttention", { count: summaryAttention })}
+											</span>
+										</div>
+										<div className="mt-2.5 grid grid-cols-5 gap-1.5" aria-hidden="true">
+											{coreItems.map((item) => (
+												<span
+													key={item.key}
+													className={`h-1.5 rounded-bn-pill ${SEGMENT_TONE[item.light]}`}
+												/>
+											))}
+										</div>
+									</div>
+									<div className="mb-1.5 flex items-center justify-between">
+										<h2 className="text-bn-xs font-semibold">{t("healthCard.core")}</h2>
+										{details.core.problemCount > 0 ? (
+											<Btn size="sm" variant="ghost" onClick={() => openProblems("core")}>
+												{t("healthCard.coreProblemsCount", { count: details.core.problemCount })}
+											</Btn>
+										) : (
+											<span className="text-bn-2xs text-bn-text-tertiary">
+												{t("healthCard.fixed")}
+											</span>
+										)}
+									</div>
+									<div className="-mx-2 flex flex-col">
+										{coreItems.map((item, index) => {
+											const meta = CORE_META[item.key];
+											const CoreIcon = Icon[meta.icon];
+											return (
+												<button
+													key={item.key}
+													onClick={() => setSelection({ type: "core", key: item.key })}
+													data-bn="option"
+													aria-haspopup="dialog"
+													aria-describedby={
+														item.count === undefined ? undefined : `${countId}-${item.key}`
+													}
+													type="button"
+													className="group relative flex min-h-11 w-full min-w-0 items-center justify-between gap-2.5 rounded-bn-sm px-2 py-2.5 text-left transition-colors duration-150 hover:bg-bn-surface-muted active:opacity-70 focus-visible:outline-2 focus-visible:outline-bn-pink"
+													aria-label={t("healthCard.openItem", {
+														name: label(item),
+														status: state(item),
+													})}
+												>
+													<span className="inline-flex min-w-0 flex-1 items-center gap-2.5 text-bn-sm font-semibold text-bn-text-primary">
+														<CoreIcon
+															size={18}
+															className="shrink-0"
+															style={{ color: meta.color }}
+														/>
+														<span className="truncate">{label(item)}</span>
+													</span>
+													<span className="inline-flex shrink-0 items-center gap-1.5">
+														<StatusDot kind={LIGHT_KIND[item.light]} size="sm" />
+														<span
+															id={`${countId}-${item.key}`}
+															title={item.count?.toLocaleString(locale)}
+															className={`max-w-full truncate tabular-nums text-bn-xs font-medium ${
+																item.light === "red"
+																	? "text-bn-danger-text"
+																	: item.light === "orange"
+																		? "text-bn-warning-text"
+																		: "text-bn-text-secondary"
+															}`}
+														>
+															{item.count === undefined
+																? state(item)
+																: item.key === "subscription"
+																	? t("healthCard.subscriptionCount", { count: item.count })
+																	: t("healthCard.targetCount", { count: item.count })}
+														</span>
+														<Icon.chevronRight
+															size={11}
+															className="text-bn-text-tertiary transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+														/>
+													</span>
+													{index < coreItems.length - 1 ? (
+														<span
+															aria-hidden="true"
+															className="pointer-events-none absolute bottom-0 left-9 right-2 h-px bg-bn-border-subtle transition-opacity duration-150 group-hover:opacity-0"
+														/>
+													) : null}
+												</button>
+											);
+										})}
+									</div>
+								</>
+							) : (
+								<div className="flex min-h-56 flex-col items-center justify-center gap-3 py-6 text-center text-bn-sm text-bn-text-secondary">
+									{!reachable || query.isError ? (
+										<ErrorNote className="w-full">
+											<p>{unavailableLabel}</p>
+											<div className="mt-3">
+												<Btn
+													variant="outline"
+													size="sm"
+													onClick={() => void qc.invalidateQueries({ queryKey: HEALTH_QUERY_KEY })}
+												>
+													{t("healthCard.retry")}
+												</Btn>
+											</div>
+										</ErrorNote>
 									) : (
-										<span className="text-bn-2xs text-bn-text-tertiary">
-											{t("healthCard.fixed")}
-										</span>
+										<>
+											<Icon.pulse size={24} />
+											<p>{unavailableLabel}</p>
+											<Btn
+												variant="outline"
+												size="sm"
+												onClick={() => void qc.invalidateQueries({ queryKey: HEALTH_QUERY_KEY })}
+											>
+												{t("healthCard.retry")}
+											</Btn>
+										</>
 									)}
 								</div>
-								<div className="grid grid-cols-5 gap-1 border-b border-bn-border-subtle pb-3.5">
-									{coreItems.map((item) => (
-										<button
-											key={item.key}
-											onClick={() => setSelection({ type: "core", key: item.key })}
-											data-bn="option"
-											aria-haspopup="dialog"
-											aria-describedby={
-												item.count === undefined ? undefined : `${countId}-${item.key}`
-											}
-											type="button"
-											className="flex min-h-[54px] min-w-0 flex-col items-center gap-1.5 rounded-lg py-2 text-bn-xs active:opacity-70 hover:bg-bn-surface-muted focus-visible:outline-2 focus-visible:outline-bn-pink"
-											aria-label={t("healthCard.openItem", {
-												name: label(item),
-												status: state(item),
+							)}
+							{details && details.identityDuplicates.length > 0 ? (
+								<div className="mt-3 border-t border-bn-border-subtle pt-3 text-bn-xs">
+									<div className="flex items-center gap-2">
+										<Icon.info size={14} />
+										<span className="min-w-0 flex-1">
+											{t("healthCard.duplicateSummary", {
+												count: details.identityDuplicates.length,
 											})}
-										>
-											<span className="inline-flex items-center gap-1 font-semibold">
-												<StatusDot kind={LIGHT_KIND[item.light]} size="sm" />
-												{label(item)}
-											</span>
-											<span
-												id={`${countId}-${item.key}`}
-												title={item.count?.toLocaleString(locale)}
-												className="max-w-full truncate text-bn-2xs text-bn-text-secondary"
-											>
-												{item.count === undefined
-													? state(item)
-													: item.key === "subscription"
-														? t("healthCard.subscriptionCount", { count: item.count })
-														: t("healthCard.targetCount", { count: item.count })}
-											</span>
-										</button>
-									))}
-								</div>
-								<div className="mb-2 mt-3.5 flex items-center justify-between gap-2">
-									<h2 className="text-bn-xs font-semibold">
-										{t("healthCard.integrations")}{" "}
-										<span className="ml-1 font-normal text-bn-text-tertiary">
-											{details.integrations.length}
 										</span>
-									</h2>
-									<span className="text-bn-2xs text-bn-text-tertiary">
-										{t("healthCard.actualIntegrations")}
-									</span>
+										<DisclosurePill
+											open={duplicatesOpen}
+											onToggle={() => setDuplicatesOpen(!duplicatesOpen)}
+										>
+											{duplicatesOpen ? t("healthCard.collapse") : t("healthCard.view")}
+										</DisclosurePill>
+									</div>
+									<div data-health-expansion className="flow-root">
+										{duplicatesOpen ? (
+											<div className="mt-3 space-y-3">
+												{details.identityDuplicates.map((group) => {
+													const descriptor = sources.isError
+														? undefined
+														: sources.data?.sources?.find(
+																(source) => source.key === group.identity.sourceKey,
+															)?.descriptor;
+													const identity = subscriptionIdentityLabel(
+														group.identity,
+														descriptor ?? { label: group.identity.sourceKey },
+													);
+													return (
+														<div
+															key={JSON.stringify([
+																group.identity.sourceKey,
+																group.identity.externalId,
+															])}
+															className="min-w-0 pl-5 text-bn-text-secondary"
+														>
+															<strong className="break-words text-bn-text-primary">
+																{group.name || identity}
+															</strong>
+															{group.name ? <p className="mt-1 break-all">{identity}</p> : null}
+															<p className="my-2 leading-relaxed">
+																{t("healthCard.duplicateHint")}
+															</p>
+															<div className="flex flex-wrap gap-x-4 gap-y-2">
+																{group.subscriptionIds.map((id) => (
+																	<Link
+																		key={id}
+																		to={`/subs?open=${encodeURIComponent(id)}`}
+																		className="inline-flex min-w-0 items-center gap-1 break-all text-bn-pink focus-visible:outline-2 focus-visible:outline-bn-pink"
+																	>
+																		{id}
+																		<Icon.chevronRight size={10} />
+																	</Link>
+																))}
+															</div>
+														</div>
+													);
+												})}
+											</div>
+										) : null}
+									</div>
 								</div>
-								{details.integrations.length === 0 ? (
-									<EmptyNote>
-										<div className="flex flex-col items-center gap-2 py-2">
-											<Icon.extension size={22} />
-											<strong>{t("healthCard.emptyIntegrations")}</strong>
-											<p className="text-bn-2xs">{t("healthCard.emptyHint")}</p>
-											<Link to="/extensions">
-												<Btn size="sm" variant="outline">
-													{t("healthCard.viewExtensions")}
-												</Btn>
-											</Link>
-										</div>
-									</EmptyNote>
-								) : (
-									<>
-										{integrationTiles(details.integrations.slice(0, 5))}
-										<div data-health-expansion className="flow-root">
-											{more && details.integrations.length > 5 ? (
-												<div className="pt-2">
-													{integrationTiles(details.integrations.slice(5))}
-												</div>
-											) : null}
-										</div>
-									</>
-								)}
+							) : null}
+						</div>
+					</GlassBox>
+				</div>
+				{details ? (
+					<section
+						aria-label={t("healthCard.integrations")}
+						className="@container/integrations flex min-w-0 flex-col gap-2.5 @min-[760px]/system-row:col-span-2 @min-[1160px]/system-row:col-span-1"
+					>
+						{details.integrations.length === 0 ? (
+							<div className="bn-glass rounded-bn-card p-4 shadow-bn-card">
+								<EmptyNote>
+									<div className="flex flex-col items-center gap-2 py-2">
+										<Icon.extension size={22} />
+										<strong>{t("healthCard.emptyIntegrations")}</strong>
+										<p className="text-bn-2xs">{t("healthCard.emptyHint")}</p>
+										<Link to="/extensions">
+											<Btn size="sm" variant="outline">
+												{t("healthCard.viewExtensions")}
+											</Btn>
+										</Link>
+									</div>
+								</EmptyNote>
+							</div>
+						) : (
+							<>
+								{integrationTiles(details.integrations.slice(0, more ? undefined : 5))}
 								{details.integrations.length > 5 ? (
-									<div className="mt-2 text-center">
+									<div className="text-center">
 										<DisclosurePill open={more} onToggle={() => setMore(!more)}>
 											{more
 												? t("healthCard.collapseIntegrations")
@@ -360,130 +668,9 @@ export function SystemHealthCard({
 									</div>
 								) : null}
 							</>
-						) : (
-							<div className="flex min-h-56 flex-col items-center justify-center gap-3 py-6 text-center text-bn-sm text-bn-text-secondary">
-								{!reachable || query.isError ? (
-									<ErrorNote className="w-full">
-										<p>{unavailableLabel}</p>
-										<div className="mt-3">
-											<Btn
-												variant="outline"
-												size="sm"
-												onClick={() => void qc.invalidateQueries({ queryKey: HEALTH_QUERY_KEY })}
-											>
-												{t("healthCard.retry")}
-											</Btn>
-										</div>
-									</ErrorNote>
-								) : (
-									<>
-										<Icon.pulse size={24} />
-										<p>{unavailableLabel}</p>
-										<Btn
-											variant="outline"
-											size="sm"
-											onClick={() => void qc.invalidateQueries({ queryKey: HEALTH_QUERY_KEY })}
-										>
-											{t("healthCard.retry")}
-										</Btn>
-									</>
-								)}
-							</div>
 						)}
-						{details && details.identityDuplicates.length > 0 ? (
-							<div className="mt-3 border-t border-bn-border-subtle pt-3 text-bn-xs">
-								<div className="flex items-center gap-2">
-									<Icon.info size={14} />
-									<span className="min-w-0 flex-1">
-										{t("healthCard.duplicateSummary", { count: details.identityDuplicates.length })}
-									</span>
-									<DisclosurePill
-										open={duplicatesOpen}
-										onToggle={() => setDuplicatesOpen(!duplicatesOpen)}
-									>
-										{duplicatesOpen ? t("healthCard.collapse") : t("healthCard.view")}
-									</DisclosurePill>
-								</div>
-								<div data-health-expansion className="flow-root">
-									{duplicatesOpen ? (
-										<div className="mt-3 space-y-3">
-											{details.identityDuplicates.map((group) => {
-												const descriptor = sources.isError
-													? undefined
-													: sources.data?.sources?.find(
-															(source) => source.key === group.identity.sourceKey,
-														)?.descriptor;
-												const identity = subscriptionIdentityLabel(
-													group.identity,
-													descriptor ?? { label: group.identity.sourceKey },
-												);
-												return (
-													<div
-														key={JSON.stringify([
-															group.identity.sourceKey,
-															group.identity.externalId,
-														])}
-														className="min-w-0 pl-5 text-bn-text-secondary"
-													>
-														<strong className="break-words text-bn-text-primary">
-															{group.name || identity}
-														</strong>
-														{group.name ? <p className="mt-1 break-all">{identity}</p> : null}
-														<p className="my-2 leading-relaxed">{t("healthCard.duplicateHint")}</p>
-														<div className="flex flex-wrap gap-x-4 gap-y-2">
-															{group.subscriptionIds.map((id) => (
-																<Link
-																	key={id}
-																	to={`/subs?open=${encodeURIComponent(id)}`}
-																	className="inline-flex min-w-0 items-center gap-1 break-all text-bn-pink focus-visible:outline-2 focus-visible:outline-bn-pink"
-																>
-																	{id}
-																	<Icon.chevronRight size={10} />
-																</Link>
-															))}
-														</div>
-													</div>
-												);
-											})}
-										</div>
-									) : null}
-								</div>
-							</div>
-						) : null}
-
-						<div className="mt-4 flex items-center justify-between gap-2 border-t border-bn-border-subtle pt-3 text-bn-2xs text-bn-text-tertiary">
-							<span>
-								{reachable && health
-									? t("healthCard.uptime", { value: formatDuration(0, health.uptime * 1000) })
-									: t("healthCard.statePending")}
-							</span>
-							<DisclosurePill open={facts} onToggle={() => setFacts(!facts)}>
-								{t("healthCard.facts")} {facts ? "−" : "＋"}
-							</DisclosurePill>
-						</div>
-						<div data-health-expansion className="flow-root">
-							{facts ? (
-								<dl className="mt-2 space-y-2 text-bn-xs">
-									<Fact label={t("healthCard.serverVersion")}>{health?.version ?? "—"}</Fact>
-									<Fact label={t("healthCard.webVersion")}>{__WEB_VERSION__}</Fact>
-									<Fact label={t("healthCard.defaultLog")}>
-										<LogValue level={logging?.level} />
-									</Fact>
-								</dl>
-							) : null}
-						</div>
-						{updateLabel ? (
-							<div className="mt-3 flex items-center justify-between gap-2 border-t border-bn-border-subtle pt-3">
-								<span className="text-bn-xs text-bn-text-secondary">{updateLabel}</span>
-								<Link to={UPDATE_SECTION_PATH}>
-									<Btn size="sm" variant="outline">
-										{t("healthCard.update")}
-									</Btn>
-								</Link>
-							</div>
-						) : null}
-					</div>
-				</GlassBox>
+					</section>
+				) : null}
 			</section>
 			{selectedCore !== null ? (
 				<HealthDialog

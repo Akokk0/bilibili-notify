@@ -259,6 +259,129 @@ describe("首页各模块的状态读详情口", () => {
 		).toBeTruthy();
 	});
 
+	it("集成节点独立成块且无标题，各玻璃卡不与系统状态叠层", async () => {
+		mockApi({
+			loggedIn: false,
+			details: async () =>
+				runningHealth({
+					integrations: [
+						integrationHealth({
+							key: "acme.ok",
+							kind: "builtin-source",
+							descriptor: { label: "干净来源", shortLabel: "源" },
+							health: undefined,
+							connectionCount: 0,
+						}),
+						integrationHealth({
+							key: "acme.warn",
+							kind: "extension",
+							descriptor: { label: "告警拓展", shortLabel: "告" },
+							light: "red",
+							problemCount: 2,
+							connectionCount: 1,
+						}),
+					],
+				}),
+		});
+		renderDashboard();
+		const okBtn = await screen.findByRole("button", { name: "干净来源 · 运行中，查看详情" });
+		const warnBtn = screen.getByRole("button", { name: "告警拓展 · 运行中，查看详情" });
+		const integrationsGroup = okBtn.closest('[aria-label="集成"]') as HTMLElement | null;
+		expect(integrationsGroup).not.toBeNull();
+		expect(screen.queryByRole("heading", { name: /集成/ })).toBeNull();
+
+		const storageBtn = screen.getByRole("button", { name: "存储 · 运行中，查看详情" });
+		const statusCard = storageBtn.closest(".bn-glass");
+		expect(statusCard).not.toBeNull();
+		expect(okBtn.closest(".bn-glass")).toBe(okBtn);
+		expect(statusCard?.contains(okBtn)).toBe(false);
+		if (!statusCard || !integrationsGroup) throw new Error("missing elements");
+		expect(
+			statusCard.compareDocumentPosition(integrationsGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+
+		expect(within(okBtn).getByText("内置来源")).toBeTruthy();
+		expect(within(warnBtn).getByText("2 个问题")).toBeTruthy();
+	});
+
+	it("详情未就绪或失败时不渲染集成节点容器", async () => {
+		mockApi({
+			loggedIn: false,
+			details: async () => ({ phase: "starting", progress: null }),
+		});
+		const qc = renderDashboard();
+		expect(await screen.findByText("服务正在启动")).toBeTruthy();
+		expect(document.querySelector('[aria-label="集成"]')).toBeNull();
+
+		mockApi({
+			loggedIn: false,
+			details: async () => {
+				throw new Error("boom");
+			},
+		});
+		await qc.invalidateQueries({ queryKey: HEALTH_DETAILS_QUERY_KEY });
+		expect(await screen.findByText("主人，运行详情没读到，请再试一次吧。")).toBeTruthy();
+		expect(document.querySelector('[aria-label="集成"]')).toBeNull();
+	});
+
+	it("暂无问题胶囊带底色无圆点，顶部核心就绪摘要随全部运行或待关注切换", async () => {
+		const allRunning = runningHealth();
+		allRunning.core.items = allRunning.core.items.map((item) => ({
+			...item,
+			status: "running",
+			light: "green",
+		}));
+		let nextDetails = allRunning;
+		mockApi({ loggedIn: false, details: async () => nextDetails });
+		const qc = renderDashboard();
+
+		const noProblems = await screen.findByText("暂无问题");
+		const badge = noProblems.closest('[data-bn="badge"]');
+		expect(badge).not.toBeNull();
+		expect(badge?.children.length).toBe(0);
+
+		const region = screen.getByRole("region", { name: "系统状态" });
+		expect(within(region).getByText("5")).toBeTruthy();
+		expect(within(region).getByText("/ 5")).toBeTruthy();
+		expect(within(region).getByText("核心模块全部就绪")).toBeTruthy();
+
+		nextDetails = runningHealth();
+		await qc.invalidateQueries({ queryKey: HEALTH_DETAILS_QUERY_KEY });
+		expect(await within(region).findByText("1 项待关注")).toBeTruthy();
+		expect(within(region).getByText("4")).toBeTruthy();
+	});
+
+	it("核心与集成图标直接并排文字，不套背景方盒", async () => {
+		mockApi({
+			loggedIn: false,
+			details: async () =>
+				runningHealth({
+					integrations: [
+						integrationHealth({
+							key: "acme.ok",
+							descriptor: { label: "直接图标", shortLabel: "直", color: "#00aeec" },
+						}),
+					],
+				}),
+		});
+		renderDashboard();
+		const intBtn = await screen.findByRole("button", { name: "直接图标 · 运行中，查看详情" });
+		const intImg = within(intBtn).getByRole("img", { name: "直接图标" });
+		expect(intImg.parentElement?.className).not.toContain("h-7.5");
+		expect(intImg.parentElement?.getAttribute("style")).toBeNull();
+
+		const coreBtn = screen.getByRole("button", { name: "存储 · 运行中，查看详情" });
+		const coreSvg = coreBtn.querySelector("svg");
+		expect(coreSvg).not.toBeNull();
+		expect(coreSvg?.getAttribute("width")).toBe("18");
+		expect(coreSvg?.parentElement?.className).not.toContain("h-7");
+		expect(coreSvg?.parentElement?.getAttribute("style") ?? "").not.toContain("background");
+		expect(within(coreBtn).queryByText("v0.7.0")).toBeNull();
+		expect(coreBtn.querySelector(".left-9.h-px")).not.toBeNull();
+		const lastCoreBtn = screen.getByRole("button", { name: "AI · 运行中，查看详情" });
+		expect(lastCoreBtn.querySelector(".left-9.h-px")).toBeNull();
+	});
+
 	it("核心按详情显示五项及数量，不从登录与旧modules推测就绪", async () => {
 		mockApi({ loggedIn: false, details: async () => runningHealth({ modules: ALL_ON }) });
 		renderDashboard();
