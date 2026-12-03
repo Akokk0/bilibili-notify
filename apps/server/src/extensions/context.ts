@@ -933,6 +933,7 @@ export function createExtensionContext(opts: CreateExtensionContextOptions): Ext
 					"listAddressCandidates",
 					"connectionAuth",
 					"fetchDestinationStatus",
+					"fetchDestinationAvatar",
 				]),
 				adapterKey: id,
 				settingsSchema: def.settingsSchema,

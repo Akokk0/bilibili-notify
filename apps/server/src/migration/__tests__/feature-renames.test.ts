@@ -500,7 +500,11 @@ describe("0.x 最新 → 1.0 改名 · 迁移器接缝", () => {
 		// 开机不拒收:全局那份过滤的键在活 schema 里是必填的,老键留着的话整份设置读不进来。
 		const store = await sandbox.load();
 		const loaded = store.getGlobals().defaults;
-		expect(loaded.filters).toEqual(core.defaults.filters);
+		expect(loaded.filters).toEqual({
+			...core.defaults.filters,
+			semanticEnabled: false,
+			semanticRules: [],
+		});
 		expect(loaded.superchat).toEqual({ minAmount: 30 });
 		expect(loaded.membership).toEqual({ minRank: { guard: 2 } });
 	});
@@ -701,9 +705,9 @@ describe("0.x 最新 → 1.0 改名 · 迁移器接缝", () => {
 		const core = await sandbox.readConfig<{ defaults: Obj & { filters: Obj } }>(
 			"settings/core.json",
 		);
-		expect(Object.keys(core.defaults.filters).sort()).toEqual(
-			Object.keys(ContentFiltersSchema.shape).sort(),
-		);
+		expect(
+			[...Object.keys(core.defaults.filters), "semanticEnabled", "semanticRules"].sort(),
+		).toEqual(Object.keys(ContentFiltersSchema.shape).sort());
 		for (const key of ZERO_FILTER_KEYS) {
 			if (!(ZERO_MOVED_FILTER_KEYS as readonly string[]).includes(key)) continue;
 			expect(core.defaults.filters, key).not.toHaveProperty(key);

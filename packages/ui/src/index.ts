@@ -9,6 +9,7 @@
  * 扫到这里的 class 才会生成对应 utilities)。
  */
 
+export { accentRadial } from "./accent-surface";
 export * from "./atoms";
 export * from "./dialog";
 export * from "./dock";

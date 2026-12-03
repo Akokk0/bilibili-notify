@@ -64,6 +64,32 @@ it("群内状态只读接口返回适配器状态,不走测试推送", async () 
 	expect(sendToTarget).not.toHaveBeenCalled();
 });
 
+it("目标头像只读接口返回图库引用或空对象，非 UUID 报 400", async () => {
+	const avatar = `${"a".repeat(64)}.png`;
+	const fetchTargetAvatar = vi
+		.fn()
+		.mockResolvedValueOnce({ ok: true, avatar })
+		.mockResolvedValueOnce({ ok: true });
+	const app = createTargetsRoute({
+		runtime: {
+			pipeline: { fetchTargetAvatar, push: { sendToTarget: vi.fn() } },
+			serviceCtx: { logger: { info() {}, warn() {}, error() {} } },
+		},
+	} as unknown as RouteDeps);
+
+	const okHit = await app.request(`/${TARGET_ID}/avatar`);
+	expect(okHit.status).toBe(200);
+	expect(await okHit.json()).toEqual({ avatar });
+
+	const okEmpty = await app.request(`/${TARGET_ID}/avatar`);
+	expect(okEmpty.status).toBe(200);
+	expect(await okEmpty.json()).toEqual({});
+
+	const badId = await app.request("/not-a-uuid/avatar");
+	expect(badId.status).toBe(400);
+	expect(fetchTargetAvatar).toHaveBeenCalledTimes(2);
+});
+
 describe("POST /api/targets/:id/test 请求级失败(非 2xx 的错误体)", () => {
 	it.each([
 		[

@@ -708,3 +708,19 @@ it("history controls follow locale while recorded content and missing-only resen
 	expect(screen.getByText("下播了")).toBe(original);
 	expect(screen.getByText("某UP")).toBeTruthy();
 });
+
+it("displays 语义过滤 reason on semantic-filter filtered rows", async () => {
+	mockApi([
+		row({
+			status: "filtered",
+			targetId: null,
+			filteredBy: "semantic-filter",
+			messages: [{ text: "推广广告文本\nhttps://example.com/p/99", kind: "text", role: "main" }],
+			repush: undefined,
+		}),
+	]);
+	renderHistory();
+	await screen.findByText("某UP");
+	await userEvent.click(screen.getByRole("button", { name: /详情/ }));
+	expect(screen.getByText("语义过滤")).toBeTruthy();
+});

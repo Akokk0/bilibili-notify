@@ -200,7 +200,7 @@ export function StorageSection({
 			<GlassBox
 				title={t("storageUsage.title")}
 				subtitle={t("storageUsage.subtitle")}
-				icon={<Icon.list size={14} />}
+				icon={<Icon.database size={14} />}
 			>
 				<div className="mb-4 flex justify-end">
 					<Btn

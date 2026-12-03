@@ -53,6 +53,7 @@ export function makeAi(): GlobalSettings["ai"] {
 		providers: {},
 		chat: {},
 		speech: { baseUrl: "", apiKey: "", model: "", voice: "", mode: "text", byTarget: {} },
+		jev: { baseUrl: "", apiKey: "", model: "jev-latest" },
 		search: {
 			backend: "bocha",
 			keys: { bocha: "", tavily: "" },
@@ -62,6 +63,7 @@ export function makeAi(): GlobalSettings["ai"] {
 			post: { isOnByDefault: true, byTarget: {} },
 			liveSummary: { isOnByDefault: true, byTarget: {} },
 		},
+		memory: { enabled: false },
 		presets: [],
 	};
 }
@@ -80,6 +82,8 @@ export function makeDefaults(): GlobalDefaults {
 			blockRegex: [],
 			allowKeywords: [],
 			allowRegex: [],
+			semanticEnabled: false,
+			semanticRules: [],
 		},
 		schedule: {
 			quietHours: [],

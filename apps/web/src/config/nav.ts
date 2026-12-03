@@ -32,7 +32,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 	},
 	{
 		to: "/subs",
-		icon: "user",
+		icon: "users",
 		get label() {
 			return i18n.t("panelUi.config.nav.2");
 		},
@@ -40,7 +40,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 	},
 	{
 		to: "/targets",
-		icon: "link",
+		icon: "send",
 		get label() {
 			return i18n.t("panelUi.config.nav.3");
 		},
@@ -83,7 +83,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 	},
 	{
 		to: "/ai",
-		icon: "ai",
+		icon: "aiOutline",
 		get label() {
 			return i18n.t("panelUi.config.nav.8");
 		},

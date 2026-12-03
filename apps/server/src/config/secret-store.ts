@@ -36,6 +36,7 @@ export interface ConfigSecrets {
 	aiApiKeys?: Record<string, string>;
 	speechApiKey?: string;
 	deepseekSpeechApiKey?: string;
+	jevApiKey?: string;
 }
 
 export interface SecretStore {

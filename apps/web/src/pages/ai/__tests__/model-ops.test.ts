@@ -46,6 +46,7 @@ function settings(over: Partial<AiSettings> = {}): AiSettings {
 		providers: {},
 		chat: {},
 		speech: { baseUrl: "", apiKey: "", model: "", voice: "", mode: "text", byTarget: {} },
+		jev: { baseUrl: "", apiKey: "", model: "jev-latest" },
 		search: {
 			backend: "bocha",
 			keys: { bocha: "", tavily: "" },
@@ -55,6 +56,7 @@ function settings(over: Partial<AiSettings> = {}): AiSettings {
 			post: { isOnByDefault: true, byTarget: {} },
 			liveSummary: { isOnByDefault: true, byTarget: {} },
 		},
+		memory: { enabled: false },
 		presets: [],
 		...over,
 	};

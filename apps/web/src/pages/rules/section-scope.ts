@@ -34,6 +34,8 @@ export const FILTER_CONTENT_KEYS = [
 	"blockArticles",
 	"blockImages",
 	"blockVideos",
+	"semanticEnabled",
+	"semanticRules",
 ] as const satisfies readonly (keyof ContentFiltersOverride)[];
 
 /** 「动态过滤」域是否有任何覆盖字段。 */
@@ -105,6 +107,18 @@ export function hasAiPersonaOverride(
 	return ai !== undefined && presets.some((p) => p.id === ai.preset);
 }
 
+/** 「AI」域是否配置了任一项覆盖（人格预设、手写提示词或创作者记忆开关）。 */
+export function hasAiCustomization(
+	ai: Subscription["overrides"]["ai"],
+	presets: readonly { id: string }[],
+): boolean {
+	return (
+		hasAiPersonaOverride(ai, presets) ||
+		Boolean(ai?.prompt?.trim()) ||
+		ai?.memoryEnabled !== undefined
+	);
+}
+
 /**
  * per-UP 子分类是否当前 sub 已设置覆盖 → 侧栏小红点。
  *
@@ -171,7 +185,7 @@ export function isSectionCustomized(
 				Boolean(sub.overrides.templates?.viewerEnter)
 			);
 		case "ai":
-			return hasAiPersonaOverride(sub.overrides.ai, presets);
+			return hasAiCustomization(sub.overrides.ai, presets);
 		case "imageGroup":
 			return sub.overrides.imageGroup !== undefined;
 		default:

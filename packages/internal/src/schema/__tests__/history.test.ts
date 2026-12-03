@@ -274,7 +274,7 @@ describe("HistoryEntrySchema — 被过滤的行", () => {
 		expect(HistoryEntrySchema.parse({ ...FILTERED, filteredBy }).filteredBy).toBe(filteredBy);
 	});
 
-	it("原因的词表是那六种,不认别的值", () => {
+	it("原因的词表是那七种,不认别的值", () => {
 		expect(Object.values(PostFilterReason).sort()).toEqual([
 			"allowlist-unmatched",
 			"blocked-articles",
@@ -282,6 +282,7 @@ describe("HistoryEntrySchema — 被过滤的行", () => {
 			"blocked-keyword",
 			"blocked-reposts",
 			"blocked-videos",
+			"semantic-filter",
 		]);
 		expect(HistoryEntrySchema.safeParse({ ...FILTERED, filteredBy: "blocked" }).success).toBe(
 			false,

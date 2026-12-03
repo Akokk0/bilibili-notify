@@ -18,6 +18,7 @@ const ADAPTER_MEMBERS = {
 	capabilities: true,
 	probeCapabilities: true,
 	fetchDestinationStatus: true,
+	fetchDestinationAvatar: true,
 	settingsSchema: true,
 	listConnectionCandidates: true,
 	listAddressCandidates: true,

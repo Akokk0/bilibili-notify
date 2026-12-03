@@ -10,6 +10,7 @@ export function useCardContentHeight(
 		const node = content.current;
 		const card = node?.closest<HTMLElement>(".bn-glass");
 		if (!node || !card || !onHeight) return;
+		const footer = card.querySelector<HTMLElement>("[data-glass-footer]");
 		const measure = () => {
 			let bottom = 0;
 			for (
@@ -22,14 +23,20 @@ export function useCardContentHeight(
 					Number.parseFloat(style.paddingBottom) + Number.parseFloat(style.borderBottomWidth);
 			}
 			const rect = node.getBoundingClientRect();
+			const footerHeight = footer ? footer.getBoundingClientRect().height : 0;
 			const expanded = expansionSelector
-				? Array.from(node.querySelectorAll<HTMLElement>(expansionSelector)).reduce(
+				? Array.from(card.querySelectorAll<HTMLElement>(expansionSelector)).reduce(
 						(sum, element) => sum + element.getBoundingClientRect().height,
 						0,
 					)
 				: 0;
 			const height = Math.ceil(
-				rect.top - card.getBoundingClientRect().top + rect.height + bottom - expanded,
+				rect.top -
+					card.getBoundingClientRect().top +
+					rect.height +
+					bottom +
+					footerHeight -
+					expanded,
 			);
 			if (height > 0) onHeight(height);
 		};
@@ -38,6 +45,7 @@ export function useCardContentHeight(
 		const observer = new ResizeObserver(measure);
 		observer.observe(node);
 		observer.observe(card);
+		if (footer) observer.observe(footer);
 		if (node.parentElement) observer.observe(node.parentElement);
 		return () => observer.disconnect();
 	}, [onHeight, expansionSelector]);

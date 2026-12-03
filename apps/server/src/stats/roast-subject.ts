@@ -15,6 +15,7 @@ import {
 } from "@bilibili-notify/internal";
 import type { RouteDeps } from "../routes/types.js";
 import {
+	creatorAccountLabelOf,
 	type PlatformLabelDeps,
 	platformLabelOf,
 	subscriptionIdentityLabelOf,
@@ -32,11 +33,11 @@ function platformDeps(deps: RoastSubjectDeps): PlatformLabelDeps {
 
 /** 这条订阅在锐评里叫什么。见文件头的一条链。 */
 export function roastSubjectName(deps: RoastSubjectDeps, sub: Subscription): string {
-	const profileName = deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile?.name;
+	const cached = deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile;
 	const identity = subscriptionIdentityOf(sub);
 	return displayNameOf(
-		{ profileName: profileName?.trim() },
-		subscriptionIdentityLabelOf(identity, platformDeps(deps)),
+		{ profileName: cached?.name?.trim() },
+		creatorAccountLabelOf(identity, platformDeps(deps), cached?.displayId),
 	);
 }
 

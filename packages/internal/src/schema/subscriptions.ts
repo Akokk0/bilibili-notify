@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_ROAST_SCHEDULE } from "../ai";
+import { AI_CREATOR_PROMPT_MAX, DEFAULT_ROAST_SCHEDULE } from "../ai";
 // `extrasRecord` 直接从零依赖的词表取:它是内部工具,没必要跟着 EXTRA_KEYS 那批
 // 一起经 ./common 重导出去撑大根入口的 API 面。
 import { EXTRA_KEYS, extrasRecord, FEATURE_KEYS, type FeatureKey, PUSH_EXTRAS } from "../features";
@@ -91,7 +91,11 @@ export type CreatorProfile = z.infer<typeof CreatorProfileSchema>;
  * 之间 narrowing 失败。
  */
 export const AiOverridesSchema = z.object({
-	preset: z.string(),
+	preset: z.string().optional(),
+	/** 手写单创作者补充提示词（与人格覆盖解耦，女仆从不自动改写）。 */
+	prompt: z.string().max(AI_CREATOR_PROMPT_MAX).optional(),
+	/** 单创作者记忆覆盖：缺省继承全局 `ai.memory.enabled`，true 强制开启，false 强制关闭。 */
+	memoryEnabled: z.boolean().optional(),
 });
 export type AiOverrides = z.infer<typeof AiOverridesSchema>;
 

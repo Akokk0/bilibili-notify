@@ -135,8 +135,6 @@
 	"healthCard.duplicateHint": "主人，這些訂閱指向相同身分，可以逐一前往檢查喔。",
 	"healthCard.collapse": "收合",
 	"healthCard.view": "檢視",
-	"healthCard.moreIntegrations": "其餘 {count} 個整合功能",
-	"healthCard.collapseIntegrations": "收合整合功能",
 	"healthCard.insightUnknown": "主人，直播狀態還沒確認，讀取完成後再為您顯示提示喔。",
 	"healthCard.emptyHint": "主人，來源與已設定推播連線的整合功能，都會顯示在這裡喔。",
 	"healthCard.viewExtensions": "檢視拓展",

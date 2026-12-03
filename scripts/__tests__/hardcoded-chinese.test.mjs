@@ -61,6 +61,8 @@ export const ALLOWLIST = {
 	"apps/server/src/live/recap/stop-words.ts": "词云的中文停用词表:整份是数据,不是给人看的话",
 	"apps/server/src/ai/creator-reader-texts.ts":
 		"创作者阅读工具回给模型的话:同提示词,不翻(决策 11,主人定)",
+	"apps/server/src/ai/memory-chat-tool-texts.ts":
+		"创作者记忆工具给模型看的话:同提示词,不翻(决策 11,主人定)",
 	"packages/ai/src/prompt-nouns.ts": "提示词里的中性叫法:同提示词,不翻(决策 11,主人定)",
 	"packages/ai/src/tool-texts.ts": "AI 工具回给模型的话:同提示词,不翻(决策 11,主人定)",
 };
@@ -347,6 +349,42 @@ export const NON_DISPLAY_TEXTS = {
 			text: pinnedSource("`工具执行失败: 未知工具 @{name}`"),
 			reason: "只进入模型上下文的指令、素材说明或工具结果；ADR-0037 决策11",
 			site: pinnedSource("result = `工具执行失败: 未知工具 @{name}`;"),
+		},
+		{
+			owner: "CommentaryGenerator/creatorContextAddition",
+			text: pinnedSource("`【该创作者补充提示词】\\n@{prompt}`"),
+			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
+			site: pinnedSource("sections.push(`【该创作者补充提示词】\\n@{prompt}`);"),
+		},
+		{
+			owner: "CommentaryGenerator/creatorContextAddition",
+			text: pinnedSource(
+				'`【关于该创作者的长期记忆】\\n@{memories.map((m) => `- @{m.content.trim()}`).join("\\n")}`',
+			),
+			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
+			site: pinnedSource(
+				'sections.push(\n\t\t\t\t`【关于该创作者的长期记忆】\\n@{memories.map((m) => `- @{m.content.trim()}`).join("\\n")}`,\n\t\t\t);',
+			),
+		},
+		{
+			owner: "CommentaryGenerator/creatorContextAddition/lines",
+			text: pinnedSource(
+				"`- [@{date}] 作品摘要：@{entry.postSummary}｜曾写点评：@{entry.comment}`",
+			),
+			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
+			site: pinnedSource(
+				"return `- [@{date}] 作品摘要：@{entry.postSummary}｜曾写点评：@{entry.comment}`;",
+			),
+		},
+		{
+			owner: "CommentaryGenerator/creatorContextAddition",
+			text: pinnedSource(
+				'`【近期点评参考】\\n@{lines.join("\\n")}\\n说明：近期点评仅用于衔接系列上下文并避免重复用梗；事实仍以当前原作品内容和用户确认的信息为准。`',
+			),
+			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
+			site: pinnedSource(
+				'sections.push(\n\t\t\t\t`【近期点评参考】\\n@{lines.join("\\n")}\\n说明：近期点评仅用于衔接系列上下文并避免重复用梗；事实仍以当前原作品内容和用户确认的信息为准。`,\n\t\t\t);',
+			),
 		},
 	],
 	"packages/ai/src/persona-presets.ts": [

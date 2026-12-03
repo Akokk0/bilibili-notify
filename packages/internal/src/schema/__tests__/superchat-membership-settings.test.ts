@@ -42,6 +42,8 @@ describe("内容过滤不再带直播门槛", () => {
 			"blockRegex",
 			"blockReposts",
 			"blockVideos",
+			"semanticEnabled",
+			"semanticRules",
 		]);
 	});
 });

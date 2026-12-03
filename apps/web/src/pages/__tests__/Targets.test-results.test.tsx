@@ -451,29 +451,25 @@ it("a managed endpoint without its target translates its guidance and does not s
 	i18n.set({ locale: "en", voice: "plain" });
 	renderPage([WEBHOOK_CONNECTION], []);
 	fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
-	for (const [locale, title, empty, warning] of [
+	for (const [locale, empty, warning] of [
 		[
 			"en",
-			"One-way delivery target",
 			"Saving the connection creates its default delivery target automatically.",
 			"Save the connection first; the system will create a default delivery target automatically.",
 		],
 		[
 			"ja",
-			"一方向の送信先",
 			"接続を保存すると、標準の送信先が自動作成されます。",
 			"先に接続を保存してください。標準の送信先が自動作成されます。",
 		],
 		[
 			"zh-TW",
-			"單向投遞目標",
 			"儲存連線後，系統會自動建立預設投遞目標。",
 			"請先儲存連線，系統會自動建立預設投遞目標。",
 		],
 	] as const) {
 		act(() => i18n.set({ locale }));
 		expect(await screen.findByText(warning)).toBeTruthy();
-		expect(screen.getByText(title)).toBeTruthy();
 		expect(screen.getByText(empty)).toBeTruthy();
 		expect(screen.getByRole("region", { name: "飞书群机器人" })).toBeTruthy();
 	}
@@ -624,9 +620,7 @@ it("a connection without session types translates the refusal and never creates 
 		platformSnapshot: { ...ONEBOT_CONNECTION.platformSnapshot, scopes: [] },
 	};
 	renderPage([connection], []);
-	fireEvent.click(
-		(await screen.findAllByRole("button", { name: "+ New push target" }))[0] as HTMLElement,
-	);
+	fireEvent.click(await screen.findByRole("button", { name: /New push target/i }));
 	for (const [locale, message] of [
 		[
 			"en",

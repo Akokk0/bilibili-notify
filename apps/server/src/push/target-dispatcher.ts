@@ -7,6 +7,7 @@ import type {
 	DestinationRef,
 	DestinationStatus,
 	Failure,
+	ImageRef,
 	Logger,
 	NotificationPayload,
 	PlatformTestOptions,
@@ -85,6 +86,7 @@ export interface HostTargetDispatcher extends TargetDispatcher {
 		signal: AbortSignal,
 		options?: { refresh?: boolean },
 	): Promise<Result<{ status: DestinationStatus }>>;
+	fetchTargetAvatar(targetId: string, signal: AbortSignal): Promise<Result<{ avatar?: ImageRef }>>;
 }
 
 export function createTargetDispatcher(opts: TargetDispatcherOptions): HostTargetDispatcher {
@@ -201,6 +203,41 @@ export function createTargetDispatcher(opts: TargetDispatcherOptions): HostTarge
 		return opts.injectedCapabilities?.(connectionId) ?? answered;
 	}
 
+	async function queryDestination<T extends object>(
+		targetId: string,
+		signal: AbortSignal,
+		operation: "fetchDestinationStatus" | "fetchDestinationAvatar",
+		prepare: (
+			target: PushTarget,
+			adapter: SendableAdapter,
+			connection: Connection,
+		) => Result<T> | (() => Promise<Result<T>>),
+	): Promise<Result<T>> {
+		const target = findTarget(targetId);
+		if (!target) return fail("not_found", serverText("service.routes.targets.text.8"));
+		const route = routeOf(target.connectionId, undefined, (c) => refusal(target, c));
+		if (!route.ok) return route;
+		const ready = prepare(target, route.adapter, route.connection);
+		if (typeof ready !== "function") return ready;
+		if (signal.aborted) return fail("unavailable", serverText("targets.status.cancelled"));
+		const fingerprint = statusFingerprint(target, findConnection(target.connectionId));
+		try {
+			const result = await ready();
+			const current = findTarget(targetId);
+			const connection = findConnection(target.connectionId);
+			if (signal.aborted) return fail("unavailable", serverText("targets.status.cancelled"));
+			if (statusFingerprint(current, connection) !== fingerprint)
+				return fail("conflict", serverText("targets.status.changed"));
+			return result;
+		} catch (error) {
+			return thrown(error, {
+				operation,
+				connectionId: route.connection.id,
+				targetId,
+			});
+		}
+	}
+
 	return {
 		audioSupport(targetId) {
 			const target = findTarget(targetId);
@@ -261,45 +298,38 @@ export function createTargetDispatcher(opts: TargetDispatcherOptions): HostTarge
 				});
 			}
 		},
-		async fetchTargetStatus(targetId, signal, options) {
-			const target = findTarget(targetId);
-			if (!target) return fail("not_found", serverText("service.routes.targets.text.8"));
-			const route = routeOf(target.connectionId, undefined, (c) => refusal(target, c));
-			if (!route.ok) return route;
-			if (
-				target.kind !== "session" ||
-				target.scope !== "group" ||
-				!route.adapter.fetchDestinationStatus
-			)
-				return fail("unsupported", serverText("targets.status.unsupported"));
-			if (signal.aborted) return fail("unavailable", serverText("targets.status.cancelled"));
-			const fingerprint = statusFingerprint(target, findConnection(target.connectionId));
-			try {
-				const result = options
-					? await route.adapter.fetchDestinationStatus(
-							route.connection,
-							destinationOf(target),
-							signal,
-							options,
-						)
-					: await route.adapter.fetchDestinationStatus(
-							route.connection,
-							destinationOf(target),
-							signal,
-						);
-				const current = findTarget(targetId);
-				const connection = findConnection(target.connectionId);
-				if (signal.aborted) return fail("unavailable", serverText("targets.status.cancelled"));
-				if (statusFingerprint(current, connection) !== fingerprint)
-					return fail("conflict", serverText("targets.status.changed"));
-				return result;
-			} catch (error) {
-				return thrown(error, {
-					operation: "fetchDestinationStatus",
-					connectionId: route.connection.id,
-					targetId,
-				});
-			}
+		fetchTargetStatus(targetId, signal, options) {
+			return queryDestination(
+				targetId,
+				signal,
+				"fetchDestinationStatus",
+				(target, adapter, conn) => {
+					if (
+						target.kind !== "session" ||
+						target.scope !== "group" ||
+						!adapter.fetchDestinationStatus
+					) {
+						return fail("unsupported", serverText("targets.status.unsupported"));
+					}
+					const read = adapter.fetchDestinationStatus;
+					return () =>
+						options
+							? read(conn, destinationOf(target), signal, options)
+							: read(conn, destinationOf(target), signal);
+				},
+			);
+		},
+		fetchTargetAvatar(targetId, signal) {
+			return queryDestination(
+				targetId,
+				signal,
+				"fetchDestinationAvatar",
+				(target, adapter, conn) => {
+					if (target.kind !== "session" || !adapter.fetchDestinationAvatar) return ok({});
+					const read = adapter.fetchDestinationAvatar;
+					return () => read(conn, destinationOf(target), signal);
+				},
+			);
 		},
 		resolve(targetId: string): PushTarget | undefined {
 			return findTarget(targetId);
@@ -452,6 +482,7 @@ export function createTargetDispatcher(opts: TargetDispatcherOptions): HostTarge
 				| "probe"
 				| "listAddressCandidates"
 				| "fetchDestinationStatus"
+				| "fetchDestinationAvatar"
 				| "createTestPayload";
 			connectionId: string;
 			targetId?: string;

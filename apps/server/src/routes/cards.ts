@@ -91,7 +91,7 @@ import {
 	resolveChromePath,
 } from "../runtime/puppeteer.js";
 import { createMembershipTierReader } from "../subscriptions/membership-tiers.js";
-import { subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
+import { creatorAccountLabelOf } from "../subscriptions/platform-label.js";
 import { errorMessageOf } from "../util/error-message.js";
 import { failureOfChecks } from "../util/failure-text.js";
 import { pipelineNotReadyMessage, respondFailure } from "./respond-failure.js";
@@ -283,17 +283,22 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		return content?.subscriptionId !== undefined && previewSubscriptionOf(content) === undefined;
 	}
 
-	/** 卡上那位创作者的名字:事件名 → 资料名 → 身份标签(与真推送同一条链);没挑订阅是示例名。 */
+	/** 卡上那位创作者的名字:事件名 → 资料名 → 展示账号 / 身份标签(与真推送同一条链);没挑订阅是示例名。 */
 	function creatorNameOf(sub: Subscription | undefined, eventName?: string): string | undefined {
 		if (!sub) return undefined;
+		const cached = opts.deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile;
 		return displayNameOf(
 			{
 				eventName,
-				profileName: opts.deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile?.name,
+				profileName: cached?.name,
 			},
-			subscriptionIdentityLabelOf(subscriptionIdentityOf(sub), {
-				sources: opts.deps.runtime.sourceRegistry,
-			}),
+			creatorAccountLabelOf(
+				subscriptionIdentityOf(sub),
+				{
+					sources: opts.deps.runtime.sourceRegistry,
+				},
+				cached?.displayId,
+			),
 		);
 	}
 

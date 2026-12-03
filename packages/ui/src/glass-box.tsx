@@ -33,6 +33,8 @@ export interface GlassBoxProps {
 	/** 窄卡头把操作区另起一行,并允许标题与状态换行;默认保持单行卡头。 */
 	responsiveHeader?: boolean;
 	dense?: boolean;
+	/** 贴底辅助条(例如概览系统状态的运行时长与版本展开)。 */
+	footer?: ReactNode;
 	children: ReactNode;
 	className?: string;
 }
@@ -48,6 +50,7 @@ export function GlassBox({
 	right,
 	responsiveHeader = false,
 	dense,
+	footer,
 	children,
 	className,
 }: GlassBoxProps) {
@@ -103,6 +106,14 @@ export function GlassBox({
 			>
 				{children}
 			</div>
+			{footer ? (
+				<div
+					data-glass-footer
+					className={`relative border-t border-bn-border-subtle ${dense ? "px-[18px] py-2.5" : "px-[18px] py-3"}`}
+				>
+					{footer}
+				</div>
+			) : null}
 		</div>
 	);
 }

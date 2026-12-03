@@ -5,6 +5,7 @@
  */
 
 import {
+	creatorAccountLabel,
 	displayNameOf,
 	type HistoryEntryView,
 	subscriptionIdentityLabel,
@@ -19,11 +20,11 @@ import { imageUrl } from "./image-url";
  */
 export function displayName(
 	sub: Subscription,
-	platform: { label: string; externalIdNoun?: string },
+	platform: { label: string; externalIdNoun?: string; displayIdNoun?: string },
 ): string {
 	return displayNameOf(
 		{ profileName: sub.cachedProfile?.name },
-		subscriptionIdentityLabel(subscriptionIdentityOf(sub), platform),
+		creatorAccountLabel(subscriptionIdentityOf(sub), platform, sub.cachedProfile?.displayId),
 	);
 }
 

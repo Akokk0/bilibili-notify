@@ -13,20 +13,30 @@ import { logText, t as serverText } from "../i18n/index.js";
 import {
 	type CommentaryCallOverride,
 	type CommentaryProvider,
+	type CreatorCommentFields,
 	PROMPT_NEUTRAL_NOUNS,
 } from "@bilibili-notify/ai";
-import { type SourceNouns, sourceNounsOf } from "@bilibili-notify/contract";
+import {
+	type CreatorMemoryItemView,
+	type CreatorRecentCommentView,
+	type SourceNouns,
+	sourceNounsOf,
+} from "@bilibili-notify/contract";
 import type { CardSkinChoice, ImageRenderer } from "@bilibili-notify/image";
-import type {
-	ImageRef,
-	Logger,
-	MessageKindLayout,
-	MessagePartType,
-	Post,
-	PostEvent,
-	PostImage,
+import {
+	assembleMessageGroups,
+	type Identity,
+	type ImageRef,
+	isBlockVisible,
+	type Logger,
+	type MessageKindLayout,
+	type MessagePartType,
+	type Post,
+	type PostEvent,
+	PostFilterReason,
+	type PostImage,
+	type Result,
 } from "@bilibili-notify/internal";
-import { assembleMessageGroups, isBlockVisible } from "@bilibili-notify/internal";
 import { t } from "../i18n/index.js";
 import { bytesDataUrl } from "../images/image-data-url.js";
 import { errorMessageOf } from "../util/error-message.js";
@@ -57,8 +67,11 @@ export const POST_COMMENT_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
  * 旋钮不折全局值:渲染器出图时与它 config 里的全局那份逐枚合并,所以快照不会把全局冻住。
  */
 export interface PostSettings extends CardSkinChoice {
-	/** 过滤规则(折好的 `ContentFilters`)。 */
-	filter: PostFilterRules;
+	/** 过滤规则(折好的 `ContentFilters`，同步 8 格 + 可选 Jev 语义过滤两格)。 */
+	filter: PostFilterRules & {
+		semanticEnabled?: boolean;
+		semanticRules?: readonly string[];
+	};
 	/** 消息版式的作品切片(块顺序 / 显隐 / 分条符 + 分隔符):文本模板以 url='' 渲染,链接独立成部件。 */
 	messageLayout: MessageKindLayout;
 	/** 是否出图片卡片。`false` 时不调渲染器,推送降级为纯文字。 */
@@ -71,6 +84,8 @@ export interface PostSettings extends CardSkinChoice {
 	 * (ADR-0032:没有任何目标会用到点评就不花这次调用)。
 	 */
 	aiEnabled: boolean;
+	/** 这位创作者是否开启记忆与近期点评参考（已折完全局 + 单订阅覆盖）。 */
+	aiMemoryEnabled?: boolean;
 	/** 点评时允不允许联网搜索:搜索按次付费,自动路径必须主人亲手点亮;装配只把它翻成 override.webSearch。 */
 	aiWebSearch: boolean;
 	/** Per-UP AI 覆盖;undefined 时用生成器的全局配置。 */
@@ -181,10 +196,26 @@ export interface DeliverPostDeps {
 	/** 被过滤的作品在推送历史里留一行(只留痕,不是推送)。同步调、不等它;抛错只记 warn。 */
 	recordFiltered(filtered: FilteredPost): void;
 	/**
+	 * 异步语义过滤（TypeSafe Jev）。仅在同步 `filterPost` 放行且启用语义过滤、规则非空时调用。
+	 * 报错或超时一律降级放行（fail-open），不阻塞正常推送。
+	 */
+	semanticFilter?(
+		text: string,
+		rules: readonly string[],
+	): Promise<Result<{ blocked: boolean; matchedRule?: string; score?: number }>>;
+	/**
 	 * 出图失败、这一串还没提醒过时发一次推送链路错误(`pipeline-error`):经主人私聊的限流通知器私聊一条,
 	 * 同时点亮告警面板。同步;抛错 = 没发出去,下次失败再提醒。
 	 */
 	emitPipelineError(message: string): void;
+	readCreatorMemory?(identity: Identity): Promise<{
+		memories: readonly CreatorMemoryItemView[];
+		recentComments: readonly CreatorRecentCommentView[];
+	}>;
+	recordPostComment?(
+		identity: Identity,
+		entry: { postId: string; postSummary: string; comment: string; url: string },
+	): Promise<void>;
 }
 
 /**
@@ -238,6 +269,39 @@ async function commentImagesOf(post: Post, deps: DeliverPostDeps): Promise<strin
 	return urls;
 }
 
+function recordFilteredPost(
+	deps: DeliverPostDeps,
+	logger: Logger,
+	logContext: { subscriptionId: string; identity: PostEvent["identity"]; postId: string },
+	subscriptionId: string,
+	reason: PostFilterReason,
+	text: string,
+	url: string,
+	extraLog?: Record<string, unknown>,
+): void {
+	logger.debug(logText("log.posts.filtered"), {
+		event: "post.filtered",
+		...logContext,
+		reason,
+		...extraLog,
+	});
+	// best-effort:记不下就算了,绝不因此让装配往外抛。
+	try {
+		deps.recordFiltered({
+			subscriptionId,
+			filteredBy: reason,
+			text,
+			url,
+		});
+	} catch (e) {
+		logger.warn(
+			logText("log.posts.filteredRecordFailed"),
+			{ event: "post.filtered_record_failed", ...logContext },
+			e,
+		);
+	}
+}
+
 /**
  * 把一条作品装配好推出去。
  *
@@ -261,29 +325,64 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 	}
 
 	// 过滤:吃中立的 `Post`,一份实现所有来源同一个。挡下的只在推送历史里留一行,不出卡、不点评、不推。
+	const plainText = postText(post, "plain");
 	const filtered = filterPost(post, settings.filter, logger);
 	if (filtered.blocked && filtered.reason) {
-		logger.debug(logText("log.posts.filtered"), {
-			event: "post.filtered",
-			...logContext,
-			reason: filtered.reason,
-		});
-		// best-effort:记不下就算了,绝不因此让装配往外抛。
-		try {
-			deps.recordFiltered({
-				subscriptionId,
-				filteredBy: filtered.reason,
-				text: postText(post, "plain"),
-				url: event.url,
-			});
-		} catch (e) {
-			logger.warn(
-				logText("log.posts.filteredRecordFailed"),
-				{ event: "post.filtered_record_failed", ...logContext },
-				e,
-			);
-		}
+		recordFilteredPost(
+			deps,
+			logger,
+			logContext,
+			subscriptionId,
+			filtered.reason,
+			plainText,
+			event.url,
+		);
 		return;
+	}
+
+	// 同步过滤通过后再跑异步语义过滤（独立于 ai.enabled 开关，仅传纯文本，任何异常/失败 fail-open 放行）。
+	if (settings.filter.semanticEnabled && deps.semanticFilter) {
+		const rules = (settings.filter.semanticRules ?? []).map((r) => r.trim()).filter(Boolean);
+		if (rules.length > 0 && plainText.trim().length > 0) {
+			try {
+				const semantic = await deps.semanticFilter(plainText, rules);
+				if (semantic.ok) {
+					if (semantic.blocked) {
+						recordFilteredPost(
+							deps,
+							logger,
+							logContext,
+							subscriptionId,
+							PostFilterReason.SemanticFilter,
+							plainText,
+							event.url,
+							{ matchedRule: semantic.matchedRule, score: semantic.score },
+						);
+						return;
+					}
+				} else if (semantic.code === "not_configured") {
+					logger.debug(logText("log.posts.semanticFilterFailed"), {
+						event: "post.semantic_filter_skipped",
+						...logContext,
+						code: semantic.code,
+						message: semantic.message,
+					});
+				} else {
+					logger.warn(logText("log.posts.semanticFilterFailed"), {
+						event: "post.semantic_filter_failed",
+						...logContext,
+						code: semantic.code,
+						message: semantic.message,
+					});
+				}
+			} catch (e) {
+				logger.warn(
+					logText("log.posts.semanticFilterFailed"),
+					{ event: "post.semantic_filter_failed", ...logContext },
+					e,
+				);
+			}
+		}
 	}
 
 	const layout = settings.messageLayout;
@@ -329,24 +428,41 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 		const commentText = postText(post, "prompt");
 		if (commentText) {
 			const imageUrls = await commentImagesOf(post, deps);
+			let memorySnapshot:
+				| {
+						memories: readonly CreatorMemoryItemView[];
+						recentComments: readonly CreatorRecentCommentView[];
+				  }
+				| undefined;
+			if (settings.aiMemoryEnabled && deps.readCreatorMemory) {
+				try {
+					memorySnapshot = await deps.readCreatorMemory(event.identity);
+				} catch (e) {
+					logger.warn(
+						logText("log.posts.memoryReadFailed"),
+						{ event: "post.memory_read_failed", ...logContext },
+						e,
+					);
+				}
+			}
+			const commentOverride = mergeCommentOverride(
+				settings.aiOverride,
+				memorySnapshot,
+				settings.aiWebSearch,
+			);
 			logger.debug(logText("log.posts.commentStarted"), {
 				event: "post.comment_started",
 				...logContext,
 				textLength: commentText.length,
 				imageCount: imageUrls.length,
-				hasOverride: Boolean(settings.aiOverride),
+				hasOverride: Boolean(commentOverride),
 			});
 			try {
 				// 给模型看:提示词中性词写死中文,不随界面语言翻。
 				const prompt = `${post.creator.name}发布了一条${postNounsOf(event, PROMPT_NEUTRAL_NOUNS).postNoun}，内容如下：\n${commentText}`;
-				aiComment = await ai.comment(
-					prompt,
-					"post",
-					imageUrls,
-					// 联网搜索是全局开关,盖在 per-UP 覆盖之上(per-UP 没有这一项)。
-					settings.aiWebSearch ? { ...settings.aiOverride, webSearch: true } : settings.aiOverride,
-					[event.identity.sourceKey],
-				);
+				aiComment = await ai.comment(prompt, "post", imageUrls, commentOverride, [
+					event.identity.sourceKey,
+				]);
 				logger.debug(logText("log.posts.commentCompleted"), {
 					event: "post.comment_completed",
 					...logContext,
@@ -359,6 +475,22 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 						...logContext,
 					});
 					aiComment = undefined;
+				}
+				if (aiComment && settings.aiMemoryEnabled && deps.recordPostComment) {
+					try {
+						await deps.recordPostComment(event.identity, {
+							postId: event.postId,
+							postSummary: summarizePostForMemory(commentText),
+							comment: aiComment,
+							url: event.url,
+						});
+					} catch (e) {
+						logger.warn(
+							logText("log.posts.memoryWriteFailed"),
+							{ event: "post.memory_write_failed", ...logContext },
+							e,
+						);
+					}
 				}
 			} catch (e) {
 				logger.error(
@@ -481,4 +613,55 @@ function noteCardFailure(err: unknown, deps: DeliverPostDeps, event: PostEvent):
 			notifyErr,
 		);
 	}
+}
+
+const POST_MEMORY_SUMMARY_MAX_CHARS = 200;
+
+function summarizePostForMemory(commentText: string): string {
+	const collapsed = commentText.trim().replace(/\s+/g, " ");
+	return collapsed.length > POST_MEMORY_SUMMARY_MAX_CHARS
+		? `${collapsed.slice(0, POST_MEMORY_SUMMARY_MAX_CHARS - 1)}…`
+		: collapsed;
+}
+
+function mergeCommentOverride(
+	base: CommentaryCallOverride | undefined,
+	snapshot:
+		| {
+				memories: readonly CreatorMemoryItemView[];
+				recentComments: readonly CreatorRecentCommentView[];
+		  }
+		| undefined,
+	webSearch: boolean,
+): CommentaryCallOverride | undefined {
+	const prompt = base?.creatorContext?.prompt;
+	const memories =
+		snapshot && snapshot.memories.length > 0
+			? snapshot.memories.map((m) => ({ content: m.content, source: m.source }))
+			: undefined;
+	const recentComments =
+		snapshot && snapshot.recentComments.length > 0
+			? snapshot.recentComments.map((c) => ({
+					postSummary: c.postSummary,
+					comment: c.comment,
+					createdAt: c.createdAt,
+				}))
+			: undefined;
+
+	const creatorContext: CreatorCommentFields | undefined =
+		prompt || memories || recentComments
+			? {
+					...(prompt ? { prompt } : {}),
+					...(memories ? { memories } : {}),
+					...(recentComments ? { recentComments } : {}),
+				}
+			: undefined;
+
+	if (!base && !creatorContext && !webSearch) return undefined;
+	const merged: CommentaryCallOverride = {
+		...base,
+		...(creatorContext ? { creatorContext } : {}),
+		...(webSearch ? { webSearch: true } : {}),
+	};
+	return Object.keys(merged).length > 0 ? merged : undefined;
 }

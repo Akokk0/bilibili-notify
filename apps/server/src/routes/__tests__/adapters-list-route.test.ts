@@ -100,7 +100,12 @@ describe("GET /api/adapters", () => {
 		expect(body.adapters).toEqual([
 			{
 				key: "onebot",
-				has: { connectionAuth: false, listAddressCandidates: false, fetchDestinationStatus: true },
+				has: {
+					connectionAuth: false,
+					listAddressCandidates: false,
+					fetchDestinationStatus: true,
+					fetchDestinationAvatar: true,
+				},
 				descriptor: {
 					label: "OneBot v11",
 					shortLabel: "OneBot",
@@ -120,7 +125,12 @@ describe("GET /api/adapters", () => {
 			},
 			{
 				key: "qq-official",
-				has: { connectionAuth: true, listAddressCandidates: true, fetchDestinationStatus: true },
+				has: {
+					connectionAuth: true,
+					listAddressCandidates: true,
+					fetchDestinationStatus: true,
+					fetchDestinationAvatar: true,
+				},
 				descriptor: {
 					auth: {
 						description: expect.any(String),

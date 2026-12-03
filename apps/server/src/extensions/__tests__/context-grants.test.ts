@@ -300,6 +300,7 @@ describe("按清单注册平台适配器", () => {
 			probe,
 			listAddressCandidates: vi.fn(),
 			fetchDestinationStatus: vi.fn(),
+			fetchDestinationAvatar: vi.fn(),
 			connectionAuth: { begin: vi.fn(), state: vi.fn(), takeDraft: vi.fn() },
 		} as unknown as PlatformAdapter;
 		h.ctx.registerPlatformAdapter(smuggled);
@@ -311,6 +312,7 @@ describe("按清单注册平台适配器", () => {
 		expect(registered && "listAddressCandidates" in registered).toBe(false);
 		expect(registered && "connectionAuth" in registered).toBe(false);
 		expect(registered && "fetchDestinationStatus" in registered).toBe(false);
+		expect(registered && "fetchDestinationAvatar" in registered).toBe(false);
 	});
 
 	/**

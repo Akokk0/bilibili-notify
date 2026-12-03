@@ -1,4 +1,8 @@
-import type { DestinationStatusResponse, TestResponse } from "@bilibili-notify/contract";
+import type {
+	DestinationStatusResponse,
+	TargetAvatarResponse,
+	TestResponse,
+} from "@bilibili-notify/contract";
 import { fail, issuesFromZod, type NotificationPayload } from "@bilibili-notify/internal";
 import { TARGET_TEST_KINDS } from "@bilibili-notify/internal/push-target";
 import { type Context, Hono } from "hono";
@@ -89,6 +93,16 @@ export function createTargetsRoute(deps: RouteDeps): Hono {
 				: await pipeline.fetchTargetStatus(id.data, c.req.raw.signal);
 		if (!result.ok) return respondFailure(c, result);
 		return c.json<DestinationStatusResponse>({ status: result.status });
+	});
+	app.get("/:id/avatar", async (c) => {
+		const id = TargetIdSchema.safeParse(c.req.param("id"));
+		if (!id.success)
+			return respondFailure(c, fail("invalid", serverText("service.routes.targets.text.6")));
+		const pipeline = deps.runtime.pipeline;
+		if (!pipeline) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
+		const result = await pipeline.fetchTargetAvatar(id.data, c.req.raw.signal);
+		if (!result.ok) return respondFailure(c, result);
+		return c.json<TargetAvatarResponse>(result.avatar ? { avatar: result.avatar } : {});
 	});
 
 	app.post("/", async (c) => {

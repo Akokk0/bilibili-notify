@@ -1,4 +1,5 @@
 import {
+	creatorAccountLabel,
 	type SourceNouns,
 	sourceNounsOf,
 	subscriptionIdentityLabel,
@@ -15,7 +16,9 @@ export interface PlatformLabelDeps {
 	sources: {
 		get(
 			sourceKey: string,
-		): { descriptor: Pick<SourceDescriptor, "label" | "externalIdNoun"> } | undefined;
+		):
+			| { descriptor: Pick<SourceDescriptor, "label" | "externalIdNoun" | "displayIdNoun"> }
+			| undefined;
 	};
 	/** 拓展装载器说的平台名;取不到(拓展卸了、装载器还没起来)交 `undefined`。 */
 	extensionPlatformLabel?: (extensionId: string) => string | undefined;
@@ -94,4 +97,22 @@ export function subscriptionIdentityLabelOf(identity: Identity, deps: PlatformLa
 		label: platformLabelOf(identity.sourceKey, deps),
 		externalIdNoun: deps.sources.get(identity.sourceKey)?.descriptor.externalIdNoun,
 	});
+}
+
+/** 面向界面展示的创作者账号标签：优先使用可读展示账号（如抖音号、房间号），缺失时回落原始身份标签。 */
+export function creatorAccountLabelOf(
+	identity: Identity,
+	deps: PlatformLabelDeps,
+	displayId?: string,
+): string {
+	const descriptor = deps.sources.get(identity.sourceKey)?.descriptor;
+	return creatorAccountLabel(
+		identity,
+		{
+			label: platformLabelOf(identity.sourceKey, deps),
+			externalIdNoun: descriptor?.externalIdNoun,
+			displayIdNoun: descriptor?.displayIdNoun,
+		},
+		displayId,
+	);
 }

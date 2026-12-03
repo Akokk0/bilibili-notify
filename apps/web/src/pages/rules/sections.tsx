@@ -11,7 +11,7 @@ import {
 	type EffectiveMembershipTemplate,
 	withMembershipDefaults,
 } from "@bilibili-notify/internal/texts/builtin";
-import { CollapseBlock, GlassBox, Icon, Toggle } from "@bilibili-notify/ui";
+import { CollapseBlock, GlassBox, HintNote, Icon, Toggle } from "@bilibili-notify/ui";
 import { type ReactNode, useState } from "react";
 import {
 	ArrayEditor,
@@ -273,12 +273,52 @@ export function perUpSectionsFor(
 
 // ── 1. Filter section ────────────────────────────────────────────────────────
 
+export function SemanticFilterCollapse({
+	enabled,
+	rules,
+	jevConfigured,
+	onToggle,
+	onChangeRules,
+}: {
+	enabled: boolean;
+	rules: string[];
+	jevConfigured?: boolean;
+	onToggle: (on: boolean) => void;
+	onChangeRules: (next: string[]) => void;
+}) {
+	const tx = useT();
+	return (
+		<CollapseBlock
+			label={tx("semanticFilter.title")}
+			enabled={enabled}
+			onToggle={onToggle}
+			accent="var(--color-bn-pink)"
+		>
+			<div className="flex flex-col gap-2">
+				<HintNote>{tx("semanticFilter.privacyNotice")}</HintNote>
+				{jevConfigured === false ? (
+					<HintNote tone="danger">{tx("semanticFilter.unconfiguredNotice")}</HintNote>
+				) : null}
+				<Field code="semanticRules" full>
+					<ArrayEditor
+						value={rules}
+						onChange={onChangeRules}
+						placeholder={tx("semanticFilter.rulePlaceholder")}
+					/>
+				</Field>
+			</div>
+		</CollapseBlock>
+	);
+}
+
 export function FilterSection({
 	value,
 	onPatch,
+	jevConfigured,
 }: {
 	value: ContentFilters;
 	onPatch: (delta: GlobalSettingsPatch) => void;
+	jevConfigured?: boolean;
 }) {
 	const tx = useT();
 	const set = <K extends keyof ContentFilters>(key: K, v: ContentFilters[K]) => {
@@ -358,6 +398,13 @@ export function FilterSection({
 					<ArrayEditor value={value.allowRegex} onChange={(n) => set("allowRegex", n)} />
 				</Field>
 			</CollapseBlock>
+			<SemanticFilterCollapse
+				enabled={value.semanticEnabled}
+				rules={value.semanticRules}
+				jevConfigured={jevConfigured}
+				onToggle={(on) => set("semanticEnabled", on)}
+				onChangeRules={(n) => set("semanticRules", n)}
+			/>
 		</GlassBox>
 	);
 }

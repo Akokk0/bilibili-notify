@@ -1,6 +1,11 @@
 import { makeEmptySubscription, type Subscription } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
-import { platformLabelOf, sourceNounsFor, subscriptionIdentityLabelOf } from "../platform-label.js";
+import {
+	creatorAccountLabelOf,
+	platformLabelOf,
+	sourceNounsFor,
+	subscriptionIdentityLabelOf,
+} from "../platform-label.js";
 
 const NEUTRAL = { creatorNoun: "创作者", postNoun: "作品", sources: "各平台" };
 
@@ -15,9 +20,9 @@ function depsWith(labels: Record<string, string>, extensionLabels: Record<string
 	};
 }
 
-/** 带外部 id 叫法的来源登记表；拓展装载器另给。 */
+/** 带外部 id / 展示账号叫法的来源登记表；拓展装载器另给。 */
 function nounDepsWith(
-	descriptors: Record<string, { label: string; externalIdNoun?: string }>,
+	descriptors: Record<string, { label: string; externalIdNoun?: string; displayIdNoun?: string }>,
 	extensionLabels: Record<string, string> = {},
 ) {
 	return {
@@ -25,7 +30,13 @@ function nounDepsWith(
 			get: (key: string) =>
 				descriptors[key] === undefined
 					? undefined
-					: { descriptor: descriptors[key] as { label: string; externalIdNoun?: string } },
+					: {
+							descriptor: descriptors[key] as {
+								label: string;
+								externalIdNoun?: string;
+								displayIdNoun?: string;
+							},
+						},
 		},
 		extensionPlatformLabel: (id: string) => extensionLabels[id],
 	};
@@ -77,6 +88,33 @@ describe("subscriptionIdentityLabelOf —— 按来源拼身份标签", () => {
 		expect(
 			subscriptionIdentityLabelOf({ sourceKey: "douyin", externalId: "s" }, nounDepsWith({})),
 		).toBe("douyin · s");
+	});
+});
+
+describe("creatorAccountLabelOf —— 优先展示可读账号", () => {
+	it("声明了 displayIdNoun 且提供有效 displayId 时，优先展示「抖音号 xxx」", () => {
+		const deps = nounDepsWith({
+			douyin: { label: "抖音", externalIdNoun: "作者 ID", displayIdNoun: "抖音号" },
+		});
+		expect(
+			creatorAccountLabelOf({ sourceKey: "douyin", externalId: "sec-1" }, deps, "chenze_123"),
+		).toBe("抖音号 chenze_123");
+	});
+
+	it.each([undefined, "", "   "])("displayId 为 %j 时，回落为「作者 ID sec-1」", (displayId) => {
+		const deps = nounDepsWith({
+			douyin: { label: "抖音", externalIdNoun: "作者 ID", displayIdNoun: "抖音号" },
+		});
+		expect(
+			creatorAccountLabelOf({ sourceKey: "douyin", externalId: "sec-1" }, deps, displayId),
+		).toBe("作者 ID sec-1");
+	});
+
+	it("未声明 displayIdNoun（如 B 站 UID）且未传 displayId 时，展示「UID 123」", () => {
+		const deps = nounDepsWith({ bilibili: { label: "B 站", externalIdNoun: "UID" } });
+		expect(creatorAccountLabelOf({ sourceKey: "bilibili", externalId: "123" }, deps)).toBe(
+			"UID 123",
+		);
 	});
 });
 

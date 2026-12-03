@@ -192,7 +192,7 @@ export function SystemResourceCard({
 
 	return (
 		<GlassPanel
-			className="@container/resources min-w-0 @min-[1104px]/system-row:min-h-[var(--system-default-height,0px)]"
+			className="@container/resources min-w-0 @min-[760px]/system-row:min-h-[var(--system-default-height,0px)]"
 			title={tx("panelUi.components.system-resource-card.4")}
 			subtitle={tx("panelUi.components.system-resource-card.5")}
 			accent={SECTION_ACCENT.system}

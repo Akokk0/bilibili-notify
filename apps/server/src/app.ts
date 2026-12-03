@@ -372,6 +372,7 @@ export function createApp(runtime: AppRuntime, options: CreateAppOptions): Hono 
 				// 与 `/api/cards/skins` 同一家店:工坊做出来的皮肤,皮肤页当场就看得见。
 				cardSkinStore,
 				cardSkinShot: (skinId, kind) => shootCardSkin?.(skinId, kind) ?? Promise.resolve(null),
+				extensions: () => options.extensions?.loaded() ?? [],
 			}),
 		);
 		// 粉丝样本只喂统计与首页的统计卡,所以是统计的子路由(ADR-0036)。

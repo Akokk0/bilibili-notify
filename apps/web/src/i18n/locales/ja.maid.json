@@ -135,8 +135,6 @@
 	"healthCard.duplicateHint": "ご主人様、これらの購読は同じ識別情報を参照しています。1件ずつ開いて確認できますよ。",
 	"healthCard.collapse": "折りたたむ",
 	"healthCard.view": "表示",
-	"healthCard.moreIntegrations": "残りの連携機能 {count}件",
-	"healthCard.collapseIntegrations": "連携機能を折りたたむ",
 	"healthCard.insightUnknown": "ご主人様、配信状態をまだ確認できていません。読み取れたらご案内しますね。",
 	"healthCard.emptyHint": "ご主人様、ソースと、送信接続を設定した連携機能がここに表示されますよ。",
 	"healthCard.viewExtensions": "拡張機能を表示",

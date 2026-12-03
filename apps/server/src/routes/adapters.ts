@@ -57,6 +57,7 @@ export function createAdaptersRoute(deps: RouteDeps, opts: AdaptersRouteOptions)
 					connectionAuth: view.connectionAuth !== undefined,
 					listAddressCandidates: view.listAddressCandidates !== undefined,
 					...(view.fetchDestinationStatus ? { fetchDestinationStatus: true } : {}),
+					...(view.fetchDestinationAvatar ? { fetchDestinationAvatar: true } : {}),
 				},
 			});
 		}

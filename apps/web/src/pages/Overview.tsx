@@ -841,7 +841,7 @@ export default function Overview() {
 				/>
 			</div>
 
-			{/* 资源在左，状态占主要宽度；仅默认高度对齐，状态展开独立增高。 */}
+			{/* 资源在左，状态居中，集成节点玻璃块直接铺在背景上占第三块；前两块默认高度对齐，展开独立增高。 */}
 			<div
 				className="@container/system-row"
 				style={
@@ -850,7 +850,7 @@ export default function Overview() {
 					} as CSSProperties
 				}
 			>
-				<div className="grid grid-cols-1 items-start gap-3.5 @min-[1104px]/system-row:grid-cols-[minmax(520px,min(680px,48%))_minmax(560px,1fr)]">
+				<div className="grid grid-cols-1 items-start gap-3.5 @min-[760px]/system-row:grid-cols-2 @min-[1160px]/system-row:grid-cols-[minmax(320px,1fr)_minmax(320px,1fr)_minmax(460px,1.45fr)]">
 					<SystemResourceCard
 						state={resources}
 						reachable={reachable}

@@ -77,7 +77,7 @@
 | --- | --- |
 | `GlassPanel` | 轻玻璃面板:标题/副标题/右槽/accent 渐变角光 + icon 方块。`accent` 收十六进制**或** `var(--color-bn-*)`(内部用 `color-mix()` 造透明度);**缺省 = 不传就既不画角光也不画图标块**(想要粉色得显式传 `var(--color-bn-pink)`,这样才跟皮肤换装) |
 | `GlassStatCard` | 数字大卡:label + 等宽大数字 + 可选呼吸点/footer;`color` 同 `GlassPanel.accent`,hex 与 `var()` 都收 |
-| `GlassBox` | 重玻璃分区卡(Rules/Cards/AI 页那种):icon 芯片 + badge + 右侧动作槽 + 分隔线。`mark` 是**自绘**的图标位(不套 accent 芯片 —— 桥接入卡的角光跟连接状态走、方块却印「哪一种桥」,两者不该同色);`aside` 摆在 badge 之后同一行,给不是 accent 色的东西(状态点 + 「已连接」)。`responsiveHeader` 可选启用卡内自适应:窄于 480px 时动作另起一行,标题/状态可换行;默认调用保持原有单行排列 |
+| `GlassBox` | 重玻璃分区卡(Rules/Cards/AI 页那种):icon 芯片 + badge + 右侧动作槽 + 分隔线。`mark` 是**自绘**的图标位(不套 accent 芯片 —— 桥接入卡的角光跟连接状态走、方块却印「哪一种桥」,两者不该同色);`aside` 摆在 badge 之后同一行,给不是 accent 色的东西(状态点 + 「已连接」)。`responsiveHeader` 可选启用卡内自适应:窄于 480px 时动作另起一行,标题/状态可换行;默认调用保持原有单行排列。可选 `footer` 固定贴合卡片底边 |
 | `CollapseBlock` | GlassBox 内的「开关折叠块」:关=灰、开=accent 染色并展开 children |
 | `LoadingBlock` | 等待占位:Spinner + 提示语(可选第二行小字),`role=status`。提示语已有 `…` / `...` 结尾时保留，没有时补一个省略号。`variant="card"`(默认)自带玻璃底,给直接坐在页面背景上的等待态;`variant="inset"` 去掉玻璃底,给**已经在别人卡里**的位置(否则玻璃叠玻璃)。「正在读取…」一律用它,别再裸写一行字 |
 
@@ -106,7 +106,8 @@
 | 导出 | 干什么 |
 | --- | --- |
 | `useTriStateTexts` / `TRISTATE_TEXT` | 三态默认文字；组件与图例用 hook 跟随 `UiTextProvider`，非组件消费者读惰性的 `TRISTATE_TEXT` |
-| `Icon` / `IconName` | 内联 SVG 图标注册表(currentColor 染色),几十枚；`folder` 是通用文件夹轮廓图标；`library` 为三本书带搁板的素材库图标，与 `image` 图片图标区分；`neuralNetwork` 和 `waveform` 分别表示模型与声线；加新图标进这里，别散落内联 |
+| `Icon` / `IconName` | 内联 SVG 图标注册表(currentColor 染色),几十枚；`folder` 是通用文件夹轮廓图标；`library` 为三本书带搁板的素材库图标，与 `image` 图片图标区分；`neuralNetwork`、`waveform`、`brain` 分别表示模型、声线与记忆；`database` 为存储相关界面统一图标，`users` / `send` / `aiOutline` 与顶栏导航、概览系统状态核心行共用；加新图标进这里，别散落内联 |
+| `accentRadial` | 右上角强调色径向角光样式工具（收十六进制或 `--color-bn-*` 变量，内部走 `color-mix()`），`GlassPanel` / `GlassBox` / 推送目标卡 / 集成节点卡共用 |
 | `FieldUpdatesProvider` / `useFieldUpdate` / `useFieldReset` | 「字段默认值有更新/可还原」的广播 context;无 Provider 时恒 null |
 | `useDismiss` | 「点外面关掉」的唯一写法(住 popover.tsx)。`enabled` 只在浮层开着时挂监听、`escape` 连 Esc 一起关、`event` 选 mousedown/pointerdown,`insideRefs` 把 portal 菜单等 DOM 也算内部 —— 收编前五份手写行为各漂各的,差异现在是调用点上显式的选项 |
 

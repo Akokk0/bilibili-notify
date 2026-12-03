@@ -551,12 +551,12 @@ describe("Cards per-UP 作用域接线", () => {
 		);
 	});
 
-	it("per-UP 的右侧提示写该 UP 的 uid", async () => {
+	it("per-UP 的右侧提示写该订阅的账号标签", async () => {
 		renderCards();
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 		fireEvent.click(await screen.findByText("UID 123456"));
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
-		expect(screen.getByText("123456", { selector: "b" })).toBeTruthy();
+		expect(screen.getByText("UID 123456", { selector: "b" })).toBeTruthy();
 	});
 
 	it("per-UP 切到 SC → 预览带这条订阅的 id(服务端据此把收的人写成它)", async () => {

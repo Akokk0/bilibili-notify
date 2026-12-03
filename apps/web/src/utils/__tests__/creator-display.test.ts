@@ -137,6 +137,25 @@ describe("描述符身份叫法", () => {
 		const sub = makeEmptySubscription({ sourceKey: "library", externalId: "0012" });
 		expect(displayName(sub, { label: "Library", externalIdNoun: "Account" })).toBe("Account 0012");
 	});
+
+	it("无昵称但有 displayId 且来源声明 displayIdNoun 时优先显示可读账号，否则回落作者 ID", () => {
+		const sub = {
+			...makeEmptySubscription({ sourceKey: "douyin", externalId: "MS4wLjAB-long" }),
+			cachedProfile: { name: "", followers: 0, refreshedAt: "t", displayId: "chenze_42" },
+		};
+		expect(
+			displayName(sub, { label: "抖音", externalIdNoun: "作者 ID", displayIdNoun: "抖音号" }),
+		).toBe("抖音号 chenze_42");
+
+		const noDisplay = makeEmptySubscription({ sourceKey: "douyin", externalId: "MS4wLjAB-long" });
+		expect(
+			displayName(noDisplay, {
+				label: "抖音",
+				externalIdNoun: "作者 ID",
+				displayIdNoun: "抖音号",
+			}),
+		).toBe("作者 ID MS4wLjAB-long");
+	});
 });
 
 describe("historyRowIdentity", () => {

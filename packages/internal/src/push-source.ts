@@ -128,6 +128,12 @@ export interface PlatformAdapter {
 		signal: AbortSignal,
 		options?: { refresh?: boolean },
 	): Promise<Result<{ status: import("./platform").DestinationStatus }>>;
+	/** 宿主只读抓取目标头像进图库，回图库引用（无头像或该会话种类不提供时回 `{ ok: true }`）；暂不向拓展开放。 */
+	fetchDestinationAvatar?(
+		connection: Connection,
+		destination: DestinationRef,
+		signal: AbortSignal,
+	): Promise<Result<{ avatar?: import("./image-ref").ImageRef }>>;
 	/** 主动探一次能力,结果进缓存。连上时、健康探测时、用之前都可以叫;零副作用。 */
 	probeCapabilities?(connection: Connection): Promise<ConnectionCapabilities>;
 	/**

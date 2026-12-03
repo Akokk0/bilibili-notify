@@ -1,17 +1,19 @@
+import { creatorAccountLabel } from "@bilibili-notify/contract";
 import { Btn, Icon, NoticeCard, NoticeStack, Pill } from "@bilibili-notify/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { FEATURE_DESCRIPTORS, PUSH_STATUS_META } from "../config/push-features";
 import { useSources } from "../hooks/useSources";
 import { i18n, useT } from "../i18n";
 import { subscriptionPlatformOf } from "../pages/subscriptions/subscription-source";
+import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import {
 	AUTO_DISMISS_MS,
 	type PushEventView,
 	type ToastItem,
 	useToastStore,
 } from "../store/notifications";
-import { historyRowIdentity } from "../utils/creator-display";
 import { headlineOf, messageCountOf } from "../utils/push-row";
 
 /**
@@ -137,15 +139,23 @@ function ToastCard({ item }: { item: ToastItem }) {
 }
 
 /**
- * 拓展行「这是谁」那行小字:「平台名 · 外部 id」(ADR-0019 决策 73)。平台名照来源表(取自已装拓展的清单);
- * 两张表没回来、或拓展卸载了取不到,写拓展 id。单拆一个组件:只有拓展行要去读来源表,B 站行不白问一次。
+ * 拓展行「这是谁」那行小字:优先显示订阅缓存的可读账号（如抖音号）,缺失时回落「平台名 · 外部 id」(ADR-0019 决策 73 / ADR-0050)。
+ * 仅从 QueryClient 读取已有订阅缓存,不额外触发网络请求。
  */
 function ExtensionRowWho({ view }: { view: PushEventView }) {
 	const sources = useSources().data?.sources;
+	const qc = useQueryClient();
+	const sub = qc
+		.getQueryData(SUBSCRIPTIONS_QUERY.queryKey)
+		?.find((item) => item.id === view.subscriptionId);
 	return (
 		// 外部 id 可以很长(抖音的 sec_uid 七八十个字符),截断而不是把「N 条」胶囊挤出卡外。
-		<span className="min-w-0 truncate">
-			{historyRowIdentity(view, subscriptionPlatformOf(view.identity, sources))}
+		<span className="min-w-0 truncate tabular-nums">
+			{creatorAccountLabel(
+				view.identity,
+				subscriptionPlatformOf(view.identity, sources),
+				sub?.cachedProfile?.displayId,
+			)}
 		</span>
 	);
 }

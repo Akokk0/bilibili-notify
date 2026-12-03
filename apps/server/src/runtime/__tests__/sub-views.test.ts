@@ -44,7 +44,7 @@ describe("liveSettingsOf — 不伪装全局值", () => {
 
 	it("仅设 ai override → aiOverride 有值,liveCoverImageIds 不影响", () => {
 		const view = liveSettingsOf(
-			makeSub({ ai: { preset: "inherit" } }),
+			makeSub({ ai: { preset: "tsundere" } }),
 			makeDefaultGlobalSettings(),
 		);
 		expect(view.aiOverride).toBeDefined();

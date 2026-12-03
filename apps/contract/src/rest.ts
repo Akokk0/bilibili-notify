@@ -92,6 +92,11 @@ export interface DestinationStatusResponse {
 	status: DestinationStatus;
 }
 
+/** GET /api/targets/:id/avatar；只读，返回图库引用（无头像时省略 `avatar`）。 */
+export interface TargetAvatarResponse {
+	avatar?: ImageRef;
+}
+
 /**
  * `GET /api/connections/:id/addresses?scope=group|private|channel` 响应 —— 这条连接上可挑的地址,
  * 只含 `scope` 那一种。一排平的项;分组靠 `parentAddress` / `parentName`(QQ 频道:频道服务器)。
@@ -120,6 +125,7 @@ export interface AdapterEntry {
 		connectionAuth: boolean;
 		listAddressCandidates: boolean;
 		fetchDestinationStatus?: boolean;
+		fetchDestinationAvatar?: boolean;
 	};
 }
 
@@ -319,12 +325,13 @@ export type AiProviderProfileView<S = SecretCellView> = Omit<
 	"vision"
 > & { vision: CellsAs<AiProviderProfile["vision"], "apiKey", S> };
 
-/** AI 设置下发时的样子:各实例、联网搜索和语音的 key。 */
+/** AI 设置下发时的样子:各实例、联网搜索、语音和 Jev 的 key。 */
 export type AiSettingsView<S = SecretCellView> = Omit<
 	AiSettings,
-	"providers" | "search" | "speech"
+	"providers" | "search" | "speech" | "jev"
 > & {
 	speech: CellsAs<AiSettings["speech"], "apiKey" | "deepseekApiKey", S>;
+	jev: CellsAs<AiSettings["jev"], "apiKey", S>;
 	providers: Record<string, AiProviderProfileView<S>>;
 	search: Omit<AiSettings["search"], "keys"> & {
 		keys: CellsAs<AiSettings["search"]["keys"], keyof AiSettings["search"]["keys"], S>;
@@ -1491,4 +1498,94 @@ export interface LibraryFontUploadResponse {
 	ok: true;
 	id: string;
 	name: string;
+}
+
+// ---- /api/ai/jev/* --------------------------------------------------------
+
+/** TypeSafe Jev model metadata mapped to camelCase for the UI. */
+export interface JevModelView {
+	name: string;
+	description: string;
+	releaseDate: string;
+}
+
+/** POST /api/ai/jev/models response. */
+export interface JevModelsResponse {
+	ok: true;
+	models: JevModelView[];
+}
+
+/** Per-rule evaluation score from TypeSafe Jev noul answer. */
+export interface JevRuleEvaluation {
+	rule: string;
+	score: number;
+	matched: boolean;
+}
+
+/** POST /api/ai/jev/test response. */
+export interface JevTestResponse {
+	ok: true;
+	model: string;
+	blocked: boolean;
+	threshold: number;
+	results: JevRuleEvaluation[];
+	usage?: { inputTokens: number; outputTokens: number };
+}
+
+// ---- /api/ai/memories/* & chat memory tools -------------------------------
+
+export const AI_TOOL_CREATOR_MEMORY_GET = "get_creator_memory";
+export const AI_TOOL_CREATOR_MEMORY_SAVE = "save_creator_memory";
+export const AI_TOOL_CREATOR_MEMORY_UPDATE = "update_creator_memory";
+export const AI_TOOL_CREATOR_MEMORY_DELETE = "delete_creator_memory";
+
+export type CreatorMemoryOrigin = "chat" | "manual";
+
+export interface CreatorMemoryItemView {
+	id: string;
+	content: string;
+	source: CreatorMemoryOrigin;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface CreatorRecentCommentView {
+	postId: string;
+	postSummary: string;
+	comment: string;
+	url: string;
+	createdAt: string;
+}
+
+export interface CreatorMemorySummaryView {
+	identity: Identity;
+	subscriptionId?: string;
+	displayName: string;
+	avatar?: ImageRef;
+	platformLabel: string;
+	identityLabel: string;
+	memoryEnabled: boolean;
+	memoryOverride?: boolean;
+	prompt?: string;
+	memoryCount: number;
+	recentCommentCount: number;
+	updatedAt?: string;
+}
+
+export interface CreatorMemoryDetailView extends CreatorMemorySummaryView {
+	memories: CreatorMemoryItemView[];
+	recentComments: CreatorRecentCommentView[];
+}
+
+export interface CreatorMemoryListResponse {
+	creators: CreatorMemorySummaryView[];
+}
+
+export interface CreatorMemoryDetailResponse {
+	creator: CreatorMemoryDetailView;
+}
+
+export interface CreatorMemoryItemResponse {
+	ok: true;
+	item: CreatorMemoryItemView;
 }

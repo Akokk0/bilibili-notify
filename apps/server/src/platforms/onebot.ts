@@ -25,6 +25,7 @@ import { z } from "zod";
 import type { IntegrationSettingsSegment } from "../config/store.js";
 import { logText, t } from "../i18n/index.js";
 import { builtinCandidatesFor } from "./builtin-candidates.js";
+import { createDestinationAvatarCache, fetchAvatarIntoCache } from "./destination-avatar-cache.js";
 import { describeDestination } from "./destination-label.js";
 import { createGroupRoleCache } from "./group-role-cache.js";
 import { httpFailure } from "./http-failure.js";
@@ -905,6 +906,7 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 	const serviceCtx = opts.serviceCtx;
 	const fallbackTimeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const groupRoles = createGroupRoleCache(() => t("targets.status.rateLimited"));
+	const avatarCache = createDestinationAvatarCache();
 	// 「adapter 配置里没写」时才用得上的兜底;真正生效的值见 minTimeoutLimits()。
 	const minTimeoutFallbacks = {
 		forward: opts.mergeForwardMinTimeoutMs ?? DEFAULT_FORWARD_MIN_TIMEOUT_MS,
@@ -925,6 +927,7 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 	let disposed = false;
 	/** `start(ctx)` 接住的那份客户端;生产里登记即 start,所以只有测试会碰到「还没接住」。 */
 	let http: HttpClient | undefined;
+	let adapterContext: Pick<PlatformAdapterContext, "fetchImage" | "signal"> | undefined;
 
 	/** 要发 HTTP / 开正向 WS 的地方取客户端;还没 start 就抛,由各处的失败路翻成 `unavailable`。 */
 	function httpOrThrow(): HttpClient {
@@ -943,6 +946,8 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 		nativeShareSupport.clear();
 		capabilityFingerprints.clear();
 		groupRoles.clear();
+		avatarCache.clear();
+		adapterContext = undefined;
 	}
 	// 兜底:即便 pipeline.dispose 没显式调到,serviceCtx 结束时也关干净。
 	serviceCtx.onDispose(disposeAll, "stop");
@@ -1519,6 +1524,7 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 
 		start(ctx: PlatformAdapterContext): void {
 			http = ctx.http;
+			adapterContext = ctx;
 			// 登记即启动:先按当前名单对一次账(今天的开机对账),再订连接配置的变动。
 			reconcile(ctx.connections(), ctx.inbound);
 			ctx.onConnectionsChanged(() => reconcile(ctx.connections(), ctx.inbound));
@@ -1526,6 +1532,8 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 
 		stop(): void {
 			http = undefined;
+			adapterContext = undefined;
+			avatarCache.clear();
 			disposeAll();
 		},
 
@@ -1665,6 +1673,31 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 			);
 			if (disposed) return fail("unavailable", t("targets.status.cancelled"));
 			return ok({ status: { role } });
+		},
+		async fetchDestinationAvatar(connection, destination, signal) {
+			if (!isMine(connection) || destination.kind !== "session") return ok({});
+			const context = adapterContext;
+			if (disposed || !context || context.signal.aborted) {
+				return fail("unavailable", t("connection.adapterNotStarted"));
+			}
+			const raw = destination.address.trim();
+			if (!/^\d+$/.test(raw)) return ok({});
+			const num = Number(raw);
+			if (!Number.isSafeInteger(num) || num <= 0) return ok({});
+			const url =
+				destination.scope === "group"
+					? `https://p.qlogo.cn/gh/${raw}/${raw}/100/`
+					: destination.scope === "private"
+						? `https://q1.qlogo.cn/g?b=qq&nk=${raw}&s=100`
+						: undefined;
+			if (!url) return ok({});
+			const avatar = await avatarCache.read(JSON.stringify([destination.scope, raw]), () =>
+				fetchAvatarIntoCache(context, url),
+			);
+			if (signal.aborted || disposed || context !== adapterContext || context.signal.aborted) {
+				return fail("unavailable", t("targets.status.cancelled"));
+			}
+			return ok(avatar ? { avatar } : {});
 		},
 		capabilities,
 

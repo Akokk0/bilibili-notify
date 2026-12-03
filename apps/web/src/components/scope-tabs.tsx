@@ -9,7 +9,7 @@ import { useT } from "../i18n";
  * 计数,从而在同一 Subscription.overrides 上各管各的切片。
  */
 
-import { subscriptionIdentityLabel } from "@bilibili-notify/contract";
+import { creatorAccountLabel } from "@bilibili-notify/contract";
 import {
 	ADD_LANGUAGE,
 	Avatar,
@@ -53,6 +53,7 @@ export interface ScopeTabsProps<S extends Subscription = Subscription> {
 	platformOf: (identity: Identity) => {
 		label: string;
 		externalIdNoun?: string;
+		displayIdNoun?: string;
 		colorByExternalId?: boolean;
 	};
 	/** 自定义提示语(右侧)。默认走 Rules 文案;Cards 传卡片专属文案。 */
@@ -83,7 +84,11 @@ export function ScopeTabs<S extends Subscription>({
 	const focused = tabSubs.find((s) => s.id === scope);
 	const focusedIdentity = focused === undefined ? undefined : subscriptionIdentityOf(focused);
 	const focusedIdLabel = focusedIdentity
-		? subscriptionIdentityLabel(focusedIdentity, platformFor(focusedIdentity))
+		? creatorAccountLabel(
+				focusedIdentity,
+				platformFor(focusedIdentity),
+				focused?.cachedProfile?.displayId,
+			)
 		: undefined;
 
 	return (
@@ -218,7 +223,11 @@ export function ScopeTabs<S extends Subscription>({
 													{displayName(sub, platformFor(sub.identity))}
 												</div>
 												<div className="text-bn-2xs text-bn-text-tertiary tabular-nums">
-													{subscriptionIdentityLabel(identity, platformFor(identity))}
+													{creatorAccountLabel(
+														identity,
+														platformFor(identity),
+														sub.cachedProfile?.displayId,
+													)}
 												</div>
 											</div>
 										</MenuItem>

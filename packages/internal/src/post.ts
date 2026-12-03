@@ -119,9 +119,8 @@ export interface PostEvent {
 }
 
 /**
- * 作品被过滤挡下的原因(六种)。过滤本体(`filterPost`)住在服务端,词表住这儿:历史行的 `filteredBy`
- * 记的就是它(`schema/history.ts`),面板按它写「屏蔽关键词」「未命中白名单」这些字。
- * 前五种是屏蔽规则命中,最后一种是有白名单而没命中 —— 总称「过滤」,不叫「屏蔽」。
+ * 作品被过滤挡下的原因(七种)。过滤本体(`filterPost` / 语义过滤)住在服务端,词表住这儿:历史行的 `filteredBy`
+ * 记的就是它(`schema/history.ts`),面板按它写「屏蔽关键词」「未命中白名单」「语义过滤」这些字。
  */
 export const PostFilterReason = {
 	BlockedKeyword: "blocked-keyword",
@@ -130,6 +129,7 @@ export const PostFilterReason = {
 	BlockedImages: "blocked-images",
 	BlockedVideos: "blocked-videos",
 	AllowlistUnmatched: "allowlist-unmatched",
+	SemanticFilter: "semantic-filter",
 } as const;
 export type PostFilterReason = (typeof PostFilterReason)[keyof typeof PostFilterReason];
 
