@@ -125,11 +125,6 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 							type: "string",
 							description: CREATOR_MEMORY_TOOL_TEXTS.saveContentParam,
 						},
-						trigger: {
-							type: "string",
-							enum: ["auto", "user_explicit"],
-							description: CREATOR_MEMORY_TOOL_TEXTS.saveTriggerParam,
-						},
 					},
 					required: ["creator", "content"],
 				},
@@ -138,11 +133,9 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 		execute: async (args) => {
 			const target = resolveCreatorTarget(args.creator);
 			if (!target.ok) return target;
-			const trigger = args.trigger === "user_explicit" ? "user_explicit" : "auto";
 			const res = await deps.memoryStore.addMemory(target.identity, {
 				content: typeof args.content === "string" ? args.content : "",
 				source: "chat",
-				allowSuppressed: trigger === "user_explicit",
 			});
 			if (!res.ok) return res;
 			return ok({
@@ -175,11 +168,6 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 							type: "string",
 							description: CREATOR_MEMORY_TOOL_TEXTS.updateContentParam,
 						},
-						trigger: {
-							type: "string",
-							enum: ["auto", "user_explicit"],
-							description: CREATOR_MEMORY_TOOL_TEXTS.updateTriggerParam,
-						},
 					},
 					required: ["creator", "id", "content"],
 				},
@@ -192,7 +180,6 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 			if (!id) return fail("invalid", serverText("memory.notFound"));
 			const res = await deps.memoryStore.updateMemory(target.identity, id, {
 				content: typeof args.content === "string" ? args.content : "",
-				byUser: args.trigger === "user_explicit",
 			});
 			if (!res.ok) return res;
 			return ok({ text: CREATOR_MEMORY_TOOL_TEXTS.updated(res.item.id, res.item.content) });

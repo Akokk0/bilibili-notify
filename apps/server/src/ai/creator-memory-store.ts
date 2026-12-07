@@ -23,29 +23,27 @@ import { logText, t } from "../i18n/index.js";
 import { dataPath } from "../runtime/roots.js";
 
 const CREATOR_MEMORY_DIR = ["ai", "memory"] as const;
-const MAX_SUPPRESSED = 100;
 const POST_SUMMARY_MAX_CHARS = 240;
 const RECENT_COMMENT_MAX_CHARS = 500;
 
-export interface StoredCreatorMemoryItem extends CreatorMemoryItemView {
-	/** 用户手动纠正或明确修改过的条目，后续自动整理不再覆盖它。 */
-	lockedByUser?: boolean;
+export interface StoredCreatorRecentComment extends CreatorRecentCommentView {
+	/** 滑窗滚出近期 2 条窗口并完成长期记忆提炼后置为 true，避免重复提炼。 */
+	memoryExtracted?: boolean;
 }
 
 export interface CreatorMemoryState {
 	identity: Identity;
-	memories: StoredCreatorMemoryItem[];
-	recentComments: CreatorRecentCommentView[];
+	memories: CreatorMemoryItemView[];
+	recentComments: StoredCreatorRecentComment[];
 	updatedAt?: string;
 }
 
 const StoredItemSchema = z.object({
 	id: z.string(),
 	content: z.string(),
-	source: z.enum(["chat", "manual"]),
+	source: z.enum(["chat", "comment", "manual"]),
 	createdAt: z.string(),
 	updatedAt: z.string(),
-	lockedByUser: z.boolean().optional(),
 });
 
 const RecentCommentSchema = z.object({
@@ -54,6 +52,7 @@ const RecentCommentSchema = z.object({
 	comment: z.string(),
 	url: z.string(),
 	createdAt: z.string(),
+	memoryExtracted: z.boolean().optional(),
 });
 
 const CreatorMemoryFileSchema = z.object({
@@ -63,7 +62,6 @@ const CreatorMemoryFileSchema = z.object({
 		externalId: z.string(),
 	}),
 	memories: z.array(StoredItemSchema).default([]),
-	suppressed: z.array(z.string()).default([]),
 	recentComments: z.array(RecentCommentSchema).default([]),
 	updatedAt: z.string().optional(),
 });
@@ -75,21 +73,19 @@ export interface CreatorMemoryStore {
 	get(identity: Identity): Promise<CreatorMemoryState>;
 	addMemory(
 		identity: Identity,
-		input: { content: string; source: CreatorMemoryOrigin; allowSuppressed: boolean },
-	): Promise<Result<{ item: StoredCreatorMemoryItem; deduplicated: boolean }>>;
+		input: { content: string; source: CreatorMemoryOrigin },
+	): Promise<Result<{ item: CreatorMemoryItemView; deduplicated: boolean }>>;
 	updateMemory(
 		identity: Identity,
 		id: string,
-		input: { content: string; byUser: boolean },
-	): Promise<Result<{ item: StoredCreatorMemoryItem; previousContent: string }>>;
-	deleteMemory(
-		identity: Identity,
-		id: string,
-	): Promise<Result<{ deleted: StoredCreatorMemoryItem }>>;
+		input: { content: string },
+	): Promise<Result<{ item: CreatorMemoryItemView; previousContent: string }>>;
+	deleteMemory(identity: Identity, id: string): Promise<Result<{ deleted: CreatorMemoryItemView }>>;
 	recordComment(
 		identity: Identity,
 		input: { postId: string; postSummary: string; comment: string; url: string },
 	): Promise<void>;
+	markCommentsExtracted(identity: Identity, postIds: readonly string[]): Promise<void>;
 	deleteComment(identity: Identity, postId: string): Promise<Result>;
 	clearComments(identity: Identity): Promise<void>;
 	close(): Promise<void>;
@@ -111,13 +107,6 @@ function clipText(text: string, max: number): string {
 	return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
-function pushSuppressed(suppressed: string[], normalized: string): string[] {
-	if (!normalized) return suppressed;
-	const deduped = suppressed.filter((item) => item !== normalized);
-	deduped.unshift(normalized);
-	return deduped.slice(0, MAX_SUPPRESSED);
-}
-
 export function createCreatorMemoryStore(opts: {
 	dataRoot: string;
 	logger: Logger;
@@ -135,7 +124,6 @@ export function createCreatorMemoryStore(opts: {
 		version: 1,
 		identity: { sourceKey: identity.sourceKey, externalId: identity.externalId },
 		memories: [],
-		suppressed: [],
 		recentComments: [],
 	});
 
@@ -221,28 +209,20 @@ export function createCreatorMemoryStore(opts: {
 				if (existing) {
 					return ok({ item: existing, deduplicated: true });
 				}
-				if (!input.allowSuppressed && rec.suppressed.includes(norm)) {
-					return fail("conflict", t("memory.suppressed"));
-				}
 				if (rec.memories.length >= AI_MEMORY_MAX_ITEMS) {
 					return fail("conflict", t("memory.limitReached", { max: AI_MEMORY_MAX_ITEMS }));
 				}
 				const ts = now().toISOString();
-				const item: StoredCreatorMemoryItem = {
+				const item: CreatorMemoryItemView = {
 					id: randomUUID(),
 					content: trimmed,
 					source: input.source,
 					createdAt: ts,
 					updatedAt: ts,
-					...(input.allowSuppressed ? { lockedByUser: true } : {}),
 				};
-				const suppressed = input.allowSuppressed
-					? rec.suppressed.filter((entry) => entry !== norm)
-					: rec.suppressed;
 				await writeRecord(identity, {
 					...rec,
 					memories: [item, ...rec.memories],
-					suppressed,
 				});
 				return ok({ item, deduplicated: false });
 			});
@@ -256,30 +236,20 @@ export function createCreatorMemoryStore(opts: {
 					fail("invalid", t("memory.tooLong", { max: AI_MEMORY_ITEM_MAX_CHARS })),
 				);
 			}
-			const nextNorm = normalizeMemoryKey(trimmed);
 			return writes.run(queueKey(identity), async () => {
 				const rec = await readForWrite(identity);
 				const idx = rec.memories.findIndex((m) => m.id === id);
 				if (idx < 0) return fail("not_found", t("memory.notFound"));
-				const target = rec.memories[idx] as StoredCreatorMemoryItem;
-				if (!input.byUser && target.lockedByUser) {
-					return fail("conflict", t("memory.locked"));
-				}
+				const target = rec.memories[idx] as CreatorMemoryItemView;
 				const previousContent = target.content;
-				const prevNorm = normalizeMemoryKey(previousContent);
 				const ts = now().toISOString();
-				const updated: StoredCreatorMemoryItem = {
+				const updated: CreatorMemoryItemView = {
 					...target,
 					content: trimmed,
 					updatedAt: ts,
-					...(input.byUser ? { lockedByUser: true } : {}),
 				};
 				const nextMemories = rec.memories.map((m, i) => (i === idx ? updated : m));
-				let suppressed = rec.suppressed;
-				if (input.byUser && prevNorm !== nextNorm) {
-					suppressed = pushSuppressed(suppressed, prevNorm).filter((entry) => entry !== nextNorm);
-				}
-				await writeRecord(identity, { ...rec, memories: nextMemories, suppressed });
+				await writeRecord(identity, { ...rec, memories: nextMemories });
 				return ok({ item: updated, previousContent });
 			});
 		},
@@ -289,11 +259,9 @@ export function createCreatorMemoryStore(opts: {
 				const rec = await readForWrite(identity);
 				const target = rec.memories.find((m) => m.id === id);
 				if (!target) return fail("not_found", t("memory.notFound"));
-				const suppressed = pushSuppressed(rec.suppressed, normalizeMemoryKey(target.content));
 				await writeRecord(identity, {
 					...rec,
 					memories: rec.memories.filter((m) => m.id !== id),
-					suppressed,
 				});
 				return ok({ deleted: target });
 			});
@@ -314,6 +282,22 @@ export function createCreatorMemoryStore(opts: {
 					...rec,
 					recentComments: [entry, ...rest].slice(0, AI_RECENT_COMMENTS_MAX),
 				});
+			});
+		},
+
+		markCommentsExtracted(identity, postIds) {
+			if (postIds.length === 0) return Promise.resolve();
+			const targets = new Set(postIds);
+			return writes.run(queueKey(identity), async () => {
+				const rec = await readForWrite(identity);
+				let changed = false;
+				const next = rec.recentComments.map((c) => {
+					if (!targets.has(c.postId) || c.memoryExtracted) return c;
+					changed = true;
+					return { ...c, memoryExtracted: true };
+				});
+				if (!changed) return;
+				await writeRecord(identity, { ...rec, recentComments: next });
 			});
 		},
 

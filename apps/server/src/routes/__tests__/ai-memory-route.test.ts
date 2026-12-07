@@ -204,7 +204,7 @@ describe("/api/ai/memories REST API", () => {
 		const { app, memoryStore } = await setupRoute();
 		await memoryStore.addMemory(
 			{ sourceKey: "weibo", externalId: "wb-999" },
-			{ content: "旧平台孤儿记忆", source: "chat", allowSuppressed: false },
+			{ content: "旧平台孤儿记忆", source: "chat" },
 		);
 
 		const listRes = await app.request("/memories");

@@ -1,3 +1,4 @@
+import type { ScheduleMemoryExtractionInput } from "../ai/memory-extraction.js";
 import { logText, t as serverText } from "../i18n/index.js";
 /**
  * **作品装配**(ADR-0019 决策 66):一条作品进了核心之后的那一段 —— 现折这条订阅的设置 → 过滤(挡下的留痕)→
@@ -216,6 +217,7 @@ export interface DeliverPostDeps {
 		identity: Identity,
 		entry: { postId: string; postSummary: string; comment: string; url: string },
 	): Promise<void>;
+	scheduleMemoryExtraction?(identity: Identity, input: ScheduleMemoryExtractionInput): void;
 }
 
 /**
@@ -476,18 +478,32 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 					});
 					aiComment = undefined;
 				}
-				if (aiComment && settings.aiMemoryEnabled && deps.recordPostComment) {
+				if (aiComment && settings.aiMemoryEnabled) {
+					if (deps.recordPostComment) {
+						try {
+							await deps.recordPostComment(event.identity, {
+								postId: event.postId,
+								postSummary: summarizePostForMemory(commentText),
+								comment: aiComment,
+								url: event.url,
+							});
+						} catch (e) {
+							logger.warn(
+								logText("log.posts.memoryWriteFailed"),
+								{ event: "post.memory_write_failed", ...logContext },
+								e,
+							);
+						}
+					}
 					try {
-						await deps.recordPostComment(event.identity, {
-							postId: event.postId,
-							postSummary: summarizePostForMemory(commentText),
-							comment: aiComment,
-							url: event.url,
+						deps.scheduleMemoryExtraction?.(event.identity, {
+							creatorName: post.creator.name,
+							...(settings.aiOverride?.model ? { model: settings.aiOverride.model } : {}),
 						});
 					} catch (e) {
 						logger.warn(
-							logText("log.posts.memoryWriteFailed"),
-							{ event: "post.memory_write_failed", ...logContext },
+							logText("log.posts.memoryExtractFailed"),
+							{ event: "post.memory_extract_failed", ...logContext },
 							e,
 						);
 					}

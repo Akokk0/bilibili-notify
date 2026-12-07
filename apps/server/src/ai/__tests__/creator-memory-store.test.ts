@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AI_RECENT_COMMENTS_MAX } from "@bilibili-notify/internal";
+import { AI_MEMORY_MAX_ITEMS, AI_RECENT_COMMENTS_MAX } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { dataPath } from "../../runtime/roots.js";
 import { createCreatorMemoryStore } from "../creator-memory-store.js";
@@ -34,13 +34,11 @@ describe("CreatorMemoryStore", () => {
 		const added = await store1.addMemory(a, {
 			content: "《夜航》是固定周更系列",
 			source: "chat",
-			allowSuppressed: false,
 		});
 		expect(added.ok).toBe(true);
 		await store1.addMemory(b, {
 			content: "抖音端主做切片直播回放",
 			source: "manual",
-			allowSuppressed: true,
 		});
 		await store1.close();
 
@@ -56,14 +54,13 @@ describe("CreatorMemoryStore", () => {
 		await store2.close();
 	});
 
-	it("deduplicates normalized memory content and suppresses deleted/corrected content against automatic re-add", async () => {
+	it("deduplicates normalized memory content, allows updating/re-adding manual or deleted memories, and enforces AI_MEMORY_MAX_ITEMS", async () => {
 		const id = { sourceKey: "bilibili", externalId: "42" };
 		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
 
 		const first = await store.addMemory(id, {
 			content: "固定系列叫做《夜航》",
-			source: "chat",
-			allowSuppressed: false,
+			source: "manual",
 		});
 		expect(first.ok).toBe(true);
 		if (!first.ok) return;
@@ -72,50 +69,64 @@ describe("CreatorMemoryStore", () => {
 		const dup = await store.addMemory(id, {
 			content: "  固定系列叫做《夜航》 ",
 			source: "chat",
-			allowSuppressed: false,
 		});
 		expect(dup.ok).toBe(true);
+		if (dup.ok) expect(dup.deduplicated).toBe(true);
 		expect((await store.get(id)).memories).toHaveLength(1);
 
-		// User correction updates content and puts old text into suppression tombstone
+		// Manual memory can be updated freely without lock protection
 		const updated = await store.updateMemory(id, first.item.id, {
 			content: "固定系列叫做《夜行》",
-			byUser: true,
 		});
 		expect(updated.ok).toBe(true);
 		if (updated.ok) {
 			expect(updated.item.content).toBe("固定系列叫做《夜行》");
-			expect(updated.item.lockedByUser).toBe(true);
 		}
 
-		// Automatic save trying to re-add old corrected text "固定系列叫做《夜航》" is suppressed
-		const suppressedReadd = await store.addMemory(id, {
+		// Old content is not suppressed and can be added again later if relevant
+		const readdOld = await store.addMemory(id, {
 			content: "固定系列叫做《夜航》",
-			source: "chat",
-			allowSuppressed: false,
+			source: "comment",
 		});
-		expect(suppressedReadd.ok).toBe(false);
-		if (!suppressedReadd.ok) expect(suppressedReadd.code).toBe("conflict");
+		expect(readdOld.ok).toBe(true);
 
-		// Explicit user / manual add overrides tombstone
-		const manualOverride = await store.addMemory(id, {
-			content: "固定系列叫做《夜航》",
-			source: "manual",
-			allowSuppressed: true,
-		});
-		expect(manualOverride.ok).toBe(true);
-
-		// Delete also suppresses against auto re-add
-		if (manualOverride.ok) {
-			const del = await store.deleteMemory(id, manualOverride.item.id);
+		// Deleting a memory does not block re-adding the same content later
+		if (readdOld.ok) {
+			const del = await store.deleteMemory(id, readdOld.item.id);
 			expect(del.ok).toBe(true);
 		}
 		const afterDel = await store.addMemory(id, {
 			content: "固定系列叫做《夜航》",
-			source: "chat",
-			allowSuppressed: false,
+			source: "comment",
 		});
-		expect(afterDel.ok).toBe(false);
+		expect(afterDel.ok).toBe(true);
+
+		// Enforces AI_MEMORY_MAX_ITEMS and frees a slot on delete
+		for (let i = 3; i <= AI_MEMORY_MAX_ITEMS; i += 1) {
+			const res = await store.addMemory(id, {
+				content: `长期记忆条目 ${i}`,
+				source: "comment",
+			});
+			expect(res.ok).toBe(true);
+		}
+		const overflow = await store.addMemory(id, {
+			content: "第 51 条记忆",
+			source: "comment",
+		});
+		expect(overflow.ok).toBe(false);
+		if (!overflow.ok) expect(overflow.code).toBe("conflict");
+
+		const current = (await store.get(id)).memories;
+		expect(current).toHaveLength(AI_MEMORY_MAX_ITEMS);
+		const firstId = current[0]?.id;
+		if (!firstId) throw new Error("expected first memory id");
+		await store.deleteMemory(id, firstId);
+		const afterFree = await store.addMemory(id, {
+			content: "第 51 条记忆",
+			source: "comment",
+		});
+		expect(afterFree.ok).toBe(true);
+
 		await store.close();
 	});
 
@@ -163,7 +174,7 @@ describe("CreatorMemoryStore", () => {
 	it("degrades safely when disk file is corrupted", async () => {
 		const id = { sourceKey: "bilibili", externalId: "broken" };
 		const store1 = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
-		await store1.addMemory(id, { content: "x", source: "manual", allowSuppressed: true });
+		await store1.addMemory(id, { content: "x", source: "manual" });
 		await store1.close();
 
 		const dir = dataPath(dataRoot, "ai", "memory");
@@ -177,6 +188,43 @@ describe("CreatorMemoryStore", () => {
 		const rec = await store2.get(id);
 		expect(rec.memories).toEqual([]);
 		expect(silentLogger.warn).toHaveBeenCalled();
+		await store2.close();
+	});
+
+	it("persists memoryExtracted on matching recentComments and clears it if postId is re-recorded", async () => {
+		const id = { sourceKey: "bilibili", externalId: "mark-test" };
+		const store1 = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		await store1.recordComment(id, {
+			postId: "p1",
+			postSummary: "第一期",
+			comment: "点评1",
+			url: "https://example.com/p1",
+		});
+		await store1.recordComment(id, {
+			postId: "p2",
+			postSummary: "第二期",
+			comment: "点评2",
+			url: "https://example.com/p2",
+		});
+
+		await store1.markCommentsExtracted(id, ["p1"]);
+		await store1.close();
+
+		const store2 = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		const loaded = await store2.get(id);
+		expect(loaded.recentComments.find((c) => c.postId === "p1")?.memoryExtracted).toBe(true);
+		expect(loaded.recentComments.find((c) => c.postId === "p2")?.memoryExtracted).toBeUndefined();
+
+		await store2.recordComment(id, {
+			postId: "p1",
+			postSummary: "第一期（重推）",
+			comment: "点评1新版",
+			url: "https://example.com/p1",
+		});
+		const afterRerecord = await store2.get(id);
+		expect(
+			afterRerecord.recentComments.find((c) => c.postId === "p1")?.memoryExtracted,
+		).toBeUndefined();
 		await store2.close();
 	});
 });
