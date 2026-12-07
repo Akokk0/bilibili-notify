@@ -103,6 +103,7 @@
 	"ui.dialog.1": "ダイアログを閉じる",
 	"ui.dialog.2": "確認",
 	"ui.dialog.3": "キャンセル",
+	"ui.dialog.holdHint": "長押しで確認",
 	"ui.dock.1": "注入が有効",
 	"ui.dock.2": "ドラッグして高さを調整",
 	"ui.dock.3": "折りたたむ",

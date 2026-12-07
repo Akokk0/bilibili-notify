@@ -528,6 +528,18 @@ body {
 		}
 	}
 
+	.bn-hold-fill {
+		clip-path: inset(0 100% 0 0);
+		transition: clip-path 200ms var(--ease-out);
+	}
+	.bn-hold-fill::after {
+		content: attr(data-label);
+	}
+	.bn-hold-btn[data-holding="true"] .bn-hold-fill {
+		clip-path: inset(0 0 0 0);
+		transition: clip-path var(--bn-hold-ms, 1500ms) linear;
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.bn-press:active:not(:disabled) {
 			transform: none;
@@ -561,6 +573,9 @@ body {
 				grid-template-rows: 1fr;
 				opacity: 0;
 			}
+		}
+		.bn-hold-fill {
+			transition: clip-path 100ms linear;
 		}
 	}
 }

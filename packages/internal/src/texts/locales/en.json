@@ -103,6 +103,7 @@
 	"ui.dialog.1": "Close dialog",
 	"ui.dialog.2": "Confirm",
 	"ui.dialog.3": "Cancel",
+	"ui.dialog.holdHint": "Hold to confirm",
 	"ui.dock.1": "Injection active",
 	"ui.dock.2": "Drag to adjust height",
 	"ui.dock.3": "Collapse",

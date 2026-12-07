@@ -8,11 +8,14 @@
  * 卡,标题就该由壳子出。间距**不给调用方留口子** —— 那正是当初漂开的原因。
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ConfirmDialog, ModalShell } from "../dialog";
 
-afterEach(cleanup);
+afterEach(() => {
+	vi.useRealTimers();
+	cleanup();
+});
 
 const shell = (props: Partial<Parameters<typeof ModalShell>[0]> = {}) =>
 	render(
@@ -101,5 +104,147 @@ describe("ConfirmDialog 走同一套标题槽", () => {
 		const actions = screen.getByRole("button", { name: "确认" }).parentElement;
 		expect(actions?.className).not.toContain("mt-4");
 		expect(desc.parentElement?.className).toContain("mb-4");
+	});
+});
+
+describe("ConfirmDialog 长按确认 (holdMs)", () => {
+	it("单击或提前松手不会触发 onConfirm，按住满 1500ms 才触发一次", () => {
+		vi.useFakeTimers();
+		const onConfirm = vi.fn();
+		render(
+			<ConfirmDialog
+				danger
+				holdMs={1500}
+				title="覆盖确认"
+				message="将删除现有配置"
+				confirmLabel="确认覆盖"
+				onConfirm={onConfirm}
+				onCancel={() => {}}
+			/>,
+		);
+
+		expect(screen.getByText("按住确认")).toBeTruthy();
+		const btn = screen.getByRole("button", { name: "确认覆盖" });
+		expect(btn.getAttribute("data-bn")).toBe("btn btn-danger");
+
+		// 单击不触发
+		fireEvent.click(btn);
+		expect(onConfirm).not.toHaveBeenCalled();
+
+		// 按下后 1000ms 松开不触发，且清除 data-holding
+		fireEvent.pointerDown(btn, { pointerType: "mouse", button: 0 });
+		expect(btn.getAttribute("data-holding")).toBe("true");
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		fireEvent.pointerUp(btn);
+		expect(btn.getAttribute("data-holding")).toBeNull();
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		expect(onConfirm).not.toHaveBeenCalled();
+
+		// 移出 / 取消 / 失焦都会中断长按
+		for (const cancelEvent of ["pointerLeave", "pointerCancel", "blur"] as const) {
+			fireEvent.pointerDown(btn, { pointerType: "mouse", button: 0 });
+			expect(btn.getAttribute("data-holding")).toBe("true");
+			act(() => {
+				vi.advanceTimersByTime(500);
+			});
+			fireEvent[cancelEvent](btn);
+			expect(btn.getAttribute("data-holding")).toBeNull();
+			act(() => {
+				vi.advanceTimersByTime(1500);
+			});
+			expect(onConfirm).not.toHaveBeenCalled();
+		}
+
+		// 按住满 1500ms 触发一次
+		fireEvent.pointerDown(btn, { pointerType: "mouse", button: 0 });
+		expect(btn.getAttribute("data-holding")).toBe("true");
+		act(() => {
+			vi.advanceTimersByTime(1500);
+		});
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+		expect(btn.getAttribute("data-holding")).toBeNull();
+	});
+
+	it("支持 Space 与 Enter 长按确认，忽略重复 keyDown", () => {
+		vi.useFakeTimers();
+		const onConfirm = vi.fn();
+		render(
+			<ConfirmDialog
+				danger
+				holdMs={1500}
+				message="将删除现有配置"
+				confirmLabel="确认覆盖"
+				onConfirm={onConfirm}
+				onCancel={() => {}}
+			/>,
+		);
+		const btn = screen.getByRole("button", { name: "确认覆盖" });
+
+		// Space 提前松开取消
+		fireEvent.keyDown(btn, { key: " ", repeat: false });
+		fireEvent.keyDown(btn, { key: " ", repeat: true });
+		expect(btn.getAttribute("data-holding")).toBe("true");
+		act(() => {
+			vi.advanceTimersByTime(800);
+		});
+		fireEvent.keyUp(btn, { key: " " });
+		expect(btn.getAttribute("data-holding")).toBeNull();
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		expect(onConfirm).not.toHaveBeenCalled();
+
+		// Enter 按住满 1500ms 触发一次
+		fireEvent.keyDown(btn, { key: "Enter", repeat: false });
+		expect(btn.getAttribute("data-holding")).toBe("true");
+		act(() => {
+			vi.advanceTimersByTime(1500);
+		});
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+	});
+
+	it("未传 holdMs 时保持原有单击立即确认，不显示长按提示", () => {
+		const onConfirm = vi.fn();
+		render(
+			<ConfirmDialog
+				danger
+				message="确定删除？"
+				confirmLabel="删除"
+				onConfirm={onConfirm}
+				onCancel={() => {}}
+			/>,
+		);
+		expect(screen.queryByText("按住确认")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "删除" }));
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+	});
+
+	it("长按途中卸载组件会清理定时器，不再触发 onConfirm", () => {
+		vi.useFakeTimers();
+		const onConfirm = vi.fn();
+		const { unmount } = render(
+			<ConfirmDialog
+				danger
+				holdMs={1500}
+				message="将删除现有配置"
+				confirmLabel="确认覆盖"
+				onConfirm={onConfirm}
+				onCancel={() => {}}
+			/>,
+		);
+		const btn = screen.getByRole("button", { name: "确认覆盖" });
+		fireEvent.pointerDown(btn, { pointerType: "mouse", button: 0 });
+		act(() => {
+			vi.advanceTimersByTime(700);
+		});
+		unmount();
+		act(() => {
+			vi.advanceTimersByTime(1500);
+		});
+		expect(onConfirm).not.toHaveBeenCalled();
 	});
 });
