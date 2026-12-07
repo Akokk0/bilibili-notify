@@ -61,7 +61,7 @@ export function Toast({ children, tone = "neutral" }: ToastProps) {
 			aria-live="polite"
 			data-bn="glass-strong"
 			style={style}
-			className="bn-glass-strong fixed bottom-5 left-1/2 z-bn-toast-base -translate-x-1/2 rounded-md px-3 py-1.5 text-bn-sm font-medium text-bn-text-primary shadow-bn-elev"
+			className="bn-anim-toast bn-glass-strong fixed bottom-5 left-1/2 z-bn-toast-base -translate-x-1/2 rounded-md px-3 py-1.5 text-bn-sm font-medium text-bn-text-primary shadow-bn-elev"
 		>
 			{children}
 		</div>

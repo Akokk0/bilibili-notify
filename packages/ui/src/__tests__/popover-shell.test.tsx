@@ -160,6 +160,9 @@ it("anchors a body portal above a low trigger within viewport bounds", () => {
 		expect(Number.parseFloat(shell.style.top)).toBeLessThan(740);
 		expect(Number.parseFloat(shell.style.left)).toBeGreaterThanOrEqual(8);
 		expect(shell.id).toBe("anchored");
+		expect(shell.className).toContain("bn-anim-popover");
+		expect(shell.getAttribute("data-side")).toBe("top");
+		expect(shell.getAttribute("data-align")).toBe("left");
 	} finally {
 		rect.mockRestore();
 		anchor.remove();
@@ -196,9 +199,32 @@ it("anchored reading panels use requested dimensions while staying inside a narr
 		expect(panel.style.width).toBe("374px");
 		expect(panel.style.left).toBe("8px");
 		expect(panel.style.maxHeight).toBe("420px");
+		expect(panel.className).toContain("bn-anim-popover");
+		expect(panel.getAttribute("data-side")).toBe("bottom");
 	} finally {
 		rect.mockRestore();
 		anchor.remove();
 		vi.unstubAllGlobals();
 	}
+});
+
+it("exposes bn-anim-popover, data-side, and data-align for trigger-anchored entrance", () => {
+	render(
+		<>
+			<PopoverShell>默认</PopoverShell>
+			<PopoverShell side="top" align="right">
+				上右
+			</PopoverShell>
+			<PopoverShell side="top" align="stretch">
+				上拉伸
+			</PopoverShell>
+		</>,
+	);
+	expect(shellOf("默认").className).toContain("bn-anim-popover");
+	expect(shellOf("默认").getAttribute("data-side")).toBe("bottom");
+	expect(shellOf("默认").getAttribute("data-align")).toBe("left");
+	expect(shellOf("上右").getAttribute("data-side")).toBe("top");
+	expect(shellOf("上右").getAttribute("data-align")).toBe("right");
+	expect(shellOf("上拉伸").getAttribute("data-side")).toBe("top");
+	expect(shellOf("上拉伸").getAttribute("data-align")).toBe("stretch");
 });

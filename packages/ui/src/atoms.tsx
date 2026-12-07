@@ -214,7 +214,7 @@ export function Btn({
 			]
 				.filter(Boolean)
 				.join(" ")}
-			className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${SIZE_CLS[size]} ${VARIANTS[variant].cls} ${full ? "w-full" : "w-auto"}`}
+			className={`bn-press inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${SIZE_CLS[size]} ${VARIANTS[variant].cls} ${full ? "w-full" : "w-auto"}`}
 		>
 			{icon ? <span className="inline-flex shrink-0">{icon}</span> : null}
 			{children}
@@ -349,7 +349,7 @@ export function IconButton({
 			// 纱与图标色都是 class,想救只能给 btn 写 color,那又会连 danger 红一起抹平。
 			// 同豁免名单里「盖在图片上的透明选取层」那条口径:浮在图片上的东西不吃按钮的皮。
 			data-bn={surface === "scrim" ? undefined : "btn"}
-			className={`grid shrink-0 cursor-pointer place-items-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
+			className={`bn-press grid shrink-0 cursor-pointer place-items-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
 				shape === "pill" ? "rounded-bn-pill" : "rounded-bn-xs"
 			} ${ICON_BUTTON_SIZE[size]} ${
 				surface === "scrim" ? ICON_BUTTON_SCRIM_TONE[tone] : ICON_BUTTON_TONE[tone]

@@ -76,4 +76,12 @@ describe("Toast", () => {
 		expect(el.getAttribute("aria-live")).toBe("polite");
 		expect(el.textContent).toBe("已保存");
 	});
+
+	it("带 bn-anim-toast 入场类且保留 bn-glass-strong 与居中定位", () => {
+		render(<Toast>已复制</Toast>);
+		const el = screen.getByRole("status");
+		expect(el.className).toContain("bn-anim-toast");
+		expect(el.className).toContain("bn-glass-strong");
+		expect(el.className).toContain("-translate-x-1/2");
+	});
 });

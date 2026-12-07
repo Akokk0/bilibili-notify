@@ -12,7 +12,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { Icon, IconButton } from "../index";
+import { Btn, Icon, IconButton } from "../index";
 
 afterEach(cleanup);
 
@@ -209,5 +209,18 @@ describe("scrim 档不吃按钮的皮", () => {
 		);
 		expect(screen.getByLabelText("填充").getAttribute("data-bn")).toBe("btn");
 		expect(screen.getByLabelText("裸的").getAttribute("data-bn")).toBe("btn");
+	});
+});
+
+describe("按压触觉反馈", () => {
+	it("Btn 与 IconButton 都挂 bn-press 类", () => {
+		render(
+			<>
+				<Btn onClick={() => {}}>保存</Btn>
+				<IconButton icon={<i />} label="关闭按钮" onClick={() => {}} />
+			</>,
+		);
+		expect(screen.getByRole("button", { name: "保存" }).className).toContain("bn-press");
+		expect(screen.getByLabelText("关闭按钮").className).toContain("bn-press");
 	});
 });
