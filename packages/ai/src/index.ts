@@ -17,6 +17,14 @@ export {
 	mergeExtraParams,
 	parseExtraParams,
 } from "./extra-params";
+export {
+	buildMemoryExtractUserMessage,
+	type CreatorMemoryExtractComment,
+	type CreatorMemoryExtractInput,
+	type CreatorMemoryOperation,
+	MEMORY_EXTRACT_SYSTEM_PROMPT,
+	parseMemoryExtractResponse,
+} from "./memory-extractor";
 export * from "./persona-presets";
 export {
 	PROMPT_NEUTRAL_NOUNS,

@@ -49,6 +49,7 @@
 	"ai.log.usage.label.structured": "Structured generation",
 	"ai.log.usage.label.vision": "Image description",
 	"ai.log.usage.label.title": "Title generation",
+	"ai.log.usage.label.memoryExtract": "Memory extraction",
 	"ai.log.streamFallback": "Streaming request produced no text; falling back to a non-streaming request",
 	"ai.log.configUpdated": "AI configuration updated",
 	"ai.log.systemPrompt": "AI system prompt without scene or tools",
