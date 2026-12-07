@@ -1,4 +1,5 @@
 import { Icon, NoticeCard, NoticeStack } from "@bilibili-notify/ui";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 import { i18n, useT } from "../i18n";
 import { type AlertItem, useAlertStore } from "../store/alerts";
@@ -18,26 +19,54 @@ export function AlertShell(): React.ReactElement | null {
 	const t = useT();
 	const items = useAlertStore((s) => s.items);
 	const clear = useAlertStore((s) => s.clear);
-	if (items.length === 0) return null;
+	const reduced = useReducedMotion();
+	const cardTransition = {
+		duration: reduced ? 0.14 : 0.2,
+		ease: [0.23, 1, 0.32, 1] as const,
+		layout: { duration: reduced ? 0 : 0.24, ease: [0.32, 0.72, 0, 1] as const },
+	};
 	return (
 		<NoticeStack corner="top-right" ariaLive="assertive" className="w-96">
-			<div className="bn-anim-fade-in pointer-events-auto flex items-center justify-between rounded-bn-card border border-bn-danger-border bg-bn-danger-soft px-3 py-1.5 text-bn-xs font-bold text-bn-danger-text shadow-bn-elev backdrop-blur-sm">
-				<span>{t("pipelineErrors.title", { count: items.length })}</span>
-				<button
-					type="button"
-					onClick={clear}
-					data-bn="btn"
-					className="cursor-pointer rounded-sm px-2 py-0.5 text-bn-2xs font-semibold text-bn-danger-text hover:bg-bn-danger/10"
-				>
-					{t("pipelineErrors.clear")}
-				</button>
-			</div>
-			<Link to="#problems" className="pointer-events-auto text-bn-xs text-bn-danger-text underline">
-				{t("problems.title")}
-			</Link>
-			{items.map((item) => (
-				<AlertCard key={item.id} item={item} />
-			))}
+			<AnimatePresence initial={false}>
+				{items.length > 0 ? (
+					<motion.div
+						key="alert-header"
+						exit={reduced ? { opacity: 0 } : { opacity: 0, x: 24, scale: 0.97 }}
+						transition={cardTransition}
+						className="flex flex-col gap-2"
+					>
+						<div className="bn-anim-fade-in pointer-events-auto flex items-center justify-between rounded-bn-card border border-bn-danger-border bg-bn-danger-soft px-3 py-1.5 text-bn-xs font-bold text-bn-danger-text shadow-bn-elev backdrop-blur-sm">
+							<span>{t("pipelineErrors.title", { count: items.length })}</span>
+							<button
+								type="button"
+								onClick={clear}
+								data-bn="btn"
+								className="cursor-pointer rounded-sm px-2 py-0.5 text-bn-2xs font-semibold text-bn-danger-text hover:bg-bn-danger/10"
+							>
+								{t("pipelineErrors.clear")}
+							</button>
+						</div>
+						<Link
+							to="#problems"
+							className="pointer-events-auto text-bn-xs text-bn-danger-text underline"
+						>
+							{t("problems.title")}
+						</Link>
+					</motion.div>
+				) : null}
+			</AnimatePresence>
+			<AnimatePresence initial={false} mode="popLayout">
+				{items.map((item) => (
+					<motion.div
+						key={item.id}
+						layout={!reduced}
+						exit={reduced ? { opacity: 0 } : { opacity: 0, x: 24, scale: 0.97 }}
+						transition={cardTransition}
+					>
+						<AlertCard item={item} />
+					</motion.div>
+				))}
+			</AnimatePresence>
 		</NoticeStack>
 	);
 }

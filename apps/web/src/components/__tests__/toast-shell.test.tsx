@@ -5,7 +5,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -104,7 +104,7 @@ describe("ToastShell —— 通知卡", () => {
 		await userEvent.click(screen.getByRole("button", { name: "去更新" }));
 
 		expect(screen.getByTestId("loc").textContent).toBe("/system#update");
-		expect(screen.queryByText("有新版 0.9.0")).toBeNull();
+		await waitFor(() => expect(screen.queryByText("有新版 0.9.0")).toBeNull());
 	});
 
 	it("通知卡不自己消失 —— 推送 toast 五秒就走,这种要等人看见", () => {
@@ -119,7 +119,7 @@ describe("ToastShell —— 通知卡", () => {
 		expect(screen.getByText("有新版 0.9.0")).toBeTruthy();
 	});
 
-	it("推送 toast 照旧五秒自动收起 —— 通知卡的例外别漏到这边来", () => {
+	it("推送 toast 照旧五秒自动收起 —— 通知卡的例外别漏到这边来", async () => {
 		vi.useFakeTimers();
 		renderShell();
 		act(() => useToastStore.getState().push(pushView("h1")));
@@ -128,8 +128,9 @@ describe("ToastShell —— 通知卡", () => {
 		act(() => {
 			vi.advanceTimersByTime(AUTO_DISMISS_MS + 10);
 		});
-
-		expect(screen.queryByText("一条动态")).toBeNull();
+		expect(useToastStore.getState().items).toHaveLength(0);
+		vi.useRealTimers();
+		await waitFor(() => expect(screen.queryByText("一条动态")).toBeNull());
 	});
 
 	it("同一条通知发两次只留一张 —— 打开面板那次和手动检查那次会撞", () => {
@@ -272,7 +273,7 @@ describe("推送 toast —— 无目标", () => {
 		await userEvent.click(screen.getByRole("button", { name: "去配置" }));
 
 		expect(screen.getByTestId("loc").textContent).toBe("/subs?open=sub-9");
-		expect(screen.queryByText("一条动态")).toBeNull();
+		await waitFor(() => expect(screen.queryByText("一条动态")).toBeNull());
 	});
 
 	it("有目标的卡不带「去配置」", () => {
@@ -317,5 +318,5 @@ it("toast labels follow locale without rewriting the delivered text or changing 
 	}
 	await userEvent.click(screen.getByRole("button", { name: "前往設定" }));
 	expect(screen.getByTestId("loc").textContent).toBe("/subs?open=sub-9");
-	expect(screen.queryByText("原推送内容")).toBeNull();
+	await waitFor(() => expect(screen.queryByText("原推送内容")).toBeNull());
 });
