@@ -1,4 +1,6 @@
 import {
+	AI_RECENT_COMMENT_PROMPT_COMMENT_MAX_CHARS,
+	AI_RECENT_COMMENT_PROMPT_SUMMARY_MAX_CHARS,
 	AI_RECENT_COMMENTS_PROMPT_LIMIT,
 	type AIProviderId,
 	type APIFlavorId,
@@ -15,6 +17,13 @@ import { packageText } from "@bilibili-notify/internal/texts";
 import type OpenAI from "openai";
 import { parseCreator } from "./creator";
 import { mergeExtraParams, parseExtraParams } from "./extra-params";
+import {
+	buildMemoryExtractUserMessage,
+	type CreatorMemoryExtractInput,
+	type CreatorMemoryOperation,
+	MEMORY_EXTRACT_SYSTEM_PROMPT,
+	parseMemoryExtractResponse,
+} from "./memory-extractor";
 import { buildSystemPrompt, withOutputLanguage } from "./persona-presets";
 import { type PromptNouns, renderPromptNouns } from "./prompt-nouns";
 import { buildProviderParams } from "./providers";
@@ -347,7 +356,11 @@ export interface CreatorCommentFields {
 	/** 用户在单创作者设置里手写的补充提示词，叠加在当前人格之上，不由女仆自动改写。 */
 	prompt?: string;
 	/** 关于该创作者的长期记忆列表。 */
-	memories?: ReadonlyArray<{ content: string; source: "chat" | "manual"; updatedAt?: string }>;
+	memories?: ReadonlyArray<{
+		content: string;
+		source: "chat" | "comment" | "manual";
+		updatedAt?: string;
+	}>;
 	/** 近期已生成的作品点评记录，用于连续性与避免重复用梗。 */
 	recentComments?: ReadonlyArray<{
 		postSummary: string;
@@ -495,6 +508,7 @@ export interface CommentaryProvider {
 		override?: CommentaryCallOverride,
 		sourceKeys?: readonly string[],
 	): Promise<string>;
+	extractCreatorMemory?(input: CreatorMemoryExtractInput): Promise<CreatorMemoryOperation[]>;
 }
 
 export interface CommentaryGeneratorOptions {
@@ -777,8 +791,16 @@ export class CommentaryGenerator implements CommentaryProvider {
 		}
 		const recent = (ctx.recentComments ?? []).slice(0, AI_RECENT_COMMENTS_PROMPT_LIMIT);
 		if (recent.length > 0) {
-			const lines = recent.map((entry) => {
-				const date = entry.createdAt.slice(0, 10);
+			const clip = (text: string, max: number): string => {
+				const trimmed = text.trim();
+				return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
+			};
+			const lines = recent.map((raw) => {
+				const date = raw.createdAt.slice(0, 10);
+				const entry = {
+					postSummary: clip(raw.postSummary, AI_RECENT_COMMENT_PROMPT_SUMMARY_MAX_CHARS),
+					comment: clip(raw.comment, AI_RECENT_COMMENT_PROMPT_COMMENT_MAX_CHARS),
+				};
 				return `- [${date}] 作品摘要：${entry.postSummary}｜曾写点评：${entry.comment}`;
 			});
 			sections.push(
@@ -1365,6 +1387,46 @@ export class CommentaryGenerator implements CommentaryProvider {
 		// 空标题比「你好」更糟 —— 侧栏那一行会变成一片空白,看着像会话坏了。
 		if (!title) throw new Error(packageText("ai.commentary-generator.11"));
 		return title;
+	}
+
+	async extractCreatorMemory(input: CreatorMemoryExtractInput): Promise<CreatorMemoryOperation[]> {
+		const { apiKey, baseURL } = this.config;
+		const model = input.model?.trim() || this.config.model;
+		if (!apiKey || !baseURL) return [];
+
+		const { default: OpenAI } = await import("openai");
+		const client = new OpenAI({ apiKey, baseURL, timeout: 30_000, maxRetries: 0 });
+		let res: OpenAI.ChatCompletion;
+		try {
+			res = await client.chat.completions.create(
+				{
+					model,
+					max_tokens: 1024,
+					...(isDeepSeekFlash(this.config.provider, model) && this.config.safetyCheck
+						? { safety_check: { level: "high" } }
+						: {}),
+					...buildProviderParams({
+						provider: this.config.provider,
+						enableThinking: false,
+						thinkingLevel: this.config.thinkingLevel,
+					}),
+					messages: [
+						{ role: "system", content: withOutputLanguage(MEMORY_EXTRACT_SYSTEM_PROMPT) },
+						{ role: "user", content: buildMemoryExtractUserMessage(input) },
+					],
+				},
+				input.signal ? { signal: input.signal } : undefined,
+			);
+		} catch (e) {
+			throw CommentaryGenerator.fatalOf(e) ?? new Error(this.sanitizeErr(e));
+		}
+		if (res.choices?.[0]?.finish_reason === "content_filter") throw new ModelRefusal();
+		this.logger.info(
+			formatUsageLine(packageText("ai.log.usage.label.memoryExtract"), model, [
+				readTokenUsage(res.usage),
+			]),
+		);
+		return parseMemoryExtractResponse(res.choices?.[0]?.message?.content ?? "");
 	}
 
 	/**

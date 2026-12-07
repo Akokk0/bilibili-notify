@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { i18n } from "../../../i18n";
+import { MemorySettings } from "../MemorySettings";
+
+const mocks = vi.hoisted(() => ({
+	listCreatorMemories: vi.fn(),
+	getCreatorMemory: vi.fn(),
+}));
+
+vi.mock("../../../services/creatorMemory", () => ({
+	CREATOR_MEMORIES_KEY: ["ai", "memories"],
+	listCreatorMemories: mocks.listCreatorMemories,
+	getCreatorMemory: mocks.getCreatorMemory,
+	addCreatorMemoryItem: vi.fn(),
+	updateCreatorMemoryItem: vi.fn(),
+	deleteCreatorMemoryItem: vi.fn(),
+	deleteCreatorRecentComment: vi.fn(),
+	clearCreatorRecentComments: vi.fn(),
+}));
+
+describe("MemorySettings", () => {
+	beforeEach(() => {
+		i18n.set({ locale: "zh-CN", voice: "plain" });
+		mocks.listCreatorMemories.mockReset();
+		mocks.getCreatorMemory.mockReset();
+	});
+
+	it("renders distinct origin pills for comment, chat, and manual memories", async () => {
+		const identity = { sourceKey: "bilibili", externalId: "12345" };
+		mocks.listCreatorMemories.mockResolvedValue({
+			creators: [
+				{
+					identity,
+					name: "阿绫",
+					platformLabel: "B站",
+					identityLabel: "UID 12345",
+					subscribed: true,
+					memoryEnabled: true,
+					memoryCount: 3,
+					recentCommentCount: 0,
+				},
+			],
+		});
+		mocks.getCreatorMemory.mockResolvedValue({
+			creator: {
+				identity,
+				name: "阿绫",
+				platformLabel: "B站",
+				identityLabel: "UID 12345",
+				subscribed: true,
+				memoryEnabled: true,
+				memories: [
+					{
+						id: "m1",
+						content: "点评自动提炼的记忆",
+						source: "comment",
+						createdAt: "2026-12-04T10:00:00.000Z",
+						updatedAt: "2026-12-04T10:00:00.000Z",
+					},
+					{
+						id: "m2",
+						content: "对话记录里的记忆",
+						source: "chat",
+						createdAt: "2026-12-04T10:00:00.000Z",
+						updatedAt: "2026-12-04T10:00:00.000Z",
+					},
+					{
+						id: "m3",
+						content: "手工添加的记忆",
+						source: "manual",
+						createdAt: "2026-12-04T10:00:00.000Z",
+						updatedAt: "2026-12-04T10:00:00.000Z",
+					},
+				],
+				recentComments: [],
+			},
+		});
+
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		render(
+			<QueryClientProvider client={qc}>
+				<MemoryRouter>
+					<MemorySettings />
+				</MemoryRouter>
+			</QueryClientProvider>,
+		);
+
+		expect(await screen.findByText("点评自动提炼的记忆")).toBeTruthy();
+		expect(screen.getByText("点评记忆")).toBeTruthy();
+		expect(screen.getByText("对话记录")).toBeTruthy();
+		expect(screen.getByText("手工编辑")).toBeTruthy();
+		qc.clear();
+	});
+});

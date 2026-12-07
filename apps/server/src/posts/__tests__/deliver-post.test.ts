@@ -105,6 +105,7 @@ interface Harness {
 	emitPipelineError: ReturnType<typeof vi.fn>;
 	readCreatorMemory: ReturnType<typeof vi.fn>;
 	recordPostComment: ReturnType<typeof vi.fn>;
+	scheduleMemoryExtraction: ReturnType<typeof vi.fn>;
 	logs: Array<{ level: string; msg: string; args: unknown[] }>;
 }
 
@@ -145,6 +146,7 @@ function harness(
 		recentComments: [],
 	}));
 	const recordPostComment = vi.fn(async () => {});
+	const scheduleMemoryExtraction = vi.fn();
 	const logs: Harness["logs"] = [];
 	const rec =
 		(level: string) =>
@@ -170,7 +172,9 @@ function harness(
 		recordFiltered,
 		...(over.withSemanticFilter === false ? {} : { semanticFilter }),
 		emitPipelineError,
-		...(over.withCreatorMemory ? { readCreatorMemory, recordPostComment } : {}),
+		...(over.withCreatorMemory
+			? { readCreatorMemory, recordPostComment, scheduleMemoryExtraction }
+			: {}),
 	} as unknown as DeliverPostDeps;
 	return {
 		event: eventOf({ ...over.event, post: postOf(over.post) }),
@@ -188,6 +192,7 @@ function harness(
 		emitPipelineError,
 		readCreatorMemory,
 		recordPostComment,
+		scheduleMemoryExtraction,
 		logs,
 	};
 }
@@ -1409,6 +1414,10 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 				url: LINK,
 			},
 		);
+		expect(h.scheduleMemoryExtraction).toHaveBeenCalledWith(
+			{ sourceKey: "fake", externalId: "x1" },
+			{ creatorName: "阿绫" },
+		);
 	});
 
 	it("aiMemoryEnabled=false 时不读写记忆，但仍保留手写提示词；空点评不落盘", async () => {
@@ -1425,6 +1434,7 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(off);
 		expect(off.readCreatorMemory).not.toHaveBeenCalled();
 		expect(off.recordPostComment).not.toHaveBeenCalled();
+		expect(off.scheduleMemoryExtraction).not.toHaveBeenCalled();
 		expect(off.comment.mock.calls[0]?.[3]).toEqual({
 			creatorContext: { prompt: "关注配乐" },
 		});
@@ -1440,6 +1450,7 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(emptyReply);
 		expect(emptyReply.readCreatorMemory).toHaveBeenCalledTimes(1);
 		expect(emptyReply.recordPostComment).not.toHaveBeenCalled();
+		expect(emptyReply.scheduleMemoryExtraction).not.toHaveBeenCalled();
 	});
 
 	it("记忆读/写抛错时 fail-open：记 warn 日志并继续生成点评或推送", async () => {

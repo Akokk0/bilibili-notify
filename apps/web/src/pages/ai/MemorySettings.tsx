@@ -308,7 +308,9 @@ export function MemorySettings() {
 															<Pill color="var(--color-bn-text-tertiary)" subtle size="sm">
 																{item.source === "manual"
 																	? tx("aiSettings.page.memory.sourceManual")
-																	: tx("aiSettings.page.memory.sourceChat")}
+																	: item.source === "comment"
+																		? tx("aiSettings.page.memory.sourceComment")
+																		: tx("aiSettings.page.memory.sourceChat")}
 															</Pill>
 															<span>{item.updatedAt.slice(0, 10)}</span>
 														</div>

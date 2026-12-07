@@ -1539,7 +1539,7 @@ export const AI_TOOL_CREATOR_MEMORY_SAVE = "save_creator_memory";
 export const AI_TOOL_CREATOR_MEMORY_UPDATE = "update_creator_memory";
 export const AI_TOOL_CREATOR_MEMORY_DELETE = "delete_creator_memory";
 
-export type CreatorMemoryOrigin = "chat" | "manual";
+export type CreatorMemoryOrigin = "chat" | "comment" | "manual";
 
 export interface CreatorMemoryItemView {
 	id: string;

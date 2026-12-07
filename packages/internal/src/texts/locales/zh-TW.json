@@ -49,6 +49,7 @@
 	"ai.log.usage.label.structured": "結構化產生",
 	"ai.log.usage.label.vision": "看圖",
 	"ai.log.usage.label.title": "產生標題",
+	"ai.log.usage.label.memoryExtract": "記憶提煉",
 	"ai.log.streamFallback": "串流請求尚未產生正文，改用非串流請求",
 	"ai.log.configUpdated": "AI設定已更新",
 	"ai.log.systemPrompt": "AI系統提示詞，無情境且未掛工具",

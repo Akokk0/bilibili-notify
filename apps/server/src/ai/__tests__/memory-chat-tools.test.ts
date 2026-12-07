@@ -84,12 +84,10 @@ describe("createCreatorMemoryTools", () => {
 		const r1 = await save.execute({
 			creator: "bilibili:1001",
 			content: "周五晚固定做杂谈回",
-			trigger: "user_explicit",
 		});
 		const r2 = await save.execute({
 			creator: "youtube:UC-1001",
 			content: "周日唱英文歌回",
-			trigger: "user_explicit",
 		});
 		expect(r1.ok).toBe(true);
 		expect(r2.ok).toBe(true);
@@ -116,7 +114,6 @@ describe("createCreatorMemoryTools", () => {
 		const writeDisabled = await save.execute({
 			creator: "bilibili:2002",
 			content: "应该被拒绝",
-			trigger: "auto",
 		});
 		expect(readDisabled.ok).toBe(false);
 		expect(writeDisabled.ok).toBe(false);
@@ -129,72 +126,47 @@ describe("createCreatorMemoryTools", () => {
 		const okSave = await forced.toolOf(AI_TOOL_CREATOR_MEMORY_SAVE).execute({
 			creator: "bilibili:1001",
 			content: "只给这一位开了记忆",
-			trigger: "auto",
 		});
 		expect(okSave.ok).toBe(true);
 	});
 
-	it("handles update lockedByUser and delete suppression tombstones across auto vs user_explicit", async () => {
+	it("omits trigger from schemas and allows updating manual memories or re-saving deleted ones", async () => {
 		const { toolOf, memoryStore } = await setupTools();
 		const save = toolOf(AI_TOOL_CREATOR_MEMORY_SAVE);
 		const update = toolOf(AI_TOOL_CREATOR_MEMORY_UPDATE);
 		const del = toolOf(AI_TOOL_CREATOR_MEMORY_DELETE);
 
-		const created = await save.execute({
-			creator: "bilibili:1001",
-			content: "喜欢吃草莓大福",
-			trigger: "user_explicit",
-		});
-		expect(created.ok).toBe(true);
-		const snap = await memoryStore.get({ sourceKey: "bilibili", externalId: "1001" });
-		const itemId = snap.memories[0]?.id;
-		expect(itemId).toBeDefined();
-		if (!itemId) throw new Error("expected stored item id");
+		const saveProps = (
+			save.definition.function.parameters as { properties: Record<string, unknown> }
+		).properties;
+		const updateProps = (
+			update.definition.function.parameters as { properties: Record<string, unknown> }
+		).properties;
+		expect("trigger" in saveProps).toBe(false);
+		expect("trigger" in updateProps).toBe(false);
 
-		// User edits in panel -> lockedByUser: true
-		await memoryStore.updateMemory({ sourceKey: "bilibili", externalId: "1001" }, itemId, {
-			content: "最喜欢抹茶大福",
-			byUser: true,
-		});
+		const manualAdded = await memoryStore.addMemory(
+			{ sourceKey: "bilibili", externalId: "1001" },
+			{ content: "喜欢吃草莓大福", source: "manual" },
+		);
+		expect(manualAdded.ok).toBe(true);
+		if (!manualAdded.ok) return;
 
-		const blockedUpdate = await update.execute({
+		const updated = await update.execute({
 			creator: "bilibili:1001",
-			id: itemId,
-			content: "模型想覆盖回去",
-		});
-		expect(blockedUpdate.ok).toBe(false);
-
-		const explicitUpdate = await update.execute({
-			creator: "bilibili:1001",
-			id: itemId,
+			id: manualAdded.item.id,
 			content: "最近改喝乌龙茶了",
-			trigger: "user_explicit",
 		});
-		expect(explicitUpdate.ok).toBe(true);
+		expect(updated.ok).toBe(true);
 
-		const suppressedOld = await save.execute({
-			creator: "bilibili:1001",
-			content: "最喜欢抹茶大福",
-			trigger: "auto",
-		});
-		expect(suppressedOld.ok).toBe(false);
-
-		const deleted = await del.execute({ creator: "bilibili:1001", id: itemId });
+		const deleted = await del.execute({ creator: "bilibili:1001", id: manualAdded.item.id });
 		expect(deleted.ok).toBe(true);
 
-		const autoBlocked = await save.execute({
+		const reAdded = await save.execute({
 			creator: "bilibili:1001",
 			content: "最近改喝乌龙茶了",
-			trigger: "auto",
 		});
-		expect(autoBlocked.ok).toBe(false);
-
-		const explicitReAdd = await save.execute({
-			creator: "bilibili:1001",
-			content: "最喜欢抹茶大福",
-			trigger: "user_explicit",
-		});
-		expect(explicitReAdd.ok).toBe(true);
+		expect(reAdded.ok).toBe(true);
 	});
 
 	it("keeps neutral core prompt descriptions free of hardcoded platform ids", () => {

@@ -1050,7 +1050,15 @@ export function createAiRoute(
 				createdAt,
 				updatedAt,
 			})),
-			recentComments: data.recentComments,
+			recentComments: data.recentComments.map(
+				({ postId, postSummary, comment, url, createdAt }) => ({
+					postId,
+					postSummary,
+					comment,
+					url,
+					createdAt,
+				}),
+			),
 		};
 	};
 
@@ -1125,7 +1133,6 @@ export function createAiRoute(
 		const added = await target.store.addMemory(target.identity, {
 			content: parsed.content,
 			source: "manual",
-			allowSuppressed: true,
 		});
 		if (!added.ok) return respondFailure(c, added);
 		const { id, content, source, createdAt, updatedAt } = added.item;
@@ -1141,7 +1148,6 @@ export function createAiRoute(
 		if (!parsed.ok) return respondFailure(c, parsed);
 		const updated = await target.store.updateMemory(target.identity, c.req.param("itemId"), {
 			content: parsed.content,
-			byUser: true,
 		});
 		if (!updated.ok) return respondFailure(c, updated);
 		const { id, content, source, createdAt, updatedAt } = updated.item;

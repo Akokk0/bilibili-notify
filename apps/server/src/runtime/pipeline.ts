@@ -1,3 +1,4 @@
+import { createCreatorMemoryExtractor } from "../ai/memory-extraction.js";
 import { speechPayload } from "../ai/speech.js";
 /**
  * Server-side push-pipeline wiring: target dispatch, push routing, post delivery,
@@ -644,6 +645,16 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
 	const creatorMemoryStore = opts.creatorMemoryStore;
+	const memoryExtractor = creatorMemoryStore
+		? createCreatorMemoryExtractor({
+				ai: () => commentary ?? undefined,
+				memoryStore: creatorMemoryStore,
+				logger: postsCtx.logger,
+			})
+		: undefined;
+	if (memoryExtractor) {
+		opts.serviceCtx.onDispose(() => memoryExtractor.close(), "flush");
+	}
 	const postQueue = createPostQueue({
 		logger: postsCtx.logger,
 		bus: opts.bus,
@@ -686,6 +697,12 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 						readCreatorMemory: (identity) => creatorMemoryStore.get(identity),
 						recordPostComment: (identity, entry) =>
 							creatorMemoryStore.recordComment(identity, entry),
+						...(memoryExtractor
+							? {
+									scheduleMemoryExtraction: (identity, input) =>
+										memoryExtractor.schedule(identity, input),
+								}
+							: {}),
 					}
 				: {}),
 		},
