@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "Follow a Huya streamer by room number, link, or name. Get start, ongoing, and end notifications without signing in.",
+	"marketplace.notes": "Huya live connections now report room chat and viewer entries for highlighted alerts, stream word clouds, and AI recaps.",
 	"request.unavailable": "Huya data is temporarily unavailable. Try again later.",
 	"request.cancelled": "The Huya request was cancelled.",
 	"request.limited": "Huya is rate limiting requests. BN will retry after the cooldown.",
