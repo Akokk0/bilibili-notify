@@ -252,6 +252,39 @@ describe("createExtensionSource:成员与描述符", () => {
 		expect(liveOnly.discrepancies[0]?.outcome).toBe("rejected");
 	});
 
+	it("契约 9 按清单收同一来源的观众进场(viewerEnter)，拒收无声明、异常数据与停用后的上报", async () => {
+		const made = await make(
+			{},
+			{ supportedFeatures: ["liveStart", "liveEnd", "viewerEnter"], apiRevision: 9 },
+		);
+		const enter = {
+			kind: "viewerEnter" as const,
+			viewer: { id: "7490000000000000021", name: "鱼" },
+		};
+		made.ext().reportLiveInteraction?.("u1", enter);
+		made.ext().reportLiveInteraction?.("u1", {
+			kind: "viewerEnter",
+			viewer: { id: "", name: "鱼" },
+		} as typeof enter);
+		made.ext().reportLiveInteraction?.("u1", { ...enter, extra: 1 } as typeof enter);
+		await made.idle();
+		expect(made.core.interactions).toEqual([["u1", enter]]);
+		expect(made.discrepancies.map((entry) => entry.outcome)).toEqual(["rejected", "rejected"]);
+		await made.source.stop();
+		made.ext().reportLiveInteraction?.("u1", enter);
+		await made.idle();
+		expect(made.core.interactions).toHaveLength(1);
+
+		const withoutEnter = await make(
+			{},
+			{ supportedFeatures: ["liveStart", "liveEnd"], apiRevision: 9 },
+		);
+		withoutEnter.ext().reportLiveInteraction?.("u1", enter);
+		await withoutEnter.idle();
+		expect(withoutEnter.core.interactions).toEqual([]);
+		expect(withoutEnter.discrepancies[0]?.outcome).toBe("rejected");
+	});
+
 	it("描述符取自清单订阅那一口写了的格(平台名、短名、颜色、作品叫法、外部 id 格式、特性),不取拓展自己交的", async () => {
 		const made = await make({ descriptor: { label: "冒充" } });
 		expect(made.source.descriptor).toEqual({
@@ -263,6 +296,27 @@ describe("createExtensionSource:成员与描述符", () => {
 			supportedFeatures: ["post", "liveStart", "liveEnd"],
 			supportedExtras: ["atAllPost", "atAllLiveStart"],
 		});
+	});
+
+	it("契约 7 且同时声明 liveEnd 与 viewerChat 时，下发词云与下播总结附加项", async () => {
+		const withRecap = await make(
+			{},
+			{ supportedFeatures: ["liveStart", "liveEnd", "viewerChat"], apiRevision: 7 },
+		);
+		expect(withRecap.source.descriptor.supportedExtras).toEqual([
+			"atAllLiveStart",
+			"wordcloud",
+			"liveSummary",
+		]);
+
+		const withoutChat = await make(
+			{},
+			{ supportedFeatures: ["liveStart", "liveEnd"], apiRevision: 7 },
+		);
+		expect(withoutChat.source.descriptor.supportedExtras).toEqual(["atAllLiveStart"]);
+
+		const rev6 = await make({}, { supportedFeatures: ["liveStart", "liveEnd"], apiRevision: 6 });
+		expect(rev6.source.descriptor.supportedExtras).toEqual(["atAllLiveStart"]);
 	});
 
 	it("描述符带上外部 id 叫法,身份标签用「叫法 + id」;没声明时照旧用平台名", async () => {

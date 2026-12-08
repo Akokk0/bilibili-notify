@@ -228,9 +228,9 @@ export type ExtensionLiveStatusResult = Simplify<
 	  })
 >;
 
-/** 契约小号 7 开放的互动上报。礼物交件数，弹幕交正文及观众身份。 */
+/** 契约小号 7 开放弹幕与礼物件数，小号 9 开放观众进场。 */
 export type ExtensionLiveInteractionReport = Simplify<
-	Extract<LiveInteractionReport, { kind: "viewerChat" | "gift" }>
+	Extract<LiveInteractionReport, { kind: "viewerChat" | "viewerEnter" | "gift" }>
 >;
 
 /** 按白名单从核心来源上下文开放成员，所有上报由宿主核对后送入对应的订阅。 */
@@ -259,7 +259,7 @@ export type ExtensionSourceContext = Simplify<
 		reportPost(externalId: string, report: ExtensionPostReport): void;
 		/** 交一条直播信号。没有返回值;`status` 不触发推送。 */
 		reportLive(externalId: string, report: ExtensionLiveSignalReport): void;
-		/** 清单要求 apiRevision 7 时可用。弹幕须声明 viewerChat，礼物须声明 liveEnd。 */
+		/** 清单要求 apiRevision >= 7 时可用。弹幕须声明 viewerChat，礼物须声明 liveEnd，观众进场须 apiRevision >= 9 并声明 viewerEnter。 */
 		reportLiveInteraction?(externalId: string, report: ExtensionLiveInteractionReport): void;
 	}
 >;

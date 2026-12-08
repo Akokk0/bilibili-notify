@@ -111,7 +111,7 @@ export function activate(ctx: ExtensionContext): void {
 
 `start(sourceCtx)`得到运行中的来源上下文：从`subscriptions()`读取自己平台的创作者名单，监听`onSubscriptionsChanged`，以`externalId`上报。`reportProfile`更新资料，`reportPost`交作品，`reportLive`交开播、状态或下播信号；具体载荷使用SDK的`ExtensionPostReport`、`ExtensionLiveSignalReport`等公开类型。直播`status`只更新状态，不触发推送。
 
-声明 `apiRevision: 7` 及 `liveEnd` 后可调用 `reportLiveInteraction(externalId, report)`。弹幕使用 `{ kind: "viewerChat", viewer: { id, name }, text }`，清单须同时声明 `liveStart` 和 `viewerChat`。礼物使用 `{ kind: "gift", count }`，只累计到当前场次，`count` 是本次新增件数。来源负责确认房间归属及消息去重。
+声明 `apiRevision: 7` 及 `liveEnd` 后可调用 `reportLiveInteraction(externalId, report)`。弹幕使用 `{ kind: "viewerChat", viewer: { id, name }, text }`，清单须同时声明 `liveStart` 和 `viewerChat`。礼物使用 `{ kind: "gift", count }`，只累计到当前场次，`count` 是本次新增件数。声明 `apiRevision: 9`、`liveStart`、`liveEnd` 和 `viewerEnter` 后可上报观众进场 `{ kind: "viewerEnter", viewer: { id, name } }`。来源负责确认房间归属及消息去重。
 
 当来源可以降级继续工作时，例如实时连接暂不可用但轮询仍在运行，契约修订 7 的来源上下文可在 `reportProblem` 上报中传入 `warning: true`。带 `externalId` 的警示显示在订阅卡底部。私聊仍由 `notify` 控制。
 

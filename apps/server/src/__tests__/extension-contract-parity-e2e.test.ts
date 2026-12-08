@@ -235,7 +235,7 @@ const SOURCE_ROWS = {
 	fetchProfile: driven(TITLE.fetchProfile),
 	fetchLiveStatus: driven(TITLE.fetchLiveStatus),
 	liveInteractions: closed(
-		"头像和会员徽章的懒取方法由核心独占。修订号 7 开放的 reportLiveInteraction 是另一条通道，只上报弹幕和礼物件数。",
+		"头像和会员徽章的懒取方法由核心独占。修订号 7 开放的 reportLiveInteraction 是另一条通道，可上报弹幕和礼物件数，修订号 9 起开放观众进场(viewerEnter)。",
 		{
 			file: EXTENSION_SOURCE_TEST,
 			title: "旧小号仍不开放 auth；其余成员照既有白名单",

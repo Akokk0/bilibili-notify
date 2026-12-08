@@ -8,6 +8,7 @@ import {
 	createSerialQueue,
 	EXTENSION_LINK_PREPARE_CARD_REVISION,
 	EXTENSION_LIVE_INTERACTIONS_REVISION,
+	EXTENSION_VIEWER_ENTER_REVISION,
 	EXTERNAL_ID_MAX,
 	EXTRA_KEYS,
 	ExtensionCreatorCandidatesSchema,
@@ -106,10 +107,15 @@ export function manifestSourceDescriptor(
 	if (!subscription) return undefined;
 	const { cardSkin: _cardSkin, ...descriptor } = subscription;
 	const features: readonly FeatureKey[] = descriptor.supportedFeatures;
-	// @全体由宿主在投递时附加，来源只需支持对应的推送。
+	const canRecap =
+		(manifest.apiRevision ?? 0) >= EXTENSION_LIVE_INTERACTIONS_REVISION &&
+		features.includes("liveEnd") &&
+		features.includes("viewerChat");
+	// @全体由宿主在投递时附加；声明了契约 7 弹幕与下播的来源，词云与下播总结由宿主按弹幕生成。
 	const supportedExtras = EXTRA_KEYS.filter((key) => {
 		const extra = PUSH_EXTRAS[key];
-		return extra.capability === "atAll" && features.includes(extra.feature);
+		if (extra.capability === "atAll") return features.includes(extra.feature);
+		return canRecap && (key === "wordcloud" || key === "liveSummary");
 	});
 	return supportedExtras.length > 0 ? { ...descriptor, supportedExtras } : descriptor;
 }
@@ -406,6 +412,11 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 		}
 		const signal = isRecord(raw) ? raw.kind : undefined;
 		if (kind === "interaction") {
+			if (signal === "viewerEnter") {
+				return apiRevision >= EXTENSION_VIEWER_ENTER_REVISION && declared.has("viewerEnter")
+					? undefined
+					: t("extension.report.undeclared", { feature: "viewerEnter" });
+			}
 			const feature =
 				signal === "viewerChat" ? "viewerChat" : signal === "gift" ? "liveEnd" : undefined;
 			return feature && !declared.has(feature)
