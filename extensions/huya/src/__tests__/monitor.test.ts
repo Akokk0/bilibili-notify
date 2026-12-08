@@ -1,10 +1,12 @@
 import { EventEmitter } from "node:events";
 import type {
+	ExtensionLiveInteractionReport,
 	ExtensionLiveSignalReport,
 	ExtensionSourceContext,
 	SourceDef,
 } from "@bilibili-notify/extension";
 import { ok } from "@bilibili-notify/extension";
+import tars from "@tars/stream";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { host, type Reply, room } from "./host";
 
@@ -19,10 +21,13 @@ function monitor(source: SourceDef) {
 	let watching = true;
 	let changed = () => {};
 	const reportLive = vi.fn<(id: string, report: ExtensionLiveSignalReport) => void>();
+	const reportLiveInteraction =
+		vi.fn<(id: string, report: ExtensionLiveInteractionReport) => void>();
 	const ctx = {
 		signal: new AbortController().signal,
 		onDispose: vi.fn(),
 		reportLive,
+		reportLiveInteraction,
 		reportProfile: vi.fn(),
 		reportProblem: vi.fn(),
 		resolveProblem: vi.fn(),
@@ -430,5 +435,377 @@ it("下播用本场最后的实测数，同场缺项不清零，下一场不继�
 	expect(next?.kind).toBe("start");
 	expect(next?.details?.vipViewers).toBeUndefined();
 	expect(next?.details?.heatScore).toBeUndefined();
+	await app.source.stop();
+});
+
+const { BinBuffer, List, TarsOutputStream } = tars;
+
+class TestSender {
+	constructor(
+		readonly uid: number,
+		readonly nick: string,
+	) {}
+	_write(os: tars.TarsOutputStream, tag: number) {
+		os.writeStruct(tag, this);
+	}
+	_writeTo(os: tars.TarsOutputStream) {
+		os.writeInt64(0, this.uid);
+		os.writeString(2, this.nick);
+	}
+}
+
+class TestPushItem {
+	constructor(
+		readonly uri: number,
+		readonly payload: Uint8Array,
+	) {}
+	static _write(os: tars.TarsOutputStream, tag: number, val: TestPushItem) {
+		os.writeStruct(tag, val);
+	}
+	_writeTo(os: tars.TarsOutputStream) {
+		os.writeInt64(0, this.uri);
+		os.writeBytes(1, new BinBuffer(Buffer.from(this.payload)));
+	}
+}
+
+function chatPayload(opts: {
+	viewerUid: number;
+	viewerName: string;
+	tid?: number;
+	pid?: number;
+	content: string;
+	msgId?: string;
+}): Uint8Array {
+	const os = new TarsOutputStream();
+	os.writeStruct(0, new TestSender(opts.viewerUid, opts.viewerName));
+	if (opts.tid !== undefined) os.writeInt64(1, opts.tid);
+	os.writeString(3, opts.content);
+	if (opts.pid !== undefined) os.writeInt64(11, opts.pid);
+	if (opts.msgId !== undefined) os.writeString(20, opts.msgId);
+	return os.getBinBuffer().toNodeBuffer();
+}
+
+function singlePushFrame(group: string, uri: number, payload: Uint8Array): string {
+	const inner = new TarsOutputStream();
+	inner.writeInt64(1, uri);
+	inner.writeBytes(2, new BinBuffer(Buffer.from(payload)));
+	inner.writeString(4, group);
+	const packet = new TarsOutputStream();
+	packet.writeInt32(0, 7);
+	packet.writeBytes(1, inner.getBinBuffer());
+	return packet.getBinBuffer().toNodeBuffer().toString("hex");
+}
+
+function batchPushFrame(
+	group: string,
+	entries: Array<{ uri: number; payload: Uint8Array }>,
+): string {
+	const list = new List(TestPushItem);
+	for (const entry of entries) list.push(new TestPushItem(entry.uri, entry.payload));
+	const inner = new TarsOutputStream();
+	inner.writeString(0, group);
+	inner.writeList(1, list);
+	const packet = new TarsOutputStream();
+	packet.writeInt32(0, 22);
+	packet.writeBytes(1, inner.getBinBuffer());
+	return packet.getBinBuffer().toNodeBuffer().toString("hex");
+}
+
+it("在播时收到 chat:uid 的 1400 弹幕帧（单条与批量）会立即上报 viewerChat，不额外拉房间接口", async () => {
+	const app = host(() => ({ body: room("71", "42", "ON", { liveId: "81" }) }));
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+	const requestsBefore = app.fetch.mock.calls.length;
+
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			1400,
+			chatPayload({
+				viewerUid: 1199667067829,
+				viewerName: "大整数观众",
+				tid: 71,
+				pid: 71,
+				content: "单条弹幕",
+				msgId: "m-1",
+			}),
+		),
+	);
+	socket.frame(
+		batchPushFrame("chat:71", [
+			{
+				uri: 1400,
+				payload: chatPayload({
+					viewerUid: 888,
+					viewerName: "批量观众",
+					tid: 71,
+					pid: 71,
+					content: "批量弹幕",
+					msgId: "m-2",
+				}),
+			},
+		]),
+	);
+
+	expect(watched.reportLiveInteraction.mock.calls).toEqual([
+		[
+			"71",
+			{ kind: "viewerChat", viewer: { id: "1199667067829", name: "大整数观众" }, text: "单条弹幕" },
+		],
+		["71", { kind: "viewerChat", viewer: { id: "888", name: "批量观众" }, text: "批量弹幕" }],
+	]);
+	expect(app.fetch).toHaveBeenCalledTimes(requestsBefore);
+	await app.source.stop();
+});
+
+it("同场按 sMsgId 去重弹幕，切换新场次后清空去重集合", async () => {
+	let liveId = "81";
+	const app = host(() => ({ body: room("71", "42", "ON", { liveId }) }));
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+
+	const dupFrame = singlePushFrame(
+		"chat:71",
+		1400,
+		chatPayload({
+			viewerUid: 101,
+			viewerName: "阿喵",
+			pid: 71,
+			content: "重复消息",
+			msgId: "dup-1",
+		}),
+	);
+	socket.frame(dupFrame);
+	socket.frame(dupFrame);
+	expect(watched.reportLiveInteraction).toHaveBeenCalledTimes(1);
+
+	liveId = "82";
+	socket.frame(push(8000));
+	await vi.advanceTimersByTimeAsync(15000);
+	socket.frame(dupFrame);
+	expect(watched.reportLiveInteraction).toHaveBeenCalledTimes(2);
+	await app.source.stop();
+});
+
+it("过滤跨房、组别不符与残缺 1400 弹幕，批量帧中坏条目不影响同批有效条目", async () => {
+	const app = host(() => ({ body: room("71", "42", "ON", { liveId: "81" }) }));
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+
+	// 跨房（pid != 71）、组别错（live:71）、零 UID、空昵称、纯空白内容
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			1400,
+			chatPayload({ viewerUid: 101, viewerName: "别房", pid: 99, tid: 99, content: "串房了" }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			1400,
+			chatPayload({ viewerUid: 101, viewerName: "错组", pid: 71, content: "组不对" }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			1400,
+			chatPayload({ viewerUid: 0, viewerName: "游客", pid: 71, content: "零uid" }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			1400,
+			chatPayload({ viewerUid: 102, viewerName: "   ", pid: 71, content: "空昵称" }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			1400,
+			chatPayload({ viewerUid: 103, viewerName: "正常人", pid: 71, content: "   " }),
+		),
+	);
+	// 批量帧里一条坏 payload + 一条有效 1400
+	socket.frame(
+		batchPushFrame("chat:71", [
+			{ uri: 1400, payload: Buffer.from("ffff", "hex") },
+			{
+				uri: 1400,
+				payload: chatPayload({
+					viewerUid: 104,
+					viewerName: "幸存者",
+					tid: 71,
+					pid: 0,
+					content: "同批有效",
+					msgId: "ok-1",
+				}),
+			},
+		]),
+	);
+
+	expect(watched.reportLiveInteraction.mock.calls).toEqual([
+		["71", { kind: "viewerChat", viewer: { id: "104", name: "幸存者" }, text: "同批有效" }],
+	]);
+	await app.source.stop();
+});
+
+it("未开播或轮播期间收到 1400 弹幕不上报", async () => {
+	const app = host(() => ({ body: room("71", "42", "REPLAY") }));
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			1400,
+			chatPayload({ viewerUid: 101, viewerName: "路人", pid: 71, content: "轮播弹幕" }),
+		),
+	);
+	expect(watched.reportLiveInteraction).not.toHaveBeenCalled();
+	await app.source.stop();
+});
+
+function vipEnterPayload(opts: {
+	viewerUid: number;
+	viewerName: string;
+	pid?: number;
+}): Uint8Array {
+	const os = new TarsOutputStream();
+	os.writeInt64(0, opts.viewerUid);
+	os.writeString(1, opts.viewerName);
+	if (opts.pid !== undefined) os.writeInt64(2, opts.pid);
+	return os.getBinBuffer().toNodeBuffer();
+}
+
+function roomEnterPayload(opts: {
+	viewerUid: number;
+	viewerName: string;
+	pid?: number;
+}): Uint8Array {
+	const os = new TarsOutputStream();
+	os.writeInt64(0, opts.viewerUid);
+	os.writeString(1, opts.viewerName);
+	if (opts.pid !== undefined) os.writeInt64(5, opts.pid);
+	return os.getBinBuffer().toNodeBuffer();
+}
+
+it("在播时收到 6110/6111 观众进场帧会上报 viewerEnter，10 秒内同人去重且不额外拉房间接口", async () => {
+	const app = host(() => ({ body: room("71", "42", "ON", { liveId: "81" }) }));
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+	const requestsBefore = app.fetch.mock.calls.length;
+
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			6110,
+			vipEnterPayload({ viewerUid: 1199631527994, viewerName: "贵族观众", pid: 71 }),
+		),
+	);
+	// 10 秒内同一人再收到 6111 进场，去重不重复上报
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6111,
+			roomEnterPayload({ viewerUid: 1199631527994, viewerName: "贵族观众", pid: 71 }),
+		),
+	);
+	// 不同人通过 6111 进场正常上报
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6111,
+			roomEnterPayload({ viewerUid: 2276516664, viewerName: "普通进场", pid: 71 }),
+		),
+	);
+
+	expect(watched.reportLiveInteraction.mock.calls).toEqual([
+		["71", { kind: "viewerEnter", viewer: { id: "1199631527994", name: "贵族观众" } }],
+		["71", { kind: "viewerEnter", viewer: { id: "2276516664", name: "普通进场" } }],
+	]);
+
+	// 超过 10 秒后同一人再次进场可重新上报
+	await vi.advanceTimersByTimeAsync(10_500);
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6111,
+			roomEnterPayload({ viewerUid: 1199631527994, viewerName: "贵族观众", pid: 71 }),
+		),
+	);
+	expect(watched.reportLiveInteraction).toHaveBeenCalledTimes(3);
+	expect(app.fetch).toHaveBeenCalledTimes(requestsBefore);
+	await app.source.stop();
+});
+
+it("过滤跨房、组别不符与残缺 6110/6111 进场帧，未开播或轮播期间不上报", async () => {
+	let status = "ON";
+	const app = host(() => ({ body: room("71", "42", status, { liveId: "81" }) }));
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6110,
+			vipEnterPayload({ viewerUid: 101, viewerName: "错组6110", pid: 71 }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			6111,
+			roomEnterPayload({ viewerUid: 102, viewerName: "错组6111", pid: 71 }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6111,
+			roomEnterPayload({ viewerUid: 103, viewerName: "跨房", pid: 99 }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6111,
+			roomEnterPayload({ viewerUid: 0, viewerName: "零uid", pid: 71 }),
+		),
+	);
+	socket.frame(
+		singlePushFrame(
+			"chat:71",
+			6110,
+			vipEnterPayload({ viewerUid: 104, viewerName: "  ", pid: 71 }),
+		),
+	);
+	expect(watched.reportLiveInteraction).not.toHaveBeenCalled();
+
+	status = "REPLAY";
+	socket.frame(push(8001));
+	await vi.advanceTimersByTimeAsync(65000);
+	socket.frame(
+		singlePushFrame(
+			"live:71",
+			6111,
+			roomEnterPayload({ viewerUid: 105, viewerName: "轮播进场", pid: 71 }),
+		),
+	);
+	expect(watched.reportLiveInteraction).not.toHaveBeenCalled();
 	await app.source.stop();
 });

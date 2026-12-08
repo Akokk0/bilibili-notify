@@ -13,7 +13,7 @@ import { useUiText } from "./texts";
  * (e.g. cover gradients) can opt out.
  */
 
-import { type ReactNode, useEffect } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Btn } from "./atoms";
 
@@ -119,8 +119,104 @@ export interface ConfirmDialogProps {
 	cancelLabel?: string;
 	/** confirm 按钮用 danger 红色样式 —— 销毁性操作(如丢弃修改)。 */
 	danger?: boolean;
+	/** 传入正数毫秒时要求按住满时长才触发 onConfirm（线性扫过填充 + 长按提示），供不可逆破坏性操作使用。 */
+	holdMs?: number;
 	onConfirm: () => void;
 	onCancel: () => void;
+}
+
+function HoldConfirmButton({
+	label,
+	danger,
+	holdMs,
+	hintId,
+	onConfirm,
+}: {
+	label: string;
+	danger: boolean;
+	holdMs: number;
+	hintId: string;
+	onConfirm: () => void;
+}) {
+	const [holding, setHolding] = useState(false);
+	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const firedRef = useRef(false);
+	const onConfirmRef = useRef(onConfirm);
+	onConfirmRef.current = onConfirm;
+
+	const cancelHold = () => {
+		if (timerRef.current !== null) {
+			clearTimeout(timerRef.current);
+			timerRef.current = null;
+		}
+		setHolding(false);
+	};
+
+	const startHold = () => {
+		if (timerRef.current !== null) return;
+		firedRef.current = false;
+		setHolding(true);
+		timerRef.current = setTimeout(() => {
+			timerRef.current = null;
+			setHolding(false);
+			if (!firedRef.current) {
+				firedRef.current = true;
+				onConfirmRef.current();
+			}
+		}, holdMs);
+	};
+
+	useEffect(
+		() => () => {
+			if (timerRef.current !== null) {
+				clearTimeout(timerRef.current);
+				timerRef.current = null;
+			}
+		},
+		[],
+	);
+
+	return (
+		<button
+			type="button"
+			aria-describedby={hintId}
+			data-bn={danger ? "btn btn-danger" : "btn"}
+			data-holding={holding ? "true" : undefined}
+			style={{ "--bn-hold-ms": `${holdMs}ms` } as CSSProperties}
+			className={`bn-press bn-hold-btn relative inline-flex h-[26px] select-none touch-none items-center justify-center overflow-hidden whitespace-nowrap rounded-md border px-2.5 text-bn-sm font-bold transition ${
+				danger
+					? "border-bn-danger-border bg-transparent text-bn-danger-text hover:bg-bn-danger-soft"
+					: "border-bn-pink bg-transparent text-bn-pink hover:bg-bn-pink/10"
+			}`}
+			onPointerDown={(e) => {
+				if (e.pointerType === "mouse" && e.button !== 0) return;
+				startHold();
+			}}
+			onPointerUp={cancelHold}
+			onPointerLeave={cancelHold}
+			onPointerCancel={cancelHold}
+			onBlur={cancelHold}
+			onContextMenu={(e) => e.preventDefault()}
+			onKeyDown={(e) => {
+				if (e.key === " " || e.key === "Enter") {
+					e.preventDefault();
+					if (!e.repeat) startHold();
+				}
+			}}
+			onKeyUp={(e) => {
+				if (e.key === " " || e.key === "Enter") cancelHold();
+			}}
+		>
+			<span>{label}</span>
+			<span
+				aria-hidden="true"
+				data-label={label}
+				className={`bn-hold-fill pointer-events-none absolute inset-0 inline-flex items-center justify-center ${
+					danger ? "bg-bn-danger text-bn-on-solid" : "bg-bn-pink text-bn-on-solid"
+				}`}
+			/>
+		</button>
+	);
 }
 
 /**
@@ -133,12 +229,15 @@ export function ConfirmDialog({
 	confirmLabel,
 	cancelLabel,
 	danger = false,
+	holdMs,
 	onConfirm,
 	onCancel,
 }: ConfirmDialogProps) {
 	const tx = useUiText();
+	const hintId = useId();
 	confirmLabel ??= tx("ui.dialog.2");
 	cancelLabel ??= tx("ui.dialog.3");
+	const isHold = typeof holdMs === "number" && holdMs > 0;
 
 	return (
 		<ModalShell
@@ -152,10 +251,25 @@ export function ConfirmDialog({
 				<Btn variant="outline" size="sm" onClick={onCancel}>
 					{cancelLabel}
 				</Btn>
-				<Btn variant={danger ? "danger" : "primary"} size="sm" onClick={onConfirm}>
-					{confirmLabel}
-				</Btn>
+				{isHold ? (
+					<HoldConfirmButton
+						label={confirmLabel}
+						danger={danger}
+						holdMs={holdMs}
+						hintId={hintId}
+						onConfirm={onConfirm}
+					/>
+				) : (
+					<Btn variant={danger ? "danger" : "primary"} size="sm" onClick={onConfirm}>
+						{confirmLabel}
+					</Btn>
+				)}
 			</div>
+			{isHold ? (
+				<div id={hintId} className="mt-2 text-right text-bn-xs text-bn-text-tertiary">
+					{tx("ui.dialog.holdHint")}
+				</div>
+			) : null}
 		</ModalShell>
 	);
 }

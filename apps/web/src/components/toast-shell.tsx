@@ -1,6 +1,7 @@
 import { creatorAccountLabel } from "@bilibili-notify/contract";
 import { Btn, Icon, NoticeCard, NoticeStack, Pill } from "@bilibili-notify/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { FEATURE_DESCRIPTORS, PUSH_STATUS_META } from "../config/push-features";
@@ -29,11 +30,25 @@ import { headlineOf, messageCountOf } from "../utils/push-row";
 
 export function ToastShell(): React.ReactElement | null {
 	const items = useToastStore((s) => s.items);
+	const reduced = useReducedMotion();
 	return (
 		<NoticeStack corner="bottom-right" ariaLive="polite" className="w-80">
-			{items.map((item) => (
-				<ToastCard key={item.id} item={item} />
-			))}
+			<AnimatePresence initial={false} mode="popLayout">
+				{items.map((item) => (
+					<motion.div
+						key={item.id}
+						layout={!reduced}
+						exit={reduced ? { opacity: 0 } : { opacity: 0, x: 24, scale: 0.97 }}
+						transition={{
+							duration: reduced ? 0.14 : 0.2,
+							ease: [0.23, 1, 0.32, 1],
+							layout: { duration: reduced ? 0 : 0.24, ease: [0.32, 0.72, 0, 1] },
+						}}
+					>
+						<ToastCard item={item} />
+					</motion.div>
+				))}
+			</AnimatePresence>
 		</NoticeStack>
 	);
 }

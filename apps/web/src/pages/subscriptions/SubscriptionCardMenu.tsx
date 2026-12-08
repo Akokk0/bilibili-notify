@@ -99,7 +99,9 @@ export function SubscriptionCardMenu({
 			// inline 只留运行时坐标 —— 层级归分层表管。
 			style={{ position: "fixed", left: x, top: y }}
 			data-bn="glass-strong"
-			className="z-bn-menu min-w-40 overflow-hidden rounded-lg border border-bn-border bg-bn-surface py-1 shadow-bn-elev"
+			data-side="bottom"
+			data-align="left"
+			className="bn-anim-popover z-bn-menu min-w-40 overflow-hidden rounded-lg border border-bn-border bg-bn-surface py-1 shadow-bn-elev"
 		>
 			{items.map((it) => (
 				<MenuItem

@@ -39,6 +39,8 @@ function watchRoom(
 		queued = false;
 	let failures = 0;
 	const metrics = new Map<keyof RoomMetrics, { value: number; at: number }>();
+	const seenChats = new Set<string>();
+	const recentEnters = new Map<string, number>();
 	const readMetrics: ReadMetrics = (current) => {
 		if (
 			previous?.kind !== "live" ||
@@ -67,6 +69,38 @@ function watchRoom(
 	}
 	function notice(event: RoomNotice) {
 		switch (event.kind) {
+			case "viewerChat":
+				if (previous?.kind !== "live") return;
+				if (event.id) {
+					if (seenChats.has(event.id)) return;
+					seenChats.add(event.id);
+					if (seenChats.size > 8192) {
+						const oldest = seenChats.values().next();
+						if (!oldest.done) seenChats.delete(oldest.value);
+					}
+				}
+				source.reportLiveInteraction?.(uid, {
+					kind: "viewerChat",
+					viewer: event.viewer,
+					text: event.text,
+				});
+				return;
+			case "viewerEnter": {
+				if (previous?.kind !== "live") return;
+				const now = Date.now();
+				const last = recentEnters.get(event.viewer.id);
+				if (last !== undefined && now - last < 10_000) return;
+				recentEnters.set(event.viewer.id, now);
+				if (recentEnters.size > 4096) {
+					const oldest = recentEnters.keys().next();
+					if (!oldest.done) recentEnters.delete(oldest.value);
+				}
+				source.reportLiveInteraction?.(uid, {
+					kind: "viewerEnter",
+					viewer: event.viewer,
+				});
+				return;
+			}
 			case "vipViewers":
 			case "heatScore":
 				if (previous?.kind === "live" && !hint) {
@@ -158,6 +192,8 @@ function watchRoom(
 		) {
 			sessionRevision++;
 			metrics.clear();
+			seenChats.clear();
+			recentEnters.clear();
 		}
 		previous = latest;
 		for (const report of reports) {
@@ -187,6 +223,8 @@ function watchRoom(
 		timer?.dispose();
 		reconnect?.dispose();
 		socket?.dispose();
+		seenChats.clear();
+		recentEnters.clear();
 	}
 	signal.addEventListener("abort", cleanup, { once: true });
 	refresh();
@@ -202,6 +240,7 @@ function watchRoom(
 				previous = current;
 				sessionRevision++;
 				metrics.clear();
+				seenChats.clear();
 				if (hint?.kind === "offline") hint = undefined;
 				const endedAt = new Date().toISOString();
 				source.reportLive(uid, { ...report, endedAt });

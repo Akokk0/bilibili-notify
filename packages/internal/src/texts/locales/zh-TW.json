@@ -103,6 +103,7 @@
 	"ui.dialog.1": "關閉對話框",
 	"ui.dialog.2": "確認",
 	"ui.dialog.3": "取消",
+	"ui.dialog.holdHint": "長按確認",
 	"ui.dock.1": "有注入項目生效",
 	"ui.dock.2": "拖曳調整高度",
 	"ui.dock.3": "收合",

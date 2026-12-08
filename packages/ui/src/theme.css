@@ -257,6 +257,9 @@
 }
 
 :root {
+	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+	--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 	/* 原版也是磨砂玻璃材质:背景要有色斑层次、玻璃留足透明度,blur 才读得出来
 	   (纯素渐变 + 高不透明度白 = 磨砂完全不可见,和实底没区别)。 */
 	--bn-page-bg:
@@ -447,4 +450,132 @@ body {
 }
 .bn-no-scrollbar::-webkit-scrollbar {
 	display: none;
+}
+
+@layer utilities {
+	.bn-press {
+		transition-duration: 150ms;
+		transition-timing-function: var(--ease-out);
+	}
+	.bn-press:active:not(:disabled) {
+		transform: scale(0.97);
+	}
+
+	.bn-anim-popover {
+		--bn-popover-shift: -4px;
+		transform-origin: top left;
+		transition:
+			transform 170ms var(--ease-out),
+			opacity 140ms var(--ease-out);
+		@starting-style {
+			opacity: 0;
+			transform: translateY(var(--bn-popover-shift)) scale(0.96);
+		}
+	}
+	.bn-anim-popover[data-side="bottom"][data-align="right"] {
+		transform-origin: top right;
+	}
+	.bn-anim-popover[data-side="bottom"][data-align="stretch"] {
+		transform-origin: top center;
+	}
+	.bn-anim-popover[data-side="top"] {
+		--bn-popover-shift: 4px;
+		transform-origin: bottom left;
+	}
+	.bn-anim-popover[data-side="top"][data-align="right"] {
+		transform-origin: bottom right;
+	}
+	.bn-anim-popover[data-side="top"][data-align="stretch"] {
+		transform-origin: bottom center;
+	}
+
+	.bn-anim-toast {
+		transition:
+			transform 220ms var(--ease-out),
+			opacity 180ms var(--ease-out);
+		@starting-style {
+			opacity: 0;
+			transform: translateY(10px) scale(0.97);
+		}
+	}
+
+	.bn-collapse-box {
+		transition:
+			background-color 180ms var(--ease-out),
+			border-color 180ms var(--ease-out);
+	}
+	.bn-collapse-panel {
+		display: grid;
+		grid-template-rows: 0fr;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			grid-template-rows 220ms var(--ease-out),
+			opacity 180ms var(--ease-out),
+			visibility 0s 220ms;
+	}
+	.bn-collapse-panel[data-open="true"] {
+		grid-template-rows: 1fr;
+		opacity: 1;
+		visibility: visible;
+		transition:
+			grid-template-rows 220ms var(--ease-out),
+			opacity 180ms var(--ease-out),
+			visibility 0s;
+		@starting-style {
+			grid-template-rows: 0fr;
+			opacity: 0;
+		}
+	}
+
+	.bn-hold-fill {
+		clip-path: inset(0 100% 0 0);
+		transition: clip-path 200ms var(--ease-out);
+	}
+	.bn-hold-fill::after {
+		content: attr(data-label);
+	}
+	.bn-hold-btn[data-holding="true"] .bn-hold-fill {
+		clip-path: inset(0 0 0 0);
+		transition: clip-path var(--bn-hold-ms, 1500ms) linear;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.bn-press:active:not(:disabled) {
+			transform: none;
+			opacity: 0.85;
+			transition-duration: 100ms;
+		}
+		.bn-anim-popover {
+			transition: opacity 120ms var(--ease-out);
+			@starting-style {
+				opacity: 0;
+				transform: none;
+			}
+		}
+		.bn-anim-toast {
+			transition: opacity 140ms var(--ease-out);
+			@starting-style {
+				opacity: 0;
+				transform: none;
+			}
+		}
+		.bn-collapse-panel {
+			transition:
+				opacity 120ms var(--ease-out),
+				visibility 0s 120ms;
+		}
+		.bn-collapse-panel[data-open="true"] {
+			transition:
+				opacity 120ms var(--ease-out),
+				visibility 0s;
+			@starting-style {
+				grid-template-rows: 1fr;
+				opacity: 0;
+			}
+		}
+		.bn-hold-fill {
+			transition: clip-path 100ms linear;
+		}
+	}
 }

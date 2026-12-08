@@ -221,6 +221,7 @@ export function PopoverShell({
 	const node = useRef<HTMLDivElement>(null);
 	const hidden = useRef(onAnchorHidden);
 	hidden.current = onAnchorHidden;
+	const [anchoredSide, setAnchoredSide] = useState<PopoverSide>("bottom");
 	const [geometry, setGeometry] = useState<CSSProperties>({
 		position: "fixed",
 		left: 8,
@@ -269,6 +270,10 @@ export function PopoverShell({
 			const below = Math.max(0, window.innerHeight - r.bottom - 14),
 				above = Math.max(0, r.top - 14);
 			const up = below < maxPanelHeight && above > below;
+			setAnchoredSide((old) => {
+				const nextSide: PopoverSide = up ? "top" : "bottom";
+				return old === nextSide ? old : nextSide;
+			});
 			const maxHeight = Math.min(maxPanelHeight, up ? above : below);
 			const height = Math.min(node.current?.scrollHeight || maxHeight, maxHeight);
 			const next = {
@@ -324,7 +329,9 @@ export function PopoverShell({
 			// 「弹层、浮条、抽屉」。暗色皮肤按最佳实践把 background 调到 alpha 0.55、
 			// strongBackground 0.85,用轻档会透出底下的文字。
 			data-bn="glass-strong"
-			className={`${anchorRef ? "flex flex-col" : `absolute ${SIDE[side]} ${ALIGN[align]}`} ${LAYER[layer]} overflow-hidden rounded-bn-card shadow-bn-elev ${SURFACE[surface]} ${VARIANT[variant]} ${className ?? ""}`}
+			data-side={anchorRef ? anchoredSide : side}
+			data-align={anchorRef ? "left" : align}
+			className={`bn-anim-popover ${anchorRef ? "flex flex-col" : `absolute ${SIDE[side]} ${ALIGN[align]}`} ${LAYER[layer]} overflow-hidden rounded-bn-card shadow-bn-elev ${SURFACE[surface]} ${VARIANT[variant]} ${className ?? ""}`}
 		>
 			{children}
 		</div>

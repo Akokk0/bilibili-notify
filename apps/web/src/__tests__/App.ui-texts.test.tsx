@@ -511,7 +511,7 @@ it("推送链路错误分类、关闭及清空不删除持续问题，未知来�
 	expect(screen.getByText("渲染")).toBeTruthy();
 	expect(screen.getByText("future-source")).toBeTruthy();
 	await userEvent.click(screen.getByRole("button", { name: "清空错误记录" }));
-	expect(screen.queryByText("出图失败")).toBeNull();
+	await waitFor(() => expect(screen.queryByText("出图失败")).toBeNull());
 	await userEvent.click(screen.getByRole("button", { name: "待处理问题 1" }));
 	expect(await screen.findByText("持续问题")).toBeTruthy();
 });

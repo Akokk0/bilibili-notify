@@ -5,7 +5,7 @@
  * actions slot.
  */
 
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { accentChip, accentRadial } from "./accent-surface";
 import { Pill, Toggle } from "./atoms";
 
@@ -133,6 +133,9 @@ export function CollapseBlock({
 	accent = "var(--color-bn-pink)",
 	children,
 }: CollapseBlockProps) {
+	const [rendered, setRendered] = useState(enabled);
+	if (enabled && !rendered) setRendered(true);
+
 	const style: CSSProperties = enabled
 		? {
 				background: `color-mix(in srgb, ${accent} 4%, transparent)`,
@@ -140,7 +143,7 @@ export function CollapseBlock({
 			}
 		: { background: "var(--color-bn-hover-muted)", borderColor: "var(--color-bn-border)" };
 	return (
-		<div className="mt-2.5 rounded-lg border px-3 py-2.5" style={style}>
+		<div className="bn-collapse-box mt-2.5 rounded-lg border px-3 py-2.5" style={style}>
 			<div className="flex items-center justify-between">
 				<span
 					className={`text-bn-sm font-bold ${enabled ? "text-bn-text-primary" : "text-bn-text-secondary"}`}
@@ -154,7 +157,27 @@ export function CollapseBlock({
 					ariaLabel={typeof label === "string" ? label : undefined}
 				/>
 			</div>
-			{enabled ? <div className="mt-2">{children}</div> : null}
+			{rendered ? (
+				<div
+					className="bn-collapse-panel"
+					data-open={enabled ? "true" : "false"}
+					aria-hidden={!enabled}
+					inert={!enabled || undefined}
+					onTransitionEnd={(e) => {
+						if (enabled || e.target !== e.currentTarget) return;
+						const reduced =
+							typeof window !== "undefined" &&
+							window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+						if (e.propertyName === (reduced ? "opacity" : "grid-template-rows")) {
+							setRendered(false);
+						}
+					}}
+				>
+					<div className="min-h-0 overflow-hidden">
+						<div className="pt-2">{children}</div>
+					</div>
+				</div>
+			) : null}
 		</div>
 	);
 }

@@ -4,7 +4,7 @@
 
 ## 工程与宿主契约
 
-- 官方拓展 ID 为 `douyin`。当前源码要求 `apiVersion: 1`、`apiRevision: 8`，支持直播互动上报与链接解析按需补图（`prepareForCard`）。稳定订阅身份为 `{ sourceKey, externalId }`，其中 `externalId` 是平台的 `sec_uid`。
+- 官方拓展 ID 为 `douyin`。当前源码要求 `apiVersion: 1`、`apiRevision: 9`，支持直播互动上报与链接解析按需补图（`prepareForCard`）。稳定订阅身份为 `{ sourceKey, externalId }`，其中 `externalId` 是平台的 `sec_uid`。
 - 本工程使用 workspace SDK；所有 BN 运行时能力只从 `@bilibili-notify/extension` 获取，构建配置使用其 `/build` 入口。源码不直接依赖宿主或 `internal`，请求、图片、凭据、计时器和问题报告均通过 `ctx`。
 - `activate()` 注册一个带账号和链接解析能力的订阅源。没有拓展专用设置、指令或 AI 工具；没有实现 `fetchPreview`。作品和直播事件交给宿主，由宿主处理目标选择、发送、历史和统计。
 - 官方拓展走主仓打包和市场流程，不需要 `.bn-extension/marketplace.json`。早期 `akokko.douyin` 是独立身份，代码收归不等于凭据或订阅迁移。
@@ -23,7 +23,7 @@
 | [src/posts.ts](src/posts.ts) | 分页、作品基线、置顶／同秒判新以及视频／图文的卡片数据。 |
 | [src/live.ts](src/live.ts) | 直播间核实、状态观测和场次变化。 |
 | [src/live-socket.ts](src/live-socket.ts) | 直播间签名、心跳、回执和退避重连。 |
-| [src/live-wire.ts](src/live-wire.ts) | 解码直播间的下播、弹幕与礼物帧。 |
+| [src/live-wire.ts](src/live-wire.ts) | 解码直播间的下播、弹幕、进房与礼物帧。 |
 | [src/links.ts](src/links.ts) | 分享链接展开、作品详情校验、元信息构建与图片卡按需补图回调（`prepareForCard`）。 |
 | [src/media.ts](src/media.ts) | 响应字段读取、候选图片 URL 与宿主图片库引用。 |
 | `locales/{zh-CN,zh-TW,en,ja}.json` | 拓展的四语清单、提示和故障文案。 |
@@ -91,7 +91,7 @@ vp run dev:apps
 
 首次直播观测只报状态。后续开播和场次切换由 HTTP 查询发现，确认在播后，以直播间 ID 与上游返回的观众 ID 构造签名。握手只使用固定的抖音直播消息端点和当前会话可用于该域的 Cookie。WebSocket 收到本场的结束信号时立即上报下播，HTTP 查询继续兜底。连接、重连计时器和消息去重都跟随订阅及账号会话。
 
-直播消息只收当前房间的帧。弹幕可用于特别关注和场次计数，礼物只交场次件数。没有收到的礼物数保持缺省。协议字段见[公开直播消息参考](https://github.com/opedium/douyin-live-proto/blob/master/docs/complete_payload_reference.md)。
+直播消息只收当前房间的帧。弹幕可用于特别关注弹幕和场次计数，进房可用于特别关注进房，礼物只交场次件数。没有收到的礼物数保持缺省。协议字段见[公开直播消息参考](https://github.com/opedium/douyin-live-proto/blob/master/docs/complete_payload_reference.md)。
 
 停用、卸载或来源销毁会取消计时器、监听和作者请求。基线在内存中，进程重启或来源重载会丢失；作品开关关闭后再开启也会建立新基线。停用期间不提供作品补推保证。
 

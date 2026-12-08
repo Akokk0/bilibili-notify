@@ -212,6 +212,11 @@ const ExtensionViewerChatSchema = z.strictObject({
 	text: truncatingText(1024).min(1),
 });
 
+const ExtensionViewerEnterSchema = z.strictObject({
+	kind: z.literal("viewerEnter"),
+	viewer: z.strictObject({ id: ExternalIdSchema, name: NameSchema }),
+});
+
 const ExtensionGiftSchema = z.strictObject({
 	kind: z.literal("gift"),
 	count: z.number().int().positive(),
@@ -219,6 +224,7 @@ const ExtensionGiftSchema = z.strictObject({
 
 export const ExtensionLiveInteractionReportSchema = z.discriminatedUnion("kind", [
 	ExtensionViewerChatSchema,
+	ExtensionViewerEnterSchema,
 	ExtensionGiftSchema,
 ]);
 
@@ -608,9 +614,11 @@ export function checkExtensionReport<K extends ExtensionReportKind>(
 				: kind === "interaction"
 					? raw.kind === "viewerChat"
 						? ExtensionViewerChatSchema
-						: raw.kind === "gift"
-							? ExtensionGiftSchema
-							: undefined
+						: raw.kind === "viewerEnter"
+							? ExtensionViewerEnterSchema
+							: raw.kind === "gift"
+								? ExtensionGiftSchema
+								: undefined
 					: REPORT_SCHEMAS[kind];
 		if (schema === undefined) {
 			return rejected([reportIssue(["kind"], "invalid")]);

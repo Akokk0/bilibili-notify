@@ -33,6 +33,7 @@ export const EXTENSION_SOURCE_FEATURES = [
 	"liveStreaming",
 	"liveEnd",
 	"viewerChat",
+	"viewerEnter",
 ] as const satisfies readonly FeatureKey[];
 
 /**

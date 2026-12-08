@@ -204,6 +204,7 @@ export function BackupSection() {
 			{pending ? (
 				<ConfirmDialog
 					danger
+					holdMs={1500}
 					title={tx("panelUi.pages.backup.BackupSection.16")}
 					message={
 						<>

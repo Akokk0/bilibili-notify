@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -112,10 +112,10 @@ it("error categories follow locale while received text stays intact and dismissi
 		expect(screen.getByText("持续问题原文")).toBe(ongoing);
 	}
 	await userEvent.click(screen.getAllByRole("button", { name: "關閉" })[0]);
-	expect(screen.queryByText("other-service原文")).toBeNull();
+	await waitFor(() => expect(screen.queryByText("other-service原文")).toBeNull());
 	expect(screen.getByText("image原文")).toBe(image);
 	await userEvent.click(screen.getByRole("button", { name: "清空錯誤紀錄" }));
-	expect(screen.queryByText("image原文")).toBeNull();
+	await waitFor(() => expect(screen.queryByText("image原文")).toBeNull());
 	// Clicking outside closes the problem popover; reopening must show the same ongoing issue.
 	await userEvent.click(screen.getByRole("button", { name: "待處理問題 1" }));
 	expect(await screen.findByText("持续问题原文")).toBeTruthy();

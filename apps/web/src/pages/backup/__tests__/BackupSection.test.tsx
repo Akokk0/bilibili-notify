@@ -60,7 +60,10 @@ beforeEach(() => {
 	vi.mocked(api.get).mockReset().mockResolvedValue({ defaultedSettings: [] });
 	download.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+	vi.useRealTimers();
+	cleanup();
+});
 
 describe("BackupSection", () => {
 	it("exports a full backup and downloads the returned envelope", async () => {
@@ -151,7 +154,30 @@ describe("BackupSection", () => {
 			expect.objectContaining({ mode: "overwrite", dryRun: true }),
 		);
 
-		fireEvent.click(screen.getByText("确认覆盖"));
+		expect(screen.getByText("按住确认")).toBeTruthy();
+		const confirmBtn = screen.getByRole("button", { name: "确认覆盖" });
+
+		// 单击和提前松手都不应真正执行覆盖
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		fireEvent.click(confirmBtn);
+		expect(post).toHaveBeenCalledTimes(1);
+
+		fireEvent.pointerDown(confirmBtn, { pointerType: "mouse", button: 0 });
+		act(() => {
+			vi.advanceTimersByTime(700);
+		});
+		fireEvent.pointerUp(confirmBtn);
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		expect(post).toHaveBeenCalledTimes(1);
+
+		// 按住满 1500ms 才真正发起覆盖请求
+		fireEvent.pointerDown(confirmBtn, { pointerType: "mouse", button: 0 });
+		act(() => {
+			vi.advanceTimersByTime(1500);
+		});
+		vi.useRealTimers();
 
 		await waitFor(() =>
 			expect(post).toHaveBeenCalledWith(
@@ -256,13 +282,14 @@ it.each(["cancel", "confirm"] as const)(
 		fireEvent.click(screen.getByText("导入"));
 		const heading = await screen.findByText("覆盖导入会删除现有配置");
 		const dialog = heading.closest('[role="dialog"]') as HTMLElement;
-		for (const [locale, title, counts, confirm, cancel] of [
+		for (const [locale, title, counts, confirm, cancel, hint] of [
 			[
 				"en",
 				"Overwrite import will delete existing settings",
 				"Subscriptions: 1 item, Push targets: 2 items, Push connections: 1 item",
 				"Confirm overwrite",
 				"Go back",
+				"Hold to confirm",
 			],
 			[
 				"ja",
@@ -270,6 +297,7 @@ it.each(["cancel", "confirm"] as const)(
 				"購読 1件、送信先 2件、プッシュ接続 1件",
 				"上書きを確認",
 				"戻る",
+				"長押しで確認",
 			],
 			[
 				"zh-TW",
@@ -277,6 +305,7 @@ it.each(["cancel", "confirm"] as const)(
 				"訂閱 1 項、推播目標 2 項、推播連線 1 項",
 				"確認覆寫",
 				"返回",
+				"長按確認",
 			],
 		] as const) {
 			act(() => i18n.set({ locale }));
@@ -285,19 +314,27 @@ it.each(["cancel", "confirm"] as const)(
 			expect(dialog.textContent).toContain(counts);
 			expect(within(dialog).getByRole("button", { name: confirm })).toBeTruthy();
 			expect(within(dialog).getByRole("button", { name: cancel })).toBeTruthy();
+			expect(within(dialog).getByText(hint)).toBeTruthy();
 			expect(post).toHaveBeenCalledOnce();
 			expect(post).toHaveBeenLastCalledWith(
 				"/api/system/backup/import",
 				expect.objectContaining({ mode: "overwrite", pin: "123456", dryRun: true }),
 			);
 		}
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: action === "confirm" ? "確認覆寫" : "返回" }),
-		);
 		if (action === "cancel") {
+			fireEvent.click(within(dialog).getByRole("button", { name: "返回" }));
 			expect(post).toHaveBeenCalledOnce();
 			expect(screen.queryByText("覆寫匯入將刪除現有設定")).toBeNull();
 		} else {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			fireEvent.pointerDown(within(dialog).getByRole("button", { name: "確認覆寫" }), {
+				pointerType: "mouse",
+				button: 0,
+			});
+			act(() => {
+				vi.advanceTimersByTime(1500);
+			});
+			vi.useRealTimers();
 			await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
 			expect(post).toHaveBeenLastCalledWith("/api/system/backup/import", {
 				backup: {

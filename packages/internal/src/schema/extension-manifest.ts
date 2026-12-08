@@ -38,10 +38,11 @@ export interface ExtensionApiRange {
 }
 export const EXTENSION_LIVE_INTERACTIONS_REVISION = 7;
 export const EXTENSION_LINK_PREPARE_CARD_REVISION = 8;
+export const EXTENSION_VIEWER_ENTER_REVISION = 9;
 export const EXTENSION_API_RANGE: ExtensionApiRange = Object.freeze({
 	min: 1,
 	current: 1,
-	revision: 8,
+	revision: 9,
 });
 
 /**
@@ -552,7 +553,7 @@ const SupportedFeaturesSchema = z
 		"supportedFeatures must not repeat a feature",
 	)
 	.superRefine((features, ctx) => {
-		for (const feature of ["liveStreaming", "viewerChat"] as const) {
+		for (const feature of ["liveStreaming", "viewerChat", "viewerEnter"] as const) {
 			if (
 				features.includes(feature) &&
 				!(features.includes("liveStart") && features.includes("liveEnd"))
@@ -740,6 +741,12 @@ export const ExtensionManifestSchema = z
 			!manifest.contributes.subscription?.supportedFeatures.includes("viewerChat") ||
 			(manifest.apiRevision ?? 0) >= EXTENSION_LIVE_INTERACTIONS_REVISION,
 		{ path: ["apiRevision"], message: "viewerChat requires apiRevision 7" },
+	)
+	.refine(
+		(manifest) =>
+			!manifest.contributes.subscription?.supportedFeatures.includes("viewerEnter") ||
+			(manifest.apiRevision ?? 0) >= EXTENSION_VIEWER_ENTER_REVISION,
+		{ path: ["apiRevision"], message: "viewerEnter requires apiRevision 9" },
 	)
 	.refine(
 		(manifest) =>

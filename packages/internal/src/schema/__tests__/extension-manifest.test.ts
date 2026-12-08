@@ -1320,7 +1320,7 @@ describe("拓展 id 的命名空间", () => {
 it("全新1.0契约仍接受1/0的严格清单,拒历史v1及伪装旧v2嵌套", () => {
 	const current = currentManifest({ apiVersion: 1 });
 	expect(parseExtensionManifest(current).ok).toBe(true);
-	expect(EXTENSION_API_RANGE).toEqual({ min: 1, current: 1, revision: 8 });
+	expect(EXTENSION_API_RANGE).toEqual({ min: 1, current: 1, revision: 9 });
 	expect(parseExtensionManifest(historicalV1()).ok).toBe(false);
 	expect(parseExtensionManifest({ ...current, provides: ["push"] }).ok).toBe(false);
 	const oldV2 = {
@@ -1330,6 +1330,47 @@ it("全新1.0契约仍接受1/0的严格清单,拒历史v1及伪装旧v2嵌套",
 	expect(parseExtensionManifest(oldV2).ok).toBe(false);
 	expect(parseExtensionManifest({ ...oldV2, apiVersion: 2 }).ok).toBe(false);
 	expect(parseExtensionManifest({ ...current, apiVersion: 3 }).ok).toBe(false);
+});
+
+it("viewerEnter 要求 apiRevision 9 且同时声明 liveStart 与 liveEnd", () => {
+	const withEnter = currentManifest({
+		apiVersion: 1,
+		apiRevision: 9,
+		contributes: {
+			subscription: {
+				label: "虎牙",
+				externalIdRegex: "[0-9]+",
+				supportedFeatures: ["liveStart", "liveEnd", "viewerEnter"],
+			},
+		},
+	});
+	expect(parseExtensionManifest(withEnter).ok).toBe(true);
+
+	const oldRevision = currentManifest({
+		apiVersion: 1,
+		apiRevision: 8,
+		contributes: {
+			subscription: {
+				label: "虎牙",
+				externalIdRegex: "[0-9]+",
+				supportedFeatures: ["liveStart", "liveEnd", "viewerEnter"],
+			},
+		},
+	});
+	expect(parseExtensionManifest(oldRevision).ok).toBe(false);
+
+	const missingLive = currentManifest({
+		apiVersion: 1,
+		apiRevision: 9,
+		contributes: {
+			subscription: {
+				label: "虎牙",
+				externalIdRegex: "[0-9]+",
+				supportedFeatures: ["viewerEnter"],
+			},
+		},
+	});
+	expect(parseExtensionManifest(missingLive).ok).toBe(false);
 });
 
 it("历史宽松v1解析器仍要求provides:新包不可混入该字段", () => {
