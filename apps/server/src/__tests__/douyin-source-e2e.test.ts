@@ -379,6 +379,14 @@ afterAll(async () => {
 it("官方抖音包解析博主、同步资料，再把图文、视频和开下播送到所选目标并计入历史统计", async () => {
 	const { sources } = await api<SourcesResponse>("/api/sources");
 	expect(sources.find((source) => source.key === "douyin")?.descriptor).toMatchObject({
+		supportedFeatures: [
+			"post",
+			"liveStart",
+			"liveStreaming",
+			"liveEnd",
+			"viewerChat",
+			"viewerEnter",
+		],
 		supportedExtras: ["atAllPost", "atAllLiveStart", "wordcloud", "liveSummary"],
 	});
 	const authPath = "/api/sources/douyin/auth";

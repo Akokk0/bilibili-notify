@@ -50,6 +50,13 @@ const root = protobuf.Root.fromJSON({
 				text: { type: "string", id: 3 },
 			},
 		},
+		Member: {
+			fields: {
+				common: { type: "Common", id: 1 },
+				user: { type: "User", id: 2 },
+				action: { type: "uint64", id: 10 },
+			},
+		},
 		Gift: {
 			fields: {
 				common: { type: "Common", id: 1 },
@@ -70,6 +77,7 @@ const PushFrame = root.lookupType("PushFrame");
 const Response = root.lookupType("Response");
 const Control = root.lookupType("Control");
 const Chat = root.lookupType("Chat");
+const Member = root.lookupType("Member");
 const Gift = root.lookupType("Gift");
 const limit = 2 * 1024 * 1024;
 
@@ -128,6 +136,18 @@ function interactionOf(message: RoomMessage, roomId: string): Interaction | unde
 		const key = messageKey(message, chat.common);
 		if (key && id && name && chat.text?.trim()) {
 			return { key, report: { kind: "viewerChat", viewer: { id, name }, text: chat.text } };
+		}
+	} else if (message.method === "WebcastMemberMessage") {
+		const member = decode<{ common?: Common; user?: Viewer; action?: string }>(
+			Member,
+			message.payload,
+		);
+		if (member.common?.roomId !== roomId || member.action !== "1") return;
+		const id = viewerId(member.user);
+		const name = member.user?.name?.trim();
+		const key = messageKey(message, member.common);
+		if (key && id && name) {
+			return { key, report: { kind: "viewerEnter", viewer: { id, name } } };
 		}
 	} else if (message.method === "WebcastGiftMessage") {
 		const gift = decode<{

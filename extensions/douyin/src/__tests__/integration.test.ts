@@ -473,3 +473,59 @@ it("reports same-room chat and completed gifts once, including when the socket r
 		vi.useRealTimers();
 	}
 });
+
+it("reports same-room viewer enter events once and ignores non-enter member actions", async () => {
+	vi.useFakeTimers();
+	const fixture = await liveFixture();
+	try {
+		await fixture.broadcast(true);
+		const first = fixture.socket(0);
+		first.readyState = 1;
+		first.emit("open");
+		const enter = (room: string, user: number[], messageId: string, action?: number) =>
+			pushFrame(
+				"WebcastMemberMessage",
+				[
+					...data(1, integer(3, room)),
+					...data(2, user),
+					...(action === undefined ? [] : integer(10, action)),
+				],
+				messageId,
+			);
+		const secViewer = [
+			...integer(1, "10001"),
+			...data(3, "  小月  "),
+			...data(46, "MS4wLjABAAAAviewer1"),
+		];
+		const numericViewer = [...integer(1, viewerId), ...data(3, "阿明")];
+		const blankNameViewer = [...integer(1, "10002"), ...data(3, "   ")];
+		const invalidIdViewer = [...integer(1, "0"), ...data(3, "无名")];
+
+		first.emit("message", enter("7490000000000000002", secViewer, "30", 1));
+		first.emit("message", enter(roomId, secViewer, "31", 2));
+		first.emit("message", enter(roomId, secViewer, "32"));
+		first.emit("message", enter(roomId, secViewer, "33", 1));
+		first.emit("message", enter(roomId, numericViewer, "34", 1));
+		first.emit("message", enter(roomId, blankNameViewer, "35", 1));
+		first.emit("message", enter(roomId, invalidIdViewer, "36", 1));
+
+		first.readyState = 3;
+		first.emit("close", 1006);
+		await vi.advanceTimersByTimeAsync(15_000);
+		const second = fixture.socket(1);
+		second.readyState = 1;
+		second.emit("open");
+		second.emit("message", enter(roomId, secViewer, "33", 1));
+
+		expect(fixture.reportLiveInteraction.mock.calls).toEqual([
+			[
+				liveAuthor.sec_uid,
+				{ kind: "viewerEnter", viewer: { id: "MS4wLjABAAAAviewer1", name: "小月" } },
+			],
+			[liveAuthor.sec_uid, { kind: "viewerEnter", viewer: { id: viewerId, name: "阿明" } }],
+		]);
+	} finally {
+		await fixture.source.stop();
+		vi.useRealTimers();
+	}
+});
