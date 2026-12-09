@@ -116,7 +116,8 @@ describe("包字典的译文文件都接进了 PACKAGE_DICTS", () => {
 		const match = /^(.+?)(\.maid)?\.json$/.exec(name);
 		if (match === null) throw new Error(`认不出的文件名: ${name}`);
 		const [, locale, maid] = match;
-		const { default: content } = await import(`../locales/${name}`);
+		const stem = name.slice(0, -".json".length);
+		const { default: content } = await import(`../locales/${stem}.json`);
 		const dicts = (PACKAGE_DICTS as Record<string, LocaleDicts | undefined>)[locale as string];
 		expect(dicts, `${locale} 没接进 PACKAGE_DICTS`).toBeDefined();
 		expect(maid === undefined ? dicts?.plain : dicts?.maid).toBe(content);
