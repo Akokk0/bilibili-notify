@@ -70,28 +70,6 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 		expect(system).toContain("关注她的配乐细节");
 	});
 
-	it("does NOT inject creatorContext into liveSummary scene in v1", async () => {
-		const gen = new CommentaryGenerator({
-			serviceCtx: fakeServiceCtx(),
-			config: aiConfig(),
-			nouns: testNouns,
-		});
-
-		await gen.comment("今天直播聊了两小时", "liveSummary", undefined, {
-			creatorContext: {
-				prompt: "创作者提示词",
-				memories: [{ content: "长期记忆条目", source: "chat" }],
-			},
-		});
-
-		const call = oai.create.mock.calls[0]?.[0] as {
-			messages: Array<{ role: string; content: string }>;
-		};
-		const system = call.messages.find((m) => m.role === "system")?.content ?? "";
-		expect(system).not.toContain("创作者提示词");
-		expect(system).not.toContain("长期记忆条目");
-	});
-
 	it("slims recentComments to newest 2 clipped entries and supports comment memory origin", async () => {
 		const gen = new CommentaryGenerator({
 			serviceCtx: fakeServiceCtx(),
@@ -331,5 +309,69 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 			tools?: unknown[];
 		};
 		expect(call.tools).toBeUndefined();
+	});
+
+	it("includes post scene guidance before dynamicPrompt so user prompt can override", () => {
+		const gen = new CommentaryGenerator({
+			serviceCtx: fakeServiceCtx(),
+			config: { ...aiConfig(), dynamicPrompt: "CUSTOM_DYNAMIC_PROMPT" },
+			nouns: testNouns,
+		});
+		const sys = gen.getSystemPrompt({ scene: "post" });
+		const guidanceIdx = sys.indexOf("【作品点评体裁】");
+		const userIdx = sys.indexOf("CUSTOM_DYNAMIC_PROMPT");
+		expect(guidanceIdx).toBeGreaterThan(-1);
+		expect(userIdx).toBeGreaterThan(guidanceIdx);
+		expect(sys).toContain("60–120 字");
+	});
+
+	it("includes liveSummary scene guidance before liveSummaryPrompt", () => {
+		const gen = new CommentaryGenerator({
+			serviceCtx: fakeServiceCtx(),
+			config: { ...aiConfig(), liveSummaryPrompt: "CUSTOM_LIVE_PROMPT" },
+			nouns: testNouns,
+		});
+		const sys = gen.getSystemPrompt({ scene: "liveSummary" });
+		const guidanceIdx = sys.indexOf("【直播总结体裁】");
+		const userIdx = sys.indexOf("CUSTOM_LIVE_PROMPT");
+		expect(guidanceIdx).toBeGreaterThan(-1);
+		expect(userIdx).toBeGreaterThan(guidanceIdx);
+		expect(sys).toContain("100–160 字");
+	});
+
+	it("injects creator prompt & memories read-only in liveSummary without recentComments or memory tools", async () => {
+		const gen = new CommentaryGenerator({
+			serviceCtx: fakeServiceCtx(),
+			config: aiConfig(),
+			nouns: testNouns,
+		});
+
+		await gen.comment("直播结束了", "liveSummary", undefined, {
+			creatorContext: {
+				prompt: "只叫对方大飞",
+				memories: [{ id: "m1", content: "常驻栏目：星布谷地", source: "manual" }],
+				recentComments: [
+					{
+						postSummary: "近期动态",
+						comment: "近期点评不应注入直播总结",
+						createdAt: "2026-12-09T00:00:00Z",
+					},
+				],
+			},
+			onCreatorMemoryOp: async () => ({ ok: true, message: "saved" }),
+		});
+
+		const call = oai.create.mock.calls[0]?.[0] as {
+			messages: Array<{ role: string; content: string }>;
+			tools?: unknown[];
+		};
+		const system = call.messages.find((m) => m.role === "system")?.content ?? "";
+		expect(call.tools).toBeUndefined();
+		expect(system).toContain("【该创作者补充提示词】\n只叫对方大飞");
+		expect(system).toContain("常驻栏目：星布谷地");
+		expect(system).not.toContain("近期点评参考");
+		expect(system).not.toContain("近期点评不应注入直播总结");
+		expect(system).not.toContain("【边点评边维护创作者长期记忆】");
+		expect(system).not.toContain("(暂无)");
 	});
 });

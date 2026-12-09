@@ -38,6 +38,7 @@ import {
 	toResponsesInput,
 	toResponsesTools,
 } from "./responses-api";
+import { SCENE_GUIDANCE_TEXTS } from "./tool-texts";
 import {
 	type AiTool,
 	type AiToolLabelFields,
@@ -774,15 +775,18 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const liveSummaryPrompt = override?.liveSummaryPrompt ?? this.config.liveSummaryPrompt;
 		const sceneTemplate =
 			scene === "post" ? dynamicPrompt : scene === "liveSummary" ? liveSummaryPrompt : "";
+		const sceneGuidance =
+			scene === "post" || scene === "liveSummary" ? SCENE_GUIDANCE_TEXTS[scene] : "";
 		const sceneAddition = sceneTemplate ? renderPromptNouns(sceneTemplate, nouns) : "";
 
-		return sceneAddition ? `${personaPrompt}\n${sceneAddition}` : personaPrompt;
+		return [personaPrompt, sceneGuidance, sceneAddition].filter(Boolean).join("\n");
 	}
 
 	private creatorContextAddition(
 		ctx: CreatorCommentFields | undefined,
-		canManageMemory = false,
+		opts: { canManageMemory?: boolean; includeRecent?: boolean } = {},
 	): string {
+		const { canManageMemory = false, includeRecent = true } = opts;
 		if (!ctx && !canManageMemory) return "";
 		const sections: string[] = [];
 		const prompt = ctx?.prompt?.trim();
@@ -798,7 +802,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 		} else if (canManageMemory) {
 			sections.push("【关于该创作者的长期记忆】\n(暂无)");
 		}
-		const recent = (ctx?.recentComments ?? []).slice(0, AI_RECENT_COMMENTS_PROMPT_LIMIT);
+		const recent = includeRecent
+			? (ctx?.recentComments ?? []).slice(0, AI_RECENT_COMMENTS_PROMPT_LIMIT)
+			: [];
 		if (recent.length > 0) {
 			const clip = (text: string, max: number): string => {
 				const trimmed = text.trim();
@@ -847,8 +853,16 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const canManageMemory = Boolean(memoryExecutor);
 		const contextNote =
 			scene === "post"
-				? this.creatorContextAddition(override?.creatorContext, canManageMemory)
-				: "";
+				? this.creatorContextAddition(override?.creatorContext, {
+						canManageMemory,
+						includeRecent: true,
+					})
+				: scene === "liveSummary"
+					? this.creatorContextAddition(override?.creatorContext, {
+							canManageMemory: false,
+							includeRecent: false,
+						})
+					: "";
 		const memoryGuidance = canManageMemory
 			? `\n${buildCommentMemoryGuidance(override?.creatorContext?.memories?.length ?? 0)}`
 			: "";
@@ -904,7 +918,10 @@ export class CommentaryGenerator implements CommentaryProvider {
 			});
 			const fallbackSystemPrompt =
 				baseSystemPrompt +
-				this.creatorContextAddition(override?.creatorContext, false) +
+				this.creatorContextAddition(override?.creatorContext, {
+					canManageMemory: false,
+					includeRecent: true,
+				}) +
 				searchNote;
 			result = await this.callAPI(
 				label,
