@@ -34,7 +34,7 @@
 	"template.liveStart": "{name}が配信を開始しました",
 	"template.liveStreaming": "{name}が配信中です[[。配信時間：{time}]]",
 	"template.liveEnd": "{name}が配信を終了しました[[。配信時間：{time}]]",
-	"template.liveSummary": "🔍【弾幕レポート】今回の配信データ\n🧍‍♂️ 来場した{fanclub}：{dmc}\n💬 弾幕数：{dca}\n📊 ワードクラウドができました。ぜひご覧ください！\n👑 今回活躍したチャット参加者：\n🥇 {un1} — 弾幕数：{dc1}\n🥈 {un2} — 弾幕数：{dc2}\n🥉 {un3} — 弾幕数：{dc3}\n🎖️ 特別賞：{un4} ＆ {un5}\nみなさんの弾幕、しっかり届いています！🕵️‍♀️",
+	"template.liveSummary": "{name} 配信まとめ[[「{title}」]]\n[[配信時間 {time} · ]]{senders}人の[[{fanclub}]]視聴者が{messages}件のコメントを送信[[ · スーパーチャット{superchats}件]][[ · 新規メンバー{memberships}人]][[\n頻出ワード：{topWords}]][[\n盛り上がり：{peak}]][[\nアクティブ視聴者：\n{topSenders}]]",
 	"template.membership": "{viewer}が{name}の{tier}メンバーになりました！",
 	"template.post": "{name}が新しい{postNoun}を公開しました",
 	"template.postVideo": "{name}が新しい動画を公開しました",

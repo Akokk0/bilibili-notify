@@ -34,7 +34,7 @@
 	"template.liveStart": "{name} 開播了",
 	"template.liveStreaming": "{name} 正在直播[[，已播 {time}]]",
 	"template.liveEnd": "{name} 下播了[[，本次直播了 {time}]]",
-	"template.liveSummary": "🔍【彈幕情報站】本場直播資料如下：\n🧍‍♂️ 上線的{fanclub}：{dmc}\n💬 彈幕總數：{dca}\n📊 文字雲已產生，快來看看！\n👑 本場活躍聊天室參與者：\n🥇 {un1} — 彈幕數：{dc1}\n🥈 {un2} — 彈幕數：{dc2}\n🥉 {un3} — 彈幕數：{dc3}\n🎖️ 特別嘉獎：{un4} ＆ {un5}\n你們的彈幕，我們都有收到！🕵️‍♀️",
+	"template.liveSummary": "{name} 直播復盤[[《{title}》]]\n[[時長 {time} · ]]{senders} 位[[{fanclub}]]觀眾發出 {messages} 則彈幕[[ · {superchats} 則醒目留言]][[ · {memberships} 位新會員]][[\n本場熱詞：{topWords}]][[\n最高能時刻：{peak}]][[\n活躍觀眾：\n{topSenders}]]",
 	"template.membership": "{viewer} 成為了 {name} 的{tier}！",
 	"template.post": "{name}發布了新的{postNoun}",
 	"template.postVideo": "{name}發布了新影片",

@@ -40,38 +40,76 @@ export function renderViewerEnter(params: {
 	});
 }
 
+const LEGACY_SUMMARY_VAR_RE = /\{(?:dmc|dca|un[1-5]|dc[1-5])\}/;
+
+function resolveOptionalClauses(
+	template: string,
+	vars: Record<string, string>,
+	available: (key: string) => boolean,
+): string {
+	return template.replace(/\[\[([^[\]]*)\]\]/g, (original: string, body: string) => {
+		const keys = [...body.matchAll(/\{(\w+)\}/g)];
+		if (!keys.length) return original;
+		return keys.every(([, key]) => key && Object.hasOwn(vars, key) && available(key)) ? body : "";
+	});
+}
+
 /**
- * 「弹幕总结」那一句(AI 总结用不了时的模板兜底)。占位符:`{dmc}`(发言人数)、`{fanclub}`(粉丝团名字)、`{dca}`(弹幕总数)、
- * `{un1..5}`(发言最多的几位)、`{dc1..5}`(各自的条数)。
+ * 「弹幕总结」那一句(AI 总结用不了时的模板兜底)。
+ * 支持新版语义占位符 `{name}` / `{title}` / `{time}` / `{fanclub}` / `{senders}` / `{messages}` /
+ * `{topWords}` / `{topSenders}` / `{peak}` / `{superchats}` / `{memberships}`，
+ * 同时兼容盘上遗留的旧缩写模板 `{dmc}` / `{dca}` / `{un1..5}` / `{dc1..5}`。
  */
 export function renderLiveSummary(params: {
 	template: string;
+	creatorName?: string;
+	title?: string;
+	time?: string;
 	senderCount: number;
 	/** 粉丝团的名字;没有(平台没有粉丝团,或还不知道)就缺着,`{fanclub}` 填空串。 */
 	fanClubName?: string;
 	viewerChatCount: number;
+	topWords?: readonly string[];
 	topSenders: Array<[string, number]>;
+	peakSummary?: string;
+	superchatCount?: number;
+	membershipCount?: number;
 }): string {
 	const top = params.topSenders;
-	// 公共导出:topSenders 可能 <5(直播弹幕发送者不足 5 人)。此前无条件
-	// 索引 top[0..4] 在 <5 时直接 `undefined[0]` 抛 TypeError;缺位安全降级
-	// 为空名 / 0 条。
-	const at = (i: number): [string, number] => top[i] ?? ["", 0];
-	return renderTemplate(params.template, {
-		dmc: `${params.senderCount}`,
+	const topSendersText = top
+		.slice(0, 5)
+		.map(([name, count], idx) => `${idx + 1}. ${name} (${count})`)
+		.join("\n");
+	const vars: Record<string, string> = {
+		name: params.creatorName ?? "",
+		title: params.title ?? "",
+		time: params.time ?? "",
 		fanclub: params.fanClubName ?? "",
-		dca: `${params.viewerChatCount}`,
-		un1: at(0)[0],
-		dc1: `${at(0)[1]}`,
-		un2: at(1)[0],
-		dc2: `${at(1)[1]}`,
-		un3: at(2)[0],
-		dc3: `${at(2)[1]}`,
-		un4: at(3)[0],
-		dc4: `${at(3)[1]}`,
-		un5: at(4)[0],
-		dc5: `${at(4)[1]}`,
-	});
+		senders: `${params.senderCount}`,
+		messages: `${params.viewerChatCount}`,
+		topWords: (params.topWords ?? []).slice(0, 5).join("、"),
+		topSenders: topSendersText,
+		peak: params.peakSummary ?? "",
+		superchats:
+			params.superchatCount !== undefined && params.superchatCount > 0
+				? `${params.superchatCount}`
+				: "",
+		memberships:
+			params.membershipCount !== undefined && params.membershipCount > 0
+				? `${params.membershipCount}`
+				: "",
+	};
+	if (LEGACY_SUMMARY_VAR_RE.test(params.template)) {
+		const at = (i: number): [string, number] => top[i] ?? ["", 0];
+		vars.dmc = `${params.senderCount}`;
+		vars.dca = `${params.viewerChatCount}`;
+		for (let i = 0; i < 5; i += 1) {
+			vars[`un${i + 1}`] = at(i)[0];
+			vars[`dc${i + 1}`] = `${at(i)[1]}`;
+		}
+	}
+	const selected = resolveOptionalClauses(params.template, vars, (key) => Boolean(vars[key]));
+	return renderTemplate(selected, vars).replace(/\n{3,}/g, "\n\n");
 }
 
 /** 三句直播文案:开播 / 正在直播(周期推送、重启补报)/ 下播。 */
@@ -133,12 +171,8 @@ export function renderLiveText(
 			break;
 	}
 	// Resolve optional clauses before inserting user-provided names or formatted values.
-	const available = (key: string) =>
-		key === "watched" ? values.watched !== undefined : !!vars[key];
-	const selected = template.replace(/\[\[([^[\]]*)\]\]/g, (original: string, body: string) => {
-		const keys = [...body.matchAll(/\{(\w+)\}/g)];
-		if (!keys.length) return original;
-		return keys.every(([, key]) => key && Object.hasOwn(vars, key) && available(key)) ? body : "";
-	});
+	const selected = resolveOptionalClauses(template, vars, (key) =>
+		key === "watched" ? values.watched !== undefined : !!vars[key],
+	);
 	return renderTemplate(selected, vars);
 }

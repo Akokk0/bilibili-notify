@@ -82,6 +82,10 @@ describe("表里的字段与变量名", () => {
 		"uname",
 		"mname",
 		"medal",
+		"dmc",
+		"dca",
+		"un1",
+		"dc1",
 	]);
 
 	const variables = Object.entries(TEMPLATE_VARIABLES).flatMap(([key, entry]) =>

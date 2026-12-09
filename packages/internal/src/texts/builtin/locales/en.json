@@ -34,7 +34,7 @@
 	"template.liveStart": "{name} went live",
 	"template.liveStreaming": "{name} is live[[. Duration: {time}]]",
 	"template.liveEnd": "{name} ended the stream[[. Duration: {time}]]",
-	"template.liveSummary": "🔍 Stream chat report\n🧍‍♂️ Viewers online ({fanclub}): {dmc}\n💬 Chat messages: {dca}\n📊 The word cloud is ready. Take a look!\n👑 Most active chatters:\n🥇 {un1} — messages: {dc1}\n🥈 {un2} — messages: {dc2}\n🥉 {un3} — messages: {dc3}\n🎖️ Special mentions: {un4} & {un5}\nYour chat made the stream! 🕵️‍♀️",
+	"template.liveSummary": "{name} stream recap[[ — {title}]]\n[[Duration {time} · ]]{senders} [[{fanclub} ]]chatters sent {messages} messages[[ · {superchats} super chats]][[ · {memberships} new memberships]][[\nTop keywords: {topWords}]][[\nPeak moment: {peak}]][[\nMost active chatters:\n{topSenders}]]",
 	"template.membership": "{viewer} joined {name} at the {tier} tier!",
 	"template.post": "{name} published a new {postNoun}",
 	"template.postVideo": "{name} published a new video",
