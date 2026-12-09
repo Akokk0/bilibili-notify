@@ -145,12 +145,12 @@ describe("buildUpdatePayload", () => {
 			buildUpdatePayload({ serverDist: noServer.serverDist, webDist: noServer.webDist, outFile }),
 		).rejects.toThrow(/index\.mjs/);
 
-		// 不只是入口:按路径读盘的资产漏一个也是坏包,只是要等用户点到词云 / 分词才炸。
+		// 不只是入口:按路径读盘的资产漏一个也是坏包,只是要等用户点到对应功能才炸。
 		const noWasm = await seedDists();
-		await rm(join(noWasm.serverDist, "jieba_rs_wasm_bg.wasm"));
+		await rm(join(noWasm.serverDist, "silk.wasm"));
 		await expect(
 			buildUpdatePayload({ serverDist: noWasm.serverDist, webDist: noWasm.webDist, outFile }),
-		).rejects.toThrow(/jieba_rs_wasm_bg\.wasm/);
+		).rejects.toThrow(/silk\.wasm/);
 
 		const noWeb = await seedDists({ webEntry: false });
 		await expect(

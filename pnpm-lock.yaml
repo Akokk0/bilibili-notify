@@ -400,9 +400,6 @@ importers:
       hono:
         specifier: ^4.13.5
         version: 4.13.5
-      jieba-wasm:
-        specifier: ^2.4.0
-        version: 2.4.0
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
@@ -2762,9 +2759,6 @@ packages:
 
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
-
-  jieba-wasm@2.4.0:
-    resolution: {integrity: sha512-ZvQdS+FGifrFXZIXSgOyOgEz+1wdy1P4vSvwe37FVtku9ycSdHTZbHqF5i9tMN1JucoAmeiLBeI6/YaqcGD+KA==}
 
   jiti@2.6.1:
     resolution: {integrity: sha512-ekilCSN1jwRvIbgeg/57YFh8qQDNbwDb9xT/qu2DAHbFFZUicIl4ygVaAvzveMhMVr3LnpSKTNnwt8PoOfmKhQ==}
@@ -5458,8 +5452,6 @@ snapshots:
   is-potential-custom-element-name@1.0.1: {}
 
   isexe@2.0.0: {}
-
-  jieba-wasm@2.4.0: {}
 
   jiti@2.6.1: {}
 

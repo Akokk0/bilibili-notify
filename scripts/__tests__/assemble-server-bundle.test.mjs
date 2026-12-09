@@ -49,7 +49,8 @@ describe("assemble-server-bundle", () => {
 	});
 
 	it("运行时资产齐全:wasm / 配置样例 / package.json", async () => {
-		expect((await readFile(join(distDir, "jieba_rs_wasm_bg.wasm"))).byteLength).toBeGreaterThan(0);
+		expect((await readFile(join(distDir, "silk.wasm"))).byteLength).toBeGreaterThan(0);
+		await expect(readFile(join(distDir, "jieba_rs_wasm_bg.wasm"))).rejects.toThrow();
 		expect(await readFile(join(distDir, "bn.config.example.yaml"), "utf8")).toContain("server");
 		// 开机时服务端按路径读它(「本次更新」弹窗的数据);今天 CHANGELOG 里还没有 1.x 段,所以是空数组。
 		const notes = JSON.parse(await readFile(join(distDir, "release-notes.json"), "utf8"));

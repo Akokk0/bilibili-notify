@@ -94,7 +94,8 @@ export interface LiveInteractionsOptions {
 	/** 场次 —— 回顾的弹幕收集跟着场次登记与清掉,这一场的互动汇总也记在这里。 */
 	sessions: Pick<LiveSessionEngine, "onChange" | "noteInteraction">;
 	/** 回顾的弹幕收集器(核心这一份)。 */
-	collector: Pick<ViewerChatCollector, "register" | "recordViewerChat" | "clear">;
+	collector: Pick<ViewerChatCollector, "register" | "recordViewerChat" | "clear"> &
+		Partial<Pick<ViewerChatCollector, "recordSuperchat" | "recordMembership">>;
 	/** 每条互动文字是发出去不等的后台活,登记进 `track`,关停等它推完(推送落历史的那一笔得赶在各写道关门之前交进去)。 */
 	serviceCtx: Pick<ServiceContext, "track" | "signal">;
 }
@@ -210,12 +211,17 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 
 	const watch = opts.sessions.onChange((change) => {
 		switch (change.kind) {
-			case "start":
+			case "start": {
 				// 新的一场从零记起。
+				const startedAtMs = Date.parse(change.session.startedAt ?? "");
 				opts.collector.clear(change.subscriptionId);
-				opts.collector.register(change.subscriptionId);
+				opts.collector.register(
+					change.subscriptionId,
+					Number.isFinite(startedAtMs) ? startedAtMs : undefined,
+				);
 				active.add(change.subscriptionId);
 				return;
+			}
 			case "end":
 				active.delete(change.subscriptionId);
 				opts.collector.clear(change.subscriptionId);
@@ -325,7 +331,15 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 				case "superchat": {
 					// 回顾收集照今天的规矩:醒目留言的正文也算一份弹幕原料,与推不推这一条无关。
 					if (active.has(subscriptionId) && wantsLiveEndExtras(settings)) {
-						opts.collector.recordViewerChat(subscriptionId, report.text, report.viewer.name);
+						if (opts.collector.recordSuperchat) {
+							opts.collector.recordSuperchat(subscriptionId, {
+								viewer: report.viewer.name,
+								text: report.text,
+								amount: report.amount,
+							});
+						} else {
+							opts.collector.recordViewerChat(subscriptionId, report.text, report.viewer.name);
+						}
 					}
 					if (!settings.superchat) return;
 					const { kind: _kind, fallbackText, ...event } = report;
@@ -382,6 +396,15 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 					return;
 				}
 				case "membership": {
+					if (
+						active.has(subscriptionId) &&
+						wantsLiveEndExtras(settings) &&
+						recognizedMembership !== undefined
+					) {
+						opts.collector.recordMembership?.(subscriptionId, {
+							tierName: recognizedMembership.tier.name,
+						});
+					}
 					if (!settings.membership) return;
 					const { kind: _kind, fallbackText, ...event } = report;
 					if (recognizedMembership === undefined) return;

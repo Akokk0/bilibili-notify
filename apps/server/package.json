@@ -28,7 +28,6 @@
 		"css-tree": "^3.2.1",
 		"fflate": "catalog:",
 		"hono": "^4.13.5",
-		"jieba-wasm": "^2.4.0",
 		"luxon": "catalog:",
 		"md5": "^2.3.0",
 		"parse5": "^8.0.1",

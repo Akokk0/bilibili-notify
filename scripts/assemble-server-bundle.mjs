@@ -18,10 +18,8 @@ import {
 // `pnpm --filter @bilibili-notify/server run build:bundle`,vp 从根 devDependency 的
 // node_modules/.bin 解析)。
 //
-// - jieba_rs_wasm_bg.wasm:jieba-wasm 的 wasm 本体,readFileSync(__dirname) 加载,
+// - silk.wasm:silk-wasm 的 wasm 本体,readFileSync(__dirname) 加载,
 //   bundle 后 __dirname 指向 dist/。
-// - static/*:词云模板,image 包运行时 readFileSync(resolve(__dirname, "static/*.js"))。
-//   用 monorepo 源路径(始终存在、与 lib/static 内容一致),原因同 sidecar 脚本。
 // - bn.config.example.yaml:first-boot 配置样例,镜像内与 bundle 平级。
 // ⛔ **拓展不进载荷**(主人 2026-09-09 拍板推翻 ADR-0012 决策 34 的「随载荷预装」):
 //   本体一个拓展都不带,拓展只有两条来路 —— 下载,或者主人自己放进 <dataDir>/extensions/。
@@ -40,18 +38,13 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "..");
 const distDir = resolve(repoRoot, readArg("server-dist", "apps/server/dist"));
 // 从**声明了这些依赖的包**出发解析,而不是从仓库根:pnpm 默认(isolated)布局下根
-// node_modules 只有根自己声明的东西,jieba-wasm 不在,从根解析就是幻影依赖。
+// node_modules 只有根自己声明的东西,从根解析就是幻影依赖。
 const requireFromServer = createRequire(resolve(repoRoot, "apps/server/package.json"));
-const jiebaWasm = resolve(
-	dirname(requireFromServer.resolve("jieba-wasm/node")),
-	"jieba_rs_wasm_bg.wasm",
-);
 
 await copyFile(
 	resolve(dirname(requireFromServer.resolve("silk-wasm")), "silk.wasm"),
 	resolve(distDir, "silk.wasm"),
 );
-await copyFile(jiebaWasm, resolve(distDir, "jieba_rs_wasm_bg.wasm"));
 await copyFile(
 	resolve(repoRoot, "apps/server/bn.config.example.yaml"),
 	resolve(distDir, "bn.config.example.yaml"),

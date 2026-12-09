@@ -747,6 +747,15 @@ describe("下播回顾的弹幕收集(归核心)", () => {
 			extras: { atAllPost: false, atAllLiveStart: false, wordcloud: true, liveSummary: false },
 		});
 
+	it("迟收到开播信号时，用场次的实际开播时间注册收集器", () => {
+		const register = vi.spyOn(collector, "register");
+		vi.setSystemTime(T0 + 600_000);
+
+		startSession();
+
+		expect(register).toHaveBeenCalledExactlyOnceWith(SUB.id, T0);
+	});
+
 	it("场次开着、下播且词云(或总结)开着:弹幕记一条,不论发弹幕的人在不在名单", () => {
 		settings = wantsRecap();
 		startSession();
