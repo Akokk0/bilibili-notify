@@ -29,9 +29,6 @@ export const SERVER_BUNDLE_FILES = [
 	"index.mjs",
 	// resolveAppVersion 从入口往上找最近的这一份,报的是载荷自己的版本。
 	"package.json",
-	// 词云模板:image 包运行时 readFileSync(resolve(__dirname, "static/*.js"))。
-	"static/render.js",
-	"static/wordcloud2.min.js",
 	// jieba-wasm 的 wasm 本体,胶水按 __dirname 读它。
 	"jieba_rs_wasm_bg.wasm",
 	"silk.wasm",

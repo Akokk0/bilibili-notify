@@ -1,4 +1,4 @@
-import { copyFile, cp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,9 +46,7 @@ const jiebaWasm = resolve(
 	dirname(requireFromServer.resolve("jieba-wasm/node")),
 	"jieba_rs_wasm_bg.wasm",
 );
-const imageStaticDir = resolve(repoRoot, "packages/image/src/static");
 
-await cp(imageStaticDir, resolve(distDir, "static"), { recursive: true });
 await copyFile(
 	resolve(dirname(requireFromServer.resolve("silk-wasm")), "silk.wasm"),
 	resolve(distDir, "silk.wasm"),

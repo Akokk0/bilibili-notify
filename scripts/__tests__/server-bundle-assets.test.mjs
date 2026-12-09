@@ -22,11 +22,11 @@ describe("missingServerBundleFiles", () => {
 
 	it("多出来的文件不算数,少的逐个点名", () => {
 		const present = SERVER_BUNDLE_FILES.filter(
-			(f) => f !== "jieba_rs_wasm_bg.wasm" && f !== "static/render.js",
+			(f) => f !== "jieba_rs_wasm_bg.wasm" && f !== "silk.wasm",
 		);
 		expect(missingServerBundleFiles([...present, "extra.txt"])).toEqual([
-			"static/render.js",
 			"jieba_rs_wasm_bg.wasm",
+			"silk.wasm",
 		]);
 	});
 
@@ -99,10 +99,10 @@ describe("missingServerBundleFilesIn", () => {
 
 	it("清单不记自己,只记文件(posix 分隔、排好序)", async () => {
 		await seed("boot.mjs");
-		await seed("static/render.js");
+		await seed("sub/nested.js");
 		await seed("a-chunk.mjs");
 		const files = await writeServerBundleManifest(dir);
-		expect(files).toEqual(["a-chunk.mjs", "boot.mjs", "static/render.js"]);
+		expect(files).toEqual(["a-chunk.mjs", "boot.mjs", "sub/nested.js"]);
 		expect(JSON.parse(await readFile(join(dir, BUNDLE_MANIFEST_FILE), "utf8"))).toEqual({ files });
 	});
 });

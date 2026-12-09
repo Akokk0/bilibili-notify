@@ -451,5 +451,13 @@ export const APPROVED_CARD_DIFFS: CardDiffList = {
 		{ sample: "live-streaming", ...LIVE_AUDIENCE_SLOT, hash: "1f857aa16a4ba6dc" },
 		{ sample: "live-ended", ...LIVE_AUDIENCE_SLOT, hash: "ee8c0aea89b8219f" },
 		{ sample: "live-with-fontface", ...LIVE_AUDIENCE_SLOT, hash: "c0b1dc3c057f82f5" },
+		{
+			sample: "wordcloud",
+			category: "master-approved",
+			approvedOn: "2026-12-09",
+			change: "词云卡头部支持直播标题/时长/日期元信息展示，底部按需展示发言统计与热词胶囊",
+			basis: "ADR-0057 决策 3：零依赖词云渲染与纪念卡视觉升级",
+			hash: "7930fa3faae46aa9",
+		},
 	],
 };

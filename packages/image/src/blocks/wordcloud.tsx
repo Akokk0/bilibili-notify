@@ -36,27 +36,49 @@ import type { BlockRenderer } from "./types";
  * 也会被 UnoCSS 的 extractor 当成「任意值方括号」吞掉紧随其后的类名(见 `render.ts`)。
  */
 function wordCloudBodyChildren(p: WordCloudCardInput): VNode[] {
-	return [
-		/* ── 头部：头像 + 标题 ── */
-		<div class="flex items-center gap-[10px] px-[16px] pt-[14px] pb-[10px]">
-			{p.creatorAvatarUrl && (
-				<img
-					class="w-[44px] h-[44px] rounded-full object-cover shrink-0"
-					src={p.creatorAvatarUrl}
-					alt={packageText("image.blocks.wordcloud.1")}
-				/>
-			)}
-			<div class="flex flex-col gap-[2px] min-w-0">
-				<span
-					class="text-[16px] font-bold leading-none [color:var(--bn-ink)]"
-					style="--bn-ink: #18191C;"
-				>
-					{p.creatorName}
-				</span>
-				<span class="text-[12px] [color:var(--bn-ink-faint)]" style="--bn-ink-faint: #999;">
-					{packageText("image.blocks.wordcloud.2")}
-				</span>
+	const subtitle = p.liveTitle?.trim() || packageText("image.blocks.wordcloud.2");
+	const meta = [p.duration, p.dateLabel].filter((v) => Boolean(v && v.trim() !== "")).join(" · ");
+	const topWords = (p.topWords ?? [])
+		.map((w) => w.trim())
+		.filter(Boolean)
+		.slice(0, 3);
+	const hasStats = p.senderCount !== undefined || p.messageCount !== undefined;
+	const hasFooter = hasStats || topWords.length > 0;
+
+	const nodes: VNode[] = [
+		/* ── 头部：头像 + 标题 + 直播元信息 ── */
+		<div class="flex items-center justify-between gap-[12px] px-[16px] pt-[14px] pb-[10px]">
+			<div class="flex items-center gap-[10px] min-w-0">
+				{p.creatorAvatarUrl && (
+					<img
+						class="w-[44px] h-[44px] rounded-full object-cover shrink-0"
+						src={p.creatorAvatarUrl}
+						alt={packageText("image.blocks.wordcloud.1")}
+					/>
+				)}
+				<div class="flex flex-col gap-[3px] min-w-0">
+					<span
+						class="text-[16px] font-bold leading-none truncate [color:var(--bn-ink)]"
+						style="--bn-ink: #18191C;"
+					>
+						{p.creatorName}
+					</span>
+					<span
+						class="text-[12px] truncate [color:var(--bn-ink-faint)]"
+						style="--bn-ink-faint: #999;"
+					>
+						{subtitle}
+					</span>
+				</div>
 			</div>
+			{meta !== "" && (
+				<span
+					class="text-[12px] shrink-0 [color:var(--bn-ink-faint)]"
+					style="--bn-ink-faint: #999;"
+				>
+					{meta}
+				</span>
+			)}
 		</div>,
 
 		/* ── 分隔线 ── */
@@ -70,6 +92,45 @@ function wordCloudBodyChildren(p: WordCloudCardInput): VNode[] {
 			<canvas id="wordCloudCanvas" style="width: 100%; height: 400px; display: block;" />
 		</div>,
 	];
+
+	if (hasFooter) {
+		nodes.push(
+			<div
+				class="[background:var(--bn-divider-color)]"
+				style="height: 1px; --bn-divider-color: rgba(0,0,0,0.06); margin: 0 16px;"
+			/>,
+			<div class="flex items-center justify-between gap-[12px] px-[16px] py-[10px] text-[12px]">
+				<div
+					class="flex items-center gap-[10px] shrink-0 [color:var(--bn-ink-faint)]"
+					style="--bn-ink-faint: #999;"
+				>
+					{p.senderCount !== undefined && (
+						<span>{packageText("image.blocks.wordcloud.senders", { count: p.senderCount })}</span>
+					)}
+					{p.messageCount !== undefined && (
+						<span>{packageText("image.blocks.wordcloud.messages", { count: p.messageCount })}</span>
+					)}
+				</div>
+				{topWords.length > 0 && (
+					<div class="flex items-center gap-[6px] min-w-0 flex-wrap justify-end">
+						<span class="[color:var(--bn-ink-faint)]" style="--bn-ink-faint: #999;">
+							{packageText("image.blocks.wordcloud.topWords")}
+						</span>
+						{topWords.map((word) => (
+							<span
+								class="px-[8px] py-[2px] rounded-full text-[11px] font-medium [background:var(--bn-tag-bg)] [color:var(--bn-ink)]"
+								style="--bn-tag-bg: rgba(128,128,128,0.12); --bn-ink: #18191C;"
+							>
+								{word}
+							</span>
+						))}
+					</div>
+				)}
+			</div>,
+		);
+	}
+
+	return nodes;
 }
 
 /** wordcloud 卡的块表(整张正文一个块)。 */

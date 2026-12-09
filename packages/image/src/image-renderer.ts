@@ -1,5 +1,3 @@
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	CARD_SKIN_LIMITS,
 	type CardKind,
@@ -34,25 +32,8 @@ import { collectImageRefs } from "./templates/post-refs";
 import type { RoastBoardCardInput, RoastSoloCardInput } from "./templates/roast-card";
 import type { SuperchatCardInput } from "./templates/superchat-card";
 import { injectWordCloudScript, wordCloudInitScript } from "./templates/wordcloud";
+import type { WordCloudCardInput } from "./templates/wordcloud-card";
 import type { CardColorOptions, CardSkinChoice } from "./types";
-
-/**
- * 本模块能读到自带静态资源的目录 —— 词云要的那两个脚本就在 `static/` 下。
- *
- * **不能写 `__dirname`。**这个包是 ESM(`"type": "module"`),源码里根本没有
- * 这个变量;以前不炸只是因为打包时开了 `shims: true`,给产物注入了一个。而 dev
- * 服务器不走产物 —— `apps/server/tsconfig.dev.json` 的 paths 把工作区包直接映到各包
- * 的 `src/index.ts`,tsx 加载的是源码,shim 无从注入,生成词云当场
- * `__dirname is not defined`。构建全绿,只有开发时炸。
- *
- * 相对路径两种形态下都对得上:源码里 `static/` 挨着本文件(`src/static/`),
- * 打包后 pack 的 copy 规则把它搬到 `lib/static/`,而那时本文件已被并进
- * `lib/index.*` —— 都是「同级的 static」。
- *
- * 两种消费形态都验过:`lib/index.mjs`(独立端裸跑 / dev)与内联进 server 单文件 bundle
- * (打包器把本模块并进 dist/index.mjs,`static/` 由装配脚本搬到 dist/ 旁)。
- */
-export const ASSET_DIR = dirname(fileURLToPath(import.meta.url));
 
 /**
  * 被拦下的请求要去哪:有主机报主机,没有主机的(`file:` 之类)报协议。路径与参数不进日志
@@ -773,7 +754,7 @@ export class ImageRenderer {
 		/**
 		 * 用哪套皮肤、这位 UP 怎么拧它;词云卡整张是一个内置块,皮肤只管外框(ADR-0014 决策 3)。
 		 */
-		opts: CardSkinChoice = {},
+		opts: CardSkinChoice & Omit<WordCloudCardInput, "creatorName" | "creatorAvatarUrl"> = {},
 	): Promise<Buffer> {
 		const t0 = Date.now();
 		this.logger.debug(packageText("image.log.renderStarted"), {
@@ -781,13 +762,21 @@ export class ImageRenderer {
 			creatorName,
 			words: words.length,
 		});
-		// 画布(`#wordCloudCanvas`)在内置块里,皮肤路径出的 HTML 照样有它 —— 画词的脚本
-		// 原样注进 `</body>` 之前(`wordCloudInitScript`,读盘拼脚本那一半单独住在那儿)。
-		const script = wordCloudInitScript(words, ASSET_DIR);
+		const script = wordCloudInitScript(words);
 		const resolved = await this.resolveImageRefs(
 			creatorAvatar === undefined ? new Set<ImageRef>() : new Set([creatorAvatar]),
 		);
 		const creatorAvatarUrl = creatorAvatar === undefined ? undefined : resolved.get(creatorAvatar);
+		const props: WordCloudCardInput = {
+			creatorName,
+			creatorAvatarUrl,
+			...(opts.liveTitle === undefined ? {} : { liveTitle: opts.liveTitle }),
+			...(opts.duration === undefined ? {} : { duration: opts.duration }),
+			...(opts.dateLabel === undefined ? {} : { dateLabel: opts.dateLabel }),
+			...(opts.senderCount === undefined ? {} : { senderCount: opts.senderCount }),
+			...(opts.messageCount === undefined ? {} : { messageCount: opts.messageCount }),
+			...(opts.topWords === undefined ? {} : { topWords: opts.topWords }),
+		};
 		return this.renderWithSkin({
 			kind: "wordcloud",
 			title: packageText("image.image-renderer.9"),
@@ -796,7 +785,7 @@ export class ImageRenderer {
 			font: await this.resolveFont(),
 			waitFor: "window.wordcloudDone === true",
 			postProcess: (html) => injectWordCloudScript(html, script),
-			props: { creatorName, creatorAvatarUrl },
+			props,
 		})
 			.then((buf) => {
 				this.logger.debug(packageText("image.log.renderFinished"), {

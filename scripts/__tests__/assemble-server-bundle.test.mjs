@@ -48,14 +48,8 @@ describe("assemble-server-bundle", () => {
 		expect(bareImports).toEqual([]);
 	});
 
-	it("运行时资产齐全:wasm / 词云 static / 配置样例 / package.json", async () => {
+	it("运行时资产齐全:wasm / 配置样例 / package.json", async () => {
 		expect((await readFile(join(distDir, "jieba_rs_wasm_bg.wasm"))).byteLength).toBeGreaterThan(0);
-		// 词云模板运行时 readFileSync(resolve(__dirname, "static/*.js"));bundle 内联
-		// @bilibili-notify/image 后 __dirname 指向 dist/,static 必须随 bundle 搬运。
-		expect(await readFile(join(distDir, "static", "wordcloud2.min.js"), "utf8")).toContain(
-			"WordCloud",
-		);
-		expect(await readFile(join(distDir, "static", "render.js"), "utf8")).toContain("词云渲染函数");
 		expect(await readFile(join(distDir, "bn.config.example.yaml"), "utf8")).toContain("server");
 		// 开机时服务端按路径读它(「本次更新」弹窗的数据);今天 CHANGELOG 里还没有 1.x 段,所以是空数组。
 		const notes = JSON.parse(await readFile(join(distDir, "release-notes.json"), "utf8"));
