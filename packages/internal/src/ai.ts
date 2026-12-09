@@ -277,7 +277,7 @@ export function resolveJevService(jev?: {
 export const AI_CREATOR_PROMPT_MAX = 2000;
 export const AI_MEMORY_MAX_ITEMS = 50;
 export const AI_MEMORY_ITEM_MAX_CHARS = 300;
-export const AI_RECENT_COMMENTS_MAX = 8;
+export const AI_RECENT_COMMENTS_MAX = 5;
 export const AI_RECENT_COMMENTS_PROMPT_LIMIT = 2;
 export const AI_RECENT_COMMENT_PROMPT_SUMMARY_MAX_CHARS = 120;
 export const AI_RECENT_COMMENT_PROMPT_COMMENT_MAX_CHARS = 140;

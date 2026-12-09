@@ -1,4 +1,3 @@
-import type { ScheduleMemoryExtractionInput } from "../ai/memory-extraction.js";
 import { logText, t as serverText } from "../i18n/index.js";
 /**
  * **作品装配**(ADR-0019 决策 66):一条作品进了核心之后的那一段 —— 现折这条订阅的设置 → 过滤(挡下的留痕)→
@@ -15,6 +14,8 @@ import {
 	type CommentaryCallOverride,
 	type CommentaryProvider,
 	type CreatorCommentFields,
+	type CreatorMemoryOpExecutor,
+	type CreatorMemoryOperation,
 	PROMPT_NEUTRAL_NOUNS,
 } from "@bilibili-notify/ai";
 import {
@@ -26,6 +27,7 @@ import {
 import type { CardSkinChoice, ImageRenderer } from "@bilibili-notify/image";
 import {
 	assembleMessageGroups,
+	fail,
 	type Identity,
 	type ImageRef,
 	isBlockVisible,
@@ -217,7 +219,10 @@ export interface DeliverPostDeps {
 		identity: Identity,
 		entry: { postId: string; postSummary: string; comment: string; url: string },
 	): Promise<void>;
-	scheduleMemoryExtraction?(identity: Identity, input: ScheduleMemoryExtractionInput): void;
+	applyCreatorMemoryOp?(
+		identity: Identity,
+		op: CreatorMemoryOperation,
+	): Promise<Result<{ message: string }>>;
 }
 
 /**
@@ -447,10 +452,30 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 					);
 				}
 			}
+			let memoryOpsApplied = 0;
+			const onCreatorMemoryOp: CreatorMemoryOpExecutor | undefined =
+				settings.aiMemoryEnabled && deps.applyCreatorMemoryOp
+					? async (op) => {
+							try {
+								const res = await deps.applyCreatorMemoryOp?.(event.identity, op);
+								if (!res) return fail("unavailable", "creator memory unavailable");
+								if (res.ok) memoryOpsApplied += 1;
+								return res;
+							} catch (err) {
+								logger.warn(
+									logText("log.posts.memoryExtractFailed"),
+									{ event: "post.memory_extract_failed", ...logContext },
+									err,
+								);
+								return fail("unavailable", errorMessageOf(err));
+							}
+						}
+					: undefined;
 			const commentOverride = mergeCommentOverride(
 				settings.aiOverride,
 				memorySnapshot,
 				settings.aiWebSearch,
+				onCreatorMemoryOp,
 			);
 			logger.debug(logText("log.posts.commentStarted"), {
 				event: "post.comment_started",
@@ -495,17 +520,12 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 							);
 						}
 					}
-					try {
-						deps.scheduleMemoryExtraction?.(event.identity, {
-							creatorName: post.creator.name,
-							...(settings.aiOverride?.model ? { model: settings.aiOverride.model } : {}),
+					if (memoryOpsApplied > 0) {
+						logger.debug(logText("log.posts.memoryExtracted"), {
+							event: "post.memory_extracted",
+							...logContext,
+							applied: memoryOpsApplied,
 						});
-					} catch (e) {
-						logger.warn(
-							logText("log.posts.memoryExtractFailed"),
-							{ event: "post.memory_extract_failed", ...logContext },
-							e,
-						);
 					}
 				}
 			} catch (e) {
@@ -649,11 +669,12 @@ function mergeCommentOverride(
 		  }
 		| undefined,
 	webSearch: boolean,
+	onCreatorMemoryOp?: CreatorMemoryOpExecutor,
 ): CommentaryCallOverride | undefined {
 	const prompt = base?.creatorContext?.prompt;
 	const memories =
 		snapshot && snapshot.memories.length > 0
-			? snapshot.memories.map((m) => ({ content: m.content, source: m.source }))
+			? snapshot.memories.map((m) => ({ id: m.id, content: m.content, source: m.source }))
 			: undefined;
 	const recentComments =
 		snapshot && snapshot.recentComments.length > 0
@@ -673,11 +694,12 @@ function mergeCommentOverride(
 				}
 			: undefined;
 
-	if (!base && !creatorContext && !webSearch) return undefined;
+	if (!base && !creatorContext && !webSearch && !onCreatorMemoryOp) return undefined;
 	const merged: CommentaryCallOverride = {
 		...base,
 		...(creatorContext ? { creatorContext } : {}),
 		...(webSearch ? { webSearch: true } : {}),
+		...(onCreatorMemoryOp ? { onCreatorMemoryOp } : {}),
 	};
 	return Object.keys(merged).length > 0 ? merged : undefined;
 }

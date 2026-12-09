@@ -1,4 +1,4 @@
-import { createCreatorMemoryExtractor } from "../ai/memory-extraction.js";
+import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
 import { speechPayload } from "../ai/speech.js";
 /**
  * Server-side push-pipeline wiring: target dispatch, push routing, post delivery,
@@ -645,16 +645,6 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
 	const creatorMemoryStore = opts.creatorMemoryStore;
-	const memoryExtractor = creatorMemoryStore
-		? createCreatorMemoryExtractor({
-				ai: () => commentary ?? undefined,
-				memoryStore: creatorMemoryStore,
-				logger: postsCtx.logger,
-			})
-		: undefined;
-	if (memoryExtractor) {
-		opts.serviceCtx.onDispose(() => memoryExtractor.close(), "flush");
-	}
 	const postQueue = createPostQueue({
 		logger: postsCtx.logger,
 		bus: opts.bus,
@@ -697,12 +687,32 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 						readCreatorMemory: (identity) => creatorMemoryStore.get(identity),
 						recordPostComment: (identity, entry) =>
 							creatorMemoryStore.recordComment(identity, entry),
-						...(memoryExtractor
-							? {
-									scheduleMemoryExtraction: (identity, input) =>
-										memoryExtractor.schedule(identity, input),
-								}
-							: {}),
+						applyCreatorMemoryOp: async (identity, op) => {
+							if (op.action === "add") {
+								const res = await creatorMemoryStore.addMemory(identity, {
+									content: op.content,
+									source: "comment",
+								});
+								if (!res.ok) return res;
+								return ok({
+									message: res.deduplicated
+										? CREATOR_MEMORY_TOOL_TEXTS.savedDeduplicated(res.item.id, res.item.content)
+										: CREATOR_MEMORY_TOOL_TEXTS.savedNew(res.item.id, res.item.content),
+								});
+							}
+							if (op.action === "update") {
+								const res = await creatorMemoryStore.updateMemory(identity, op.id, {
+									content: op.content,
+								});
+								if (!res.ok) return res;
+								return ok({
+									message: CREATOR_MEMORY_TOOL_TEXTS.updated(res.item.id, res.item.content),
+								});
+							}
+							const res = await creatorMemoryStore.deleteMemory(identity, op.id);
+							if (!res.ok) return res;
+							return ok({ message: CREATOR_MEMORY_TOOL_TEXTS.deleted(op.id) });
+						},
 					}
 				: {}),
 		},

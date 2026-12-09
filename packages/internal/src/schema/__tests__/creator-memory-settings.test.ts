@@ -18,7 +18,7 @@ describe("creator memory & per-UP prompt settings schema", () => {
 		expect(AI_CREATOR_PROMPT_MAX).toBe(2000);
 		expect(AI_MEMORY_MAX_ITEMS).toBe(50);
 		expect(AI_MEMORY_ITEM_MAX_CHARS).toBe(300);
-		expect(AI_RECENT_COMMENTS_MAX).toBe(8);
+		expect(AI_RECENT_COMMENTS_MAX).toBe(5);
 		expect(AI_RECENT_COMMENTS_PROMPT_LIMIT).toBe(2);
 		expect(AI_RECENT_COMMENT_PROMPT_SUMMARY_MAX_CHARS).toBe(120);
 		expect(AI_RECENT_COMMENT_PROMPT_COMMENT_MAX_CHARS).toBe(140);

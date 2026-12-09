@@ -26,15 +26,10 @@ const CREATOR_MEMORY_DIR = ["ai", "memory"] as const;
 const POST_SUMMARY_MAX_CHARS = 240;
 const RECENT_COMMENT_MAX_CHARS = 500;
 
-export interface StoredCreatorRecentComment extends CreatorRecentCommentView {
-	/** 滑窗滚出近期 2 条窗口并完成长期记忆提炼后置为 true，避免重复提炼。 */
-	memoryExtracted?: boolean;
-}
-
 export interface CreatorMemoryState {
 	identity: Identity;
 	memories: CreatorMemoryItemView[];
-	recentComments: StoredCreatorRecentComment[];
+	recentComments: CreatorRecentCommentView[];
 	updatedAt?: string;
 }
 
@@ -52,7 +47,6 @@ const RecentCommentSchema = z.object({
 	comment: z.string(),
 	url: z.string(),
 	createdAt: z.string(),
-	memoryExtracted: z.boolean().optional(),
 });
 
 const CreatorMemoryFileSchema = z.object({
@@ -85,7 +79,6 @@ export interface CreatorMemoryStore {
 		identity: Identity,
 		input: { postId: string; postSummary: string; comment: string; url: string },
 	): Promise<void>;
-	markCommentsExtracted(identity: Identity, postIds: readonly string[]): Promise<void>;
 	deleteComment(identity: Identity, postId: string): Promise<Result>;
 	clearComments(identity: Identity): Promise<void>;
 	close(): Promise<void>;
@@ -189,7 +182,7 @@ export function createCreatorMemoryStore(opts: {
 			return {
 				identity: rec.identity,
 				memories: rec.memories,
-				recentComments: rec.recentComments,
+				recentComments: rec.recentComments.slice(0, AI_RECENT_COMMENTS_MAX),
 				...(rec.updatedAt ? { updatedAt: rec.updatedAt } : {}),
 			};
 		},
@@ -282,22 +275,6 @@ export function createCreatorMemoryStore(opts: {
 					...rec,
 					recentComments: [entry, ...rest].slice(0, AI_RECENT_COMMENTS_MAX),
 				});
-			});
-		},
-
-		markCommentsExtracted(identity, postIds) {
-			if (postIds.length === 0) return Promise.resolve();
-			const targets = new Set(postIds);
-			return writes.run(queueKey(identity), async () => {
-				const rec = await readForWrite(identity);
-				let changed = false;
-				const next = rec.recentComments.map((c) => {
-					if (!targets.has(c.postId) || c.memoryExtracted) return c;
-					changed = true;
-					return { ...c, memoryExtracted: true };
-				});
-				if (!changed) return;
-				await writeRecord(identity, { ...rec, recentComments: next });
 			});
 		},
 

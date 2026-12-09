@@ -670,7 +670,6 @@
 	"ai.log.usage.label.structured": "结构化生成",
 	"ai.log.usage.label.vision": "看图",
 	"ai.log.usage.label.title": "起标题",
-	"ai.log.usage.label.memoryExtract": "记忆提炼",
 	"ai.log.streamFallback": "流式请求未产生正文，回退为非流式请求",
 	"ai.log.configUpdated": "AI配置已更新",
 	"ai.log.systemPrompt": "AI系统提示词，无场景且未挂工具",

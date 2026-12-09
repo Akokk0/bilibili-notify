@@ -358,13 +358,15 @@ export const NON_DISPLAY_TEXTS = {
 		},
 		{
 			owner: "CommentaryGenerator/creatorContextAddition",
-			text: pinnedSource(
-				'`【关于该创作者的长期记忆】\\n@{memories.map((m) => `- @{m.content.trim()}`).join("\\n")}`',
-			),
+			text: pinnedSource('`【关于该创作者的长期记忆】\\n@{lines.join("\\n")}`'),
 			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
-			site: pinnedSource(
-				'sections.push(\n\t\t\t\t`【关于该创作者的长期记忆】\\n@{memories.map((m) => `- @{m.content.trim()}`).join("\\n")}`,\n\t\t\t);',
-			),
+			site: pinnedSource('sections.push(`【关于该创作者的长期记忆】\\n@{lines.join("\\n")}`);'),
+		},
+		{
+			owner: "CommentaryGenerator/creatorContextAddition",
+			text: pinnedSource('"【关于该创作者的长期记忆】\\n(暂无)"'),
+			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
+			site: pinnedSource('sections.push("【关于该创作者的长期记忆】\\n(暂无)");'),
 		},
 		{
 			owner: "CommentaryGenerator/creatorContextAddition/lines",
@@ -379,11 +381,11 @@ export const NON_DISPLAY_TEXTS = {
 		{
 			owner: "CommentaryGenerator/creatorContextAddition",
 			text: pinnedSource(
-				'`【近期点评参考】\\n@{lines.join("\\n")}\\n说明：近期点评仅用于衔接系列上下文并避免重复用梗；事实仍以当前原作品内容和用户确认的信息为准。`',
+				'`【近期点评参考】\\n@{lines.join("\\n")}\\n说明：近期点评仅用于衔接系列上下文并避免重复用梗；不要从近期点评中提取记忆，事实仍以当前原作品内容和用户确认的信息为准。`',
 			),
 			reason: "只进入模型上下文的创作者提示词/记忆/近期点评结构标题；ADR-0037 决策11",
 			site: pinnedSource(
-				'sections.push(\n\t\t\t\t`【近期点评参考】\\n@{lines.join("\\n")}\\n说明：近期点评仅用于衔接系列上下文并避免重复用梗；事实仍以当前原作品内容和用户确认的信息为准。`,\n\t\t\t);',
+				'sections.push(\n\t\t\t\t`【近期点评参考】\\n@{lines.join("\\n")}\\n说明：近期点评仅用于衔接系列上下文并避免重复用梗；不要从近期点评中提取记忆，事实仍以当前原作品内容和用户确认的信息为准。`,\n\t\t\t);',
 			),
 		},
 	],

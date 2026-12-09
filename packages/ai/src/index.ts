@@ -13,18 +13,19 @@ export {
 } from "./commentary-generator";
 export { creatorOf, parseCreator } from "./creator";
 export {
+	buildCommentMemoryGuidance,
+	COMMENT_MEMORY_TOOL_NAMES,
+	COMMENT_MEMORY_TOOLS,
+	type CreatorMemoryOpExecutor,
+	type CreatorMemoryOperation,
+	executeCommentMemoryTool,
+	MAX_MEMORY_OPS_PER_COMMENT,
+} from "./creator-memory-tools";
+export {
 	type ExtraParamsParseResult,
 	mergeExtraParams,
 	parseExtraParams,
 } from "./extra-params";
-export {
-	buildMemoryExtractUserMessage,
-	type CreatorMemoryExtractComment,
-	type CreatorMemoryExtractInput,
-	type CreatorMemoryOperation,
-	MEMORY_EXTRACT_SYSTEM_PROMPT,
-	parseMemoryExtractResponse,
-} from "./memory-extractor";
 export * from "./persona-presets";
 export {
 	PROMPT_NEUTRAL_NOUNS,

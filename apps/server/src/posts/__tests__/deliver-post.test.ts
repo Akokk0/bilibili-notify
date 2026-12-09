@@ -105,7 +105,7 @@ interface Harness {
 	emitPipelineError: ReturnType<typeof vi.fn>;
 	readCreatorMemory: ReturnType<typeof vi.fn>;
 	recordPostComment: ReturnType<typeof vi.fn>;
-	scheduleMemoryExtraction: ReturnType<typeof vi.fn>;
+	applyCreatorMemoryOp: ReturnType<typeof vi.fn>;
 	logs: Array<{ level: string; msg: string; args: unknown[] }>;
 }
 
@@ -146,7 +146,7 @@ function harness(
 		recentComments: [],
 	}));
 	const recordPostComment = vi.fn(async () => {});
-	const scheduleMemoryExtraction = vi.fn();
+	const applyCreatorMemoryOp = vi.fn(async () => ({ ok: true as const, message: "saved" }));
 	const logs: Harness["logs"] = [];
 	const rec =
 		(level: string) =>
@@ -173,7 +173,7 @@ function harness(
 		...(over.withSemanticFilter === false ? {} : { semanticFilter }),
 		emitPipelineError,
 		...(over.withCreatorMemory
-			? { readCreatorMemory, recordPostComment, scheduleMemoryExtraction }
+			? { readCreatorMemory, recordPostComment, applyCreatorMemoryOp }
 			: {}),
 	} as unknown as DeliverPostDeps;
 	return {
@@ -192,7 +192,7 @@ function harness(
 		emitPipelineError,
 		readCreatorMemory,
 		recordPostComment,
-		scheduleMemoryExtraction,
+		applyCreatorMemoryOp,
 		logs,
 	};
 }
@@ -1392,19 +1392,27 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(h);
 
 		expect(h.readCreatorMemory).toHaveBeenCalledWith({ sourceKey: "fake", externalId: "x1" });
-		expect(h.comment.mock.calls[0]?.[3]).toEqual({
-			creatorContext: {
-				prompt: "平时叫她阿绫",
-				memories: [{ content: "周五常更新夜航系列", source: "chat" }],
-				recentComments: [
-					{
-						postSummary: "第一期剪完了",
-						comment: "第一期氛围很棒！",
-						createdAt: "2026-11-29T10:00:00.000Z",
-					},
-				],
-			},
+		const overrideArg = h.comment.mock.calls[0]?.[3] as {
+			creatorContext?: unknown;
+			onCreatorMemoryOp?: (op: { action: string; content?: string }) => Promise<unknown>;
+		};
+		expect(overrideArg.creatorContext).toEqual({
+			prompt: "平时叫她阿绫",
+			memories: [{ id: "m1", content: "周五常更新夜航系列", source: "chat" }],
+			recentComments: [
+				{
+					postSummary: "第一期剪完了",
+					comment: "第一期氛围很棒！",
+					createdAt: "2026-11-29T10:00:00.000Z",
+				},
+			],
 		});
+		expect(overrideArg.onCreatorMemoryOp).toBeTypeOf("function");
+		await overrideArg.onCreatorMemoryOp?.({ action: "add", content: "每期都会加字幕" });
+		expect(h.applyCreatorMemoryOp).toHaveBeenCalledWith(
+			{ sourceKey: "fake", externalId: "x1" },
+			{ action: "add", content: "每期都会加字幕" },
+		);
 		expect(h.recordPostComment).toHaveBeenCalledWith(
 			{ sourceKey: "fake", externalId: "x1" },
 			{
@@ -1413,10 +1421,6 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 				comment: "第二期来接力啦！",
 				url: LINK,
 			},
-		);
-		expect(h.scheduleMemoryExtraction).toHaveBeenCalledWith(
-			{ sourceKey: "fake", externalId: "x1" },
-			{ creatorName: "阿绫" },
 		);
 	});
 
@@ -1434,7 +1438,7 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(off);
 		expect(off.readCreatorMemory).not.toHaveBeenCalled();
 		expect(off.recordPostComment).not.toHaveBeenCalled();
-		expect(off.scheduleMemoryExtraction).not.toHaveBeenCalled();
+		expect(off.applyCreatorMemoryOp).not.toHaveBeenCalled();
 		expect(off.comment.mock.calls[0]?.[3]).toEqual({
 			creatorContext: { prompt: "关注配乐" },
 		});
@@ -1450,7 +1454,6 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(emptyReply);
 		expect(emptyReply.readCreatorMemory).toHaveBeenCalledTimes(1);
 		expect(emptyReply.recordPostComment).not.toHaveBeenCalled();
-		expect(emptyReply.scheduleMemoryExtraction).not.toHaveBeenCalled();
 	});
 
 	it("记忆读/写抛错时 fail-open：记 warn 日志并继续生成点评或推送", async () => {
@@ -1463,7 +1466,12 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		});
 		h.readCreatorMemory.mockRejectedValueOnce(new Error("read boom"));
 		h.recordPostComment.mockRejectedValueOnce(new Error("write boom"));
-		h.comment.mockResolvedValueOnce("照常写出来的点评");
+		h.applyCreatorMemoryOp.mockRejectedValueOnce(new Error("op boom"));
+		h.comment.mockImplementationOnce(async (_prompt, _scene, _imgs, override) => {
+			const res = await override?.onCreatorMemoryOp?.({ action: "add", content: "一条事实" });
+			expect(res).toMatchObject({ ok: false });
+			return "照常写出来的点评";
+		});
 
 		await run(h);
 
