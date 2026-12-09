@@ -16,6 +16,7 @@ import {
 	type CreatorCommentFields,
 	type CreatorMemoryOpExecutor,
 	type CreatorMemoryOperation,
+	formatPostCommentInput,
 	PROMPT_NEUTRAL_NOUNS,
 } from "@bilibili-notify/ai";
 import {
@@ -46,7 +47,7 @@ import { errorMessageOf } from "../util/error-message.js";
 import { renderTemplate } from "../util/render-template.js";
 import { filterPost, type PostFilterRules } from "./post-filter";
 import type { FilteredPost, PostPushAnchor, PushSegment } from "./post-push";
-import { postText } from "./post-text";
+import { postText, postTitleOf } from "./post-text";
 
 /** AI 点评最多看几张图(决策 71:拓展作品与 B 站同一个数)。 */
 export const POST_COMMENT_IMAGES_MAX = 4;
@@ -485,8 +486,20 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 				hasOverride: Boolean(commentOverride),
 			});
 			try {
-				// 给模型看:提示词中性词写死中文,不随界面语言翻。
-				const prompt = `${post.creator.name}发布了一条${postNounsOf(event, PROMPT_NEUTRAL_NOUNS).postNoun}，内容如下：\n${commentText}`;
+				const prompt = formatPostCommentInput({
+					creatorName: post.creator.name,
+					postNoun: postNounsOf(event, PROMPT_NEUTRAL_NOUNS).postNoun,
+					isVideo: Boolean(post.video),
+					isRepost: Boolean(post.repost),
+					title: postTitleOf(post),
+					body: post.text,
+					videoTitle: post.video?.title,
+					repostAuthor: post.repost?.creator.name,
+					repostContent: post.repost
+						? postText(post.repost, "plain").replaceAll("\n", " ")
+						: undefined,
+					imageCount: imageUrls.length,
+				});
 				aiComment = await ai.comment(prompt, "post", imageUrls, commentOverride, [
 					event.identity.sourceKey,
 				]);

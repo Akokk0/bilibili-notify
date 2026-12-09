@@ -156,3 +156,40 @@ it("总结失败按当前语言记录原错误，保留模板回退且不记录�
 		i18n.set(previous);
 	}
 });
+
+it("传入主播名、标题、高能波峰、SC 精选与只读创作者记忆上下文", async () => {
+	const { requester, comment } = setup();
+	const made = requester.generate({
+		...PARAMS,
+		creatorName: "兔月眠子",
+		title: "深夜杂谈",
+		duration: "2小时",
+		peaks: [
+			{
+				offsetMinutes: 30,
+				multiplier: 2.8,
+				messageCount: 120,
+				topWords: ["笑死", "逆风"],
+				sampleMessages: ["大飞老师太强了"],
+			},
+		],
+		superchats: {
+			count: 1,
+			highlights: [{ viewer: "老板", text: "加油" }],
+		},
+		loadCreatorContext: async () => ({
+			memories: [{ id: "m1", content: "常驻栏目：星布谷地", source: "manual" }],
+		}),
+	});
+	expect(await made?.ai).toBe("AI 总结");
+	const prompt = comment.mock.calls[0]?.[0] as string;
+	expect(prompt).toContain("主播：兔月眠子");
+	expect(prompt).toContain("标题：深夜杂谈");
+	expect(prompt).toContain("开播 00:30（弹幕飙升 2.8x，120 条）");
+	expect(prompt).toContain("老板：加油");
+	expect(comment.mock.calls[0]?.[3]).toEqual({
+		creatorContext: {
+			memories: [{ id: "m1", content: "常驻栏目：星布谷地", source: "manual" }],
+		},
+	});
+});

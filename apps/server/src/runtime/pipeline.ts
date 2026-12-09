@@ -752,6 +752,9 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				imageFetcher: opts.imageFetcher,
 				readImage: opts.readImage,
 				sendFor: (id) => boundLivePush(push, id),
+				...(creatorMemoryStore
+					? { readCreatorMemory: (identity) => creatorMemoryStore.get(identity) }
+					: {}),
 			})
 		: undefined;
 	if (live) handles.push(live);

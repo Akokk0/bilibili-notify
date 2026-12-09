@@ -600,7 +600,7 @@ describe("deliverPost — AI 点评", () => {
 		});
 		await run(custom);
 		expect(custom.comment).toHaveBeenCalledWith(
-			"阿绫发布了一条作品，内容如下：\n正文",
+			"【当前创作者】阿绫\n\n【作品类型】作品\n\n【正文】\n正文",
 			"post",
 			[],
 			aiOverride,
@@ -612,7 +612,9 @@ describe("deliverPost — AI 点评", () => {
 
 		const dflt = harness({ withImage: false, withAi: true, post: { text: "正文" } });
 		await run(dflt);
-		expect(dflt.comment.mock.calls[0]?.[0]).toBe("阿绫发布了一条作品，内容如下：\n正文");
+		expect(dflt.comment.mock.calls[0]?.[0]).toBe(
+			"【当前创作者】阿绫\n\n【作品类型】作品\n\n【正文】\n正文",
+		);
 	});
 
 	it.each(["zh-CN", "en", "ja", "zh-TW"] as const)(
@@ -631,7 +633,7 @@ describe("deliverPost — AI 点评", () => {
 			i18n.set({ locale, voice: "plain" });
 			await run(h);
 			expect(h.comment.mock.calls[0]?.[0]).toBe(
-				"阿绫发布了一条作品，内容如下：\n标题：专栏题\n今天发新歌\n视频标题：新歌 MV\n（转发自 原作者：原文）",
+				"【当前创作者】阿绫\n\n【作品类型】视频作品\n\n【标题】专栏题\n\n【视频标题】新歌 MV\n\n【正文】\n今天发新歌\n\n【转发原内容】来自 原作者：原文",
 			);
 		},
 	);
@@ -1478,5 +1480,31 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		expect(h.comment).toHaveBeenCalledTimes(1);
 		expect(h.push).toHaveBeenCalledTimes(1);
 		expect(h.logs.filter((l) => l.level === "warn").length).toBeGreaterThanOrEqual(2);
+	});
+
+	it("向 AI 传结构化作品素材（显式标出【当前创作者】、【作品类型】、【标题】与【正文】）", async () => {
+		const h = harness({
+			withImage: false,
+			withAi: true,
+			post: { title: "测试标题", text: "正文内容" },
+		});
+		await run(h);
+		const prompt = h.comment.mock.calls[0]?.[0] as string;
+		expect(prompt).toContain("【当前创作者】");
+		expect(prompt).toContain("【作品类型】");
+		expect(prompt).toContain("【标题】测试标题");
+		expect(prompt).toContain("【正文】\n正文内容");
+	});
+
+	it("uses the article title for AI commentary when the post title is blank", async () => {
+		const h = harness({
+			withImage: false,
+			withAi: true,
+			post: { title: "   ", article: { title: "Article title" }, text: "" },
+		});
+
+		await run(h);
+
+		expect(h.comment.mock.calls[0]?.[0]).toContain("【标题】Article title");
 	});
 });

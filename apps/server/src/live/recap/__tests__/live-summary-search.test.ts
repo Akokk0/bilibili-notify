@@ -86,10 +86,10 @@ describe("LiveSummaryRequester × 粉丝团名", () => {
 		expect(comment.mock.calls[0]?.[0]).not.toContain("粉丝团名");
 	});
 
-	it("有粉丝团名 → 提示词写『粉丝团名：小晨』,排在发言人数之后", async () => {
+	it("有粉丝团名 → 提示词写『粉丝团：小晨』", async () => {
 		const { requester, comment } = makeRequester();
 		await requester.generate({ ...PARAMS, fanClubName: "小晨" });
-		expect(comment.mock.calls[0]?.[0]).toContain("弹幕发言人数：6，粉丝团名：小晨，弹幕总数：21");
+		expect(comment.mock.calls[0]?.[0]).toContain("【本场直播】\n主播：当前主播｜粉丝团：小晨");
 	});
 
 	it("没有粉丝团名 → 模板里的粉丝团名渲染成空串(同今天)", () => {

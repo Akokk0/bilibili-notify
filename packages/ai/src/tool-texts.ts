@@ -44,3 +44,147 @@ export const SCENE_GUIDANCE_TEXTS = {
 	liveSummary:
 		"【直播总结体裁】主播名字与事件事实一律以本次素材为准，严禁把人格设定里提到的其他主播名字套到当前直播上。默认用 1 段自然口语复盘（约 100–160 字），围绕本场主题、高能名场面与热梗展开，顺带点出人气氛围即可，不要像念报表一样挨个背诵所有数字、热词与榜单；如后文提示词另有字数或格式要求，以后文为准。",
 } as const;
+
+export interface PostCommentPromptInput {
+	creatorName: string;
+	postNoun: string;
+	isVideo?: boolean;
+	isRepost?: boolean;
+	title?: string;
+	body?: string;
+	videoTitle?: string;
+	repostAuthor?: string;
+	repostContent?: string;
+	imageCount?: number;
+}
+
+export function formatPostCommentInput(input: PostCommentPromptInput): string {
+	const kind = input.isVideo
+		? `视频${input.postNoun}`
+		: input.isRepost
+			? `转发${input.postNoun}`
+			: input.postNoun;
+	const sections: string[] = [`【当前创作者】${input.creatorName}`, `【作品类型】${kind}`];
+	const title = input.title?.trim();
+	if (title) sections.push(`【标题】${title}`);
+	const videoTitle = input.videoTitle?.trim();
+	if (videoTitle && videoTitle !== title) sections.push(`【视频标题】${videoTitle}`);
+	const body = input.body?.trim();
+	if (body) sections.push(`【正文】\n${body}`);
+	const repostContent = input.repostContent?.trim();
+	if (input.isRepost && repostContent) {
+		const author = input.repostAuthor?.trim() || "原作者";
+		sections.push(`【转发原内容】来自 ${author}：${repostContent}`);
+	}
+	if ((input.imageCount ?? 0) > 0) {
+		sections.push(
+			`【配图】共附带 ${input.imageCount} 张图片（群里已同步展示，看图抓笑点/梗即可，无需逐字解说画面）`,
+		);
+	}
+	return sections.join("\n\n");
+}
+
+export interface LiveSummaryPeakInput {
+	offsetMinutes: number;
+	multiplier: number;
+	messageCount: number;
+	topWords: readonly string[];
+	sampleMessages: readonly string[];
+}
+
+export interface LiveSummarySuperchatInput {
+	viewer: string;
+	text: string;
+}
+
+export interface LiveSummaryPromptInput {
+	creatorName?: string;
+	title?: string;
+	category?: string;
+	duration?: string;
+	fanClubName?: string;
+	followersDelta?: number;
+	senderCount: number;
+	viewerChatCount: number;
+	topWords: ReadonlyArray<readonly [string, number]>;
+	topSenders: ReadonlyArray<readonly [string, number]>;
+	peaks?: readonly LiveSummaryPeakInput[];
+	superchatCount?: number;
+	superchatHighlights?: readonly LiveSummarySuperchatInput[];
+	membershipCount?: number;
+	membershipsByTier?: Readonly<Record<string, number>>;
+}
+
+function formatOffsetHhmm(offsetMinutes: number): string {
+	const h = Math.floor(offsetMinutes / 60);
+	const m = offsetMinutes % 60;
+	return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function formatLiveSummaryInput(input: LiveSummaryPromptInput): string {
+	const headerLines = [`主播：${input.creatorName?.trim() || "当前主播"}`];
+	if (input.title?.trim()) headerLines.push(`标题：${input.title.trim()}`);
+	if (input.category?.trim()) headerLines.push(`分区：${input.category.trim()}`);
+	if (input.duration?.trim()) headerLines.push(`时长：${input.duration.trim()}`);
+	if (input.fanClubName?.trim()) headerLines.push(`粉丝团：${input.fanClubName.trim()}`);
+	if (input.followersDelta !== undefined && Math.abs(input.followersDelta) >= 10) {
+		const signed =
+			input.followersDelta > 0 ? `+${input.followersDelta}` : `${input.followersDelta}`;
+		headerLines.push(`本场粉丝变化：${signed}`);
+	}
+
+	const statsParts = [`发言人数 ${input.senderCount}`, `弹幕总数 ${input.viewerChatCount}`];
+	if ((input.superchatCount ?? 0) > 0) statsParts.push(`醒目留言 ${input.superchatCount} 条`);
+	if ((input.membershipCount ?? 0) > 0) {
+		const tiers = Object.entries(input.membershipsByTier ?? {})
+			.map(([tier, count]) => `${tier}×${count}`)
+			.join("、");
+		statsParts.push(
+			tiers
+				? `新增会员 ${input.membershipCount} 人（${tiers}）`
+				: `新增会员 ${input.membershipCount} 人`,
+		);
+	}
+
+	const sections: string[] = [
+		`【本场直播】\n${headerLines.join("｜")}`,
+		`【互动概览】${statsParts.join("｜")}`,
+	];
+
+	if (input.peaks && input.peaks.length > 0) {
+		const peakLines = input.peaks.map((p) => {
+			const parts = [
+				`- 开播 ${formatOffsetHhmm(p.offsetMinutes)}（弹幕飙升 ${p.multiplier}x，${p.messageCount} 条）`,
+			];
+			if (p.topWords.length > 0) parts.push(`热词：${p.topWords.join("、")}`);
+			if (p.sampleMessages.length > 0) {
+				parts.push(`代表弹幕：${p.sampleMessages.slice(0, 3).join(" / ")}`);
+			}
+			return parts.join("｜");
+		});
+		sections.push(`【高能时刻脉络】\n${peakLines.join("\n")}`);
+	}
+
+	if (input.superchatHighlights && input.superchatHighlights.length > 0) {
+		const scLines = input.superchatHighlights.slice(0, 5).map((sc) => `- ${sc.viewer}：${sc.text}`);
+		sections.push(`【精选醒目留言】\n${scLines.join("\n")}`);
+	}
+
+	if (input.topWords.length > 0) {
+		const words = input.topWords
+			.slice(0, 12)
+			.map(([w, c]) => `${w}(${c})`)
+			.join("、");
+		sections.push(`【全场热词 TOP12】${words}`);
+	}
+
+	if (input.topSenders.length > 0) {
+		const senders = input.topSenders
+			.slice(0, 5)
+			.map(([u, c]) => `${u}(${c}条)`)
+			.join("、");
+		sections.push(`【活跃观众 TOP5】${senders}`);
+	}
+
+	return sections.join("\n\n");
+}

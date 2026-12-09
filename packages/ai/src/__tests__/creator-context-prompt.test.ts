@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommentaryGenerator } from "../commentary-generator";
+import { formatLiveSummaryInput, formatPostCommentInput } from "../tool-texts";
 import { aiConfig, fakeServiceCtx, testNouns } from "./harness";
 
 const oai = vi.hoisted(() => {
@@ -373,5 +374,54 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 		expect(system).not.toContain("近期点评不应注入直播总结");
 		expect(system).not.toContain("【边点评边维护创作者长期记忆】");
 		expect(system).not.toContain("(暂无)");
+	});
+
+	it("formatPostCommentInput formats explicit creator, body, repost, and image guidance", () => {
+		const out = formatPostCommentInput({
+			creatorName: "籽岷",
+			postNoun: "作品",
+			isVideo: true,
+			title: "逆风翻盘",
+			body: "正文内容",
+			imageCount: 2,
+		});
+		expect(out).toContain("【当前创作者】籽岷");
+		expect(out).toContain("【作品类型】视频作品");
+		expect(out).toContain("【标题】逆风翻盘");
+		expect(out).toContain("【正文】\n正文内容");
+		expect(out).toContain("【配图】共附带 2 张图片");
+	});
+
+	it("formatLiveSummaryInput formats metadata, peaks, SC highlights without amounts, and top words", () => {
+		const out = formatLiveSummaryInput({
+			creatorName: "兔月眠子",
+			title: "深夜杂谈",
+			category: "虚拟主播",
+			duration: "2小时",
+			fanClubName: "小趴兔",
+			followersDelta: 45,
+			senderCount: 320,
+			viewerChatCount: 2100,
+			topWords: [["逆风", 30]],
+			topSenders: [["甲", 20]],
+			peaks: [
+				{
+					offsetMinutes: 42,
+					multiplier: 3.2,
+					messageCount: 150,
+					topWords: ["逆风", "翻盘"],
+					sampleMessages: ["太帅了"],
+				},
+			],
+			superchatCount: 2,
+			superchatHighlights: [{ viewer: "老板", text: "加油" }],
+			membershipCount: 3,
+			membershipsByTier: { 舰长: 3 },
+		});
+		expect(out).toContain("主播：兔月眠子");
+		expect(out).toContain("标题：深夜杂谈");
+		expect(out).toContain("开播 00:42（弹幕飙升 3.2x，150 条）");
+		expect(out).toContain("老板：加油");
+		expect(out).toContain("新增会员 3 人（舰长×3）");
 	});
 });

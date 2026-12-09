@@ -58,6 +58,8 @@ const OLD_SUMMARY_BRACE = `🔍【弹幕情报站】本场直播数据如下：
 🥉 {un3} - {dc3} 条精准狙击
 🎖️ 特别嘉奖：{un4} & {un5}
 你们的弹幕，我们都记录在案！🕵️‍♀️`;
+/** 0.x → 格式 1 迁移（ADR-0051）冻结在 ADR-0057 之前的 `{fanclub}` 默认；运行时出厂文案已迁至 ADR-0057。 */
+const FROZEN_MIGRATED_SUMMARY = OLD_SUMMARY_BRACE.replace("{mdn}", "{fanclub}");
 
 // ── 0.12 的运行时引擎(冻一份:v0.12.0 的 `packages/live/src/template-renderer.ts` 的 `applyTemplate`) ──
 function escapeRegExp(s: string): string {
@@ -277,11 +279,11 @@ describe("每一代旧默认改写之后就是今天的默认", () => {
 		);
 		expect(out.viewerChat).toBe(FACTORY_TEMPLATES.viewerChat);
 		expect(out.viewerEnter).toBe(FACTORY_TEMPLATES.viewerEnter);
-		expect(out.liveSummary).toBe(FACTORY_TEMPLATES.liveSummary);
+		expect(out.liveSummary).toBe(FROZEN_MIGRATED_SUMMARY);
 		expect(
 			templatesOf(rewriteGlobalLivePlaceholders(globalsOf({ liveSummary: OLD_SUMMARY_BRACE })))
 				.liveSummary,
-		).toBe(FACTORY_TEMPLATES.liveSummary);
+		).toBe(FROZEN_MIGRATED_SUMMARY);
 	});
 
 	it("0.12 开播、正在直播、下播的占位符仍有效，迁移保留原文", () => {
@@ -310,7 +312,7 @@ describe("账本:这三条记着旧默认的指纹的,换成新默认的指纹",
 			liveStart: "1nkgnb7",
 			viewerChat: fp(FACTORY_TEMPLATES.viewerChat),
 			viewerEnter: fp(FACTORY_TEMPLATES.viewerEnter),
-			liveSummary: fp(FACTORY_TEMPLATES.liveSummary),
+			liveSummary: fp(FROZEN_MIGRATED_SUMMARY),
 			post: "7uw5nq",
 		});
 		expect(Object.keys(out)).toEqual(Object.keys(ledger));
@@ -318,7 +320,7 @@ describe("账本:这三条记着旧默认的指纹的,换成新默认的指纹",
 		expect(
 			ledgerOf(rewriteGlobalLivePlaceholders(globalsOf({}, { liveSummary: fp(OLD_SUMMARY_BRACE) })))
 				.liveSummary,
-		).toBe(fp(FACTORY_TEMPLATES.liveSummary));
+		).toBe(fp(FROZEN_MIGRATED_SUMMARY));
 		// 对不上任何一代旧默认的指纹(比如他见过的是别的版本)原样留着。
 		expect(
 			ledgerOf(

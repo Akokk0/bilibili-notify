@@ -1,9 +1,11 @@
 import type { CommentaryGenerator } from "@bilibili-notify/ai";
+import type { CreatorMemoryItemView } from "@bilibili-notify/contract";
 import type { ImageRenderer } from "@bilibili-notify/image";
 import {
 	aiWritingNeeded,
 	type Disposable,
 	type GlobalSettings,
+	type Identity,
 	type ImageRef,
 	type LiveInteractionReport,
 	type LiveSession,
@@ -54,6 +56,9 @@ export interface LiveRuntimeOptions {
 	imageFetcher: Pick<ImageFetcher, "fetchImage">;
 	readImage: (ref: ImageRef) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
 	sendFor: (subscriptionId: string) => LiveNotifySend;
+	readCreatorMemory?: (
+		identity: Identity,
+	) => Promise<{ memories: readonly CreatorMemoryItemView[] } | undefined>;
 }
 
 export interface LiveRuntime extends Disposable {
@@ -164,6 +169,9 @@ export function createLiveRuntime(options: LiveRuntimeOptions): LiveRuntime {
 		},
 		sendFor: options.sendFor,
 		renderer: () => (options.globals().defaults.cards.enabled ? options.imageRenderer() : null),
+		readCreatorMemory: options.readCreatorMemory,
+		aiMemoryEnabled: (sub) =>
+			options.globals().ai.memory.enabled && sub.overrides.ai?.memoryEnabled !== false,
 	});
 	// 来源报上来的观众互动(R4 甲):特别弹幕、特别进场、醒目留言按这条订阅现折的设置判,发送绑到这条订阅上;
 	// 下播回顾的弹幕收集归核心这一份(场次开了登记、结束清掉)。

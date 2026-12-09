@@ -70,4 +70,35 @@ describe("WordcloudGenerator — getImageRenderer provider 模式", () => {
 		expect(await wc.generate(words, "M")).toBeUndefined();
 		expect(made.generateWordCloudImg).not.toHaveBeenCalled();
 	});
+
+	it("词汇门槛降至 15 词（14 词跳过，15 词出图）并透传 meta 元信息", async () => {
+		const made = renderer();
+		const wc = new WordcloudGenerator({ getImageRenderer: () => made.renderer, logger });
+		const words14 = Array.from({ length: 14 }, (_, i) => [`w${i}`, 20 - i] as [string, number]);
+		const words15 = Array.from({ length: 15 }, (_, i) => [`w${i}`, 20 - i] as [string, number]);
+
+		expect(await wc.generate(words14, "M")).toBeUndefined();
+		expect(made.generateWordCloudImg).not.toHaveBeenCalled();
+
+		expect(
+			await wc.generate(words15, "M", undefined, "skin-1", undefined, {
+				liveTitle: "今晚玩点啥",
+				duration: "2小时",
+				dateLabel: "2026-12-09",
+				senderCount: 120,
+				messageCount: 560,
+				topWords: ["逆风", "翻盘"],
+			}),
+		).toEqual(Buffer.from("wc"));
+		const calls = made.generateWordCloudImg.mock.calls as unknown as unknown[][];
+		expect(calls[0]?.[3]).toEqual({
+			cardSkin: "skin-1",
+			liveTitle: "今晚玩点啥",
+			duration: "2小时",
+			dateLabel: "2026-12-09",
+			senderCount: 120,
+			messageCount: 560,
+			topWords: ["逆风", "翻盘"],
+		});
+	});
 });

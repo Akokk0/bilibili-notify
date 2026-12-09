@@ -41,6 +41,9 @@ function setup(
 		topSenders: opts.topSenders ?? [],
 		senderCount: opts.senderCount ?? 0,
 		viewerChatCount: opts.viewerChatCount ?? 0,
+		peaks: [],
+		superchats: { count: 0, highlights: [] },
+		memberships: { count: 0, byTier: {} },
 	}));
 	const wordcloudGenerate = vi.fn(
 		async (
@@ -49,6 +52,7 @@ function setup(
 			_avatar?: ImageRef,
 			_skin?: string,
 			_knobs?: unknown,
+			_meta?: unknown,
 		) => opts.image,
 	);
 	const summaryGenerate = vi.fn((_params: Record<string, unknown>) =>
@@ -220,10 +224,14 @@ describe("recapAnchors", () => {
 		);
 		expect(t.summaryGenerate.mock.calls[0]?.[0]).toStrictEqual({
 			sourceKey: "fake",
+			creatorName: "主播",
 			topSenders: [["观众甲", 3]],
 			senderCount: 1,
 			viewerChatCount: 3,
 			sortedWords: [["精彩", 5]],
+			peaks: [],
+			superchats: { count: 0, highlights: [] },
+			memberships: { count: 0, byTier: {} },
 			fanClubName: "小晨",
 			customLiveSummary: "总结模板",
 			aiOverride: { model: "per-up-model" },
@@ -258,6 +266,11 @@ describe("recapAnchors", () => {
 			AVATAR,
 			"k6eee-cafed00d",
 			knobs,
+			{
+				senderCount: 0,
+				messageCount: 0,
+				topWords: ["精彩"],
+			},
 		]);
 	});
 

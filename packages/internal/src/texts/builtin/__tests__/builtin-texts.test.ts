@@ -55,12 +55,20 @@ describe("出厂文案读口:真字典", () => {
 			liveStart: "{name} 开播啦",
 			liveStreaming: "{name} 正在直播[[，已播 {time}]]",
 			liveEnd: "{name} 下播啦[[，本次直播了 {time}]]",
+			liveSummary: zhCN["template.liveSummary"],
 			membership: membership.guard.default.template,
 		});
 	});
 
-	it("builtinPresetsFor(zh-CN) 与搬家前的 BUILTIN_AI_PRESETS 逐字相等", () => {
-		expect(builtinPresetsFor("zh-CN")).toEqual(before.presets);
+	it("builtinPresetsFor(zh-CN) 的人设字段与搬家前一致，模型提示词已按 ADR-0057 精修", () => {
+		const current = builtinPresetsFor("zh-CN");
+		expect(current.map(({ id, label, persona }) => ({ id, label, persona }))).toEqual(
+			before.presets.map(({ id, label, persona }) => ({ id, label, persona })),
+		);
+		for (const p of current) {
+			expect(p.dynamicPrompt).toContain("60-100 字");
+			expect(p.liveSummaryPrompt).toContain("100-150 字");
+		}
 	});
 
 	it("人格的 id 顺序等于 BUILTIN_PRESET_IDS,每份十格齐全", () => {
@@ -87,19 +95,24 @@ describe("出厂文案读口:真字典", () => {
 	});
 
 	it("四语默认模板均已提供，固定模型提示词仍与简中相同", () => {
+		const zhModelPrompts = builtinPresetsFor("zh-CN").map((p) => [
+			p.dynamicPrompt,
+			p.liveSummaryPrompt,
+		]);
 		for (const locale of LOCALES) {
 			if (locale !== "zh-CN")
 				expect(templateDefaultsFor(locale).liveStart).not.toBe(
 					templateDefaultsFor("zh-CN").liveStart,
 				);
 			expect(builtinPresetsFor(locale).map((p) => [p.dynamicPrompt, p.liveSummaryPrompt])).toEqual(
-				before.presets.map((p) => [p.dynamicPrompt, p.liveSummaryPrompt]),
+				zhModelPrompts,
 			);
 		}
 	});
 });
 
 it("keeps the two model prompt fields Chinese even when human dictionaries offer translations", () => {
+	const zhFirst = builtinPresetsFor("zh-CN")[0];
 	const dicts = sparse({
 		"persona.gentle-maid.name": "Gentle Maid",
 		"persona.gentle-maid.dynamicPrompt": "Human translation must not replace this model rule.",
@@ -107,11 +120,12 @@ it("keeps the two model prompt fields Chinese even when human dictionaries offer
 	});
 	const preset = builtinPresetsFor("en", dicts)[0];
 	expect(preset?.persona.name).toBe("Gentle Maid");
-	expect(preset?.dynamicPrompt).toBe(before.presets[0]?.dynamicPrompt);
-	expect(preset?.liveSummaryPrompt).toBe(before.presets[0]?.liveSummaryPrompt);
+	expect(preset?.dynamicPrompt).toBe(zhFirst?.dynamicPrompt);
+	expect(preset?.liveSummaryPrompt).toBe(zhFirst?.liveSummaryPrompt);
 });
 
 it("provides localized factory personas and templates while retaining custom template text", () => {
+	const zhFirst = builtinPresetsFor("zh-CN")[0];
 	for (const [locale, liveStart, label, name] of [
 		["en", "{name} went live", "Gentle Maid", "Ling"],
 		["ja", "{name}が配信を開始しました", "優しいメイド", "アヤ"],
@@ -129,8 +143,8 @@ it("provides localized factory personas and templates while retaining custom tem
 			id: "gentle-maid",
 			label,
 			persona: { name },
-			dynamicPrompt: before.presets[0]?.dynamicPrompt,
-			liveSummaryPrompt: before.presets[0]?.liveSummaryPrompt,
+			dynamicPrompt: zhFirst?.dynamicPrompt,
+			liveSummaryPrompt: zhFirst?.liveSummaryPrompt,
 		});
 	}
 });

@@ -133,34 +133,38 @@ vi.mock("@bilibili-notify/storage", async (importOriginal) => {
 	return gateStorageWrites(await importOriginal<typeof import("@bilibili-notify/storage")>());
 });
 
-vi.mock("@bilibili-notify/ai", async (importOriginal) => ({
-	// 订阅视图拼 creator 用的纯函数,走真的。
-	creatorOf: (await importOriginal<typeof import("@bilibili-notify/ai")>()).creatorOf,
-	// 推送点评拼提示词时落的中性叫法,走真的常量。
-	PROMPT_NEUTRAL_NOUNS: (await importOriginal<typeof import("@bilibili-notify/ai")>())
-		.PROMPT_NEUTRAL_NOUNS,
-	CommentaryGenerator: class {
-		opts: any;
-		start = vi.fn();
-		updateConfig = vi.fn();
-		/**
-		 * 构造后 pipeline.ts 会立刻 `attachReadOnlyTools` 把只读工具接上。替身少了
-		 * 这个方法会当场抛,而 buildCommentary 的 try/catch 会把它吞成「AI 初始化
-		 * 失败」—— 表现是 H.ai 里有实例但 start 一次没调,不是一眼能看懂的报错。
-		 */
-		setCreatorReader = vi.fn();
-		setProvidedTools = vi.fn();
-		/** 作品装配的 AI 点评(经 `deps.ai()` 每条现取)。 */
-		comment = vi.fn(async (..._args: unknown[]) => "点评");
-		/** 同上:pipeline.ts 构造后还会接联网搜索的执行器热读口。 */
-		setWebSearchSource = vi.fn();
-		constructor(opts: any) {
-			this.opts = opts;
-			H.ai.push(this);
-		}
-	},
-	webSearchExecutorFromSettings: () => null,
-}));
+vi.mock("@bilibili-notify/ai", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@bilibili-notify/ai")>();
+	return {
+		// 订阅视图拼 creator 用的纯函数,走真的。
+		creatorOf: actual.creatorOf,
+		// 推送点评拼提示词时落的中性叫法,走真的常量。
+		PROMPT_NEUTRAL_NOUNS: actual.PROMPT_NEUTRAL_NOUNS,
+		formatPostCommentInput: actual.formatPostCommentInput,
+		formatLiveSummaryInput: actual.formatLiveSummaryInput,
+		CommentaryGenerator: class {
+			opts: any;
+			start = vi.fn();
+			updateConfig = vi.fn();
+			/**
+			 * 构造后 pipeline.ts 会立刻 `attachReadOnlyTools` 把只读工具接上。替身少了
+			 * 这个方法会当场抛,而 buildCommentary 的 try/catch 会把它吞成「AI 初始化
+			 * 失败」—— 表现是 H.ai 里有实例但 start 一次没调,不是一眼能看懂的报错。
+			 */
+			setCreatorReader = vi.fn();
+			setProvidedTools = vi.fn();
+			/** 作品装配的 AI 点评(经 `deps.ai()` 每条现取)。 */
+			comment = vi.fn(async (..._args: unknown[]) => "点评");
+			/** 同上:pipeline.ts 构造后还会接联网搜索的执行器热读口。 */
+			setWebSearchSource = vi.fn();
+			constructor(opts: any) {
+				this.opts = opts;
+				H.ai.push(this);
+			}
+		},
+		webSearchExecutorFromSettings: () => null,
+	};
+});
 
 vi.mock("@bilibili-notify/image", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@bilibili-notify/image")>();
@@ -928,7 +932,9 @@ describe("createPipelineRuntime — 作品入口接线(B 站动态轮询 → Pos
 			},
 		});
 		await vi.waitFor(() => expect(H.ai[0].comment).toHaveBeenCalledTimes(1));
-		expect(H.ai[0].comment.mock.calls[0]?.[0]).toBe("甲发布了一条视频，内容如下：\n今天去海边");
+		expect(H.ai[0].comment.mock.calls[0]?.[0]).toBe(
+			"【当前创作者】甲\n\n【作品类型】视频\n\n【正文】\n今天去海边",
+		);
 	});
 });
 
