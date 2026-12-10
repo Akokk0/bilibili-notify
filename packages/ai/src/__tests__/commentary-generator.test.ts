@@ -334,6 +334,26 @@ describe("CommentaryGenerator — 配置守卫", () => {
 		const { gen } = makeGen({ baseURL: "" });
 		await expect(gen.comment("hi")).rejects.toThrow("AI baseURL 未配置");
 	});
+
+	it("同一连接与超时的请求复用客户端，更新配置后重建", async () => {
+		const config = makeConfig();
+		const { gen } = makeGen();
+		oai.create.mockResolvedValue(msgResp("OK"));
+
+		await Promise.all([gen.comment("First"), gen.comment("Second")]);
+		expect(oai.ctorArgs).toHaveLength(1);
+		expect(oai.ctorArgs[0]).toMatchObject({ timeout: 120_000 });
+
+		await gen.comment("Short deadline", undefined, undefined, { timeoutMs: 20_000 });
+		await gen.summarizeTitle([{ role: "user", content: "Title subject" }]);
+		expect(oai.ctorArgs).toHaveLength(2);
+		expect(oai.ctorArgs[1]).toMatchObject({ timeout: 20_000 });
+
+		gen.updateConfig({ ...config, model: "updated-model" });
+		await gen.comment("After update");
+		expect(oai.ctorArgs).toHaveLength(3);
+		expect(createParams(4)).toMatchObject({ model: "updated-model" });
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -638,12 +658,50 @@ describe("CommentaryGenerator.chat — 单发 + 工具循环", () => {
 		expect(toolsMock.executeTool.mock.calls[0]?.[1]).toEqual({ q: "abc" });
 	});
 
-	it("tool-calling 持续返回工具调用 → MAX_ROUNDS(8)后返回上限提示", async () => {
+	it("tool-calling 持续返回工具调用 → MAX_ROUNDS(8)后用已有结果生成正文", async () => {
 		const { gen } = makeGen();
-		oai.create.mockResolvedValue(toolCallResp("fake_tool", {}));
+		for (let round = 0; round < 8; round++) {
+			oai.create.mockResolvedValueOnce(toolCallResp("fake_tool", {}, `call_${round}`));
+		}
+		oai.create.mockResolvedValueOnce(msgResp("最终回答"));
 		const result = await gen.chat("死循环工具");
-		expect(result).toBe("（工具调用轮次已达上限）");
-		expect(oai.create).toHaveBeenCalledTimes(8);
+		expect(result).toBe("最终回答");
+		expect(oai.create).toHaveBeenCalledTimes(9);
+		const wrapUp = oai.create.mock.calls[8]?.[0];
+		expect(wrapUp).not.toHaveProperty("tools");
+		expect(wrapUp).not.toHaveProperty("tool_choice");
+		expect(wrapUp.messages.at(-1)).toEqual({
+			role: "tool",
+			tool_call_id: "call_7",
+			content: "tool-result",
+		});
+	});
+
+	it.each(["answer", "empty", "failure"])("comment 工具预算用完后收尾 (%s)", async (outcome) => {
+		const { gen } = makeGen();
+		const save = vi.fn(async () => ({ ok: true as const, message: "Saved" }));
+		for (let round = 0; round < 4; round++) {
+			oai.create.mockResolvedValueOnce(
+				toolCallResp("remember_creator_fact", { content: "A recurring series" }, `call_${round}`),
+			);
+		}
+		if (outcome === "failure") {
+			oai.create.mockRejectedValueOnce(new Error("Provider failed during wrap-up"));
+		} else {
+			oai.create.mockResolvedValueOnce(msgResp(outcome === "answer" ? "A finished comment" : " "));
+		}
+		const result = gen.comment("New post", "post", undefined, { onCreatorMemoryOp: save });
+		if (outcome === "answer") {
+			await expect(result).resolves.toBe("A finished comment");
+		} else {
+			await expect(result).rejects.toThrow(/wrap-up/i);
+		}
+		expect(oai.create).toHaveBeenCalledTimes(5);
+		expect(save).toHaveBeenCalledTimes(3);
+		const wrapUp = oai.create.mock.calls[4]?.[0];
+		expect(wrapUp).not.toHaveProperty("tools");
+		expect(wrapUp).not.toHaveProperty("tool_choice");
+		expect(wrapUp.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call_3" });
 	});
 
 	it("工具参数 JSON 解析失败 → 不抛,作为工具错误结果继续", async () => {

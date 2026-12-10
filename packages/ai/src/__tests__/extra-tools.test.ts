@@ -346,13 +346,17 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		oai.create.mockResolvedValueOnce(streamOf([textChunk("一整套做完啦")]));
 	}
 
-	it("默认闸仍是 8 轮:第 9 轮才开口的话,回的是上限提示", async () => {
+	it("默认闸仍是 8 轮:第 9 轮省略工具，只收尾输出正文", async () => {
 		toolRounds(8);
+		const tool = makeTool();
 		const reply = await makeGen().chatStatelessStream(HIST, {
 			onDelta: () => {},
-			extraTools: [makeTool()],
+			extraTools: [tool],
 		});
-		expect(reply).toContain("上限");
+		expect(reply).toBe("一整套做完啦");
+		expect(tool.execute).toHaveBeenCalledTimes(8);
+		expect(oai.create).toHaveBeenCalledTimes(9);
+		expect(oai.create.mock.calls[8]?.[0]).not.toHaveProperty("tools");
 	});
 
 	it("maxToolRounds 放宽 → 工具轮多于 8 也收得到正文", async () => {
