@@ -60,6 +60,7 @@ export {
 	publishedStamp,
 	TOOL_DEFINITIONS,
 } from "./tools";
+export type { AiUsageRecord, AiUsageScene } from "./usage";
 export {
 	createWebSearchExecutor,
 	WEB_SEARCH_TOOL_NAME,

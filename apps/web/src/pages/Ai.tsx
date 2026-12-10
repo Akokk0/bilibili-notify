@@ -53,6 +53,7 @@ import {
 } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { UsagePanel } from "../components/ai/UsagePanel";
 import { Field, Picker, TArea, TInput } from "../components/forms";
 import { HeroStrip } from "../components/hero-strip";
 import { PROVIDER_BRANDS, ProviderLogo } from "../components/provider-logos";
@@ -85,7 +86,7 @@ import { SpeechSettings } from "./ai/SpeechSettings";
 import { AiTestPanel } from "./ai/TestPanel";
 import { WritingSettings } from "./ai/WritingSettings";
 
-type TopTab = "global" | "model" | "memory" | "search" | "speech" | "jev";
+type TopTab = "global" | "model" | "memory" | "search" | "speech" | "jev" | "usage";
 
 /** 顶部配置tab。技能管理另走资源库，配置条仍共用`TabBar`原语。 */
 
@@ -203,6 +204,12 @@ export default function Ai() {
 		},
 		{ id: "speech", label: tx("speech.tab"), code: "speech", icon: <Icon.waveform size={14} /> },
 		{ id: "jev", label: tx("jev.tab"), code: "jev", icon: <Icon.filter size={14} /> },
+		{
+			id: "usage",
+			label: tx("aiSettings.page.tabs.usage"),
+			code: "usage",
+			icon: <Icon.database size={14} />,
+		},
 	] as const;
 
 	const TAB_HINTS: Record<TopTab, string> = {
@@ -212,6 +219,7 @@ export default function Ai() {
 		global: tx("aiSettings.page.tabs.globalHint"),
 		model: tx("aiSettings.page.tabs.modelHint"),
 		memory: tx("aiSettings.page.tabs.memoryHint"),
+		usage: tx("aiSettings.page.tabs.usageHint"),
 	};
 	const qc = useQueryClient();
 	const globalsQuery = useCoreSettings();
@@ -553,6 +561,8 @@ export default function Ai() {
 					{/* 试一句 —— 调完模型与人格,当场就能问她一句看看效果。 */}
 					<AiTestPanel draft={draft} />
 				</div>
+			) : tab === "usage" ? (
+				<UsagePanel />
 			) : tab === "memory" ? (
 				<MemorySettings />
 			) : tab === "speech" ? (

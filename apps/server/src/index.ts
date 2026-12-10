@@ -21,6 +21,7 @@ import {
 import { createKeyProvider, type SweepReport, sweepTempFiles } from "@bilibili-notify/storage";
 import { type ServerType, serve } from "@hono/node-server";
 import { createCreatorStatsReader } from "./ai/creator-stats.js";
+import { createAiUsageStore } from "./ai/usage-store.js";
 import { createApp, createCardSkinStore, createStartupApp } from "./app.js";
 import { shouldRefuseBareAuth } from "./auth/bare-auth-policy.js";
 import { createSessionCodec } from "./auth/session.js";
@@ -940,6 +941,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 		const builtinAdapters = await builtins.registerAdapters();
 		runtime.serviceCtx.onDispose(() => builtinAdapters.dispose(), "stop");
 
+		const usageStore = createAiUsageStore({ dataRoot: runtime.dataRoot, logger: log });
+		runtime.serviceCtx.onDispose(() => usageStore.close(), "flush");
 		pipeline = createPipelineRuntime({
 			serviceCtx: runtime.serviceCtx,
 			dataRoot: runtime.dataRoot,
@@ -977,6 +980,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			configStore: runtime.configStore,
 			historyStore: runtime.historyStore,
 			creatorMemoryStore: runtime.creatorMemoryStore,
+			usageStore,
 			subscriptionStore: subBinding.store,
 			subscriptionStateStore: runtime.subscriptionStateStore,
 			bus: runtime.bus,

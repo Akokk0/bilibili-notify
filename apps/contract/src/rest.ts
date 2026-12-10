@@ -1127,6 +1127,35 @@ export type TestPushResponse = Result<{
  */
 export type AiTestPushResponse = Result<{ latencyMs: number; reply: string }>;
 
+export interface AiUsageSummaryView {
+	calls: number;
+	rounds: number;
+	unfinishedCalls: number;
+	inputTokens: number;
+	cachedTokens: number;
+	outputTokens: number;
+	reasoningTokens: number;
+	/** Fraction from 0 to 1, using calls with both input and cache counts. */
+	cacheHitRate: number | null;
+}
+
+export interface AiUsageSceneRowView extends AiUsageSummaryView {
+	scene: "post" | "liveSummary" | "chat" | "testPush" | "title" | "other";
+}
+
+export interface AiUsageDailyRowView extends AiUsageSummaryView {
+	/** UTC date in YYYY-MM-DD format. */
+	date: string;
+}
+
+/** GET /api/ai/usage, with daily rows in chronological order. */
+export interface AiUsageResponse {
+	days: number;
+	summary: AiUsageSummaryView;
+	scenes: AiUsageSceneRowView[];
+	daily: AiUsageDailyRowView[];
+}
+
 // ---- /api/ai/conversations(女仆 AI 聊天)------------------------------------
 
 /**

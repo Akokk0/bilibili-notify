@@ -8,6 +8,7 @@ import type {
 	AiConversationView,
 	AiTestPushResponse,
 	AiToolTraceView,
+	AiUsageResponse,
 	CreatorMemoryDetailResponse,
 	CreatorMemoryDetailView,
 	CreatorMemoryItemResponse,
@@ -185,6 +186,22 @@ export function createAiRoute(
 	},
 ): Hono {
 	const app = new Hono();
+	const usageStore = () => deps.runtime.pipeline?.usageStore;
+
+	app.get("/usage", async (c) => {
+		const store = usageStore();
+		if (!store) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
+		const days = Number(c.req.query("days")?.trim() || "7");
+		return c.json<AiUsageResponse>(await store.query(days));
+	});
+
+	app.delete("/usage", async (c) => {
+		const store = usageStore();
+		if (!store) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
+		await store.clear();
+		return c.json(ok());
+	});
+
 	const jevClient = opts?.jevClient ?? {
 		evaluate: evaluateJevRules,
 		listModels: listJevModels,
@@ -338,8 +355,10 @@ export function createAiRoute(
 
 		// 用草稿配置**临时**造一个 generator,用完即弃 —— 绝不碰正在跑的 commentary 实例,
 		// 否则「试一句」会把未保存的人格泄进真实推送。
+		const store = pipeline.usageStore;
 		const generator = new CommentaryGenerator({
 			serviceCtx: deps.runtime.serviceCtx,
+			onUsage: store && ((entry) => void store.record(entry)),
 			// 草稿里没带的 apiKey(页面从未见过真值) —— 用已存的那把补回来。
 			// 两边都要按**同一个桶**取:草稿选的是哪家,就拿那家已存的 key。
 			config: toGeneratorConfig(

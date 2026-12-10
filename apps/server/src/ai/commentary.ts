@@ -28,6 +28,7 @@ import type { SourceStatusReader } from "../subscriptions/source-status.js";
 import type { CreatorStatsReader } from "./creator-stats.js";
 import { attachReadOnlyTools, type LiveNowReader } from "./read-only-tools.js";
 import type { AiToolProviderRegistry } from "./tool-provider-registry.js";
+import type { AiUsageStore } from "./usage-store.js";
 
 export interface CommentaryDeps {
 	serviceCtx: ServiceContext;
@@ -47,6 +48,7 @@ export interface CommentaryDeps {
 	sourceStatus: SourceStatusReader;
 	creatorStats?: CreatorStatsReader;
 	aiToolProviders: AiToolProviderRegistry;
+	usageStore?: AiUsageStore;
 }
 
 // ---------- AI (optional) ----------
@@ -80,9 +82,11 @@ export function createCommentary(deps: CommentaryDeps): CommentaryGenerator | nu
 		extensionPostNoun: deps.extensionPostNoun,
 	};
 	try {
+		const { usageStore } = deps;
 		const c = new CommentaryGenerator({
 			serviceCtx: deps.serviceCtx,
 			config: buildAiConfig(deps),
+			onUsage: usageStore && ((entry) => void usageStore.record(entry)),
 			toolNouns: (keys) =>
 				sourceNounsFor(
 					keys,

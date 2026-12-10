@@ -5,7 +5,11 @@ import { i18n } from "../i18n";
  * is served from the same origin, so relative paths just work.
  */
 
-import type { ExtensionSettingsIssue, FailureCode } from "@bilibili-notify/contract";
+import type {
+	AiUsageResponse,
+	ExtensionSettingsIssue,
+	FailureCode,
+} from "@bilibili-notify/contract";
 import { FAILURE_CODES } from "@bilibili-notify/internal/result";
 import { withDesktopTokenHeader } from "./desktop-token";
 
@@ -329,3 +333,11 @@ export const api = {
 	upload,
 	blob: requestBlob,
 };
+
+export function getAiUsage(days: number): Promise<AiUsageResponse> {
+	return api.get<AiUsageResponse>(`/api/ai/usage?days=${days}`);
+}
+
+export async function clearAiUsage(): Promise<void> {
+	await api.delete("/api/ai/usage");
+}

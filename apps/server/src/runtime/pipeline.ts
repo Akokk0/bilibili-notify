@@ -58,6 +58,7 @@ import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
 import { evaluateJevRules } from "../ai/jev.js";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
+import type { AiUsageStore } from "../ai/usage-store.js";
 import type { ConfigStore } from "../config/store.js";
 import type { HistoryStore } from "../history/store.js";
 import { logText } from "../i18n/index.js";
@@ -158,6 +159,7 @@ export interface PipelineRuntime extends Disposable {
 		query: string,
 	): Promise<Result<{ candidates: CreatorCandidate[] }>>;
 	readonly commentary: CommentaryGenerator | null;
+	readonly usageStore?: AiUsageStore;
 	/** 只给测试世界挂假点评用。 */
 	setCommentary(commentary: CommentaryGenerator | null): void;
 	/** 只给测试世界挂假出图器用。 */
@@ -262,6 +264,7 @@ export interface PipelineRuntimeOptions {
 	configStore: ConfigStore;
 	historyStore: HistoryStore;
 	creatorMemoryStore?: CreatorMemoryStore;
+	usageStore?: AiUsageStore;
 	subscriptionStore: SubscriptionStore;
 	/**
 	 * Display-cache source for uname/uavatar (history snapshot + source sub
@@ -558,6 +561,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		sourceStatus,
 		...(opts.creatorStats ? { creatorStats: opts.creatorStats } : {}),
 		aiToolProviders: opts.aiToolProviders,
+		usageStore: opts.usageStore,
 	};
 	let commentary: CommentaryGenerator | null = createCommentary(aiDeps);
 
@@ -1023,6 +1027,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		fetchProfile,
 		fetchVideoViews,
 		searchCreators,
+		usageStore: opts.usageStore,
 		// getter,理由同下面的 `imageRenderer` —— 这也是个会被热重载重新赋值的 let。
 		// 写成普通属性的话它就是**启动那一刻的值拷贝**:没配 AI 起的服务永远是 null,
 		// 主人在设置页补上 apiKey 后热重载确实把实例建起来了,可读这个字段的聊天路由还是拿到 null,

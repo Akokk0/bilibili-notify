@@ -39,7 +39,14 @@ import { buildProviderParams } from "./providers";
 import { buildResponsesReasoning, responsesOutputText } from "./responses-api";
 import { COMMENT_SEARCH_NOTE, TITLE_EXCHANGE_LABELS } from "./tool-texts";
 import { type AiTool, type CreatorReader, executeTool, renderToolDefinitions } from "./tools";
-import { formatUsageLine, readTokenUsage } from "./usage";
+import {
+	type AiUsageRecord,
+	type AiUsageScene,
+	formatUsageLine,
+	readTokenUsage,
+	type TokenUsage,
+	withAiUsage,
+} from "./usage";
 import {
 	READ_URL_TOOL,
 	WEB_SEARCH_TOOL,
@@ -292,6 +299,7 @@ export interface CommentaryProvider {
 export interface CommentaryGeneratorOptions {
 	serviceCtx: ServiceContext;
 	config: CommentaryGeneratorSettings;
+	onUsage?: (record: AiUsageRecord) => void;
 	/** 按这次涉及的来源键现取提示词叫法;不给键表示聊天 / 试一句的全局范围。 */
 	nouns: (sourceKeys?: readonly string[]) => PromptNouns;
 	/** 给人看的工具小条叫法,与提示词分开取当前语言;空键列表落中性词。 */
@@ -395,6 +403,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 	private config: CommentaryGeneratorSettings;
 	private readonly nouns: CommentaryGeneratorOptions["nouns"];
 	private readonly runner: ProtocolRunner;
+	private readonly onUsage: CommentaryGeneratorOptions["onUsage"];
 
 	private creatorReader: CreatorReader | null = null;
 	/** 联网搜索执行器的热读口,同 {@link creatorReader} 的纪律。 */
@@ -406,7 +415,15 @@ export class CommentaryGenerator implements CommentaryProvider {
 		this.config = opts.config;
 		this.logger = opts.serviceCtx.logger;
 		this.nouns = opts.nouns;
+		this.onUsage = opts.onUsage;
 		this.runner = new ProtocolRunner(this.logger, opts.toolNouns);
+	}
+
+	private callAPI(
+		scene: AiUsageScene,
+		...args: Parameters<ProtocolRunner["run"]>
+	): Promise<string> {
+		return withAiUsage(scene, this.onUsage, () => this.runner.run(...args));
 	}
 
 	/**
@@ -607,14 +624,21 @@ export class CommentaryGenerator implements CommentaryProvider {
 
 		let result: string;
 		try {
-			result = await this.runner.run(config, label, systemPrompt, [{ role: "user", content }], {
-				toolOptions,
-				connection,
-				imageUrls,
-				override,
-				isComment: true,
-				dynamicSystemSuffix: contextNote,
-			});
+			result = await this.callAPI(
+				scene ?? "other",
+				config,
+				label,
+				systemPrompt,
+				[{ role: "user", content }],
+				{
+					toolOptions,
+					connection,
+					imageUrls,
+					override,
+					isComment: true,
+					dynamicSystemSuffix: contextNote,
+				},
+			);
 		} catch (err) {
 			if (
 				!canManageMemory ||
@@ -626,7 +650,8 @@ export class CommentaryGenerator implements CommentaryProvider {
 			this.logger.warn("Comment memory tools rejected by provider; retrying without memory tools", {
 				error: sanitizeErr(err, config),
 			});
-			result = await this.runner.run(
+			result = await this.callAPI(
+				scene ?? "other",
 				config,
 				label,
 				baseSystemPrompt + searchNote,
@@ -692,7 +717,8 @@ export class CommentaryGenerator implements CommentaryProvider {
 			labelOf: (name) => provided.get(name),
 			webSearch: search.webSearch,
 		};
-		const result = await this.runner.run(
+		const result = await this.callAPI(
+			"testPush",
 			this.config,
 			() => packageText("ai.log.usage.label.testPush"),
 			systemPrompt,
@@ -804,7 +830,8 @@ export class CommentaryGenerator implements CommentaryProvider {
 			...(opts?.maxToolRounds ? { maxRounds: opts.maxToolRounds } : {}),
 			webSearch: search.webSearch,
 		};
-		const result = await this.runner.run(
+		const result = await this.callAPI(
+			"chat",
 			this.config,
 			() => packageText("ai.log.usage.label.chat"),
 			systemPrompt,
@@ -870,7 +897,8 @@ export class CommentaryGenerator implements CommentaryProvider {
 		let reported = 0;
 		// 无条件走流式(传了 onDelta 就是流式):非流式时网关要整份生成完才回响应头,
 		// SDK 那道闸于是压满全程 —— 一份 skin.json 写三分钟就必然被误杀。
-		const result = await this.runner.run(
+		const result = await this.callAPI(
+			"other",
 			this.config,
 			() => packageText("ai.log.usage.label.structured"),
 			system,
@@ -925,10 +953,11 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const safety =
 			isDeepSeekFlash(provider, model) && safetyCheck ? { safety_check: { level: "high" } } : {};
 		const thinking = { provider, enableThinking: false, thinkingLevel };
-		let content: string;
-		let usage: unknown;
+		let title = "";
+		let usage: TokenUsage | undefined;
 		try {
 			const client = await this.runner.getClient(apiKey, baseURL, TITLE_TIMEOUT_MS);
+			let content: string;
 			if (apiFlavor === "responses") {
 				const res = await client.responses.create({
 					model,
@@ -937,9 +966,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 					...safety,
 					...buildResponsesReasoning(thinking),
 				});
+				usage = readTokenUsage(res.usage);
 				if (res.incomplete_details?.reason === "content_filter") throw new ModelRefusal();
 				content = responsesOutputText(res.output ?? []);
-				usage = res.usage;
 			} else {
 				const res = await client.chat.completions.create({
 					model,
@@ -948,19 +977,26 @@ export class CommentaryGenerator implements CommentaryProvider {
 					...buildProviderParams(thinking),
 					messages,
 				});
+				usage = readTokenUsage(res.usage);
 				if (res.choices?.[0]?.finish_reason === "content_filter") throw new ModelRefusal();
 				content = res.choices?.[0]?.message?.content ?? "";
-				usage = res.usage;
 			}
+			title = clipTitle(stripTitleDecoration(content));
 		} catch (e) {
 			throw fatalOf(e) ?? new Error(sanitizeErr(e, config));
+		} finally {
+			const round = usage;
+			if (round) {
+				withAiUsage("title", this.onUsage, () =>
+					this.logger.info(
+						formatUsageLine(packageText("ai.log.usage.label.title"), model, [round], {
+							unfinished: !title,
+						}),
+					),
+				);
+			}
 		}
-		// 请求回来了就记 —— 后面洗出来是空标题照样抛,但这一发的 token 已经花了。
-		this.logger.info(
-			formatUsageLine(packageText("ai.log.usage.label.title"), model, [readTokenUsage(usage)]),
-		);
 
-		const title = clipTitle(stripTitleDecoration(content));
 		// 空标题比「你好」更糟 —— 侧栏那一行会变成一片空白,看着像会话坏了。
 		if (!title) throw new Error(packageText("ai.commentary-generator.11"));
 		return title;
