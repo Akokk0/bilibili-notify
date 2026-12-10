@@ -474,6 +474,7 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 					: undefined;
 			const commentOverride = mergeCommentOverride(
 				settings.aiOverride,
+				post.creator.name,
 				memorySnapshot,
 				settings.aiWebSearch,
 				onCreatorMemoryOp,
@@ -675,6 +676,7 @@ function summarizePostForMemory(commentText: string): string {
 
 function mergeCommentOverride(
 	base: CommentaryCallOverride | undefined,
+	creatorName: string,
 	snapshot:
 		| {
 				memories: readonly CreatorMemoryItemView[];
@@ -699,8 +701,9 @@ function mergeCommentOverride(
 			: undefined;
 
 	const creatorContext: CreatorCommentFields | undefined =
-		prompt || memories || recentComments
+		prompt || memories || recentComments || onCreatorMemoryOp
 			? {
+					...(onCreatorMemoryOp ? { creatorName } : {}),
 					...(prompt ? { prompt } : {}),
 					...(memories ? { memories } : {}),
 					...(recentComments ? { recentComments } : {}),

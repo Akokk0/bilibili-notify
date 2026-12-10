@@ -1398,7 +1398,7 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 			creatorContext?: unknown;
 			onCreatorMemoryOp?: (op: { action: string; content?: string }) => Promise<unknown>;
 		};
-		expect(overrideArg.creatorContext).toEqual({
+		expect(overrideArg.creatorContext).toMatchObject({
 			prompt: "平时叫她阿绫",
 			memories: [{ id: "m1", content: "周五常更新夜航系列", source: "chat" }],
 			recentComments: [

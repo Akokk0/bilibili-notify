@@ -9,6 +9,7 @@ import type {
 	CommentaryGeneratorSettings,
 	CreatorCommentFields,
 } from "./commentary-generator";
+import { buildCommentMemoryCapacityHint } from "./creator-memory-tools";
 import { buildSystemPrompt } from "./persona-presets";
 import { type PromptNouns, renderPromptNouns } from "./prompt-nouns";
 import { CREATOR_CONTEXT_TEXTS, SCENE_GUIDANCE_TEXTS, TITLE_PROMPT_LINES } from "./tool-texts";
@@ -61,13 +62,17 @@ export function buildCreatorContextAddition(
 		sections.push(CREATOR_CONTEXT_TEXTS.prompt(prompt));
 	}
 	const memories = (ctx?.memories ?? []).filter((m) => m.content.trim().length > 0);
-	if (memories.length > 0) {
+	if (memories.length > 0 || canManageMemory) {
 		const lines = memories.map((m) =>
 			m.id ? `- [${m.id}] ${m.content.trim()}` : `- ${m.content.trim()}`,
 		);
-		sections.push(CREATOR_CONTEXT_TEXTS.memories(lines));
-	} else if (canManageMemory) {
-		sections.push(CREATOR_CONTEXT_TEXTS.noMemories);
+		const memorySection = lines.length
+			? CREATOR_CONTEXT_TEXTS.memories(lines)
+			: CREATOR_CONTEXT_TEXTS.noMemories;
+		const capacityHint = canManageMemory
+			? `\n${buildCommentMemoryCapacityHint(ctx?.memories?.length ?? 0)}`
+			: "";
+		sections.push(memorySection + capacityHint);
 	}
 	const recent = includeRecent
 		? (ctx?.recentComments ?? []).slice(0, AI_RECENT_COMMENTS_PROMPT_LIMIT)

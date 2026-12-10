@@ -1,10 +1,15 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AI_MEMORY_MAX_ITEMS, AI_RECENT_COMMENTS_MAX } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { dataPath } from "../../runtime/roots.js";
 import { createCreatorMemoryStore } from "../creator-memory-store.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const fs = await importOriginal<typeof import("node:fs/promises")>();
+	return { ...fs, readdir: vi.fn(fs.readdir), readFile: vi.fn(fs.readFile) };
+});
 
 const silentLogger = {
 	info: vi.fn(),
@@ -52,6 +57,48 @@ describe("CreatorMemoryStore", () => {
 		expect(recC.memories).toEqual([]);
 		expect(await store2.listIdentities()).toHaveLength(2);
 		await store2.close();
+	});
+
+	it("lists identities in filename order with at most 16 concurrent reads", async () => {
+		const dir = dataPath(dataRoot, "ai", "memory");
+		await mkdir(dir, { recursive: true });
+		const entries = Array.from({ length: 18 }, (_, index) => ({
+			filename: `${String(index).padStart(2, "0")}.json`,
+			identity: { sourceKey: "fake", externalId: String(99 - index) },
+		}));
+		for (const { filename, identity } of entries) {
+			await writeFile(
+				join(dir, filename),
+				JSON.stringify({
+					version: 1,
+					identity,
+					memories: [{ id: "m1", content: "fact", source: "manual", createdAt: "", updatedAt: "" }],
+				}),
+			);
+		}
+		vi.mocked<(dir: string) => Promise<string[]>>(readdir).mockResolvedValueOnce(
+			entries.map(({ filename }) => filename).reverse(),
+		);
+		const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+		let pending = 0;
+		let peak = 0;
+		const reads = vi.mocked(readFile).mockImplementation(async (path, options) => {
+			pending += 1;
+			peak = Math.max(peak, pending);
+			try {
+				return await fs.readFile(path, options);
+			} finally {
+				pending -= 1;
+			}
+		});
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		try {
+			expect(await store.listIdentities()).toEqual(entries.map(({ identity }) => identity));
+			expect(peak).toBe(16);
+		} finally {
+			reads.mockRestore();
+			await store.close();
+		}
 	});
 
 	it("deduplicates normalized memory content, allows updating/re-adding manual or deleted memories, and enforces AI_MEMORY_MAX_ITEMS", async () => {

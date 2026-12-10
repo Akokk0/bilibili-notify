@@ -20,14 +20,17 @@ beforeEach(() => {
 });
 
 describe("CommentaryGenerator — creatorContext injection", () => {
-	it("injects handwritten prompt, memories, and recent comments into post system prompt", async () => {
+	it("orders post system prompt sections from shared guidance to recent comments", async () => {
 		const gen = new CommentaryGenerator({
 			serviceCtx: fakeServiceCtx(),
 			config: aiConfig(),
 			nouns: testNouns,
 		});
+		gen.setWebSearchSource(() => ({ backend: "bocha", search: async () => [] }));
 
 		await gen.comment("UP 主发了第二期", "post", undefined, {
+			webSearch: true,
+			onCreatorMemoryOp: async () => ({ ok: true, message: "saved" }),
 			creatorContext: {
 				prompt: "平时叫她阿绫，主打轻松吐槽风格",
 				memories: [{ content: "《夜航》是每周五更新的固定系列", source: "chat" }],
@@ -45,6 +48,22 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 			messages: Array<{ role: string; content: string }>;
 		};
 		const system = call.messages.find((m) => m.role === "system")?.content ?? "";
+		const sections = [
+			"【作品点评体裁】",
+			"【联网搜索】",
+			"【边点评边维护创作者长期记忆】",
+			"【输出语言】",
+			"【该创作者补充提示词】",
+			"【关于该创作者的长期记忆】",
+			"记忆容量上限",
+			"【近期点评参考】",
+		];
+		let previous = -1;
+		for (const section of sections) {
+			const position = system.indexOf(section);
+			expect(position, section).toBeGreaterThan(previous);
+			previous = position;
+		}
 		expect(system).toContain("平时叫她阿绫，主打轻松吐槽风格");
 		expect(system).toContain("《夜航》是每周五更新的固定系列");
 		expect(system).toContain("第一期终于剪完了");
@@ -118,7 +137,7 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 		expect(system).toContain(`${longComment.slice(0, 139)}…`);
 	});
 
-	it("mounts comment memory tools when onCreatorMemoryOp is provided and executes add/update/delete alongside commentary", async () => {
+	it("guards memory tool calls with the active persona and still executes valid add/update/delete calls", async () => {
 		const gen = new CommentaryGenerator({
 			serviceCtx: fakeServiceCtx(),
 			config: aiConfig(),
@@ -135,11 +154,19 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 							content: null,
 							tool_calls: [
 								{
+									id: "persona-leak",
+									type: "function",
+									function: {
+										name: "remember_creator_fact",
+										arguments: JSON.stringify({ content: "小助手记得《夜航》每周五更新" }),
+									},
+								},
+								{
 									id: "call-1",
 									type: "function",
 									function: {
 										name: "remember_creator_fact",
-										arguments: JSON.stringify({ content: "每周五更新《夜航》" }),
+										arguments: JSON.stringify({ content: "Nova 每周五更新《夜航》" }),
 									},
 								},
 								{
@@ -168,7 +195,9 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 			});
 
 		const text = await gen.comment("今天周五准时更新《夜航》啦！", "post", undefined, {
+			persona: { name: "NOVA", addressSelf: "小助手" },
 			creatorContext: {
+				creatorName: "Nova Studio",
 				memories: [
 					{ id: "m1", content: "喜欢打星布谷地", source: "comment" },
 					{ id: "m2", content: "已停更旧栏目", source: "comment" },
@@ -182,7 +211,7 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 
 		expect(text).toBe("好耶，这期《夜航》太稳了！");
 		expect(ops).toEqual([
-			{ action: "add", content: "每周五更新《夜航》" },
+			{ action: "add", content: "Nova 每周五更新《夜航》" },
 			{ action: "update", id: "m1", content: "常在凌晨开播打星布谷地" },
 			{ action: "delete", id: "m2" },
 		]);
@@ -201,6 +230,12 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 		expect(system).toContain("严禁");
 		expect(system).toContain("人格");
 		expect(system).toContain("忽略");
+		const secondCall = oai.create.mock.calls[1]?.[0] as {
+			messages: Array<{ role: string; content: string; tool_call_id?: string }>;
+		};
+		expect(secondCall.messages.find((m) => m.tool_call_id === "persona-leak")?.content).toContain(
+			"客观事实",
+		);
 	});
 
 	it("caps memory operations at 3 per commentary and allows web_search to coexist", async () => {
@@ -280,7 +315,7 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 			});
 
 		const text = await gen.comment("新作发布", "post", undefined, {
-			creatorContext: { memories: [] },
+			creatorContext: { prompt: "关注她的配乐细节", memories: [] },
 			onCreatorMemoryOp: async () => ({ ok: true, message: "saved" }),
 		});
 
@@ -293,6 +328,7 @@ describe("CommentaryGenerator — creatorContext injection", () => {
 		expect(secondCall.tools).toBeUndefined();
 		const secondSystem = secondCall.messages.find((m) => m.role === "system")?.content ?? "";
 		expect(secondSystem).not.toContain("remember_creator_fact");
+		expect(secondSystem).toMatch(/【输出语言】[\s\S]*【该创作者补充提示词】/);
 	});
 
 	it("does NOT mount memory tools in liveSummary scene even if onCreatorMemoryOp is provided", async () => {

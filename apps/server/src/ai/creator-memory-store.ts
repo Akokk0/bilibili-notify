@@ -23,6 +23,7 @@ import { logText, t } from "../i18n/index.js";
 import { dataPath } from "../runtime/roots.js";
 
 const CREATOR_MEMORY_DIR = ["ai", "memory"] as const;
+const LIST_IDENTITIES_BATCH_SIZE = 16;
 const POST_SUMMARY_MAX_CHARS = 240;
 const RECENT_COMMENT_MAX_CHARS = 500;
 
@@ -156,19 +157,20 @@ export function createCreatorMemoryStore(opts: {
 
 	return {
 		async listIdentities() {
-			let entries: string[];
+			let filenames: string[];
 			try {
-				entries = await readdir(dir);
+				filenames = (await readdir(dir)).filter((name) => name.endsWith(".json")).sort();
 			} catch {
 				return [];
 			}
 			const identities: Identity[] = [];
-			for (const name of entries) {
-				if (!name.endsWith(".json")) continue;
-				const rec = await readFileRecord(join(dir, name));
-				if (!rec) continue;
-				if (rec.memories.length > 0 || rec.recentComments.length > 0) {
-					identities.push(rec.identity);
+			for (let offset = 0; offset < filenames.length; offset += LIST_IDENTITIES_BATCH_SIZE) {
+				const batch = filenames.slice(offset, offset + LIST_IDENTITIES_BATCH_SIZE);
+				const records = await Promise.all(batch.map((name) => readFileRecord(join(dir, name))));
+				for (const rec of records) {
+					if (rec && (rec.memories.length > 0 || rec.recentComments.length > 0)) {
+						identities.push(rec.identity);
+					}
 				}
 			}
 			return identities;

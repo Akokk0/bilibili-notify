@@ -81,11 +81,17 @@ export const COMMENT_MEMORY_TOOLS: readonly OpenAI.ChatCompletionFunctionTool[] 
 	},
 ];
 
-export function buildCommentMemoryGuidance(memoryCount: number): string {
-	return COMMENT_MEMORY_TOOL_TEXTS.guidance(
+export function buildCommentMemoryCapacityHint(memoryCount: number): string {
+	return COMMENT_MEMORY_TOOL_TEXTS.capacityHint(
 		memoryCount,
 		AI_MEMORY_MAX_ITEMS,
 		MEMORY_NEAR_LIMIT_THRESHOLD,
+	);
+}
+
+export function buildCommentMemoryGuidance(memoryCount?: number): string {
+	return COMMENT_MEMORY_TOOL_TEXTS.guidance(
+		memoryCount === undefined ? undefined : buildCommentMemoryCapacityHint(memoryCount),
 	);
 }
 
@@ -99,6 +105,7 @@ export async function executeCommentMemoryTool(
 	args: Record<string, string>,
 	executor: CreatorMemoryOpExecutor,
 	budget: { ops: number },
+	guard?: { personaTerms: readonly string[]; creatorName?: string },
 ): Promise<Result<{ text: string }>> {
 	if (!COMMENT_MEMORY_TOOL_NAMES.has(name)) {
 		return fail("invalid", `Unknown memory tool: ${name}`);
@@ -121,6 +128,21 @@ export async function executeCommentMemoryTool(
 		const id = (args.id ?? "").trim();
 		if (!id) return fail("invalid", COMMENT_MEMORY_TOOL_TEXTS.emptyId);
 		op = { action: "delete", id };
+	}
+
+	if (guard && op.action !== "delete") {
+		const content = (args.content ?? "").toLowerCase();
+		const creatorName = guard.creatorName?.toLowerCase();
+		const hasPersonaTerm = guard.personaTerms.some((term) => {
+			const trimmed = term.trim();
+			const normalized = trimmed.toLowerCase();
+			return (
+				[...trimmed].length >= 2 &&
+				!creatorName?.includes(normalized) &&
+				content.includes(normalized)
+			);
+		});
+		if (hasPersonaTerm) return fail("invalid", COMMENT_MEMORY_TOOL_TEXTS.personaLeak);
 	}
 
 	budget.ops += 1;

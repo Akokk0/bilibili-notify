@@ -401,6 +401,7 @@ function buildMessages(
 }
 
 interface RunOptions {
+	dynamicSystemSuffix?: string;
 	toolOptions?: CallToolOptions;
 	imageUrls?: string[];
 	override?: CommentaryCallOverride;
@@ -491,7 +492,7 @@ export class ProtocolRunner {
 			override?.timeoutMs ?? PER_REQUEST_TIMEOUT_MS,
 		);
 		const apiMessages = buildMessages(
-			withOutputLanguage(systemPrompt),
+			withOutputLanguage(systemPrompt) + (options.dynamicSystemSuffix ?? ""),
 			messages,
 			imageUrls,
 			toolOptions,

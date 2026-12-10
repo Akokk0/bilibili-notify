@@ -189,6 +189,7 @@ it("传入主播名、标题、高能波峰、SC 精选与只读创作者记忆�
 	expect(prompt).toContain("老板：加油");
 	expect(comment.mock.calls[0]?.[3]).toEqual({
 		creatorContext: {
+			creatorName: "兔月眠子",
 			memories: [{ id: "m1", content: "常驻栏目：星布谷地", source: "manual" }],
 		},
 	});

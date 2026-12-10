@@ -177,6 +177,8 @@ export interface CommentaryGeneratorSettings {
  * preset / inherit / partial 折叠（见 `@bilibili-notify/internal#resolve`)。
  */
 export interface CreatorCommentFields {
+	/** 创作者的显示名称，用于区分创作者与当前 AI 人设的同名词。 */
+	creatorName?: string;
 	/** 用户在单创作者设置里手写的补充提示词，叠加在当前人格之上，不由女仆自动改写。 */
 	prompt?: string;
 	/** 关于该创作者的长期记忆列表。 */
@@ -549,24 +551,18 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const searchNote = search.tools.length ? COMMENT_SEARCH_NOTE : "";
 		const memoryExecutor = scene === "post" ? override?.onCreatorMemoryOp : undefined;
 		const canManageMemory = Boolean(memoryExecutor);
+		const creatorContext = override?.creatorContext;
 		const contextNote =
-			scene === "post"
-				? buildCreatorContextAddition(override?.creatorContext, {
+			scene === "post" || scene === "liveSummary"
+				? buildCreatorContextAddition(creatorContext, {
 						canManageMemory,
-						includeRecent: true,
+						includeRecent: scene === "post",
 					})
-				: scene === "liveSummary"
-					? buildCreatorContextAddition(override?.creatorContext, {
-							canManageMemory: false,
-							includeRecent: false,
-						})
-					: "";
-		const memoryGuidance = canManageMemory
-			? `\n${buildCommentMemoryGuidance(override?.creatorContext?.memories?.length ?? 0)}`
-			: "";
+				: "";
+		const memoryGuidance = canManageMemory ? `\n${buildCommentMemoryGuidance()}` : "";
 		const nouns = this.nouns(sourceKeys);
 		const baseSystemPrompt = buildGeneratorSystemPrompt(this.config, override, nouns, { scene });
-		const systemPrompt = baseSystemPrompt + contextNote + searchNote + memoryGuidance;
+		const systemPrompt = baseSystemPrompt + searchNote + memoryGuidance;
 		this.logger.debug(packageText("ai.log.commentStarted"), {
 			scene: scene ?? "default",
 			contentLength: content.length,
@@ -584,13 +580,20 @@ export class CommentaryGenerator implements CommentaryProvider {
 					: packageText("ai.log.usage.label.other");
 
 		const memoryBudget = { ops: 0 };
+		const persona = override?.persona ?? this.config.persona;
+		const personaTerms = [persona.name, persona.addressSelf, persona.addressUser].filter(
+			(term) => term !== undefined,
+		);
 		const toolOptions: CallToolOptions | undefined = canManageMemory
 			? {
 					tools: [...COMMENT_MEMORY_TOOLS, ...search.tools],
 					...(search.webSearch ? { webSearch: search.webSearch } : {}),
 					onToolCall: async (name, args) => {
 						if (memoryExecutor && COMMENT_MEMORY_TOOL_NAMES.has(name)) {
-							return executeCommentMemoryTool(name, args, memoryExecutor, memoryBudget);
+							return executeCommentMemoryTool(name, args, memoryExecutor, memoryBudget, {
+								personaTerms,
+								creatorName: creatorContext?.creatorName,
+							});
 						}
 						return fail("unsupported", `Unknown tool: ${name}`);
 					},
@@ -606,30 +609,30 @@ export class CommentaryGenerator implements CommentaryProvider {
 				label,
 				systemPrompt,
 				[{ role: "user", content }],
-				{ toolOptions, imageUrls: images, override, isComment: true },
+				{
+					toolOptions,
+					imageUrls: images,
+					override,
+					isComment: true,
+					dynamicSystemSuffix: contextNote,
+				},
 			);
 		} catch (err) {
 			if (!canManageMemory || err instanceof CommentWrapUpError || fatalOf(err)) throw err;
 			this.logger.warn("Comment memory tools rejected by provider; retrying without memory tools", {
 				error: sanitizeErr(err, this.config.apiKey),
 			});
-			const fallbackSystemPrompt =
-				baseSystemPrompt +
-				buildCreatorContextAddition(override?.creatorContext, {
-					canManageMemory: false,
-					includeRecent: true,
-				}) +
-				searchNote;
 			result = await this.runner.run(
 				this.config,
 				label,
-				fallbackSystemPrompt,
+				baseSystemPrompt + searchNote,
 				[{ role: "user", content }],
 				{
 					toolOptions: search.tools.length ? search : undefined,
 					imageUrls: images,
 					override,
 					isComment: true,
+					dynamicSystemSuffix: buildCreatorContextAddition(creatorContext),
 				},
 			);
 		}

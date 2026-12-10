@@ -198,6 +198,12 @@ export class LiveSummaryRequester {
 					// 只读上下文读取失败时忽略，继续生成直播总结
 				}
 			}
+			if (creatorName && effectiveOverride?.creatorContext) {
+				effectiveOverride = {
+					...effectiveOverride,
+					creatorContext: { ...effectiveOverride.creatorContext, creatorName },
+				};
+			}
 			try {
 				const aiResult = await commentary.comment(
 					prompt,
