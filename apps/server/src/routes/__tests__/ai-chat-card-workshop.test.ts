@@ -93,7 +93,7 @@ async function makeDeps(opts: { cards?: boolean } = {}) {
 	const deps = {
 		store: {
 			getGlobals: () => ({
-				ai: { enabled: true, activeProfile: "p", providers: { p: { vision: { model: "" } } } },
+				ai: { enabled: true, activeProfile: "p", providers: { p: { enableVision: false } } },
 				defaults: { cardSkin: DEFAULT_CARD_SKIN_ID },
 			}),
 			getTargets: () => [],

@@ -39,7 +39,6 @@ function sections() {
 		provider: "deepseek",
 		apiKey: "k-main",
 		baseUrl: "https://api.example/v1",
-		vision: { apiKey: "k-vision", baseUrl: "https://v.example/v1" },
 	});
 	globals.ai.providers.other = AiProviderProfileSchema.parse({ provider: "custom" });
 	globals.ai.search.keys = { bocha: "k-bocha", tavily: "" };
@@ -146,8 +145,6 @@ const EXPECTED_ERASED_PATHS = [
 	"globals.bootstrap.dashboardAuth.password",
 	"globals.ai.providers.ds.apiKey",
 	"globals.ai.providers.ds.baseUrl",
-	"globals.ai.providers.ds.vision.apiKey",
-	"globals.ai.providers.ds.vision.baseUrl",
 	"globals.marketplace.sources.0.url",
 	"integrations.bilibili.token",
 ].sort();

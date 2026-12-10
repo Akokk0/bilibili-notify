@@ -1,7 +1,6 @@
 /**
  * AI 密钥在「各家一套配置」下的收集 / 回填 / 剥离。
  *
- * 密钥不再是一把,而是**每个服务商桶两把**(主模型 + 看图副模型),桶最多五个。
  * 这三个函数是加密袋与 globals.json 之间唯一的通道:
  *
  *   落盘:`stripAiSecrets` 把明文抠掉 → globals.json 里一把都不留
@@ -19,7 +18,6 @@
 import { AI_PROVIDER_IDS, makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
 import {
-	aiSecretKey,
 	applyAiSecrets,
 	collectAiSecrets,
 	isInstanceSecretKey,
@@ -27,9 +25,9 @@ import {
 } from "../ai-secrets.js";
 
 describe("isInstanceSecretKey", () => {
-	it("只认这一个实例 id 名下的主、副两把键;别的实例与搜索域的不算", () => {
-		expect(isInstanceSecretKey(aiSecretKey("mid"), "mid")).toBe(true);
-		expect(isInstanceSecretKey(aiSecretKey("mid", true), "mid")).toBe(true);
+	it("只认这一个实例 id 名下的密钥及旧视觉键;别的实例与搜索域的不算", () => {
+		expect(isInstanceSecretKey("mid", "mid")).toBe(true);
+		expect(isInstanceSecretKey("mid:vision", "mid")).toBe(true);
 		expect(isInstanceSecretKey("last", "mid")).toBe(false);
 		expect(isInstanceSecretKey("mid2", "mid")).toBe(false);
 		expect(isInstanceSecretKey("mid2:vision", "mid")).toBe(false);
@@ -49,12 +47,12 @@ function profile(over: Record<string, unknown> = {}) {
 		thinkingLevel: "medium" as const,
 		extraParams: "",
 		enableVision: false,
-		vision: { baseUrl: "", apiKey: "", model: "" },
+
 		...over,
 	};
 }
 
-/** 每家都配齐、两把 key 都填了。 */
+/** 每家都配齐 key。 */
 function withAllBuckets() {
 	const g = makeDefaultGlobalSettings();
 	g.ai.providers = Object.fromEntries(
@@ -62,7 +60,6 @@ function withAllBuckets() {
 			id,
 			profile({
 				apiKey: `sk-main-${id}`,
-				vision: { baseUrl: "", apiKey: `sk-v-${id}`, model: "" },
 			}),
 		]),
 	);
@@ -70,11 +67,11 @@ function withAllBuckets() {
 }
 
 describe("collectAiSecrets", () => {
-	it("每桶两把全收进来,键能认出是谁的", () => {
+	it("收齐各实例的 key", () => {
 		const bag = collectAiSecrets(withAllBuckets());
+		expect(Object.keys(bag)).toEqual(AI_PROVIDER_IDS);
 		for (const id of AI_PROVIDER_IDS) {
 			expect(bag[id]).toBe(`sk-main-${id}`);
-			expect(bag[`${id}:vision`]).toBe(`sk-v-${id}`);
 		}
 	});
 
@@ -94,7 +91,6 @@ describe("stripAiSecrets — 落盘前抠干净", () => {
 	it("序列化之后搜不到任何一段真 key", () => {
 		const json = JSON.stringify(stripAiSecrets(withAllBuckets()));
 		expect(json).not.toContain("sk-main-");
-		expect(json).not.toContain("sk-v-");
 	});
 
 	it("抠的是密钥,不碰同桶的别的字段", () => {
@@ -104,14 +100,11 @@ describe("stripAiSecrets — 落盘前抠干净", () => {
 				apiKey: "sk-x",
 				baseUrl: "https://api.deepseek.com",
 				model: "deepseek-v4-pro",
-				vision: { baseUrl: "https://other/v1", apiKey: "sk-v", model: "qwen-vl" },
 			}),
 		};
 		const out = stripAiSecrets(g).ai.providers.deepseek;
 		expect(out?.baseUrl).toBe("https://api.deepseek.com");
 		expect(out?.model).toBe("deepseek-v4-pro");
-		expect(out?.vision.baseUrl).toBe("https://other/v1");
-		expect(out?.vision.model).toBe("qwen-vl");
 	});
 
 	it("不改动传进来的那份 —— 内存里的明文还要给引擎用", () => {
@@ -128,7 +121,6 @@ describe("applyAiSecrets — 读回时灌回内存", () => {
 		const out = applyAiSecrets(stripped, bag);
 		for (const id of AI_PROVIDER_IDS) {
 			expect(out.ai.providers[id]?.apiKey).toBe(`sk-main-${id}`);
-			expect(out.ai.providers[id]?.vision.apiKey).toBe(`sk-v-${id}`);
 		}
 	});
 

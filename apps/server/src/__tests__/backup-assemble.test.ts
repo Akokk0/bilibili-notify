@@ -40,7 +40,6 @@ function withDeepseekKey(g: ReturnType<typeof makeDefaultGlobalSettings>, k: str
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return g;

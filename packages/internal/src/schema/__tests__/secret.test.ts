@@ -172,7 +172,6 @@ describe("通用设置规则上的标记", () => {
 			provider: "deepseek",
 			apiKey: "k-main",
 			baseUrl: "https://api.example/v1",
-			vision: { apiKey: "k-vision", baseUrl: "https://v.example/v1" },
 		});
 		g.ai.speech.apiKey = "k-speech";
 		g.ai.speech.baseUrl = "https://speech.example/v1";
@@ -189,13 +188,11 @@ describe("通用设置规则上的标记", () => {
 				{ mark: "backupOnly", value: "https://jev.example/v1" },
 				{ mark: "secret", value: "k-main" },
 				{ mark: "backupOnly", value: "https://api.example/v1" },
-				{ mark: "secret", value: "k-vision" },
-				{ mark: "backupOnly", value: "https://v.example/v1" },
 				{ mark: "secret", value: "k-bocha" },
 				{ mark: "secret", value: "k-tavily" },
 				{ mark: "backupOnly", value: "https://m.example/index.json" },
 			]),
 		);
-		expect(got).toHaveLength(11);
+		expect(got).toHaveLength(9);
 	});
 });

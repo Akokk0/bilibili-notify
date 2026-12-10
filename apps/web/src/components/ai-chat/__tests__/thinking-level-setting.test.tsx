@@ -41,7 +41,6 @@ function globalsWith(provider: "deepseek" | "custom", flavor: "chat" | "response
 			thinkingLevel: "high",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return g;

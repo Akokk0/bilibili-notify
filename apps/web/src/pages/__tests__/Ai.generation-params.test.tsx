@@ -44,7 +44,6 @@ function globals(provider: ProviderId, enableThinking: boolean) {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return JSON.parse(JSON.stringify(g));

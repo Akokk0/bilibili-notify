@@ -22,7 +22,6 @@ function bucket(over: Record<string, unknown> = {}) {
 		thinkingLevel: "medium",
 		extraParams: "",
 		enableVision: false,
-		vision: { baseUrl: "", apiKey: "", model: "" },
 		...over,
 	};
 }

@@ -326,7 +326,7 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 		...CARD_WORKSHOP_LABELS.lookCard,
 		definition: fn(
 			T.lookCard,
-			"用示例数据把一张卡真渲染成图交给你看,用来自查效果;不改任何东西。服务端没装 Chrome 时截不了图,只返回一句说明;当前模型看不了图时,返回的是看图副模型给的文字描述,或一句「看不见」。",
+			"用示例数据把一张卡真渲染成图交给你看,用来自查效果;不改任何东西。服务端没装 Chrome 时截不了图,只返回一句说明;当前模型看不了图时,返回一句「看不见」。",
 			{ skin: SKIN_PARAM, kind: KIND_PARAM },
 			["skin", "kind"],
 		),

@@ -319,11 +319,8 @@ export type ConnectionView = Omit<Connection, "settings"> & {
 	settingsIssues?: readonly Issue[];
 };
 
-/** 一份服务商实例下发时的样子:主模型与看图副模型两把 key。`S` 缺省是下发形状,草稿用 {@link SecretCellDraft}。 */
-export type AiProviderProfileView<S = SecretCellView> = Omit<
-	CellsAs<AiProviderProfile, "apiKey", S>,
-	"vision"
-> & { vision: CellsAs<AiProviderProfile["vision"], "apiKey", S> };
+/** 一份服务商实例下发时的样子:模型的 key。`S` 缺省是下发形状,草稿用 {@link SecretCellDraft}。 */
+export type AiProviderProfileView<S = SecretCellView> = CellsAs<AiProviderProfile, "apiKey", S>;
 
 /** AI 设置下发时的样子:各实例、联网搜索、语音和 Jev 的 key。 */
 export type AiSettingsView<S = SecretCellView> = Omit<

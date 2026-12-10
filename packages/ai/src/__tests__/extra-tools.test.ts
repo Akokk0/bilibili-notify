@@ -369,11 +369,9 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 	const lookTool = () =>
 		makeTool({ execute: vi.fn(async () => ok({ text: "这是直播卡的截图", images: [SHOT] })) });
 
-	/** 主模型那几次请求里,带着这张截图的 user 消息(副模型那趟本来就带图,不算)。 */
+	/** 带着截图的 user 消息。 */
 	function imageMessages(): Array<{ role: string; content: unknown }> {
-		const all = oai.create.mock.calls
-			.filter((c) => (c[0] as { model: string }).model !== "qwen-vl")
-			.flatMap((c) => (c[0] as CreateParams).messages ?? []);
+		const all = oai.create.mock.calls.flatMap((c) => (c[0] as CreateParams).messages ?? []);
 		return all.filter(
 			(m) =>
 				m.role === "user" &&
@@ -400,30 +398,7 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		expect(imageAt).toBeGreaterThan(toolAt);
 	});
 
-	it("主模型看不见、配了看图副模型 → 截图转成文字并进工具结果,图不下挂", async () => {
-		// 按模型分派:副模型那一趟插在主模型两趟之间,排队式的 Once 会被它抢走一个。
-		const main = [streamOf([callChunk({ brief: "看看" })]), streamOf([textChunk("看过了")])];
-		oai.create.mockImplementation(async (p: { model: string }) =>
-			p.model === "qwen-vl"
-				? { choices: [{ message: { role: "assistant", content: "粉色玻璃卡,标题压住了封面" } }] }
-				: main.shift(),
-		);
-		await makeGen({ vision: { model: "qwen-vl", baseURL: "", apiKey: "" } }).chatStatelessStream(
-			HIST,
-			{ onDelta: () => {}, extraTools: [lookTool()] },
-		);
-
-		const mainCalls = oai.create.mock.calls.filter(
-			(c) => (c[0] as { model: string }).model !== "qwen-vl",
-		);
-		const last = mainCalls.at(-1)?.[0] as CreateParams;
-		const toolMsg = last.messages.find((m) => m.role === "tool");
-		expect(String(toolMsg?.content)).toContain("这是直播卡的截图");
-		expect(String(toolMsg?.content)).toContain("标题压住了封面");
-		expect(imageMessages()).toHaveLength(0);
-	});
-
-	it("两样都没有 → 工具结果里说一句看不见,不报错、不下挂图", async () => {
+	it("主模型看不见 → 工具照常返回文字，省略图片", async () => {
 		oai.create
 			.mockResolvedValueOnce(streamOf([callChunk({ brief: "看看" })]))
 			.mockResolvedValueOnce(streamOf([textChunk("看不见也回一句")]));
@@ -437,7 +412,7 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		expect(reply).toBe("看不见也回一句");
 		expect(events.find((e) => e.phase === "end")?.ok).toBe(true);
 		const toolMsg = createParams(1).messages.find((m) => m.role === "tool");
-		expect(String(toolMsg?.content)).toMatch(/看不见/);
+		expect(toolMsg?.content).toBe("这是直播卡的截图");
 		expect(imageMessages()).toHaveLength(0);
 	});
 });

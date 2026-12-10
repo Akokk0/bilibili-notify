@@ -93,7 +93,6 @@ describe("核心工具的入参格 = 文案表里单独写的格 + 工具定义�
 		expect(argTextOf("search_creators", { source: "bilibili", query: "咩栗" })).toBe("咩栗");
 		expect(argTextOf("search_creators", { source: "bilibili" })).toBe("bilibili");
 		expect(argTextOf("web_search", { query: "b站 新闻" })).toBe("b站 新闻");
-		expect(argTextOf("describe_image", { index: "2" })).toBe("2");
 	});
 
 	it("两样都没有 → 只有标签,不带 argText", () => {

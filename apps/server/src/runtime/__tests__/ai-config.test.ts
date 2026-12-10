@@ -28,7 +28,6 @@ function aiWith(flavor?: "chat" | "responses") {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return g.ai;

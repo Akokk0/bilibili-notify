@@ -273,10 +273,10 @@ describe("settingsInvalidMessage:单家 AI 服务商(成品整句)", () => {
 	it("几家都坏", () => {
 		const text = settingsInvalidMessage([
 			inst("deepseek", "model", "R1"),
-			inst("openrouter", "vision.apiKey", "R2"),
+			inst("openrouter", "apiKey", "R2"),
 		]);
 		expect(text).toBe(
-			"主人，设置文件里有 2 家 AI 服务商女仆读不懂：deepseek（model：R1）；openrouter（vision.apiKey：R2）。" +
+			"主人，设置文件里有 2 家 AI 服务商女仆读不懂：deepseek（model：R1）；openrouter（apiKey：R2）。" +
 				"文件里原来写的女仆一个字没动。" +
 				"这几家先当它们不在，别家照常用、在面板上照常改；存着的密钥也还在，" +
 				`${EDIT_THE_FILE}这几家再重启，它们就回来了。` +

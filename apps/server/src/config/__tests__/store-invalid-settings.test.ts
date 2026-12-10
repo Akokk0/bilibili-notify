@@ -509,7 +509,7 @@ describe("密钥袋不被洗(真 SecretStore、真文件)", () => {
 			ai: {
 				activeProfile: "deepseek",
 				providers: {
-					deepseek: { provider: "deepseek", apiKey: "sk-ds", vision: { apiKey: "sk-ds-v" } },
+					deepseek: { provider: "deepseek", apiKey: "sk-ds" },
 					openrouter: { provider: "openrouter", apiKey: "sk-or" },
 				},
 				search: { keys: { bocha: "sk-bocha", tavily: "sk-tavily" } },
@@ -517,7 +517,6 @@ describe("密钥袋不被洗(真 SecretStore、真文件)", () => {
 		});
 		expect((await secret.load()).aiApiKeys).toEqual({
 			deepseek: "sk-ds",
-			"deepseek:vision": "sk-ds-v",
 			openrouter: "sk-or",
 			"search:bocha": "sk-bocha",
 			"search:tavily": "sk-tavily",
@@ -549,7 +548,6 @@ describe("密钥袋不被洗(真 SecretStore、真文件)", () => {
 		expect(reopened.getInvalidSettings()).toEqual([]);
 		const g = reopened.getGlobals();
 		expect(g.ai.providers.deepseek?.apiKey).toBe("sk-ds");
-		expect(g.ai.providers.deepseek?.vision.apiKey).toBe("sk-ds-v");
 		expect(g.ai.providers.openrouter?.apiKey).toBe("sk-or");
 		expect(g.ai.search.keys.bocha).toBe("sk-bocha");
 	});
@@ -603,7 +601,6 @@ describe("密钥袋不被洗(真 SecretStore、真文件)", () => {
 		expect((await readDisk()).ai).toBe("关掉");
 		expect((await secret.load()).aiApiKeys).toEqual({
 			deepseek: "sk-ds",
-			"deepseek:vision": "sk-ds-v",
 			openrouter: "sk-or",
 			"search:bocha": "sk-bocha",
 			"search:tavily": "sk-tavily",
@@ -657,8 +654,8 @@ describe("密钥袋不被洗(真 SecretStore、真文件)", () => {
 		expect(onDisk.history).toBe("三十天");
 	});
 
-	// N5:坏的一家(有主副两把袋键)在表中间,另一个好格里手写一把明文 → 开机上提并进旧袋,不重算,坏家的键还在。
-	it("一家坏着、另一个好格里有手写明文:开机上提时并进旧袋,坏的那一家名下的两把旧 key 还在", async () => {
+	// N5:坏的一家(有主密钥与旧视觉密钥)在表中间,另一个好格里手写一把明文 → 开机上提并进旧袋,不重算,坏家的键还在。
+	it("一家坏着、另一个好格里有手写明文:开机上提时并进旧袋,坏的那一家名下的主密钥与旧视觉密钥还在", async () => {
 		const secret = mkSecretStore();
 		const seeded = await seedThree(secret);
 		const broken = structuredClone(seeded);
@@ -698,7 +695,6 @@ describe("密钥袋不被洗(真 SecretStore、真文件)", () => {
 
 		const bag = (await secret.load()).aiApiKeys ?? {};
 		expect(bag.deepseek).toBeUndefined();
-		expect(bag["deepseek:vision"]).toBeUndefined();
 		expect(bag.openrouter).toBeUndefined();
 		expect(bag.p2).toBe("sk-new");
 		expect(Object.keys((await readDisk()).ai.providers)).toEqual(["p2"]);
@@ -753,7 +749,7 @@ const THREE_BAG = {
 };
 
 /**
- * 三家实例,**中间**那家(mid)带主副两把 key:先用干净的仓存进真袋,回盘上那份(key 已抠成空串)。
+ * 三家实例,**中间**那家(mid)另有一把旧视觉密钥:先用干净的仓存进真袋，再补入旧袋键,回盘上那份(key 已抠成空串)。
  * 坏家放中间 + 坏家名下有袋键:放在表末或没有袋键时,键序与袋的毛病都藏得住(两种假绿)。
  */
 async function seedThree(secret: SecretStore): Promise<Json> {
@@ -768,12 +764,14 @@ async function seedThree(secret: SecretStore): Promise<Json> {
 					provider: "openrouter",
 					model: "m-mid",
 					apiKey: "sk-mid",
-					vision: { apiKey: "sk-mid-v" },
 				},
 				last: { provider: "openrouter", model: "m-last", apiKey: "sk-last" },
 			},
 			search: { keys: { bocha: "sk-bocha" } },
 		},
+	});
+	await secret.save({
+		aiApiKeys: { ...(await secret.load()).aiApiKeys, "mid:vision": "sk-mid-v" },
 	});
 	expect((await secret.load()).aiApiKeys).toEqual(THREE_BAG);
 	const disk = await readDisk();
@@ -901,7 +899,7 @@ describe("ai.providers 一家坏只隔离那一家", () => {
 		expect(reopened.getInvalidSettings()).toEqual([]);
 		const g = reopened.getGlobals();
 		expect(g.ai.providers.mid?.apiKey).toBe("sk-mid");
-		expect(g.ai.providers.mid?.vision.apiKey).toBe("sk-mid-v");
+		expect(g.ai.providers.mid).not.toHaveProperty("vision");
 		expect(g.ai.providers.first?.apiKey).toBe("sk-first");
 		expect(g.ai.providers.last?.model).toBe("again");
 	});
@@ -1110,7 +1108,6 @@ describe("ai.providers 一家坏只隔离那一家", () => {
 describe("ai 的子格坏着、到面板重存(真 SecretStore、真文件)", () => {
 	const SEEDED_BAG = {
 		deepseek: "sk-ds",
-		"deepseek:vision": "sk-ds-v",
 		openrouter: "sk-or",
 		"search:bocha": "sk-bocha",
 		"search:tavily": "sk-tavily",
@@ -1151,7 +1148,7 @@ describe("ai 的子格坏着、到面板重存(真 SecretStore、真文件)", ()
 			ai: {
 				activeProfile: "deepseek",
 				providers: {
-					deepseek: { provider: "deepseek", apiKey: "sk-ds", vision: { apiKey: "sk-ds-v" } },
+					deepseek: { provider: "deepseek", apiKey: "sk-ds" },
 					openrouter: { provider: "openrouter", apiKey: "sk-or" },
 				},
 				search: { keys: { bocha: "sk-bocha", tavily: "sk-tavily" } },
@@ -1215,7 +1212,6 @@ describe("ai 的子格坏着、到面板重存(真 SecretStore、真文件)", ()
 describe("实例 id 以 search: 开头", () => {
 	const MINE_BAG = {
 		"search:mine": "sk-mine",
-		"search:mine:vision": "sk-mine-v",
 		ok: "sk-ok",
 		"search:bocha": "sk-bocha",
 	};
@@ -1231,7 +1227,6 @@ describe("实例 id 以 search: 开头", () => {
 						provider: "deepseek",
 						model: "m-mine",
 						apiKey: "sk-mine",
-						vision: { apiKey: "sk-mine-v" },
 					},
 					ok: { provider: "openrouter", model: "m-ok", apiKey: "sk-ok" },
 				},
@@ -1242,9 +1237,11 @@ describe("实例 id 以 search: 开头", () => {
 		return readDisk();
 	}
 
-	it("这一家坏着:写一次别的设置,它的主副两把 key 还在;改对重启后回来", async () => {
+	it("这一家坏着:写一次别的设置,它的 key 还在;改对重启后回来", async () => {
 		const secret = mkSecretStore();
 		const seeded = await seedMine(secret);
+		const legacyBag = { ...MINE_BAG, "search:mine:vision": "sk-mine-v" };
+		await secret.save({ aiApiKeys: legacyBag });
 		seeded.ai.providers["search:mine"].model = 7;
 		await putDisk(seeded);
 
@@ -1253,7 +1250,7 @@ describe("实例 id 以 search: 开头", () => {
 		expect(paths(store)).toEqual([["ai", "providers", "search:mine"]]);
 		await store.patchGlobals({ mutedUntil: 5 });
 
-		expect((await secret.load()).aiApiKeys).toEqual(MINE_BAG);
+		expect((await secret.load()).aiApiKeys).toEqual(legacyBag);
 
 		const fixed = await readDisk();
 		fixed.ai.providers["search:mine"].model = "m-mine";
@@ -1263,7 +1260,6 @@ describe("实例 id 以 search: 开头", () => {
 		expect(reopened.getInvalidSettings()).toEqual([]);
 		const g = reopened.getGlobals();
 		expect(g.ai.providers["search:mine"]?.apiKey).toBe("sk-mine");
-		expect(g.ai.providers["search:mine"]?.vision.apiKey).toBe("sk-mine-v");
 	});
 
 	it("没有哪一家坏着时,搜索域自己的键仍按搜索域走:只有 ai.search 坏着才留下内存里没有的搜索键", async () => {

@@ -501,7 +501,6 @@ function aiGlobals(): GlobalSettings {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return g;

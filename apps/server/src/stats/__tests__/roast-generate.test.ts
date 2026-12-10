@@ -91,8 +91,7 @@ function makeDeps(uids: string[], aiEnabled = true, exts: ExtFixture[] = []): Ro
 		...globals.ai,
 		enabled: aiEnabled,
 		provider: "custom",
-		// 拿空 profile 打底 —— toGeneratorConfig 会读 vision 等一整套字段,
-		// 只填三个键的话它在取 `p.vision.baseUrl` 时就炸了。
+		// 通过空 profile 补齐 toGeneratorConfig 读取的默认字段。
 		providers: {
 			custom: {
 				...EMPTY_AI_PROVIDER_PROFILE,

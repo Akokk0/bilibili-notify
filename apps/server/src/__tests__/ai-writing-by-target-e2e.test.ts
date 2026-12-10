@@ -215,7 +215,6 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 						thinkingLevel: "medium",
 						extraParams: "",
 						enableVision: false,
-						vision: { baseUrl: "", apiKey: "", model: "" },
 					},
 				},
 			},

@@ -40,7 +40,6 @@ function bucket(over: Partial<Bucket> = {}): Bucket {
 		thinkingLevel: "medium",
 		extraParams: "",
 		enableVision: false,
-		vision: { baseUrl: "", apiKey: "", model: "" },
 		...over,
 	};
 }
@@ -419,7 +418,7 @@ describe("模型配置 · 服务商左栏", () => {
 		expect(pro.getAttribute("aria-pressed")).toBe("true");
 		expect(screen.queryByDisplayValue("deepseek-v4-pro")).toBeNull();
 		expect(screen.queryByLabelText("主模型支持看图")).toBeNull();
-		expect(screen.getByText(/不支持直接看图/)).toBeTruthy();
+		expect(screen.getByText(/不支持图片输入/)).toBeTruthy();
 		fireEvent.click(flash);
 		expect(flash.getAttribute("aria-pressed")).toBe("true");
 		expect(screen.queryByText("图片理解")).toBeNull();

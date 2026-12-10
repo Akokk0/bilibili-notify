@@ -391,7 +391,6 @@ export interface AiProviderProfileShape<S = string> {
 	nativeWeb?: boolean;
 	safetyCheck?: boolean;
 	enableVision: boolean;
-	vision: { baseUrl: string; apiKey: S; model: string };
 }
 
 /**
@@ -409,7 +408,6 @@ export const EMPTY_AI_PROVIDER_PROFILE: AiProviderProfileShape = {
 	thinkingLevel: "medium",
 	extraParams: "",
 	enableVision: false,
-	vision: { baseUrl: "", apiKey: "", model: "" },
 };
 
 /**

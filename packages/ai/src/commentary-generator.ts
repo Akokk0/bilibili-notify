@@ -44,19 +44,11 @@ import {
 	type AiToolLabelFields,
 	type CreatorReader,
 	coreToolLabelOf,
-	DESCRIBE_IMAGE_TOOL,
 	describeToolCall,
 	executeTool,
 	renderToolDefinitions,
-	type VisionToolContext,
 } from "./tools";
 import { formatUsageLine, readTokenUsage, type TokenUsage } from "./usage";
-import {
-	describeImages,
-	renderImageDescriptions,
-	type VisionCaller,
-	type VisionWarning,
-} from "./vision";
 import {
 	formatWebSearchResults,
 	READ_URL_TOOL,
@@ -110,12 +102,6 @@ const TITLE_PROMPT = [
 	"读完下面这轮对话,按输出语言要求起一个概括主题的短标题;即使原对话是中文,标题也必须重新概括成指定的输出语言。",
 	"要求:只输出简短标题本身;不要引号、书名号、句号,也不要「标题:」之类的前缀;不要解释。",
 ].join("\n");
-
-/**
- * 视觉副模型的单张硬超时。**刻意远小于主请求的 120s** —— 看图只是点评前的一道
- * 配菜,不该让推送热路径的最坏延迟直接翻倍。超时那张按没看成算,点评照出。
- */
-const VISION_TIMEOUT_MS = 60_000;
 
 /**
  * 认 `Retry-After` 时最多肯等多久(秒)。超过它就**不重来了**,老老实实报错 ——
@@ -318,32 +304,12 @@ export interface CommentaryGeneratorSettings {
 	 */
 	extraParams?: string;
 
-	/**
-	 * 开启多模态图片理解:把图**直接下挂给主模型**（需主模型自己支持视觉能力）。
-	 *
-	 * 配了 {@link vision} 之后这个开关就不再起作用 —— 副模型全权接管。留着它
-	 * 纯粹是为了向后兼容:老用户已经把它开着在用,他们的主模型本来就
-	 * 支持视觉,不该因为这次改动被迫去填一遍副模型配置。
-	 */
+	/** 向支持视觉的主模型直接发送图片。 */
 	enableVision: boolean;
 	/** Prefer DeepSeek hosted tools when the caller requests web access. */
 	nativeWeb?: boolean;
 	/** Request the provider’s high-level input/output review. */
 	safetyCheck?: boolean;
-
-	/**
-	 * 专门看图的副模型。填了 `model` 即启用,此后图一律先经它转成文字,主模型
-	 * 全程只吃纯文本。
-	 *
-	 * 主模型可能只支持文本,
-	 * 所以副模型必然可能在另一家 —— `baseURL` / `apiKey` 才要单独开口。两者
-	 * 留空则继承主模型的,聚合网关(硅基流动 / OpenRouter)上只需填一个模型名。
-	 */
-	vision?: {
-		baseURL?: string;
-		apiKey?: string;
-		model?: string;
-	};
 }
 
 /**
@@ -877,7 +843,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 			webSearch: search.tools.length > 0,
 			memoryTools: canManageMemory,
 		});
-		const shaped = await this.resolveImages(content, imageUrls, override?.model);
+		const images = this.mainModelCanSeeImages(override?.model) ? imageUrls : undefined;
 		const label = () =>
 			scene === "post"
 				? packageText("ai.log.usage.label.post")
@@ -906,9 +872,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 			result = await this.callAPI(
 				label,
 				systemPrompt,
-				[{ role: "user", content: shaped.content }],
+				[{ role: "user", content }],
 				toolOptions,
-				shaped.passthrough,
+				images,
 				override,
 			);
 		} catch (err) {
@@ -926,9 +892,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 			result = await this.callAPI(
 				label,
 				fallbackSystemPrompt,
-				[{ role: "user", content: shaped.content }],
+				[{ role: "user", content }],
 				search.tools.length ? search : undefined,
-				shaped.passthrough,
+				images,
 				override,
 			);
 		}
@@ -937,11 +903,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 			length: result.length,
 		});
 		return result;
-	}
-
-	/** 视觉副模型的模型名;没配 / 只填了空白 = 没启用。 */
-	private visionModel(): string | undefined {
-		return this.config.vision?.model?.trim() || undefined;
 	}
 
 	private mainModelCanSeeImages(model = this.config.model): boolean {
@@ -954,77 +915,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 	}
 
 	/**
-	 * 图片的分流口 —— 这次点评的图到底走哪条路。
-	 *
-	 *   - 配了副模型 → 先转文字拼进正文,主模型收到的是**纯字符串**
-	 *   - 没配 → 一字不变地维持现有行为(`enableVision` 说了算)
-	 *
-	 * 副模型全军覆没时 `renderImageDescriptions` 返回空串,正文原样送出 ——
-	 * 不为一张图没看成就丢掉整条点评。
-	 */
-	private async resolveImages(
-		content: string,
-		imageUrls: string[] | undefined,
-		mainModel: string | undefined,
-	): Promise<{ content: string; passthrough?: string[] }> {
-		const model = this.visionModel();
-		if (!model || !imageUrls?.length) {
-			return {
-				content,
-				passthrough: this.mainModelCanSeeImages(mainModel) ? imageUrls : undefined,
-			};
-		}
-
-		// 正文当背景:副模型才分得清眼前这张是梗图、直播截图还是作品图。
-		const descriptions = await this.describeImagesLogged(imageUrls, model, content);
-
-		const block = renderImageDescriptions(descriptions);
-		const ok = descriptions.filter((d) => d !== null).length;
-		this.logger.debug(packageText("ai.log.imagesDescribed"), {
-			succeeded: ok,
-			total: imageUrls.length,
-		});
-		// **不**回填 passthrough:主模型可能根本不支持多模态(这功能就是为它做的),
-		// 把图再下挂一份等于让它 400。
-		return { content: block ? `${content}\n\n${block}` : content };
-	}
-
-	/**
-	 * 聊天(`chat()` / `chatStateless()`)的看图装备:要挂哪些工具、给不给
-	 * visionCtx、以及告诉主模型「有图」的那句话。
-	 *
-	 * 那句 `note` 不是客套 —— 主模型看不见图,不明说它根本不知道有东西可看,
-	 * 于是永远不会去调 `describe_image`。
-	 */
-	private chatVision(
-		imageUrls: string[] | undefined,
-		nouns: PromptNouns,
-	): {
-		tools: OpenAI.ChatCompletionFunctionTool[];
-		ctx?: VisionToolContext;
-		note: string;
-	} {
-		const model = this.visionModel();
-		const tools = renderToolDefinitions(nouns);
-		if (!model || !imageUrls?.length) return { tools, note: "" };
-
-		const n = imageUrls.length;
-		const modelNote = `（本条消息附带了 ${n} 张图片。你看不见它们,需要时请用 describe_image 工具按序号 1~${n} 逐张查看。）`;
-		return {
-			tools: [...tools, DESCRIBE_IMAGE_TOOL],
-			ctx: {
-				images: imageUrls,
-				describe: async (url) => {
-					const [text] = await this.describeImagesLogged([url], model);
-					if (text === null) throw new Error(packageText("ai.commentary-generator.2"));
-					return text;
-				},
-			},
-			note: modelNote,
-		};
-	}
-
-	/**
 	 * 同一件事只报一次。这些告警都长在热路径上(每张图、每轮请求都会重新撞一遍),
 	 * 原样打日志会把日志刷成一片。`key` 相同即视为同一件事。
 	 */
@@ -1034,95 +924,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 		this.logger.warn(this.sanitizeErr(msg), ...(details === undefined ? [] : [details]));
 	}
 
-	/** 视觉失败按「失败原因」去重。 */
-	private warnVisionOnce(msg: string, reason: string, details: VisionWarning): void {
-		this.warnOnce(`vision:${reason}`, msg, {
-			...details,
-			imageLabel: this.sanitizeErr(details.imageLabel),
-			error: this.logError(details.error),
-		});
-	}
-
-	/**
-	 * 交给副模型看一批图,并为**这一批**记一行用量 —— 看图的三个入口(点评的
-	 * 预处理、聊天的 describe_image、调用方或提供方工具交回的图)都走这里。
-	 *
-	 * 一批一行而不是一张一行:一条带 9 张图的动态逐张记就是 9 行,推送高峰在 info
-	 * 里刷屏。各张加总,单位写「张」;有哪张失败 / 超时就标「未完成」,成功的照加;
-	 * 一张都没成功返回就不记。
-	 */
-	private async describeImagesLogged(
-		urls: readonly string[],
-		model: string,
-		contextText?: string,
-	): Promise<Array<string | null>> {
-		const usages: TokenUsage[] = [];
-		let failed = 0;
-		const call = await this.makeVisionCaller((u) => usages.push(u));
-		const descriptions = await describeImages(urls, {
-			call,
-			model,
-			contextText,
-			timeoutMs: VISION_TIMEOUT_MS,
-			onWarn: (msg, reason, details) => {
-				failed++;
-				this.warnVisionOnce(msg, reason, details);
-			},
-		});
-		if (usages.length > 0) {
-			this.logger.info(
-				formatUsageLine(packageText("ai.log.usage.label.vision"), model, usages, {
-					unit: "image",
-					unfinished: failed > 0,
-				}),
-			);
-		}
-		return descriptions;
-	}
-
-	/**
-	 * 造一个连到副模型的调用口子。client 只建一次,由所有图共用。
-	 *
-	 * `baseURL` / `apiKey` 留空则继承主模型的 —— 聚合网关(硅基流动 / OpenRouter)
-	 * 上主模型与视觉模型同 key 同址,那种情况下只需填一个模型名。
-	 */
-	private async makeVisionCaller(onUsage: (usage: TokenUsage) => void): Promise<VisionCaller> {
-		const cfg = this.config.vision;
-		const baseURL = cfg?.baseURL?.trim() || this.config.baseURL;
-		const apiKey = cfg?.apiKey?.trim() || this.config.apiKey;
-		if (!apiKey) throw new Error(packageText("ai.commentary-generator.4"));
-		if (!baseURL) throw new Error(packageText("ai.commentary-generator.5"));
-
-		const { default: OpenAI } = await import("openai");
-		// maxRetries 归零同主路:一道 60s 的闸叠上 SDK 默认的两次重试就是 180s,而
-		// 视觉在推送热路径上(动态带图就走它)。图描述不出来是**可降级**的,拿三倍
-		// 延迟换那点成功率不划算。
-		const client = new OpenAI({ apiKey, baseURL, timeout: VISION_TIMEOUT_MS, maxRetries: 0 });
-		return async ({ url, prompt, model }) => {
-			const res = await client.chat.completions.create({
-				model,
-				messages: [
-					{
-						role: "user",
-						content: [
-							{ type: "text", text: prompt },
-							{ type: "image_url", image_url: { url } },
-						],
-					},
-				],
-			});
-			const choice = res.choices?.[0];
-			if (choice?.finish_reason === "content_filter") throw new ModelRefusal();
-			if (!choice) throw new Error(packageText("ai.commentary-generator.6"));
-			// 只报成功返回的那张 —— 空 choices 与 callAPI 那边同一口径,不算。
-			onUsage(readTokenUsage(res.usage));
-			return choice.message.content ?? "";
-		};
-	}
-
 	/**
 	 * 单发对话:一条消息进、一条回复出,不读也不留任何历史。自动挂上工具(核心与
-	 * 提供方的只读查询;带图且配了看图副模型时加 describe_image;开了搜索再加
+	 * 提供方的只读查询;开了搜索再加
 	 * web_search)。
 	 *
 	 * 只给 AI 页的「试推送」用 —— 回复直接推到 QQ / Telegram 这类不渲染 Markdown 的
@@ -1138,9 +942,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 		},
 	): Promise<string> {
 		const nouns = this.nouns();
-		// 看图装备与 chatStateless 同一套:配了副模型就挂 describe_image 让主模型
-		// 按需逐张看,而不是像 comment() 那样先转文字拼进正文。
-		const vision = this.chatVision(imageUrls, nouns);
 		// withTools:下面 callAPI 是真的把 TOOL_DEFINITIONS 挂上去的,这条路才该收工具铁律。
 		const systemPrompt = this.buildSystemPrompt(undefined, nouns, { withTools: true });
 		this.logger.debug(packageText("ai.log.chatStarted"), { length: content.length });
@@ -1150,10 +951,14 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const search = this.searchTools(opts?.webSearch);
 		const provided = new Map(this.providedTools().map((t) => [t.definition.function.name, t]));
 		const toolOptions: CallToolOptions = {
-			tools: [...vision.tools, ...search.tools, ...[...provided.values()].map((t) => t.definition)],
+			tools: [
+				...renderToolDefinitions(nouns),
+				...search.tools,
+				...[...provided.values()].map((t) => t.definition),
+			],
 			onToolCall: async (name, args, onProgress) => {
 				const tool = provided.get(name);
-				if (!tool) return executeTool(name, args, this.creatorReader, vision.ctx);
+				if (!tool) return executeTool(name, args, this.creatorReader);
 				const out = await this.runAiTool(tool, args, onProgress, toolOptions);
 				// 试推送只取文字:这条路发到纯文本聊天,不补带图消息。
 				return out.ok ? ok({ text: out.text }) : out;
@@ -1164,10 +969,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const result = await this.callAPI(
 			() => packageText("ai.log.usage.label.testPush"),
 			systemPrompt,
-			withVisionNote([{ role: "user", content }], vision),
+			[{ role: "user", content }],
 			toolOptions,
-			// 配了副模型就不再把图下挂给主模型 —— 它可能根本不支持多模态。
-			vision.ctx ? undefined : this.mainModelCanSeeImages() ? imageUrls : undefined,
+			this.mainModelCanSeeImages() ? imageUrls : undefined,
 		);
 
 		this.logger.debug(packageText("ai.log.responseReceived"), {
@@ -1238,9 +1042,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 			sent: trimmed.length,
 		});
 
-		// 与 chat() 同样的看图口径:dashboard 聊天里主人贴的图从这里进(routes/ai.ts
-		// 把可见的那几张交进来)。
-		const vision = this.chatVision(opts?.imageUrls, nouns);
 		// 搜索是**加装**:开了且执行器在,才在既有工具表上多出 web_search。
 		const search = this.searchTools(opts?.webSearch);
 		// 注入工具同样是加装。按名字建索引,调用时**先查注入的**:同名时以调用方
@@ -1263,9 +1064,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 			documentId: opts?.documentId,
 			tools: narrowTools(
 				[
-					// 专职模式不带内置只读工具;看图那道口子跟着 builtinTools 一起收,
-					// 它也是 vision.tools 的一部分(专职窗口本来就不传图)。
-					...(opts?.builtinTools === false ? [] : vision.tools),
+					...(opts?.builtinTools === false ? [] : renderToolDefinitions(nouns)),
 					...search.tools,
 					...[...provided.values()].map((t) => t.definition),
 					...[...extra.values()].map((t) => t.definition),
@@ -1274,7 +1073,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 			),
 			onToolCall: async (name, args, onProgress) => {
 				const tool = extra.get(name) ?? provided.get(name);
-				if (!tool) return executeTool(name, args, this.creatorReader, vision.ctx);
+				if (!tool) return executeTool(name, args, this.creatorReader);
 				return this.runAiTool(tool, args, onProgress, toolOptions);
 			},
 			labelOf: (name) => extra.get(name) ?? provided.get(name),
@@ -1285,9 +1084,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 		const result = await this.callAPI(
 			() => packageText("ai.log.usage.label.chat"),
 			systemPrompt,
-			withVisionNote(trimmed, vision),
+			trimmed,
 			toolOptions,
-			vision.ctx ? undefined : this.mainModelCanSeeImages() ? opts?.imageUrls : undefined,
+			this.mainModelCanSeeImages() ? opts?.imageUrls : undefined,
 			// 只带思考两项的最小 override —— 聊天的思考设置与自动生成分了家。
 			opts?.thinking,
 			opts?.onDelta,
@@ -1318,34 +1117,9 @@ export class CommentaryGenerator implements CommentaryProvider {
 			toolOptions.tools = narrowTools(toolOptions.tools, out.restrictTools);
 			this.logger.debug(packageText("ai.log.toolsNarrowed"), { count: toolOptions.tools.length });
 		}
-		return out.images?.length ? this.toolImagesFor(out.text, out.images) : ok({ text: out.text });
-	}
-
-	/**
-	 * 调用方或提供方工具交回的图 → 这一轮怎么让模型看见(ADR-0015 决策 19 的 🔗)。
-	 *
-	 * 三条路,顺序与聊天发图同一个口径:主模型自己看得见就把图原样交给工具环,由它补一条
-	 * 带图的消息;否则配了副模型就转成文字并进结果;两样都没有就说一句看不见。**看不见
-	 * 不是失败** —— 工具该做的事已经做完了,少的只是一张给模型自查的图。
-	 */
-	private async toolImagesFor(
-		text: string,
-		images: readonly string[],
-	): Promise<Result<ToolCallOutput>> {
-		if (this.mainModelCanSeeImages()) return ok({ text, images });
-		const model = this.visionModel();
-		if (!model) {
-			return ok({
-				text: `${text}\n\n(这张图你看不见:当前模型不支持看图,也没配看图副模型。照实告诉主人,请主人自己看预览。)`,
-			});
-		}
-		const descriptions = await this.describeImagesLogged(images, model, text);
-		const block = renderImageDescriptions(descriptions);
-		return ok({
-			text: block
-				? `${text}\n\n${block}`
-				: `${text}\n\n(看图副模型这次没看成,图的样子不清楚。照实告诉主人,请主人自己看预览。)`,
-		});
+		return out.images?.length && this.mainModelCanSeeImages()
+			? ok({ text: out.text, images: out.images })
+			: ok({ text: out.text });
 	}
 
 	/** :384 错误脱敏:抹掉 apiKey 明文与 `Bearer <token>`,再进日志 / 外抛。 */
@@ -1603,11 +1377,8 @@ export class CommentaryGenerator implements CommentaryProvider {
 
 	private sanitizeErr(e: unknown): string {
 		let msg = e instanceof Error ? e.message : String(e);
-		// 两把 key 都要抹:视觉副模型常常在另一家,它的 key 同样会出现在 SDK 的
-		// 错误原文里,而这些错误会经日志 WS 外泄到 dashboard。
-		for (const key of [this.config.apiKey, this.config.vision?.apiKey]) {
-			if (key && key.length >= 6) msg = msg.split(key).join("***");
-		}
+		const key = this.config.apiKey;
+		if (key && key.length >= 6) msg = msg.split(key).join("***");
 		return msg.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer ***");
 	}
 
@@ -2602,24 +2373,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 		this.logger.debug(packageText("ai.log.toolFinished"), { name, length: result.length });
 		return images ? { content: result, images } : { content: result };
 	}
-}
-
-/**
- * 把「本条消息有几张图、怎么看」那句提示挂到**最后一条 user 消息**上,返回一份
- * 新数组 —— 原数组不动,因为那一份是要存进会话历史的。
- *
- * 提示只发不存:存下去的话,下一轮(通常没图)它还赖在上下文里,而 describe_image
- * 那一轮压根没下发,女仆会照着提示去调一个不存在的工具。
- */
-function withVisionNote(
-	messages: readonly ConversationMessage[],
-	vision: { ctx?: unknown; note: string },
-): ConversationMessage[] {
-	if (!vision.ctx) return [...messages];
-	const last = messages.length - 1;
-	return messages.map((m, i) =>
-		i === last && m.role === "user" ? { ...m, content: `${m.content}\n\n${vision.note}` } : m,
-	);
 }
 
 /**

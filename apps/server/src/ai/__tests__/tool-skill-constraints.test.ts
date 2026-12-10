@@ -125,6 +125,7 @@ describe("AI 工具与技能约束", () => {
 	});
 
 	it("聊天里挂得出的每把工具都有非空标签，labelArg 只引用自己的参数", () => {
+		const searchFields = coreToolLabelOf(WEB_SEARCH_TOOL_NAME);
 		const core = [
 			...TOOL_DEFINITIONS.map((tool) => {
 				const name = tool.function.name;
@@ -136,18 +137,12 @@ describe("AI 工具与技能约束", () => {
 					parameterNames: parameterNames(tool.function.parameters as Record<string, unknown>),
 				};
 			}),
-			// 联网搜索与看图的定义不从 `@bilibili-notify/ai` 入口导出,参数名照定义手写;它们的标签入参由
-			// `coreToolLabelOf` 按定义的 `required` 算,`packages/ai` 的标签测试另有一道管着。
-			...[WEB_SEARCH_TOOL_NAME, "describe_image"].map((name) => {
-				const fields = coreToolLabelOf(name);
-				return {
-					name,
-					label: fields?.label ?? "",
-					...(fields?.labelArg ? { labelArg: fields.labelArg } : {}),
-					parameterNames:
-						name === WEB_SEARCH_TOOL_NAME ? ["query"] : name === "describe_image" ? ["index"] : [],
-				};
-			}),
+			{
+				name: WEB_SEARCH_TOOL_NAME,
+				label: searchFields?.label ?? "",
+				...(searchFields?.labelArg ? { labelArg: searchFields.labelArg } : {}),
+				parameterNames: ["query"],
+			},
 		];
 
 		const offered = injectedTools().map((tool) => ({

@@ -319,16 +319,8 @@ export const AiProviderProfileSchema = z
 		nativeWeb: z.boolean().optional(),
 		/** 请求 DeepSeek 审核输入和输出，并等候审核结果后显示回答。 */
 		safetyCheck: z.boolean().optional(),
-		/** 向支持视觉的主模型直接发送图片。配置了视觉副模型时优先走副模型。 */
+		/** 向支持视觉的主模型直接发送图片。 */
 		enableVision: z.boolean().default(false),
-		/** 视觉副模型先将图片转成文字。空模型名表示停用，地址和密钥留空时沿用主模型。 */
-		vision: z
-			.object({
-				baseUrl: markBackupOnly(z.string(), { url: true }).default(""),
-				apiKey: markSecret(z.string()).default(""),
-				model: z.string().default(""),
-			})
-			.default({ baseUrl: "", apiKey: "", model: "" }),
 	})
 	.overwrite(normalizeDeepSeekProfile);
 export type AiProviderProfile = z.infer<typeof AiProviderProfileSchema>;

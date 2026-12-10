@@ -54,8 +54,6 @@ function redactedGlobals() {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			// 看图副模型的 key 也是遮挡。
-			vision: { baseUrl: "", apiKey: MASK as unknown as string, model: "" },
 		},
 	};
 	// 联网搜索 key:配了的一把是遮挡,没配的是空串。
@@ -93,7 +91,7 @@ async function renderModelTab() {
 	fireEvent.click(await screen.findByRole("tab", { name: /模型配置/ }));
 }
 
-/** 主模型 key 那一格(同一页还有副模型 key,按 code 取)。 */
+/** 模型 key 那一格。 */
 const apiKeyRow = () =>
 	document.querySelector('[data-code="ai.providers.deepseek.apiKey"]') as HTMLElement;
 
@@ -167,17 +165,15 @@ describe("AI 页 — 密钥格的保存闭环", () => {
 		expect(bucket?.apiKey).toBe("");
 	});
 
-	it("看图副模型 key 与联网搜索 key 同一套:没动不发,换了才发", async () => {
+	it("联网搜索 key 没动不发,换了才发", async () => {
 		await renderModelTab();
 		const model = await screen.findByDisplayValue("test-model");
 		fireEvent.change(model, { target: { value: "other-model" } });
 		await save();
 		await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
-		// 副模型 key 与搜索 key 都没动 → 整份 PATCH 里一个遮挡都不能有。
+		// 密钥都没动 → 整份 PATCH 里一个遮挡都不能有。
 		const json = JSON.stringify(lastPatchBody());
 		expect(json).not.toContain("masked");
-		expect(json).not.toContain('"vision":{"baseUrl":"","apiKey"');
-		expect(lastPatchBody().ai.providers.deepseek?.vision).not.toHaveProperty("apiKey");
 
 		// 换搜索页里的独立密钥。
 		fireEvent.click(screen.getByRole("tab", { name: /^搜索/ }));

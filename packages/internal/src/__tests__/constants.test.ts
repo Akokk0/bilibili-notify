@@ -20,7 +20,7 @@ import { DEFAULT_LOCALE } from "../i18n";
 import { builtinPresetsFor } from "../texts/builtin";
 
 describe("能力门控 —— 决定设置页上哪些项该露面", () => {
-	it("offers direct image input for Flash and its aliases, while Pro requires a vision model", () => {
+	it("offers direct image input for Flash and its aliases, while Pro accepts text only", () => {
 		for (const model of ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]) {
 			expect(modelSupportsVision("deepseek", model)).toBe(true);
 		}

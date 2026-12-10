@@ -89,7 +89,7 @@ function baseInput() {
 }
 
 describe("secretSettingValues", () => {
-	it("核心设置:AI 两把 apiKey 与搜索的 key 收进来;baseUrl 与默认空串不收", () => {
+	it("核心设置:AI 实例的 apiKey 收进来;baseUrl 与默认空串不收", () => {
 		const globals = makeDefaultGlobalSettings();
 		globals.ai.providers = {
 			deepseek: {
@@ -103,12 +103,10 @@ describe("secretSettingValues", () => {
 				thinkingLevel: "medium",
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: "FAKE-vision-key", model: "" },
 			},
 		};
 		const got = secretSettingValues({ ...baseInput(), globals });
 		expect(got).toContain("FAKE-main-key");
-		expect(got).toContain("FAKE-vision-key");
 		expect(got).not.toContain("https://FAKE-base.example/v1");
 		expect(got).not.toContain("");
 	});
@@ -257,7 +255,6 @@ describe("bindSettingsRedaction", () => {
 				thinkingLevel: "medium",
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: "", model: "" },
 			},
 		};
 		ctx.setGlobals(g);

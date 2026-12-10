@@ -79,7 +79,6 @@ function draftAi(
 				thinkingLevel: "medium" as const,
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: "", model: "" },
 				...bucket,
 			},
 		},
@@ -123,7 +122,6 @@ function makeDeps(opts: { sendFails?: boolean } = {}) {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return {
@@ -282,13 +280,12 @@ describe("POST /api/ai/test", () => {
 
 	// 页面看不到真 key(下发的是 `{ masked }`),用户没动过的 key 草稿里**不带这一格**;
 	// 不带 = 用已存的真 key,带了 = 草稿里的(空串就是拿空 key 去试)。
-	it("草稿没带 apiKey → 回落到已存的真 key(主模型与副模型各自判断)", async () => {
+	it("草稿没带 apiKey → 回落到已存的真 key", async () => {
 		const { deps } = makeDeps(); // store 里存着 sk-stored
 		const app = createAiRoute(deps);
 		const ai = draftAi();
 		const bucket = ai.providers.deepseek as Record<string, unknown>;
 		delete bucket.apiKey;
-		delete (bucket.vision as Record<string, unknown>).apiKey;
 
 		await post(app, { targetId: TARGET_ID, message: "在吗?", ai });
 

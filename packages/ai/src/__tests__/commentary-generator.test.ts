@@ -2024,13 +2024,7 @@ describe("CommentaryGenerator — 限流时按网关点名的时间回来", () =
 	});
 });
 
-describe("CommentaryGenerator — 副路两把闸也别放大超时", () => {
-	/**
-	 * 主路的 maxRetries 归零了,标题与视觉这两个副 client 当时漏了 —— 一道 60s 的
-	 * 视觉闸叠上 SDK 默认的两次重试就是 180s,而视觉在推送热路径上(动态带图就走
-	 * 它)。这两条都是**可降级**的增补(标题没了就用默认标题、图描述不出来就不描述),
-	 * 拿延迟换成功率不划算:归零,快速失败。
-	 */
+describe("CommentaryGenerator — 标题客户端", () => {
 	it("标题客户端 maxRetries 归零", async () => {
 		const { gen } = makeGen();
 		oai.create.mockResolvedValueOnce(msgResp("标题"));
@@ -2039,14 +2033,6 @@ describe("CommentaryGenerator — 副路两把闸也别放大超时", () => {
 			{ role: "assistant", content: "是 A 君。" },
 		]);
 		expect(oai.ctorArgs.at(-1)).toMatchObject({ maxRetries: 0 });
-	});
-
-	it("视觉客户端 maxRetries 归零", async () => {
-		const { gen } = makeGen({ vision: { model: "v-test" } });
-		oai.create.mockResolvedValue(msgResp("一张图"));
-		await gen.comment("看图说话", "post", ["https://img.test/a.png"]);
-		const visionCtor = oai.ctorArgs.find((a) => (a as { timeout?: number }).timeout === 60_000);
-		expect(visionCtor).toMatchObject({ maxRetries: 0 });
 	});
 });
 
@@ -2143,35 +2129,4 @@ it("额外参数的日志诊断使用平实文字，解析和请求回退保持"
 		message: '额外请求参数必须是一个 JSON 对象,比如 {"top_k": 40}',
 	});
 	expect(oai.create).toHaveBeenCalledTimes(2);
-});
-
-it("视觉失败去重保留且仅记录脱敏异常链，主模型仍正常回答", async () => {
-	const { gen, warn } = makeGen({
-		provider: "custom",
-		vision: { model: "qwen-vl", apiKey: "vision-secret-key", baseURL: "https://vision.test/v1" },
-	});
-	const error = new Error("upstream failure: vision-secret-key", {
-		cause: new Error("Bearer another-secret"),
-	});
-	oai.create.mockImplementation(async (params: { model: string }) => {
-		if (params.model === "qwen-vl") throw error;
-		return msgResp("answer");
-	});
-	const images = ["https://user:pass@image.test/a.png?token=secret", "data:image/png;base64,QUJD"];
-	await expect(gen.comment("one", "post", images)).resolves.toBe("answer");
-	await expect(gen.comment("two", "post", images)).resolves.toBe("answer");
-	expect(oai.create).toHaveBeenCalledTimes(6);
-	expect(warn).toHaveBeenCalledTimes(1);
-	expect(warn.mock.lastCall?.[0]).toBe("视觉图片处理失败，本轮该图片没有描述");
-	const fields = warn.mock.lastCall?.[1] as {
-		imageIndex: number;
-		imageLabel: string;
-		error: Error;
-	};
-	expect(fields).toMatchObject({ imageIndex: 1, imageLabel: "https://image.test/a.png" });
-	expect(fields.error.message).toBe("upstream failure: ***");
-	expect(fields.error.cause).toMatchObject({ message: "Bearer ***" });
-	expect(fields.error.stack).not.toContain("vision-secret-key");
-	expect((fields.error.cause as Error).stack).not.toContain("another-secret");
-	expect(error.message).toContain("vision-secret-key");
 });

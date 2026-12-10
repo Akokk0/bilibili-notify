@@ -2,7 +2,7 @@
  * 聊天里挂得出的**全部**工具,每把都有给人看的标签 —— 「新加工具忘了配标签」的闸。
  *
  * 面板从前自己抄一张「工具名 → 中文」的表,漏配就是界面上一个英文标识符。标签现在跟着工具
- * 走、随痕迹下发,这条测试列出核心的(含联网搜索、看图)与三家注入的(读技能、做皮肤、
+ * 走、随痕迹下发,这条测试列出核心的(含联网搜索)与三家注入的(读技能、做皮肤、
  * 卡片工坊 8 把),逐把核对标签,**期望写成字面量对照表**(不从面板 import),文字与面板
  * 原来那张表逐字相同。
  */
@@ -29,7 +29,7 @@ const EXPECTED_LABELS: Record<string, string> = {
 	get_creator_stats: "查看统计数据",
 	search_creators: "搜索创作者",
 	web_search: "联网搜索",
-	describe_image: "查看图片",
+
 	// B 站来源登记的提供方
 	get_up_totals: "查看数据概览",
 	get_up_videos: "查看最近视频",
@@ -147,13 +147,9 @@ it.each([
 });
 
 describe("聊天里挂得出的全部工具都有标签", () => {
-	it("核心的(含联网搜索、看图):标签表查得到,文字逐字对得上", () => {
-		const names = [
-			...TOOL_DEFINITIONS.map((t) => t.function.name),
-			WEB_SEARCH_TOOL_NAME,
-			"describe_image",
-		];
-		expect(names.length).toBe(8);
+	it("核心的(含联网搜索):标签表查得到,文字逐字对得上", () => {
+		const names = [...TOOL_DEFINITIONS.map((t) => t.function.name), WEB_SEARCH_TOOL_NAME];
+		expect(names.length).toBe(7);
 		for (const name of names) {
 			expect(coreToolLabelOf(name)?.label, name).toBe(EXPECTED_LABELS[name]);
 		}

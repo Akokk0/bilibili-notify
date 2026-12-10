@@ -48,25 +48,7 @@ vi.mock("../tools", () => ({
 	renderToolDefinitions: () => [
 		{ type: "function", function: { name: "fake_tool", parameters: {} } },
 	],
-	DESCRIBE_IMAGE_TOOL: {
-		type: "function",
-		function: { name: "describe_image", parameters: {} },
-	},
-	// describe_image 真的转给 visionCtx.describe(照真实工具的序号语义),别的工具回一句占位 ——
-	// 「看图工具那条路也是一批一行」要靠这一跳走到副模型。
-	executeTool: vi.fn(
-		async (
-			name: string,
-			args: Record<string, string>,
-			_subs: unknown,
-			visionCtx?: { images: string[]; describe: (url: string) => Promise<string> },
-		) =>
-			name === "describe_image" && visionCtx
-				? visionCtx
-						.describe(visionCtx.images[Number(args.index) - 1])
-						.then((text) => ({ ok: true as const, text }))
-				: { ok: true as const, text: "tool-result" },
-	),
+	executeTool: vi.fn(async () => ok({ text: "tool-result" })),
 }));
 
 // ---------------------------------------------------------------------------
@@ -633,141 +615,15 @@ describe("用量日志 —— 不走 callAPI 的两条副路", () => {
 		expect(usageLines(info)).toEqual([]);
 	});
 
-	it("看图:一次 describeImages 不管几张只记一行,单位是「张」,各张加总;点评另记一行", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			// 副模型先看图(两张按序发出),主模型后点评(comment 的图片分流在 callAPI 之前)。
-			.mockResolvedValueOnce(msgResp("一只猫", chatUsage(800, 0, 30, 0)))
-			.mockResolvedValueOnce(msgResp("一只狗", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
-
-		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
-
-		expect(usageLines(info)).toEqual([
-			"[usage] 看图 · 模型=qwen-vl · 2 张 · 输入 1400(缓存命中 100)· 输出 50(思考 5)",
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 200(缓存命中 100)· 输出 10(思考 0)",
-		]);
-	});
-
-	it("看图:一批里有一张失败 → 成功的照加,标「未完成」", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockRejectedValueOnce(new Error("拉不动图"))
-			.mockResolvedValueOnce(msgResp("一只狗", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
-
-		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
-
-		expect(usageLines(info)[0]).toBe(
-			"[usage] 看图 · 模型=qwen-vl · 1 张 · 输入 600(缓存命中 100)· 输出 20(思考 5)· 未完成",
-		);
-	});
-
-	it("看图:回来了但是空 choices(审查 / 上游异常)→ 不算成功那张,标「未完成」", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockResolvedValueOnce({ choices: [], usage: chatUsage(900, 0, 0, 0) })
-			.mockResolvedValueOnce(msgResp("一只狗", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
-
-		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
-
-		expect(usageLines(info)[0]).toBe(
-			"[usage] 看图 · 模型=qwen-vl · 1 张 · 输入 600(缓存命中 100)· 输出 20(思考 5)· 未完成",
-		);
-	});
-
-	it("看图:一张都没成功返回 → 不记看图那行,点评照记", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockRejectedValueOnce(new Error("拉不动图"))
-			.mockRejectedValueOnce(new Error("拉不动图"))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
+	it("带图的点评只记主模型用量", async () => {
+		const { gen, info } = makeGen({ enableVision: true });
+		oai.chatCreate.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
 
 		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
 
 		expect(usageLines(info)).toEqual([
 			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 200(缓存命中 100)· 输出 10(思考 0)",
 		]);
-	});
-
-	it("聊天里的 describe_image 工具那条路同样一批一行(一次调用看一张 → 1 张)", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			// 主模型第一轮:要看第 1 张图。
-			.mockResolvedValueOnce({
-				choices: [
-					{
-						message: {
-							role: "assistant",
-							content: null,
-							tool_calls: [
-								{
-									id: "c1",
-									type: "function",
-									function: { name: "describe_image", arguments: '{"index":1}' },
-								},
-							],
-						},
-					},
-				],
-				usage: chatUsage(300, 0, 15, 0),
-			})
-			// 副模型描述那一张。
-			.mockResolvedValueOnce(msgResp("一只猫", chatUsage(800, 0, 30, 0)))
-			// 主模型第二轮:作答。
-			.mockResolvedValueOnce(msgResp("是只猫", chatUsage(400, 300, 10, 0)));
-
-		await gen.chatStateless([{ role: "user", content: "这是什么" }], {
-			imageUrls: ["https://img/cat.jpg", "https://img/dog.jpg"],
-		});
-
-		expect(usageLines(info)).toEqual([
-			"[usage] 看图 · 模型=qwen-vl · 1 张 · 输入 800(缓存命中 0)· 输出 30(思考 0)",
-			"[usage] 面板聊天 · 模型=gpt-test · 2 轮 · 输入 700(缓存命中 300)· 输出 25(思考 0)",
-		]);
-	});
-
-	it("注入工具交回的图转文字(toolImagesFor)同样一批一行", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockResolvedValueOnce(
-				streamOf([
-					{
-						choices: [
-							{
-								delta: {
-									tool_calls: [
-										{ index: 0, id: "c1", function: { name: "shoot", arguments: "{}" } },
-									],
-								},
-							},
-						],
-					},
-				]),
-			)
-			.mockResolvedValueOnce(msgResp("截图一", chatUsage(800, 0, 30, 0)))
-			.mockResolvedValueOnce(msgResp("截图二", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(streamOf([textChunk("看过了")]));
-
-		await gen.chatStatelessStream([{ role: "user", content: "截个图看看" }], {
-			onDelta() {},
-			extraTools: [
-				{
-					label: "截图",
-					definition: { type: "function", function: { name: "shoot", parameters: {} } },
-					execute: async () =>
-						ok({
-							text: "截好了",
-							images: ["https://img/a.png", "https://img/b.png"],
-						}),
-				},
-			],
-		});
-
-		expect(usageLines(info)[0]).toBe(
-			"[usage] 看图 · 模型=qwen-vl · 2 张 · 输入 1400(缓存命中 100)· 输出 50(思考 5)",
-		);
 	});
 });
 

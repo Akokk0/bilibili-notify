@@ -658,7 +658,6 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					thinkingLevel: "medium" as const,
 					extraParams: "",
 					enableVision: false,
-					vision: { baseUrl: "", apiKey: "", model: "" },
 				},
 			},
 		};
