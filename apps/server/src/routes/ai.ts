@@ -1313,21 +1313,17 @@ export function withStoredApiKey(
 	stored: AiSettings,
 	rawDraft: unknown,
 ): AiSettings {
-	const id = draft.activeProfile;
-	const d = aiProfileAt(draft.providers, id);
-	if (!d) return draft;
-	const s = aiProfileAt(stored.providers, id);
-	const rawBucket = asRecord(asRecord(asRecord(rawDraft).providers)[id]);
-	return {
-		...draft,
-		providers: {
-			...draft.providers,
-			[id]: {
-				...d,
-				apiKey: typeof rawBucket.apiKey === "string" ? d.apiKey : (s?.apiKey ?? ""),
-			},
-		},
-	};
+	const rawProviders = asRecord(asRecord(rawDraft).providers);
+	let providers: AiSettings["providers"] | undefined;
+	for (const id of new Set([draft.activeProfile, draft.fallbackProfile, draft.lightProfile])) {
+		if (!id) continue;
+		const profile = aiProfileAt(draft.providers, id);
+		if (!profile || typeof asRecord(rawProviders[id]).apiKey === "string") continue;
+		const apiKey = aiProfileAt(stored.providers, id)?.apiKey ?? "";
+		providers ??= { ...draft.providers };
+		providers[id] = { ...profile, apiKey };
+	}
+	return providers ? { ...draft, providers } : draft;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

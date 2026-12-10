@@ -1,4 +1,5 @@
 export {
+	type AiConnectionSettings,
 	type AiScene,
 	type CommentaryCallOverride,
 	CommentaryGenerator,

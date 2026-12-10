@@ -152,6 +152,49 @@ describe("responses 风味:路由与请求形状", () => {
 		expect(oai.chatCreate.mock.calls[0][0].safety_check).toEqual({ level: "high" });
 	});
 
+	it("uses the lightweight profile's Responses API for titles", async () => {
+		const gen = makeGen({
+			lightConnection: aiConfig({ model: "light-title", apiFlavor: "responses" }),
+		});
+		oai.responsesCreate.mockResolvedValueOnce({ output: [msgItem("Short title")] });
+		await expect(gen.summarizeTitle([{ role: "user", content: "Subject" }])).resolves.toBe(
+			"Short title",
+		);
+		expect(params(0)).toMatchObject({ model: "light-title", max_output_tokens: 256 });
+		expect(oai.chatCreate).not.toHaveBeenCalled();
+	});
+
+	it("continues a tool turn on a chat fallback without executing the tool twice", async () => {
+		const gen = makeGen({
+			fallbackConnection: aiConfig({ model: "backup-model" }),
+		});
+		oai.responsesCreate
+			.mockResolvedValueOnce({ output: [fnCallItem("fake_tool", {}, "call_1")] })
+			.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }));
+		oai.chatCreate.mockResolvedValueOnce({
+			choices: [{ message: { role: "assistant", content: "Fallback answer" } }],
+		});
+		await expect(gen.chatStateless([{ role: "user", content: "Subject" }])).resolves.toBe(
+			"Fallback answer",
+		);
+		expect(toolsMock.executeTool).toHaveBeenCalledOnce();
+		expect(oai.chatCreate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				model: "backup-model",
+				messages: expect.arrayContaining([
+					expect.objectContaining({
+						role: "assistant",
+						tool_calls: [
+							{ id: "call_1", type: "function", function: { name: "fake_tool", arguments: "{}" } },
+						],
+					}),
+					{ role: "tool", tool_call_id: "call_1", content: "tool-result" },
+				]),
+			}),
+			expect.anything(),
+		);
+	});
+
 	it.each(["chat", "responses"] as const)(
 		"recognizes a streamed terminal refusal via %s",
 		async (apiFlavor) => {

@@ -366,6 +366,22 @@ const AiSettingsObjectSchema = z.object({
 			error: () => prototypeNameMessage(packageText("internal.settings.aiActiveProfile")),
 		})
 		.default(""),
+	// Zod 4 applies defaults inside optional object fields. Older settings views can omit them.
+	fallbackProfile: z
+		.string()
+		.refine((id) => !isPrototypeName(id), {
+			error: () => prototypeNameMessage(packageText("internal.settings.aiFallbackProfile")),
+		})
+		.default("")
+		.optional(),
+	lightProfile: z
+		.string()
+		.refine((id) => !isPrototypeName(id), {
+			error: () => prototypeNameMessage(packageText("internal.settings.aiLightProfile")),
+		})
+		.default("")
+		.optional(),
+	lightForCommentary: z.boolean().default(false).optional(),
 	/**
 	 * 各实例各一套配置,键是**实例 id**(同一家服务商可以有多份)。**稀疏** ——
 	 * 键存在 = 主人添加过这份,不存在 = 还没添加。设置页左栏据此只列已添加的那几块。

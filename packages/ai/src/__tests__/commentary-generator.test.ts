@@ -21,6 +21,7 @@ import {
 } from "@bilibili-notify/internal/texts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommentaryGenerator, type CommentaryGeneratorSettings } from "../commentary-generator";
+import { ModelRefusal, sanitizeErr } from "../error-utils";
 import {
 	aiConfig,
 	fakeServiceCtx,
@@ -152,6 +153,175 @@ beforeEach(() => {
 	oai.ctorArgs.length = 0;
 	toolsMock.executeTool.mockClear();
 	toolsMock.executeTool.mockResolvedValue({ ok: true, text: "tool-result" });
+});
+
+const LIGHT_CONNECTION = aiConfig({
+	model: "light-model",
+	apiKey: "light-secret",
+	baseURL: "https://light.test/v1",
+});
+const FALLBACK_CONNECTION = aiConfig({
+	model: "backup-model",
+	apiKey: "backup-secret",
+	baseURL: "https://backup.test/v1",
+});
+
+describe("AI profile routing", () => {
+	it("routes commentary to the light profile while chat and model overrides use the primary", async () => {
+		const { gen } = makeGen({ lightConnection: LIGHT_CONNECTION, lightForCommentary: true });
+		oai.create.mockResolvedValue(msgResp("ok"));
+		await gen.comment("post", "post");
+		await gen.comment("live", "liveSummary");
+		await gen.comment("override", "post", undefined, { model: "explicit-model" });
+		await gen.chatStateless([{ role: "user", content: "chat" }]);
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+			"light-model",
+			"light-model",
+			"explicit-model",
+			"gpt-test",
+		]);
+	});
+
+	it.each([500, 429])("switches to the fallback profile after HTTP %s", async (status) => {
+		const { gen, warn } = makeGen({
+			lightConnection: LIGHT_CONNECTION,
+			lightForCommentary: true,
+			fallbackConnection: FALLBACK_CONNECTION,
+		});
+		oai.create.mockRejectedValueOnce(
+			Object.assign(new Error("light-secret backup-secret sk-test"), { status }),
+		);
+		oai.create.mockResolvedValueOnce(msgResp("Fallback answer"));
+		await expect(gen.comment("post", "post")).resolves.toBe("Fallback answer");
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+			"light-model",
+			"backup-model",
+		]);
+		expect(oai.ctorArgs.at(-1)).toMatchObject({
+			apiKey: "backup-secret",
+			baseURL: "https://backup.test/v1",
+		});
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn.mock.calls.flat(Infinity).join(" ")).not.toMatch(
+			/light-secret|backup-secret|sk-test/,
+		);
+	});
+
+	it("does not switch to a text-only fallback when the request includes an image", async () => {
+		const { gen } = makeGen({ enableVision: true, fallbackConnection: FALLBACK_CONNECTION });
+		oai.create.mockRejectedValue(Object.assign(new Error("Unavailable"), { status: 503 }));
+
+		await expect(
+			gen.chatStateless([{ role: "user", content: "Describe the image" }], {
+				imageUrls: ["https://images.test/photo.jpg"],
+			}),
+		).rejects.toThrow("Unavailable");
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual(["gpt-test"]);
+	});
+
+	it.each([{ apiKey: "another-key" }, { baseURL: "https://other.test/v1" }])(
+		"does not switch a document request to a fallback with %j",
+		async (connection) => {
+			const { gen } = makeGen({
+				fallbackConnection: aiConfig({ model: "backup-model", ...connection }),
+			});
+			oai.create.mockRejectedValue(Object.assign(new Error("Unavailable"), { status: 503 }));
+
+			await expect(
+				gen.chatStatelessStream([{ role: "user", content: "Read the document" }], {
+					onDelta: vi.fn(),
+					documentId: "file-test",
+				}),
+			).rejects.toThrow("Unavailable");
+			expect(oai.ctorArgs).toHaveLength(1);
+		},
+	);
+
+	it("sends the original image to a fallback that supports images", async () => {
+		const { gen } = makeGen({
+			enableVision: true,
+			fallbackConnection: { ...FALLBACK_CONNECTION, enableVision: true },
+		});
+		const url = "https://images.test/photo.jpg";
+		oai.create
+			.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }))
+			.mockResolvedValueOnce(msgResp("Fallback image description"));
+
+		await expect(
+			gen.chatStateless([{ role: "user", content: "Describe the image" }], { imageUrls: [url] }),
+		).resolves.toBe("Fallback image description");
+		expect(createParams(1)).toMatchObject({ model: "backup-model" });
+		expect(createParams(1).messages.find((message) => message.role === "user")?.content).toEqual([
+			{ type: "text", text: "Describe the image" },
+			{ type: "image_url", image_url: { url } },
+		]);
+	});
+
+	it("does not fail over a cancelled request or a model refusal", async () => {
+		const { gen } = makeGen({ fallbackConnection: FALLBACK_CONNECTION });
+		const controller = new AbortController();
+		oai.create.mockImplementationOnce(() => {
+			controller.abort();
+			throw Object.assign(new Error("Unavailable"), { status: 500 });
+		});
+		await expect(
+			gen.comment("abort", "post", undefined, { signal: controller.signal }),
+		).rejects.toMatchObject({ cancelled: true });
+
+		oai.create.mockResolvedValueOnce({ choices: [{ finish_reason: "content_filter" }] });
+		await expect(gen.comment("refused", "post")).rejects.toBeInstanceOf(ModelRefusal);
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual(["gpt-test", "gpt-test"]);
+	});
+
+	it.each([
+		textChunk("first text"),
+		{ choices: [{ delta: { reasoning_content: "first thought" } }] },
+	])("does not switch providers once streamed content reaches the caller", async (chunk) => {
+		const { gen } = makeGen({ fallbackConnection: FALLBACK_CONNECTION });
+		oai.create.mockResolvedValueOnce({
+			async *[Symbol.asyncIterator]() {
+				yield chunk;
+				throw Object.assign(new Error("Connection dropped"), { status: 503 });
+			},
+		});
+		const onDelta = vi.fn();
+		const onReasoning = vi.fn();
+		await expect(
+			gen.chatStatelessStream([{ role: "user", content: "Subject" }], { onDelta, onReasoning }),
+		).rejects.toThrow("Connection dropped");
+		expect(onDelta.mock.calls.length + onReasoning.mock.calls.length).toBe(1);
+		expect(oai.create).toHaveBeenCalledOnce();
+	});
+
+	it.each([new Error("Connection timed out"), new TypeError("fetch failed")])(
+		"tries a fallback only once after a transport failure",
+		async (error) => {
+			const { gen } = makeGen({
+				lightConnection: LIGHT_CONNECTION,
+				fallbackConnection: FALLBACK_CONNECTION,
+			});
+			oai.create
+				.mockRejectedValueOnce(error)
+				.mockRejectedValueOnce(
+					Object.assign(new Error("backup-secret light-secret sk-test"), { status: 502 }),
+				);
+			await expect(gen.comment("post", "post")).rejects.toThrow("*** *** ***");
+			expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+				"gpt-test",
+				"backup-model",
+			]);
+		},
+	);
+
+	it("redacts all configured API keys, including plain occurrences", () => {
+		const config = aiConfig({
+			lightConnection: LIGHT_CONNECTION,
+			fallbackConnection: FALLBACK_CONNECTION,
+		});
+		expect(
+			sanitizeErr(new Error("sk-test, light-secret, backup-secret, Bearer token"), config),
+		).toBe("***, ***, ***, Bearer ***");
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -892,6 +1062,30 @@ const toolChunk = (index: number, part: Record<string, unknown>) => ({
 });
 
 describe("CommentaryGenerator.summarizeTitle", () => {
+	it("tries the light profile first and falls back to the primary for titles", async () => {
+		const { gen } = makeGen({
+			lightConnection: aiConfig({
+				model: "light-title",
+				apiKey: "light-title-key",
+				baseURL: "https://light.test/v1",
+			}),
+		});
+		oai.create.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }));
+		oai.create.mockResolvedValueOnce(msgResp("Primary title"));
+
+		await expect(gen.summarizeTitle([{ role: "user", content: "Subject" }])).resolves.toBe(
+			"Primary title",
+		);
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+			"light-title",
+			"gpt-test",
+		]);
+		expect(oai.ctorArgs[0]).toMatchObject({
+			apiKey: "light-title-key",
+			baseURL: "https://light.test/v1",
+		});
+	});
+
 	it("多语言标题截断按字符计算，不把emoji截成半个代理对", async () => {
 		const { gen } = makeGen();
 		oai.create.mockResolvedValueOnce(msgResp("aaaaaaaaaaaaaaa😀"));

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
+	canSendModelImages,
 	isDeepSeekFlash,
 	type Logger,
 	ok,
@@ -9,6 +10,7 @@ import {
 import { packageText } from "@bilibili-notify/internal/texts";
 import type OpenAI from "openai";
 import type {
+	AiConnectionSettings,
 	CommentaryCallOverride,
 	CommentaryGeneratorOptions,
 	CommentaryGeneratorSettings,
@@ -20,6 +22,7 @@ import {
 	cancelledError,
 	cancelledOf,
 	fatalOf,
+	isRetryableUpstreamError,
 	logEndpoint,
 	logError,
 	ModelRefusal,
@@ -216,6 +219,12 @@ interface Round {
 	appendHistory: () => void;
 }
 
+interface CompletedToolRound {
+	text: string;
+	results: { call: ResponsesFunctionCall; content: string }[];
+	images: string[];
+}
+
 interface ProtocolAdapter {
 	params: (tools?: WireTools) => Record<string, unknown>;
 	create: (
@@ -231,6 +240,7 @@ interface ProtocolAdapter {
 	) => Promise<Round>;
 	appendToolOutput: (id: string, content: string) => void;
 	appendImages: (images: string[]) => void;
+	replayToolRound: (round: CompletedToolRound) => void;
 }
 
 type ChatParams = OpenAI.ChatCompletionCreateParamsNonStreaming & Record<string, unknown>;
@@ -291,6 +301,20 @@ function chatAdapter(
 		appendToolOutput: (id, content) => {
 			messages.push({ role: "tool", tool_call_id: id, content });
 		},
+		replayToolRound: ({ text, results }) => {
+			messages.push({
+				role: "assistant",
+				content: text || null,
+				tool_calls: results.map(({ call }) => ({
+					id: call.callId,
+					type: "function",
+					function: { name: call.name, arguments: call.argsJson },
+				})),
+			});
+			for (const { call, content } of results) {
+				messages.push({ role: "tool", tool_call_id: call.callId, content });
+			}
+		},
 		appendImages: (images) => {
 			messages.push({
 				role: "user",
@@ -349,6 +373,20 @@ function responsesAdapter(
 		appendToolOutput: (id, content) => {
 			input.push({ type: "function_call_output", call_id: id, output: content });
 		},
+		replayToolRound: ({ text, results }) => {
+			if (text) input.push({ role: "assistant", content: text });
+			for (const { call, content } of results) {
+				input.push(
+					{
+						type: "function_call",
+						call_id: call.callId,
+						name: call.name,
+						arguments: call.argsJson,
+					},
+					{ type: "function_call_output", call_id: call.callId, output: content },
+				);
+			}
+		},
 		appendImages: (images) => {
 			input.push({
 				role: "user",
@@ -401,6 +439,7 @@ function buildMessages(
 }
 
 interface RunOptions {
+	connection?: AiConnectionSettings;
 	dynamicSystemSuffix?: string;
 	toolOptions?: CallToolOptions;
 	imageUrls?: string[];
@@ -410,8 +449,39 @@ interface RunOptions {
 	isComment?: boolean;
 }
 
+interface RunState {
+	acct: ReturnType<typeof makeAccountedEmitters>;
+	history: CompletedToolRound[];
+	budget: { searchCalls: number };
+}
+
+interface RoundRequest {
+	systemPrompt: string;
+	messages: ConversationMessage[];
+	options: RunOptions;
+}
+
+function isSameConnection(a: AiConnectionSettings, b: AiConnectionSettings): boolean {
+	return (
+		a.apiKey === b.apiKey &&
+		a.baseURL.replace(/\/+$/, "") === b.baseURL.replace(/\/+$/, "") &&
+		a.model === b.model &&
+		(a.apiFlavor ?? "chat") === (b.apiFlavor ?? "chat")
+	);
+}
+
+function canSendConnectionImages(connection: AiConnectionSettings, model = connection.model) {
+	return canSendModelImages({
+		provider: connection.provider,
+		baseUrl: connection.baseURL,
+		model,
+		enableVision: connection.enableVision,
+	});
+}
+
 /** A commentary wrap-up failure should reach the push fallback, even with memory tools enabled. */
 export class CommentWrapUpError extends Error {}
+export class ProfileFailoverError extends Error {}
 
 export class ProtocolRunner {
 	private readonly clients = new Map<string, Promise<OpenAI>>();
@@ -448,43 +518,97 @@ export class ProtocolRunner {
 		messages: ConversationMessage[],
 		options: RunOptions,
 	): Promise<string> {
-		const model = options.override?.model ?? config.model;
-		const rounds: TokenUsage[] = [];
-		let finished = false;
+		const connection = options.connection ?? config;
+		const model = options.override?.model ?? connection.model;
+		const fallback = config.fallbackConnection;
+		const state: RunState = {
+			acct: makeAccountedEmitters(options.onDelta, options.onReasoning),
+			history: [],
+			budget: { searchCalls: 0 },
+		};
+		const canSwitch = () => {
+			if (!fallback || isSameConnection({ ...connection, model }, fallback)) return false;
+			// A file_id belongs to the endpoint and account that uploaded it.
+			if (
+				options.toolOptions?.documentId &&
+				(fallback.baseURL !== connection.baseURL || fallback.apiKey !== connection.apiKey)
+			) {
+				return false;
+			}
+			const hasImages = options.imageUrls?.length || state.history.some((r) => r.images.length > 0);
+			return !hasImages || canSendConnectionImages(fallback);
+		};
+		const request = { systemPrompt, messages, options };
+		const attempt = async (
+			profile: AiConnectionSettings,
+			model: string,
+			stopOnUpstreamError: () => boolean,
+		) => {
+			const rounds: TokenUsage[] = [];
+			let finished = false;
+			try {
+				const result = await this.runRounds(
+					config,
+					profile,
+					model,
+					request,
+					rounds,
+					state,
+					stopOnUpstreamError,
+				);
+				finished = true;
+				return result;
+			} finally {
+				if (rounds.length) {
+					this.logger.info(formatUsageLine(label(), model, rounds, { unfinished: !finished }));
+				}
+			}
+		};
 		try {
-			const result = await this.runRounds(config, model, systemPrompt, messages, options, rounds);
-			finished = true;
-			return result;
-		} finally {
-			if (rounds.length) {
-				this.logger.info(formatUsageLine(label(), model, rounds, { unfinished: !finished }));
+			return await attempt(connection, model, canSwitch);
+		} catch (error) {
+			if (!fallback || !canSwitch() || state.acct.emitted > 0 || !isRetryableUpstreamError(error))
+				throw error;
+			if (options.override?.signal?.aborted) throw cancelledError();
+			this.logger.warn(packageText("ai.log.profileFailover"), {
+				error: logError(error, config),
+			});
+			try {
+				return await attempt(fallback, fallback.model, () => true);
+			} catch (fallbackError) {
+				throw (
+					fatalOf(fallbackError) ?? new ProfileFailoverError(sanitizeErr(fallbackError, config))
+				);
 			}
 		}
 	}
 
 	private async runRounds(
 		config: CommentaryGeneratorSettings,
+		connection: AiConnectionSettings,
 		model: string,
-		systemPrompt: string,
-		messages: ConversationMessage[],
-		options: RunOptions,
+		{ systemPrompt, messages, options }: RoundRequest,
 		rounds: TokenUsage[],
+		{ acct, history, budget }: RunState,
+		stopOnUpstreamError: () => boolean,
 	): Promise<string> {
-		const { apiKey, baseURL } = config;
-		const { toolOptions, imageUrls, override, onDelta, onReasoning, isComment } = options;
+		const { apiKey, baseURL, provider } = connection;
+		const { toolOptions, imageUrls, override, isComment } = options;
 		if (!apiKey) throw new Error(packageText("ai.commentary-generator.18"));
 		if (!baseURL) throw new Error(packageText("ai.commentary-generator.19"));
 		const signal = override?.signal;
 		if (signal?.aborted) throw cancelledError();
-		const apiFlavor = config.apiFlavor ?? "chat";
+		const apiFlavor = connection.apiFlavor ?? "chat";
+		const vision = canSendConnectionImages(connection, model);
+		const imagesForRequest = vision ? imageUrls : undefined;
 
 		this.logger.debug(packageText("ai.log.apiRequest"), {
 			apiFlavor,
-			baseURL: logEndpoint(baseURL, apiKey),
+			baseURL: logEndpoint(baseURL, config),
 			model,
 			messages: messages.length,
 			tools: Boolean(toolOptions),
-			images: imageUrls?.length ?? 0,
+			images: imagesForRequest?.length ?? 0,
 		});
 		const client = await this.getClient(
 			apiKey,
@@ -494,35 +618,44 @@ export class ProtocolRunner {
 		const apiMessages = buildMessages(
 			withOutputLanguage(systemPrompt) + (options.dynamicSystemSuffix ?? ""),
 			messages,
-			imageUrls,
+			imagesForRequest,
 			toolOptions,
 		);
 		const adapter =
 			apiFlavor === "responses"
 				? responsesAdapter(client, model, apiMessages)
-				: chatAdapter(
-						client,
-						model,
-						apiMessages,
-						providerMeta(config.provider).streamUsageNeedsOptIn,
-					);
+				: chatAdapter(client, model, apiMessages, providerMeta(provider).streamUsageNeedsOptIn);
+		// Replay completed tool results on the new protocol without executing the tools again.
+		for (const round of history) {
+			if (round.results.length) adapter.replayToolRound(round);
+			if (vision && round.images.length) adapter.appendImages(round.images);
+		}
 		const thinking = {
-			provider: config.provider,
-			enableThinking: override?.enableThinking ?? config.enableThinking,
-			thinkingLevel: override?.thinkingLevel ?? config.thinkingLevel,
+			provider,
+			enableThinking: override?.enableThinking ?? connection.enableThinking,
+			thinkingLevel: override?.thinkingLevel ?? connection.thinkingLevel,
 		};
 		const thinkingParams =
 			apiFlavor === "responses" ? buildResponsesReasoning(thinking) : buildProviderParams(thinking);
 		const hasThinkingParams = Object.keys(thinkingParams).length > 0;
-		const flash = isDeepSeekFlash(config.provider, model);
-		const safety = flash && config.safetyCheck;
+		const flash = isDeepSeekFlash(provider, model);
+		const safety = flash && connection.safetyCheck;
 		const extra = {
-			...this.extraParams(config),
+			...this.extraParams(connection, config),
 			...(safety ? { safety_check: { level: "high" } } : {}),
 		};
 		const wireTools = (): WireTools => {
 			const tools = toolOptions?.tools ?? [];
-			if (!flash || !config.nativeWeb) return { local: tools, hosted: [] };
+			if (!flash || !connection.nativeWeb) {
+				return {
+					local: tools.filter((tool) =>
+						tool === WEB_SEARCH_TOOL
+							? Boolean(toolOptions?.webSearch)
+							: tool !== READ_URL_TOOL || Boolean(toolOptions?.webSearch?.readUrl),
+					),
+					hosted: [],
+				};
+			}
 			const hosted = tools.filter((t) => t === WEB_SEARCH_TOOL || t === READ_URL_TOOL);
 			return {
 				local: tools.filter((t) => !hosted.includes(t)),
@@ -532,8 +665,9 @@ export class ProtocolRunner {
 		// Reviewed rounds must settle before anything reaches the caller.
 		const reviewBeforeDisplay =
 			wireTools().hosted.length > 0 || safety || (flash && !!extra.safety_check);
-		const acct = makeAccountedEmitters(onDelta, onReasoning);
 		const { emit, emitReasoning } = acct;
+		const switchOn = (error: unknown) =>
+			acct.emitted === 0 && isRetryableUpstreamError(error) && stopOnUpstreamError();
 
 		const create = async (params: Record<string, unknown>, withoutThinking: boolean) => {
 			if (signal?.aborted) throw cancelledError();
@@ -557,12 +691,13 @@ export class ProtocolRunner {
 				} catch (e) {
 					const cancelled = cancelledOf(e);
 					if (cancelled) throw cancelled;
-					if (acct.emitted > 0) throw new Error(sanitizeErr(e, apiKey));
+					if (acct.emitted > 0) throw fatalOf(e) ?? new Error(sanitizeErr(e, config));
+					if (switchOn(e)) throw e;
 					const fatal = fatalOf(e);
 					if (fatal) throw fatal;
 					this.logger.warn(packageText("ai.log.streamFallback"), {
 						apiFlavor,
-						error: logError(e, apiKey),
+						error: logError(e, config),
 					});
 				}
 			}
@@ -577,19 +712,22 @@ export class ProtocolRunner {
 			);
 			let round: Round;
 			try {
-				round = await this.fetchRoundRetrying(() => fetchRound(base), acct, signal);
+				const fetch = () => fetchRound(base);
+				round = await this.fetchRoundRetrying(fetch, acct, switchOn, signal);
 			} catch (e) {
+				if (switchOn(e)) throw e;
 				const fatal = fatalOf(e);
 				if (fatal) throw fatal;
-				if (!hasThinkingParams || acct.emitted > 0) throw new Error(sanitizeErr(e, apiKey));
+				if (!hasThinkingParams || acct.emitted > 0) throw new Error(sanitizeErr(e, config));
 				this.logger.warn(packageText("ai.log.reasoningRetry"), {
 					apiFlavor,
-					error: logError(e, apiKey),
+					error: logError(e, config),
 				});
 				try {
 					round = await create({ ...base, ...extra }, true);
 				} catch (error) {
-					throw fatalOf(error) ?? new Error(sanitizeErr(error, apiKey));
+					if (switchOn(error)) throw error;
+					throw fatalOf(error) ?? new Error(sanitizeErr(error, config));
 				}
 			}
 			rounds.push(round.usage);
@@ -599,14 +737,13 @@ export class ProtocolRunner {
 			return round;
 		};
 
-		const budget = { searchCalls: 0 };
 		const maxRounds =
 			toolOptions?.maxRounds ?? (isComment ? COMMENT_MAX_TOOL_ROUNDS : MAX_TOOL_ROUNDS);
 		const roundLimitText = () =>
 			apiFlavor === "responses"
 				? packageText("ai.commentary-generator.25")
 				: packageText("ai.commentary-generator.23");
-		let index = 0;
+		let index = history.length;
 		for (; index < maxRounds; index++) {
 			const { text, calls, appendHistory } = await getRound(index, true);
 			if (!calls.length) return text;
@@ -623,7 +760,7 @@ export class ProtocolRunner {
 			});
 
 			// Every tool call needs an output before the next user image message.
-			const images: string[] = [];
+			const completed: CompletedToolRound = { text, results: [], images: [] };
 			for (const [i, call] of calls.entries()) {
 				if ("unsupportedType" in call) {
 					this.logger.warn(packageText("ai.log.unsupportedTool"), { type: call.unsupportedType });
@@ -631,17 +768,24 @@ export class ProtocolRunner {
 					continue;
 				}
 				const result = await this.execToolCall(
-					apiKey,
+					config,
 					`${index}-${i}`,
 					call.name,
 					call.argsJson,
 					toolOptions,
 					budget,
 				);
-				adapter.appendToolOutput(call.callId, result.content);
-				if (result.images) images.push(...result.images);
+				const content =
+					result.images?.length && !vision
+						? `${result.content}\n\n${TOOL_ROUND_TEXTS.imageOmittedNote}`
+						: result.content;
+				adapter.appendToolOutput(call.callId, content);
+				// A compatible fallback gets the original tool output and images.
+				completed.results.push({ call, content: result.content });
+				if (result.images) completed.images.push(...result.images);
 			}
-			if (images.length) adapter.appendImages(images);
+			if (vision && completed.images.length) adapter.appendImages(completed.images);
+			history.push(completed);
 		}
 
 		if (index === 0) return roundLimitText();
@@ -649,7 +793,7 @@ export class ProtocolRunner {
 		try {
 			wrapUp = await getRound(index, false);
 		} catch (e) {
-			if (!isComment || fatalOf(e)) throw e;
+			if (!isComment || switchOn(e) || fatalOf(e)) throw e;
 			throw new CommentWrapUpError("Commentary wrap-up failed", { cause: e });
 		}
 		if (wrapUp.text.trim()) return wrapUp.text;
@@ -660,13 +804,14 @@ export class ProtocolRunner {
 	private async fetchRoundRetrying(
 		fetchRound: () => Promise<Round>,
 		acct: { readonly emitted: number },
+		switchOn: (error: unknown) => boolean,
 		signal?: AbortSignal,
 	): Promise<Round> {
 		try {
 			return await fetchRound();
 		} catch (e) {
 			const wait = retryAfterMs(e);
-			if (wait === null || acct.emitted > 0) throw e;
+			if (wait === null || acct.emitted > 0 || switchOn(e)) throw e;
 			this.logger.warn(packageText("ai.log.retryAfter"), { delayMs: wait });
 			await delay(wait, undefined, { signal }).catch((error: unknown) => {
 				if (signal?.aborted) throw cancelledError();
@@ -676,17 +821,20 @@ export class ProtocolRunner {
 		}
 	}
 
-	private extraParams(config: CommentaryGeneratorSettings): Record<string, unknown> {
-		const extra = parseExtraParams(config.extraParams, "diagnostic");
+	private extraParams(
+		connection: AiConnectionSettings,
+		config: CommentaryGeneratorSettings,
+	): Record<string, unknown> {
+		const extra = parseExtraParams(connection.extraParams, "diagnostic");
 		if (!extra.ok) {
 			this.warnOnce(
 				"extra-params",
 				packageText("ai.log.extraParamsInvalid"),
 				{
 					code: extra.code,
-					message: sanitizeErr(extra.message, config.apiKey),
+					message: sanitizeErr(extra.message, config),
 				},
-				config.apiKey,
+				config,
 			);
 			return {};
 		}
@@ -695,7 +843,7 @@ export class ProtocolRunner {
 				`extra-params-dropped:${extra.dropped.join(",")}`,
 				packageText("ai.log.extraParamsDropped"),
 				{ fields: extra.dropped },
-				config.apiKey,
+				config,
 			);
 		}
 		return extra.value;
@@ -705,11 +853,11 @@ export class ProtocolRunner {
 		key: string,
 		message: string,
 		details: Record<string, unknown>,
-		apiKey: string,
+		config: CommentaryGeneratorSettings,
 	): void {
 		if (this.warned.has(key)) return;
 		this.warned.add(key);
-		this.logger.warn(sanitizeErr(message, apiKey), details);
+		this.logger.warn(sanitizeErr(message, config), details);
 	}
 
 	/**
@@ -717,7 +865,7 @@ export class ProtocolRunner {
 	 * 结果文本。协议适配器负责回填各自格式的工具结果。
 	 */
 	private async execToolCall(
-		apiKey: string,
+		config: CommentaryGeneratorSettings,
 		traceId: string,
 		name: string,
 		rawArgs: string,
@@ -795,7 +943,7 @@ export class ProtocolRunner {
 				budget.searchCalls++;
 				try {
 					this.logger.debug(packageText("ai.log.webSearch"), {
-						query: sanitizeErr(args.query ?? args.url, apiKey),
+						query: sanitizeErr(args.query ?? args.url, config),
 					});
 					const found =
 						name === READ_URL_TOOL.function.name && toolOptions.webSearch.readUrl
@@ -814,7 +962,7 @@ export class ProtocolRunner {
 			try {
 				this.logger.debug(packageText("ai.log.toolExecuting"), {
 					name,
-					arguments: sanitizeErr(JSON.stringify(args), apiKey),
+					arguments: sanitizeErr(JSON.stringify(args), config),
 				});
 				const out = await toolOptions.onToolCall(name, args, (chars) =>
 					toolOptions.onToolEvent?.({ phase: "progress", id: traceId, chars }),
@@ -831,7 +979,7 @@ export class ProtocolRunner {
 			} catch (e) {
 				// 预期内的失败都按结果形状返回了,走到这里的只剩 bug:话照旧喂回给模型,
 				// 同时记一条错误日志(失败规矩第 2 条:边界接住抛出来的错要记)。
-				this.logger.error(packageText("ai.log.toolThrew"), { name, error: logError(e, apiKey) });
+				this.logger.error(packageText("ai.log.toolThrew"), { name, error: logError(e, config) });
 				result = TOOL_ROUND_TEXTS.failed((e as Error).message);
 				ok = false;
 			}

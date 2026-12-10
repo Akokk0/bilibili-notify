@@ -214,6 +214,8 @@ export const CREATOR_CONTEXT_TEXTS = {
 
 export const TOOL_ROUND_TEXTS = {
 	imageNote: "(以下是上面工具调用交回的图,不是主人贴的。)",
+	imageOmittedNote:
+		"当前模型无法查看图片，因此这次工具返回的截图已省略。不要编造视觉点评，请告知用户你看不到预览。",
 	unsupported: "工具调用失败:不支持的工具类型",
 	failed: (message: string) => `工具执行失败: ${message}`,
 	searchLimit: "（本次回答的联网搜索次数已用完，请基于已有资料作答。）",

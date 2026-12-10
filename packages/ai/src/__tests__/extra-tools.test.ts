@@ -398,16 +398,16 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		const msgs = createParams(1).messages;
 		const toolAt = msgs.findIndex((m) => m.role === "tool");
 		const imageAt = msgs.findIndex((m) => imageMessages().includes(m));
-		expect(String(msgs[toolAt]?.content)).toContain("这是直播卡的截图");
+		expect(msgs[toolAt]?.content).toBe("这是直播卡的截图");
 		expect(imageAt).toBeGreaterThan(toolAt);
 	});
 
-	it("主模型看不见 → 工具照常返回文字，省略图片", async () => {
+	it("主模型看不见 → 工具结果说明截图已省略，并要求如实告知用户", async () => {
 		oai.create
 			.mockResolvedValueOnce(streamOf([callChunk({ brief: "看看" })]))
 			.mockResolvedValueOnce(streamOf([textChunk("看不见也回一句")]));
 		const events: Array<{ phase: string; ok?: boolean }> = [];
-		const reply = await makeGen().chatStatelessStream(HIST, {
+		const reply = await makeGen({ enableVision: false }).chatStatelessStream(HIST, {
 			onDelta: () => {},
 			onToolEvent: (ev) => events.push(ev),
 			extraTools: [lookTool()],
@@ -416,7 +416,26 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		expect(reply).toBe("看不见也回一句");
 		expect(events.find((e) => e.phase === "end")?.ok).toBe(true);
 		const toolMsg = createParams(1).messages.find((m) => m.role === "tool");
-		expect(toolMsg?.content).toBe("这是直播卡的截图");
+		expect(toolMsg?.content).toMatch(
+			/^这是直播卡的截图\n\n.*无法查看图片.*省略.*不要编造.*告知用户你看不到预览/,
+		);
 		expect(imageMessages()).toHaveLength(0);
+	});
+
+	it("does not switch to a text-only fallback after a tool has attached an image", async () => {
+		const tool = lookTool();
+		oai.create
+			.mockResolvedValueOnce(streamOf([callChunk({ brief: "Preview" })]))
+			.mockRejectedValue(Object.assign(new Error("Unavailable"), { status: 503 }));
+
+		await expect(
+			makeGen({
+				enableVision: true,
+				fallbackConnection: aiConfig({ model: "text-only", enableVision: false }),
+			}).chatStatelessStream(HIST, { onDelta() {}, extraTools: [tool] }),
+		).rejects.toThrow("Unavailable");
+
+		expect(tool.execute).toHaveBeenCalledOnce();
+		expect(oai.create.mock.calls.map(([params]) => params.model)).not.toContain("text-only");
 	});
 });

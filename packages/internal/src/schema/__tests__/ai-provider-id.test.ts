@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
+import { EMPTY_AI_PROVIDER_PROFILE, resolveAIProfileById } from "../../ai";
 import { AiSettingsSchema } from "../common";
 import { DEFAULT_AI } from "../globals";
 
@@ -54,4 +55,39 @@ describe("ai.activeProfile —— 指着实例 id 的指针,同一道检查", ()
 			expect(parsed.error.issues.map((i) => i.path.join("."))).toContain("activeProfile");
 		}
 	});
+});
+
+it("defaults the routing fields for existing AI settings", () => {
+	expect(AiSettingsSchema.parse(DEFAULT_AI)).toMatchObject({
+		fallbackProfile: "",
+		lightProfile: "",
+		lightForCommentary: false,
+	});
+});
+
+it.each(["fallbackProfile", "lightProfile"])("rejects prototype names in %s", (field) => {
+	const result = AiSettingsSchema.safeParse({ ...DEFAULT_AI, [field]: "constructor" });
+	expect(result.error?.issues[0]?.path).toEqual([field]);
+});
+
+it("resolves only complete provider profiles with an explicit ID", () => {
+	const complete = {
+		...EMPTY_AI_PROVIDER_PROFILE,
+		apiKey: "profile-key",
+		baseUrl: "https://example.test/v1",
+		model: "light-model",
+	};
+	const ai = {
+		providers: {
+			"": complete,
+			light: complete,
+			noKey: { ...complete, apiKey: " " },
+			noUrl: { ...complete, baseUrl: "" },
+			noModel: { ...complete, model: "" },
+		},
+	};
+	expect(resolveAIProfileById(ai, "light")).toEqual(complete);
+	for (const id of ["", "missing", "constructor", "noKey", "noUrl", "noModel"]) {
+		expect(resolveAIProfileById(ai, id)).toBeUndefined();
+	}
 });

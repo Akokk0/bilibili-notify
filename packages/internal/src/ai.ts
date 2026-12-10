@@ -429,6 +429,15 @@ export function resolveAIProfile<S = string>(ai: {
 	return profile ? normalizeDeepSeekProfile(profile) : EMPTY_AI_PROVIDER_PROFILE;
 }
 
+export function resolveAIProfileById(
+	ai: { providers?: Record<string, AiProviderProfileShape | undefined> },
+	profileId: string | undefined,
+): AiProviderProfileShape | undefined {
+	const profile = profileId ? aiProfileAt(ai.providers, profileId) : undefined;
+	if (!profile?.apiKey.trim() || !profile.baseUrl.trim() || !profile.model.trim()) return undefined;
+	return normalizeDeepSeekProfile(profile);
+}
+
 /**
  * 按实例 id 取 AI 实例表里**自己的**那一家;表里没有(或表整个缺席)回 `undefined`。
  *

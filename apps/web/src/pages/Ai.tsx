@@ -139,6 +139,9 @@ function packIsland(ai: AiSettingsDraft, providerKeys: readonly string[]) {
 			},
 			// 女仆真正在用的是哪一份实例 —— 它是个**指针**,与左栏在看哪一份无关。
 			activeProfile,
+			fallbackProfile: ai.fallbackProfile ?? "",
+			lightProfile: ai.lightProfile ?? "",
+			lightForCommentary: ai.lightForCommentary ?? false,
 			// 「已添加哪几份」的人话版。逐实例摊平之后删一份其实也能逐字段看出来,
 			// 但那是十来行「(未设置)」;这一行让主人一眼知道到底是加了还是删了。
 			providerList: profileRailItems(ai)
@@ -304,6 +307,14 @@ export default function Ai() {
 	const savedProfile = editing === null ? undefined : globalsQuery.data?.ai.providers[editing];
 	// 左栏 / 删除按钮上的显示名。
 	const rail = profileRailItems(draft);
+	const profileOptions = rail.map((item) => ({
+		value: item.id,
+		label: item.label,
+		color: PROVIDER_BRANDS[item.provider].color,
+	}));
+	const alternateProfileOptions = profileOptions.filter(
+		(item) => item.value !== draft.activeProfile,
+	);
 	const editingLabel = rail.find((i) => i.id === editing)?.label ?? meta.label;
 	// 头图那颗药丸报的是**女仆真正在用的那份**的模型,与左栏在看哪一份无关。
 	const globalProfile = resolveAIProfile(draft);
@@ -443,13 +454,42 @@ export default function Ai() {
 							<Picker<string>
 								value={draft.activeProfile}
 								onChange={(v) => setDraft((d) => (d ? setActiveProfile(d, v) : d))}
-								options={rail.map((i) => ({
-									value: i.id,
-									label: i.label,
-									color: PROVIDER_BRANDS[i.provider].color,
-								}))}
+								options={profileOptions}
 							/>
 						</Field>
+						<Field code="ai.fallbackProfile" full>
+							<Picker<string>
+								value={draft.fallbackProfile ?? ""}
+								onChange={(fallbackProfile) => setDraft((d) => (d ? { ...d, fallbackProfile } : d))}
+								options={[
+									{ value: "", label: tx("aiSettings.page.global.fallbackDisabled") },
+									...alternateProfileOptions,
+								]}
+							/>
+						</Field>
+						<Field code="ai.lightProfile" full>
+							<Picker<string>
+								value={draft.lightProfile ?? ""}
+								onChange={(lightProfile) => setDraft((d) => (d ? { ...d, lightProfile } : d))}
+								options={[
+									{ value: "", label: tx("aiSettings.page.global.lightFollowPrimary") },
+									...alternateProfileOptions,
+								]}
+							/>
+						</Field>
+						{draft.lightProfile ? (
+							<Field code="ai.lightForCommentary" full>
+								<div className="flex h-7.5 items-center">
+									<Toggle
+										value={draft.lightForCommentary ?? false}
+										onChange={(lightForCommentary) =>
+											setDraft((d) => (d ? { ...d, lightForCommentary } : d))
+										}
+										ariaLabel={tx("aiSettings.page.global.lightForCommentary")}
+									/>
+								</div>
+							</Field>
+						) : null}
 						<FieldNote>
 							{tx("aiSettings.page.global.profileNotePrefix")}
 							<strong>{tx("aiSettings.page.global.profileNoteEmphasis")}</strong>
@@ -699,9 +739,17 @@ export default function Ai() {
 											<Btn
 												variant="danger-outline"
 												size="sm"
-												onClick={() =>
-													setDraft((d) => (d && editing !== null ? removeProfile(d, editing) : d))
-												}
+												onClick={() => {
+													setDraft((d) => {
+														if (!d || editing === null) return d;
+														return {
+															...removeProfile(d, editing),
+															fallbackProfile:
+																d.fallbackProfile === editing ? "" : d.fallbackProfile,
+															lightProfile: d.lightProfile === editing ? "" : d.lightProfile,
+														};
+													});
+												}}
 											>
 												{tx("aiSettings.page.actions.deletePrefix")}
 												{editingLabel}

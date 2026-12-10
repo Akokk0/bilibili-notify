@@ -1,4 +1,10 @@
 import { packageText } from "@bilibili-notify/internal/texts";
+import type { CommentaryGeneratorSettings } from "./commentary-generator";
+
+type AiSecrets = Pick<
+	CommentaryGeneratorSettings,
+	"apiKey" | "lightConnection" | "fallbackConnection"
+>;
 
 /**
  * 认 `Retry-After` 时最多肯等多久(秒)。超过它就**不重来了**,老老实实报错 ——
@@ -84,14 +90,35 @@ function timeoutOf(e: unknown): Error | null {
  * 都归这儿:前者换参数照样被拒,后者换姿势照样慢。
  */
 export function fatalOf(e: unknown): Error | null {
-	if (e instanceof ModelRefusal || (e instanceof Error && /content exists risk/i.test(e.message)))
-		return new ModelRefusal();
+	if (isModelRefusal(e)) return new ModelRefusal();
 	return cancelledOf(e) ?? rejectionOf(e) ?? timeoutOf(e);
 }
 
-/** 调用方取消的 —— 认的是 {@link cancelledError} 打的记号,原样交回。 */
+function isModelRefusal(e: unknown): boolean {
+	return (
+		e instanceof ModelRefusal || (e instanceof Error && /content exists risk/i.test(e.message))
+	);
+}
+
+/** 调用方取消的请求，保留已有取消标记或转换 SDK 中止错误。 */
 export function cancelledOf(e: unknown): Error | null {
-	return e instanceof Error && (e as { cancelled?: unknown }).cancelled === true ? e : null;
+	if (!(e instanceof Error)) return null;
+	if ((e as { cancelled?: unknown }).cancelled === true) return e;
+	return e.name === "AbortError" || e.constructor.name === "APIUserAbortError"
+		? cancelledError()
+		: null;
+}
+
+export function isRetryableUpstreamError(e: unknown): boolean {
+	if (cancelledOf(e) || isModelRefusal(e)) return false;
+	const status = (e as { status?: unknown } | null)?.status;
+	if (typeof status === "number") return status === 429 || (status >= 500 && status < 600);
+	if (timeoutOf(e)) return true;
+	return (
+		e instanceof Error &&
+		(e.constructor.name === "APIConnectionError" ||
+			/network (?:error|request failed)|fetch failed|socket hang up/i.test(e.message))
+	);
 }
 
 /**
@@ -123,40 +150,50 @@ export function retryAfterMs(e: unknown): number | null {
 }
 
 /** 仅用于日志；实际请求继续使用完整配置地址。 */
-export function logEndpoint(value: string, apiKey: string): string {
+export function logEndpoint(value: string, secrets: AiSecrets): string {
 	try {
 		const url = new URL(value);
 		url.username = "";
 		url.password = "";
 		url.search = "";
 		url.hash = "";
-		return sanitizeErr(url.toString(), apiKey);
+		return sanitizeErr(url.toString(), secrets);
 	} catch {
-		return sanitizeErr(value.split(/[?#]/, 1)[0] ?? "", apiKey);
+		return sanitizeErr(value.split(/[?#]/, 1)[0] ?? "", secrets);
 	}
 }
 
 /** 只保留错误诊断字段，并继续执行本包的密钥/Bearer遮盖；不携带SDK的headers或请求体。 */
-export function logError(error: unknown, apiKey: string, seen = new Set<Error>()): unknown {
-	if (!(error instanceof Error)) return sanitizeErr(error, apiKey);
+export function logError(error: unknown, secrets: AiSecrets, seen = new Set<Error>()): unknown {
+	if (!(error instanceof Error)) return sanitizeErr(error, secrets);
 	if (seen.has(error)) return "[Circular]";
 	seen.add(error);
-	const clean = new Error(sanitizeErr(error, apiKey));
-	clean.name = sanitizeErr(error.name, apiKey);
-	if (error.stack) clean.stack = sanitizeErr(error.stack, apiKey);
-	if (error.cause !== undefined) clean.cause = logError(error.cause, apiKey, seen);
+	const clean = new Error(sanitizeErr(error, secrets));
+	clean.name = sanitizeErr(error.name, secrets);
+	if (error.stack) clean.stack = sanitizeErr(error.stack, secrets);
+	if (error.cause !== undefined) clean.cause = logError(error.cause, secrets, seen);
 	for (const key of ["code", "status"] as const) {
 		const value = (error as unknown as Record<string, unknown>)[key];
 		if (typeof value === "string" || typeof value === "number")
 			Object.assign(clean, {
-				[key]: typeof value === "string" ? sanitizeErr(value, apiKey) : value,
+				[key]: typeof value === "string" ? sanitizeErr(value, secrets) : value,
 			});
 	}
 	return clean;
 }
 
-export function sanitizeErr(e: unknown, apiKey: string): string {
-	let msg = e instanceof Error ? e.message : String(e);
-	if (apiKey && apiKey.length >= 6) msg = msg.split(apiKey).join("***");
-	return msg.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer ***");
+export function sanitizeErr(e: unknown, secrets: string | AiSecrets): string {
+	const keys =
+		typeof secrets === "string"
+			? [secrets]
+			: [secrets.apiKey, secrets.lightConnection?.apiKey, secrets.fallbackConnection?.apiKey];
+	let msg = (e instanceof Error ? e.message : String(e)).replace(
+		/Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
+		"Bearer ***",
+	);
+	// Replace longer keys first when one is a prefix of another.
+	for (const key of keys.filter(Boolean).sort((a, b) => (b?.length ?? 0) - (a?.length ?? 0))) {
+		if (key) msg = msg.split(key).join("***");
+	}
+	return msg;
 }

@@ -34,6 +34,41 @@ describe("withStoredApiKey", () => {
 		expect(got.providers.mine?.apiKey).toBe("sk-saved");
 	});
 
+	it.each([
+		[undefined, undefined, "sk-fallback", "sk-light"],
+		["sk-draft", "", "sk-draft", ""],
+	])(
+		"restores omitted fallback and light keys while honoring explicit draft keys",
+		(fallbackKey, lightKey, expectedFallback, expectedLight) => {
+			const draft = settings({
+				activeProfile: "mine",
+				fallbackProfile: "backup",
+				lightProfile: "light",
+				providers: {
+					mine: EMPTY_AI_PROVIDER_PROFILE,
+					backup: { ...EMPTY_AI_PROVIDER_PROFILE, apiKey: fallbackKey ?? "" },
+					light: { ...EMPTY_AI_PROVIDER_PROFILE, apiKey: lightKey ?? "" },
+				},
+			});
+			const saved = settings({
+				providers: {
+					...stored.providers,
+					backup: { ...EMPTY_AI_PROVIDER_PROFILE, apiKey: "sk-fallback" },
+					light: { ...EMPTY_AI_PROVIDER_PROFILE, apiKey: "sk-light" },
+				},
+			});
+			const got = withStoredApiKey(draft, saved, {
+				providers: {
+					backup: fallbackKey === undefined ? {} : { apiKey: fallbackKey },
+					light: lightKey === undefined ? {} : { apiKey: lightKey },
+				},
+			});
+			expect(got.providers.mine?.apiKey).toBe("sk-saved");
+			expect(got.providers.backup?.apiKey).toBe(expectedFallback);
+			expect(got.providers.light?.apiKey).toBe(expectedLight);
+		},
+	);
+
 	it("指针指着表里没有的名字:原样交回草稿", () => {
 		const draft = settings({ activeProfile: "nope" });
 		expect(withStoredApiKey(draft, stored, {})).toBe(draft);

@@ -11,7 +11,7 @@
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { builtinPresetsFor } from "@bilibili-notify/internal/texts/builtin";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index";
 import { useDraftStore } from "../../store/draft";
@@ -70,6 +70,22 @@ function mount(g: Globals) {
 			</QueryClientProvider>,
 		),
 	};
+}
+
+function profileField(code: string) {
+	const field = screen.getByText(code, { selector: "code" }).closest<HTMLElement>("[data-code]");
+	if (!field) throw new Error(`Missing field: ${code}`);
+	return within(field);
+}
+
+function twoProviders() {
+	return globalsWith((g) => {
+		g.ai.activeProfile = "deepseek";
+		g.ai.providers = {
+			deepseek: bucket({ provider: "deepseek", model: "ds-model" }),
+			openrouter: bucket({ provider: "openrouter", model: "or-model" }),
+		};
+	});
 }
 
 it.each([
@@ -483,16 +499,6 @@ describe("模型配置 · 服务商左栏", () => {
  * 正在编辑的那家无关。用它来区分两个概念,比读内部状态更贴近主人看到的东西。
  */
 describe("在用哪一家 vs 在看哪一家", () => {
-	function twoProviders() {
-		return globalsWith((g) => {
-			g.ai.activeProfile = "deepseek";
-			g.ai.providers = {
-				deepseek: bucket({ provider: "deepseek", model: "ds-model" }),
-				openrouter: bucket({ provider: "openrouter", model: "or-model" }),
-			};
-		});
-	}
-
 	/** 头图药丸上的模型名 —— 女仆此刻真正在用的那家。 */
 	function heroModel(): string {
 		const pill = document.querySelector("[data-hero-model]");
@@ -544,8 +550,32 @@ describe("在用哪一家 vs 在看哪一家", () => {
 		mount(twoProviders());
 		// 落地页就是「全局配置」。
 		await screen.findByText("全局服务商 · profile");
-		fireEvent.click(screen.getByText("OpenRouter"));
+		fireEvent.click(profileField("ai.activeProfile").getByText("OpenRouter"));
 		await waitFor(() => expect(heroModel()).toBe("or-model"));
+	});
+
+	it("clears both routing pointers when the selected profile is deleted", async () => {
+		const globals = twoProviders();
+		globals.ai.lightProfile = "openrouter";
+		globals.ai.fallbackProfile = "openrouter";
+		globals.ai.lightForCommentary = true;
+		mount(globals);
+		await gotoModel();
+		fireEvent.click(screen.getAllByText("OpenRouter")[0] as HTMLElement);
+		fireEvent.click(await screen.findByText(/删除 OpenRouter/));
+
+		await act(async () => {
+			await useDraftStore.getState().current?.onSave();
+		});
+		expect(api.patch).toHaveBeenCalledWith("/api/settings", {
+			core: {
+				ai: expect.objectContaining({
+					lightProfile: "",
+					fallbackProfile: "",
+					providers: expect.objectContaining({ openrouter: null }),
+				}),
+			},
+		});
 	});
 
 	it("添加第二家**不**抢走在用的那家,只是切过去编辑", async () => {
@@ -621,6 +651,32 @@ describe("全局配置 Tab", () => {
 		fireEvent.click(await screen.findByRole("tab", { name: /全局配置/ }));
 		await screen.findByText("全局人格 · persona");
 	}
+
+	it("saves the light, fallback, and commentary choices from the global profile card", async () => {
+		i18n.set({ locale: "en", voice: "plain" });
+		const globals = twoProviders();
+		mount(globals);
+		await screen.findByText("ai.lightProfile", { selector: "code" });
+		expect(
+			screen.queryByRole("button", { name: "Use lightweight profile for commentary" }),
+		).toBeNull();
+		fireEvent.click(profileField("ai.lightProfile").getByRole("button", { name: "OpenRouter" }));
+		fireEvent.click(profileField("ai.fallbackProfile").getByRole("button", { name: "OpenRouter" }));
+		fireEvent.click(screen.getByRole("button", { name: "Use lightweight profile for commentary" }));
+
+		await act(async () => {
+			await useDraftStore.getState().current?.onSave();
+		});
+		expect(api.patch).toHaveBeenCalledWith("/api/settings", {
+			core: {
+				ai: expect.objectContaining({
+					lightProfile: "openrouter",
+					fallbackProfile: "openrouter",
+					lightForCommentary: true,
+				}),
+			},
+		});
+	});
 
 	it("「试一句」在这里 —— 它不属于某一家服务商也不属于某一份性格", async () => {
 		mount(globalsWith(() => {}));

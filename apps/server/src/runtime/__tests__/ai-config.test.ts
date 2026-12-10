@@ -43,6 +43,60 @@ describe("toGeneratorConfig:接口风味", () => {
 	});
 });
 
+it("maps complete, distinct light and fallback profiles with their own connection options", () => {
+	const ai = aiWith();
+	const primary = ai.providers.p1;
+	if (!primary) throw new Error("Missing test profile");
+	ai.providers.light = {
+		...primary,
+		model: "deepseek-flash",
+		enableVision: true,
+		safetyCheck: true,
+	};
+	ai.providers.backup = {
+		...primary,
+		provider: "custom",
+		apiFlavor: "responses",
+		apiKey: "backup-key",
+		baseUrl: "https://backup.test/v1",
+		model: "backup-model",
+		enableThinking: true,
+		thinkingLevel: "low",
+		extraParams: '{"top_p":0.5}',
+	};
+	ai.lightProfile = "light";
+	ai.fallbackProfile = "backup";
+	ai.lightForCommentary = true;
+	ai.search.backend = "deepseek";
+
+	expect(toGeneratorConfig(ai, BUILTINS)).toMatchObject({
+		model: "deepseek-v4-pro",
+		lightForCommentary: true,
+		lightConnection: {
+			model: "deepseek-flash",
+			nativeWeb: true,
+			enableVision: true,
+			safetyCheck: true,
+		},
+		fallbackConnection: {
+			apiKey: "backup-key",
+			baseURL: "https://backup.test/v1",
+			model: "backup-model",
+			apiFlavor: "responses",
+			provider: "custom",
+			enableThinking: true,
+			thinkingLevel: "low",
+			extraParams: '{"top_p":0.5}',
+		},
+	});
+
+	ai.lightProfile = ai.activeProfile;
+	ai.providers.backup.apiKey = "";
+	const config = toGeneratorConfig(ai, BUILTINS);
+	expect(config.lightConnection).toBeUndefined();
+	expect(config.fallbackConnection).toBeUndefined();
+});
+
 it("官方 Flash 只在选中 DeepSeek 搜索时启用原生工具", () => {
 	const ai = aiWith();
 	const profile = ai.providers.p1;

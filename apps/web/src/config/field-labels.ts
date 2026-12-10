@@ -354,6 +354,33 @@ export const FIELD_LABELS = {
 		},
 		section: "ai",
 	},
+	"ai.fallbackProfile": {
+		get label() {
+			return i18n.t("aiSettings.page.global.fallbackProfile");
+		},
+		get hint() {
+			return i18n.t("aiSettings.page.global.fallbackProfileHint");
+		},
+		section: "ai",
+	},
+	"ai.lightProfile": {
+		get label() {
+			return i18n.t("aiSettings.page.global.lightProfile");
+		},
+		get hint() {
+			return i18n.t("aiSettings.page.global.lightProfileHint");
+		},
+		section: "ai",
+	},
+	"ai.lightForCommentary": {
+		get label() {
+			return i18n.t("aiSettings.page.global.lightForCommentary");
+		},
+		get hint() {
+			return i18n.t("aiSettings.page.global.lightForCommentaryHint");
+		},
+		section: "ai",
+	},
 	// 实例桶里的方言归属字段(经 `ai.providers.<实例>.provider` 前缀规则继承到这条)。
 	"ai.provider": {
 		get label() {

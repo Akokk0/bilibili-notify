@@ -1,7 +1,6 @@
 import {
 	type AIProviderId,
 	type APIFlavorId,
-	canSendModelImages,
 	fail,
 	isDeepSeekFlash,
 	type Logger,
@@ -19,7 +18,7 @@ import {
 	type CreatorMemoryOpExecutor,
 	executeCommentMemoryTool,
 } from "./creator-memory-tools";
-import { fatalOf, ModelRefusal, sanitizeErr } from "./error-utils";
+import { cancelledOf, fatalOf, ModelRefusal, sanitizeErr } from "./error-utils";
 import { withOutputLanguage } from "./persona-presets";
 import {
 	buildCreatorContextAddition,
@@ -32,10 +31,12 @@ import type { PromptNouns } from "./prompt-nouns";
 import {
 	type CallToolOptions,
 	CommentWrapUpError,
+	ProfileFailoverError,
 	ProtocolRunner,
 	type ToolCallOutput,
 } from "./protocol-runner";
 import { buildProviderParams } from "./providers";
+import { buildResponsesReasoning, responsesOutputText } from "./responses-api";
 import { COMMENT_SEARCH_NOTE, TITLE_EXCHANGE_LABELS } from "./tool-texts";
 import { type AiTool, type CreatorReader, executeTool, renderToolDefinitions } from "./tools";
 import { formatUsageLine, readTokenUsage } from "./usage";
@@ -106,30 +107,12 @@ export interface CommentaryPersonaSettings {
 	extraPrompt?: string;
 }
 
-/**
- * CommentaryGenerator 的运行时配置。
- * 不包含 logLevel(由宿主在外部配置 logger)。
- */
-export interface CommentaryGeneratorSettings {
+export interface AiConnectionSettings {
 	apiKey: string;
 	baseURL: string;
 	model: string;
 	// 没有 temperature:请求里一律不发、走服务商默认 —— Claude Opus 4.7 起的模型与
 	// OpenAI 推理模型收到它直接 400。想调的主人写进 `extraParams`。
-
-	/** 结构化人格配置 */
-	persona: CommentaryPersonaSettings;
-
-	/** 动态点评时追加到人格提示词之后的场景说明 */
-	dynamicPrompt: string;
-	/** 直播总结时追加到人格提示词之后的场景说明 */
-	liveSummaryPrompt: string;
-
-	/**
-	 * 多轮对话({@link CommentaryGenerator.chatStateless})每次最多送多少轮历史
-	 * (每轮=一问一答),更早的截掉。
-	 */
-	maxHistory: number;
 
 	/**
 	 * 服务商。决定「开思考」翻译成哪家的方言 —— 四家四种写法,没有通用解
@@ -160,12 +143,27 @@ export interface CommentaryGeneratorSettings {
 	 */
 	extraParams?: string;
 
-	/** 向支持视觉的主模型直接发送图片。 */
+	/** 向支持视觉的模型直接发送图片。 */
 	enableVision: boolean;
 	/** Prefer DeepSeek hosted tools when the caller requests web access. */
 	nativeWeb?: boolean;
 	/** Request the provider’s high-level input/output review. */
 	safetyCheck?: boolean;
+}
+
+/**
+ * CommentaryGenerator 的运行时配置。
+ * 不包含 logLevel(由宿主在外部配置 logger)。
+ */
+export interface CommentaryGeneratorSettings extends AiConnectionSettings {
+	persona: CommentaryPersonaSettings;
+	dynamicPrompt: string;
+	liveSummaryPrompt: string;
+	/** 多轮对话最多发送的历史轮数，每轮包含一问一答。 */
+	maxHistory: number;
+	lightConnection?: AiConnectionSettings;
+	fallbackConnection?: AiConnectionSettings;
+	lightForCommentary?: boolean;
 }
 
 /**
@@ -449,13 +447,14 @@ export class CommentaryGenerator implements CommentaryProvider {
 	/** Resolve the two user permissions against the model and backend used for this request. */
 	private searchTools(
 		want: boolean | undefined,
-		model = this.config.model,
+		connection: AiConnectionSettings = this.config,
+		model = connection.model,
 	): Pick<CallToolOptions, "tools" | "webSearch"> {
 		if (!want) return { tools: [] };
-		if (this.config.nativeWeb && isDeepSeekFlash(this.config.provider, model)) {
-			return { tools: [WEB_SEARCH_TOOL, READ_URL_TOOL] };
-		}
 		const webSearch = this.webSearchAccessor?.();
+		if (connection.nativeWeb && isDeepSeekFlash(connection.provider, model)) {
+			return { tools: [WEB_SEARCH_TOOL, READ_URL_TOOL], webSearch: webSearch ?? undefined };
+		}
 		if (!webSearch) return { tools: [] };
 		return {
 			webSearch,
@@ -469,14 +468,14 @@ export class CommentaryGenerator implements CommentaryProvider {
 		this.runner.clearClients();
 		const { name, traits } = config.persona;
 		this.logger.info(packageText("ai.log.configUpdated"), {
-			name: name === undefined ? undefined : sanitizeErr(name, config.apiKey),
+			name: name === undefined ? undefined : sanitizeErr(name, config),
 			model: config.model,
-			traits: traits === undefined ? undefined : sanitizeErr(traits, config.apiKey),
+			traits: traits === undefined ? undefined : sanitizeErr(traits, config),
 		});
 		// 不传参 = 无场景、未挂工具那一版;聊天那条路发出去的会多一段工具铁律。
 		this.logger.debug(packageText("ai.log.systemPrompt"), {
 			stage: "updated",
-			prompt: sanitizeErr(this.getSystemPrompt(), this.config.apiKey),
+			prompt: sanitizeErr(this.getSystemPrompt(), config),
 		});
 	}
 
@@ -488,7 +487,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 		this.logger.info(packageText("ai.log.started"), { model: this.config.model });
 		this.logger.debug(packageText("ai.log.systemPrompt"), {
 			stage: "started",
-			prompt: sanitizeErr(this.getSystemPrompt(), this.config.apiKey),
+			prompt: sanitizeErr(this.getSystemPrompt(), this.config),
 		});
 	}
 
@@ -538,6 +537,11 @@ export class CommentaryGenerator implements CommentaryProvider {
 		override?: CommentaryCallOverride,
 		sourceKeys?: readonly string[],
 	): Promise<string> {
+		const config = this.config;
+		const connection =
+			scene && config.lightForCommentary && override?.model === undefined
+				? (config.lightConnection ?? config)
+				: config;
 		/**
 		 * 自动生成路径的联网搜索:开着且执行器在,才**首次**给这条路挂工具 —— 且工具表
 		 * **只有 web_search**,核心与提供方的只读工具不顺带塞进来(那会静默改变
@@ -547,7 +551,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 		 * 无关 —— 那条铁律讲的是订阅查询。这里补一行**只讲搜索**的授权,后到的
 		 * 指令压过前面的「直接作答」,不动人格层。
 		 */
-		const search = this.searchTools(override?.webSearch, override?.model);
+		const search = this.searchTools(override?.webSearch, connection, override?.model);
 		const searchNote = search.tools.length ? COMMENT_SEARCH_NOTE : "";
 		const memoryExecutor = scene === "post" ? override?.onCreatorMemoryOp : undefined;
 		const canManageMemory = Boolean(memoryExecutor);
@@ -561,7 +565,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 				: "";
 		const memoryGuidance = canManageMemory ? `\n${buildCommentMemoryGuidance()}` : "";
 		const nouns = this.nouns(sourceKeys);
-		const baseSystemPrompt = buildGeneratorSystemPrompt(this.config, override, nouns, { scene });
+		const baseSystemPrompt = buildGeneratorSystemPrompt(config, override, nouns, { scene });
 		const systemPrompt = baseSystemPrompt + searchNote + memoryGuidance;
 		this.logger.debug(packageText("ai.log.commentStarted"), {
 			scene: scene ?? "default",
@@ -571,7 +575,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 			webSearch: search.tools.length > 0,
 			memoryTools: canManageMemory,
 		});
-		const images = this.mainModelCanSeeImages(override?.model) ? imageUrls : undefined;
 		const label = () =>
 			scene === "post"
 				? packageText("ai.log.usage.label.post")
@@ -580,7 +583,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 					: packageText("ai.log.usage.label.other");
 
 		const memoryBudget = { ops: 0 };
-		const persona = override?.persona ?? this.config.persona;
+		const persona = override?.persona ?? config.persona;
 		const personaTerms = [persona.name, persona.addressSelf, persona.addressUser].filter(
 			(term) => term !== undefined,
 		);
@@ -604,32 +607,34 @@ export class CommentaryGenerator implements CommentaryProvider {
 
 		let result: string;
 		try {
-			result = await this.runner.run(
-				this.config,
-				label,
-				systemPrompt,
-				[{ role: "user", content }],
-				{
-					toolOptions,
-					imageUrls: images,
-					override,
-					isComment: true,
-					dynamicSystemSuffix: contextNote,
-				},
-			);
+			result = await this.runner.run(config, label, systemPrompt, [{ role: "user", content }], {
+				toolOptions,
+				connection,
+				imageUrls,
+				override,
+				isComment: true,
+				dynamicSystemSuffix: contextNote,
+			});
 		} catch (err) {
-			if (!canManageMemory || err instanceof CommentWrapUpError || fatalOf(err)) throw err;
+			if (
+				!canManageMemory ||
+				err instanceof CommentWrapUpError ||
+				err instanceof ProfileFailoverError ||
+				fatalOf(err)
+			)
+				throw err;
 			this.logger.warn("Comment memory tools rejected by provider; retrying without memory tools", {
-				error: sanitizeErr(err, this.config.apiKey),
+				error: sanitizeErr(err, config),
 			});
 			result = await this.runner.run(
-				this.config,
+				config,
 				label,
 				baseSystemPrompt + searchNote,
 				[{ role: "user", content }],
 				{
 					toolOptions: search.tools.length ? search : undefined,
-					imageUrls: images,
+					connection,
+					imageUrls,
 					override,
 					isComment: true,
 					dynamicSystemSuffix: buildCreatorContextAddition(creatorContext),
@@ -641,15 +646,6 @@ export class CommentaryGenerator implements CommentaryProvider {
 			length: result.length,
 		});
 		return result;
-	}
-
-	private mainModelCanSeeImages(model = this.config.model): boolean {
-		return canSendModelImages({
-			provider: this.config.provider,
-			baseUrl: this.config.baseURL,
-			model,
-			enableVision: this.config.enableVision,
-		});
 	}
 
 	/**
@@ -701,7 +697,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 			() => packageText("ai.log.usage.label.testPush"),
 			systemPrompt,
 			[{ role: "user", content }],
-			{ toolOptions, imageUrls: this.mainModelCanSeeImages() ? imageUrls : undefined },
+			{ toolOptions, imageUrls },
 		);
 
 		this.logger.debug(packageText("ai.log.responseReceived"), {
@@ -815,7 +811,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 			trimmed,
 			{
 				toolOptions,
-				imageUrls: this.mainModelCanSeeImages() ? opts?.imageUrls : undefined,
+				imageUrls: opts?.imageUrls,
 				override: opts?.thinking,
 				onDelta: opts?.onDelta,
 				onReasoning: opts?.onReasoning,
@@ -846,9 +842,7 @@ export class CommentaryGenerator implements CommentaryProvider {
 			toolOptions.tools = narrowTools(toolOptions.tools, out.restrictTools);
 			this.logger.debug(packageText("ai.log.toolsNarrowed"), { count: toolOptions.tools.length });
 		}
-		return out.images?.length && this.mainModelCanSeeImages()
-			? ok({ text: out.text, images: out.images })
-			: ok({ text: out.text });
+		return out.images?.length ? ok({ text: out.text, images: out.images }) : ok({ text: out.text });
 	}
 
 	/**
@@ -900,53 +894,73 @@ export class CommentaryGenerator implements CommentaryProvider {
 
 	async summarizeTitle(exchange: readonly ConversationMessage[]): Promise<string> {
 		if (exchange.length === 0) throw new Error(packageText("ai.commentary-generator.8"));
-		const { apiKey, baseURL, model, provider, safetyCheck, thinkingLevel } = this.config;
+		const config = this.config;
+		if (config.lightConnection) {
+			try {
+				return await this.generateTitle(exchange, config.lightConnection, config);
+			} catch (error) {
+				if (error instanceof ModelRefusal || cancelledOf(error)) throw error;
+			}
+		}
+		// Existing primary profiles use the chat endpoint for titles.
+		return this.generateTitle(exchange, { ...config, apiFlavor: "chat" }, config);
+	}
+
+	private async generateTitle(
+		exchange: readonly ConversationMessage[],
+		connection: AiConnectionSettings,
+		config: CommentaryGeneratorSettings,
+	): Promise<string> {
+		const { apiKey, baseURL, model, provider, safetyCheck, thinkingLevel, apiFlavor } = connection;
 		if (!apiKey) throw new Error(packageText("ai.commentary-generator.9"));
 		if (!baseURL) throw new Error(packageText("ai.commentary-generator.10"));
 
-		const client = await this.runner.getClient(apiKey, baseURL, TITLE_TIMEOUT_MS);
 		const questionAnswer = exchange
 			.map((m) => `${TITLE_EXCHANGE_LABELS[m.role]}:${m.content}`)
 			.join("\n");
-		let res: OpenAI.ChatCompletion;
+		const messages = [
+			{ role: "system", content: withOutputLanguage(TITLE_PROMPT) },
+			{ role: "user", content: questionAnswer },
+		] satisfies OpenAI.ChatCompletionMessageParam[];
+		const safety =
+			isDeepSeekFlash(provider, model) && safetyCheck ? { safety_check: { level: "high" } } : {};
+		const thinking = { provider, enableThinking: false, thinkingLevel };
+		let content: string;
+		let usage: unknown;
 		try {
-			res = await client.chat.completions.create({
-				model,
-				// 不发 temperature,与主调用同一条:推理模型收到它直接 400。
-				// 别抠。推理模型会先想一段再给结论,预算太小就全花在思考上、正文
-				// 空手而归 —— 起名永远失败,而主人只看到标题一直是自己那句提问。
-				// 反正只调这一次,多给点无所谓。
-				max_tokens: 256,
-				...(isDeepSeekFlash(provider, model) && safetyCheck
-					? { safety_check: { level: "high" } }
-					: {}),
-				// 显式**关**思考,与主人的开关无关:起标题是杂务,不值得烧思考的
-				// 钱;更要紧的是 DeepSeek v4 这类**默认就开思考**的模型,不发禁用
-				// 的话思维链会把上面的预算烧光,content 空手而归,起名永远失败。
-				// 自定义档照旧一个字段不发(方言未知)。
-				...buildProviderParams({
-					provider,
-					enableThinking: false,
-					thinkingLevel,
-				}),
-				messages: [
-					{ role: "system", content: withOutputLanguage(TITLE_PROMPT) },
-					{
-						role: "user",
-						content: questionAnswer,
-					},
-				],
-			});
+			const client = await this.runner.getClient(apiKey, baseURL, TITLE_TIMEOUT_MS);
+			if (apiFlavor === "responses") {
+				const res = await client.responses.create({
+					model,
+					input: messages,
+					max_output_tokens: 256,
+					...safety,
+					...buildResponsesReasoning(thinking),
+				});
+				if (res.incomplete_details?.reason === "content_filter") throw new ModelRefusal();
+				content = responsesOutputText(res.output ?? []);
+				usage = res.usage;
+			} else {
+				const res = await client.chat.completions.create({
+					model,
+					max_tokens: 256,
+					...safety,
+					...buildProviderParams(thinking),
+					messages,
+				});
+				if (res.choices?.[0]?.finish_reason === "content_filter") throw new ModelRefusal();
+				content = res.choices?.[0]?.message?.content ?? "";
+				usage = res.usage;
+			}
 		} catch (e) {
-			throw fatalOf(e) ?? new Error(sanitizeErr(e, apiKey));
+			throw fatalOf(e) ?? new Error(sanitizeErr(e, config));
 		}
-		if (res.choices?.[0]?.finish_reason === "content_filter") throw new ModelRefusal();
 		// 请求回来了就记 —— 后面洗出来是空标题照样抛,但这一发的 token 已经花了。
 		this.logger.info(
-			formatUsageLine(packageText("ai.log.usage.label.title"), model, [readTokenUsage(res.usage)]),
+			formatUsageLine(packageText("ai.log.usage.label.title"), model, [readTokenUsage(usage)]),
 		);
 
-		const title = clipTitle(stripTitleDecoration(res.choices?.[0]?.message?.content ?? ""));
+		const title = clipTitle(stripTitleDecoration(content));
 		// 空标题比「你好」更糟 —— 侧栏那一行会变成一片空白,看着像会话坏了。
 		if (!title) throw new Error(packageText("ai.commentary-generator.11"));
 		return title;
