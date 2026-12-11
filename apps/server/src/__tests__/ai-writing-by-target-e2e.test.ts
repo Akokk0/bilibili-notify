@@ -144,8 +144,8 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 				body += chunk;
 			});
 			req.on("end", () => {
-				// 设置保存时服务商的探活也会问一句;只数作品点评那一问(提示词里有「内容如下」)。
-				if (body.includes("内容如下")) aiCalls += 1;
+				// 设置保存时服务商的探活也会问一句;只数作品点评那一问(提示词里有「【当前创作者】」)。
+				if (body.includes("【当前创作者】")) aiCalls += 1;
 				res.writeHead(200, { "content-type": "application/json" }).end(
 					JSON.stringify({
 						id: "chatcmpl-fake",
@@ -215,7 +215,6 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 						thinkingLevel: "medium",
 						extraParams: "",
 						enableVision: false,
-						vision: { baseUrl: "", apiKey: "", model: "" },
 					},
 				},
 			},
@@ -289,35 +288,42 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 		});
 		// 甲先"收不下"(回 500):它那一行落成失败,稍后好拿来人工重推。
 		failA = true;
-		await reportPost();
-		await vi.waitFor(() => expect(hooksFor("b")).toHaveLength(2), { timeout: 10_000 });
-		await vi.waitFor(() => expect(rejected.length).toBeGreaterThan(0), { timeout: 10_000 });
-		expect(aiCalls).toBe(2);
-		expect(textOf(rejected[0])).not.toContain(AI_REPLY);
-		expect(textOf(rejected[0])).toContain("发布了"); // 模板文案
-		expect(textOf(hooksFor("b")[1])).toContain(AI_REPLY);
+		try {
+			await reportPost();
+			await vi.waitFor(() => expect(hooksFor("b")).toHaveLength(2), { timeout: 10_000 });
+			await vi.waitFor(() => expect(rejected.length).toBeGreaterThan(0), { timeout: 10_000 });
+			expect(aiCalls).toBe(2);
+			expect(textOf(rejected[0])).not.toContain(AI_REPLY);
+			expect(textOf(rejected[0])).toContain("发布了"); // 模板文案
+			expect(textOf(hooksFor("b")[1])).toContain(AI_REPLY);
 
-		// 历史:同一次推送两行,各存它那个目标实际收到的那一份。
+			// 历史:同一次推送两行,各存它那个目标实际收到的那一份。
+			const latestRows = async () => {
+				const { entries } = (await (await api("/api/history?limit=50")).json()) as HistoryResponse;
+				const newest = entries[0]?.pushId;
+				return entries.filter((e) => e.pushId === newest);
+			};
+			await vi.waitFor(
+				async () => {
+					const rows = await latestRows();
+					expect(rows).toHaveLength(2);
+					const rowA = rows.find((r) => r.targetId === target.a);
+					const rowB = rows.find((r) => r.targetId === target.b);
+					expect(rowA?.status).toBe("failed");
+					expect(rowA?.messages[0]?.text).not.toContain(AI_REPLY);
+					expect(rowB?.messages[0]?.text).toContain(AI_REPLY);
+				},
+				{ timeout: 10_000 },
+			);
+		} finally {
+			// 甲好了,人工重推它那一行:发出去的就是甲自己的模板版,不是乙那份点评。
+			failA = false;
+		}
 		const latestRows = async () => {
 			const { entries } = (await (await api("/api/history?limit=50")).json()) as HistoryResponse;
 			const newest = entries[0]?.pushId;
 			return entries.filter((e) => e.pushId === newest);
 		};
-		await vi.waitFor(
-			async () => {
-				const rows = await latestRows();
-				expect(rows).toHaveLength(2);
-				const rowA = rows.find((r) => r.targetId === target.a);
-				const rowB = rows.find((r) => r.targetId === target.b);
-				expect(rowA?.status).toBe("failed");
-				expect(rowA?.messages[0]?.text).not.toContain(AI_REPLY);
-				expect(rowB?.messages[0]?.text).toContain(AI_REPLY);
-			},
-			{ timeout: 10_000 },
-		);
-
-		// 甲好了,人工重推它那一行:发出去的就是甲自己的模板版,不是乙那份点评。
-		failA = false;
 		const rowA = (await latestRows()).find((r) => r.targetId === target.a);
 		if (!rowA) throw new Error("没找到甲那一行");
 		const before = hooksFor("a").length;

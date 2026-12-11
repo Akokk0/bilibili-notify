@@ -95,4 +95,62 @@ describe("MemorySettings", () => {
 		expect(screen.getByText("手工编辑")).toBeTruthy();
 		qc.clear();
 	});
+
+	it("renders at most 5 recent comments with active newest 2 and faded archived 3", async () => {
+		const identity = { sourceKey: "bilibili", externalId: "12345" };
+		const recentComments = Array.from({ length: 6 }, (_, i) => ({
+			postId: `p${i + 1}`,
+			postSummary: `动态摘要 ${i + 1}`,
+			comment: `点评正文 ${i + 1}`,
+			url: `https://example.com/p${i + 1}`,
+			createdAt: `2026-12-0${9 - i}T10:00:00.000Z`,
+		}));
+		mocks.listCreatorMemories.mockResolvedValue({
+			creators: [
+				{
+					identity,
+					displayName: "Asaki大人",
+					platformLabel: "B 站",
+					identityLabel: "UID 12345",
+					subscriptionId: "sub-1",
+					memoryEnabled: true,
+					memoryCount: 0,
+					recentCommentCount: 6,
+				},
+			],
+		});
+		mocks.getCreatorMemory.mockResolvedValue({
+			creator: {
+				identity,
+				displayName: "Asaki大人",
+				platformLabel: "B 站",
+				identityLabel: "UID 12345",
+				subscriptionId: "sub-1",
+				memoryEnabled: true,
+				memories: [],
+				recentComments,
+			},
+		});
+
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const { container } = render(
+			<QueryClientProvider client={qc}>
+				<MemoryRouter>
+					<MemorySettings />
+				</MemoryRouter>
+			</QueryClientProvider>,
+		);
+
+		expect(await screen.findByText("点评正文 1")).toBeTruthy();
+		expect(screen.getByText("点评正文 5")).toBeTruthy();
+		expect(screen.queryByText("点评正文 6")).toBeNull();
+		expect(screen.getByText("仅前 2 条参与下次点评")).toBeTruthy();
+
+		const activeCards = container.querySelectorAll('[data-recent-window="active"]');
+		const archivedCards = container.querySelectorAll('[data-recent-window="archived"]');
+		expect(activeCards).toHaveLength(2);
+		expect(archivedCards).toHaveLength(3);
+		expect(screen.getAllByText("不参与下次点评")).toHaveLength(3);
+		qc.clear();
+	});
 });

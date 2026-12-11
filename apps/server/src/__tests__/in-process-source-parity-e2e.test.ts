@@ -658,7 +658,6 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					thinkingLevel: "medium" as const,
 					extraParams: "",
 					enableVision: false,
-					vision: { baseUrl: "", apiKey: "", model: "" },
 				},
 			},
 		};
@@ -1638,8 +1637,12 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			const [hit] = await settledCaptures(1);
 			// AI 点评替掉了模板文案。
 			expect(hit?.text).toContain(AI_REPLY);
-			expect(aiAsked.some((asked) => asked.includes("小爱发布了一条帖子"))).toBe(true);
-			expect(aiAsked.some((asked) => asked.includes("发布了一条动态"))).toBe(false);
+			expect(
+				aiAsked.some(
+					(asked) => asked.includes("【当前创作者】小爱") && asked.includes("【作品类型】帖子"),
+				),
+			).toBe(true);
+			expect(aiAsked.some((asked) => asked.includes("【作品类型】动态"))).toBe(false);
 
 			// 不声明:缺省的叫法是「作品」(不是 B 站的「动态」)。
 			probe.descriptor.postNoun = undefined;
@@ -1647,8 +1650,12 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			await clearCaptures();
 			probe.ctx?.reportPost(EXT.alice, textReport("p10b", "小爱", "没声明叫法"));
 			await settledCaptures(1);
-			expect(aiAsked.some((asked) => asked.includes("小爱发布了一条作品"))).toBe(true);
-			expect(aiAsked.some((asked) => asked.includes("发布了一条动态"))).toBe(false);
+			expect(
+				aiAsked.some(
+					(asked) => asked.includes("【当前创作者】小爱") && asked.includes("【作品类型】作品"),
+				),
+			).toBe(true);
+			expect(aiAsked.some((asked) => asked.includes("【作品类型】动态"))).toBe(false);
 		} finally {
 			await patchCore({ ai: { enabled: false } });
 		}
@@ -2348,9 +2355,9 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				const asked = aiAsked.join("\n");
 				for (const part of [
 					BODY,
-					`标题：${TITLE}`,
-					`视频标题：${VIDEO}`,
-					"转发自 原作者P49",
+					`【标题】${TITLE}`,
+					`【视频标题】${VIDEO}`,
+					"【转发原内容】来自 原作者P49：",
 					REPOST,
 				]) {
 					expect(asked, part).toContain(part);
@@ -2860,12 +2867,12 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					expect(
 						renderedHtml
 							.slice(htmlBefore)
-							.some((html) => html.includes("P34word00") && html.includes("P34word49")),
+							.some((html) => html.includes("p34word00") && html.includes("p34word49")),
 					).toBe(true);
 				},
 				{ timeout: 20_000 },
 			);
-			expect(aiAsked.join("\n")).toContain(`粉丝团名：${ALICE_FAN_CLUB_NAME}`);
+			expect(aiAsked.join("\n")).toContain(`粉丝团：${ALICE_FAN_CLUB_NAME}`);
 			expect(await livePushCount(who, "liveEnd")).toBeGreaterThanOrEqual(1);
 		} finally {
 			await patchCore({
@@ -3244,13 +3251,27 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				}
 				probe.reportLive(EXT.alice, { kind: "end", endedAt: new Date().toISOString() });
 				await vi.waitFor(() => expect(received).toHaveLength(start + 9), { timeout: 10_000 });
-				const summary = {
-					en: `🔍 Stream chat report\n🧍‍♂️ Viewers online (${ALICE_FAN_CLUB_NAME}): 5\n💬 Chat messages: 20\n📊 The word cloud is ready. Take a look!\n👑 Most active chatters:\n🥇 Viewer 1 {un2} 原文 — messages: 6\n🥈 Viewer 2 原文 — messages: 5\n🥉 Viewer 3 原文 — messages: 4\n🎖️ Special mentions: Viewer 4 原文 & Viewer 5 原文\nYour chat made the stream! 🕵️‍♀️`,
-					ja: `🔍【弾幕レポート】今回の配信データ\n🧍‍♂️ 来場した${ALICE_FAN_CLUB_NAME}：5\n💬 弾幕数：20\n📊 ワードクラウドができました。ぜひご覧ください！\n👑 今回活躍したチャット参加者：\n🥇 Viewer 1 {un2} 原文 — 弾幕数：6\n🥈 Viewer 2 原文 — 弾幕数：5\n🥉 Viewer 3 原文 — 弾幕数：4\n🎖️ 特別賞：Viewer 4 原文 ＆ Viewer 5 原文\nみなさんの弾幕、しっかり届いています！🕵️‍♀️`,
-					"zh-TW": `🔍【彈幕情報站】本場直播資料如下：\n🧍‍♂️ 上線的${ALICE_FAN_CLUB_NAME}：5\n💬 彈幕總數：20\n📊 文字雲已產生，快來看看！\n👑 本場活躍聊天室參與者：\n🥇 Viewer 1 {un2} 原文 — 彈幕數：6\n🥈 Viewer 2 原文 — 彈幕數：5\n🥉 Viewer 3 原文 — 彈幕數：4\n🎖️ 特別嘉獎：Viewer 4 原文 ＆ Viewer 5 原文\n你們的彈幕，我們都有收到！🕵️‍♀️`,
-					"zh-CN": `🔍【弹幕情报站】本场直播数据如下：\n🧍‍♂️ 总共 5 位${ALICE_FAN_CLUB_NAME}上线\n💬 共计 20 条弹幕飞驰而过\n📊 热词云图已生成，快来看看你有没有上榜！\n👑 本场顶级输出选手：\n🥇 Viewer 1 {un2} 原文 - 弹幕输出 6 条\n🥈 Viewer 2 原文 - 弹幕 5 条，萌力惊人\n🥉 Viewer 3 原文 - 4 条精准狙击\n🎖️ 特别嘉奖：Viewer 4 原文 & Viewer 5 原文\n你们的弹幕，我们都记录在案！🕵️‍♀️`,
-				}[locale];
-				expect(textOf(received[start + 8] as (typeof received)[number])).toBe(summary);
+				const summary = textOf(received[start + 8] as (typeof received)[number]);
+				expect(summary).toMatch(
+					{
+						en: new RegExp(
+							`^Creator 原文 stream recap — Original stream 原文\\nDuration 1h\\S* · 5 ${ALICE_FAN_CLUB_NAME} chatters sent 20 messages\\nTop keywords: original、chat、原文\\nMost active chatters:\\n1\\. Viewer 1 \\{un2\\} 原文 \\(6\\)\\n2\\. Viewer 2 原文 \\(5\\)\\n3\\. Viewer 3 原文 \\(4\\)\\n4\\. Viewer 4 原文 \\(3\\)\\n5\\. Viewer 5 原文 \\(2\\)$`,
+						),
+						ja: new RegExp(
+							`^Creator 原文 配信まとめ「Original stream 原文」\\n配信時間 1時間\\S* · 5人の${ALICE_FAN_CLUB_NAME}視聴者が20件のコメントを送信\\n頻出ワード：original、chat、原文\\nアクティブ視聴者：\\n1\\. Viewer 1 \\{un2\\} 原文 \\(6\\)\\n2\\. Viewer 2 原文 \\(5\\)\\n3\\. Viewer 3 原文 \\(4\\)\\n4\\. Viewer 4 原文 \\(3\\)\\n5\\. Viewer 5 原文 \\(2\\)$`,
+						),
+						"zh-TW": new RegExp(
+							`^Creator 原文 直播復盤《Original stream 原文》\\n時長 1小時\\S* · 5 位${ALICE_FAN_CLUB_NAME}觀眾發出 20 則彈幕\\n本場熱詞：original、chat、原文\\n活躍觀眾：\\n1\\. Viewer 1 \\{un2\\} 原文 \\(6\\)\\n2\\. Viewer 2 原文 \\(5\\)\\n3\\. Viewer 3 原文 \\(4\\)\\n4\\. Viewer 4 原文 \\(3\\)\\n5\\. Viewer 5 原文 \\(2\\)$`,
+						),
+						"zh-CN": new RegExp(
+							`^Creator 原文 直播复盘《Original stream 原文》\\n时长 1小时\\S* · 5 位${ALICE_FAN_CLUB_NAME}观众发出 20 条弹幕\\n本场热词：original、chat、原文\\n活躍观众：`.replace(
+								"活躍",
+								"活跃",
+							) +
+								`\\n1\\. Viewer 1 \\{un2\\} 原文 \\(6\\)\\n2\\. Viewer 2 原文 \\(5\\)\\n3\\. Viewer 3 原文 \\(4\\)\\n4\\. Viewer 4 原文 \\(3\\)\\n5\\. Viewer 5 原文 \\(2\\)$`,
+						),
+					}[locale],
+				);
 				const ended = textOf(received[start + 7] as (typeof received)[number]);
 				expect(ended).toMatch(
 					{

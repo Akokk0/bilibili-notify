@@ -1,7 +1,27 @@
-import type { CommentaryCallOverride, CommentaryProvider } from "@bilibili-notify/ai";
+import {
+	type CommentaryCallOverride,
+	type CommentaryProvider,
+	type CreatorCommentFields,
+	formatLiveSummaryInput,
+	type LiveSummaryPeakInput,
+	type LiveSummarySuperchatInput,
+} from "@bilibili-notify/ai";
 import type { Logger } from "@bilibili-notify/internal";
 import { logText } from "../../i18n/index.js";
 import { renderLiveSummary } from "../live-text";
+
+function formatPeakSummary(peaks: readonly LiveSummaryPeakInput[] | undefined): string {
+	if (!peaks || peaks.length === 0) return "";
+	let best = peaks[0] as LiveSummaryPeakInput;
+	for (const p of peaks) {
+		if (p.multiplier > best.multiplier) best = p;
+	}
+	const h = Math.floor(best.offsetMinutes / 60);
+	const m = best.offsetMinutes % 60;
+	const hhmm = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+	const words = best.topWords.slice(0, 3).join("、");
+	return words ? `${hhmm} · ${best.multiplier}x (${words})` : `${hhmm} · ${best.multiplier}x`;
+}
 
 /**
  * Threshold below which the requester refuses to generate a live summary.
@@ -62,6 +82,11 @@ export class LiveSummaryRequester {
 	generate(params: {
 		/** 这场直播所属订阅的来源键;提示词叫法只按这一条来源取。 */
 		sourceKey: string;
+		creatorName?: string;
+		title?: string;
+		category?: string;
+		duration?: string;
+		followersDelta?: number;
 		/** 发言最多的人(收集器已按条数降序截好前五)。 */
 		topSenders: Array<[string, number]>;
 		/** 发过弹幕的人数(去重人头)。 */
@@ -69,6 +94,9 @@ export class LiveSummaryRequester {
 		/** 这场收到的弹幕总数。 */
 		viewerChatCount: number;
 		sortedWords: Array<[string, number]>;
+		peaks?: readonly LiveSummaryPeakInput[];
+		superchats?: { count: number; highlights: readonly LiveSummarySuperchatInput[] };
+		memberships?: { count: number; byTier: Readonly<Record<string, number>> };
 		/** 粉丝团的名字;没有就不带(提示词里整项不写,模板里渲染成空串)。 */
 		fanClubName?: string;
 		customLiveSummary: string;
@@ -78,16 +106,26 @@ export class LiveSummaryRequester {
 		 * 缺失字段不影响其它字段生效。
 		 */
 		aiOverride?: CommentaryCallOverride;
+		loadCreatorContext?: () => Promise<CreatorCommentFields | undefined>;
 	}): { template: string; ai?: Promise<string | undefined> } | undefined {
 		const {
 			sourceKey,
+			creatorName,
+			title,
+			category,
+			duration,
+			followersDelta,
 			topSenders,
 			senderCount,
 			viewerChatCount,
 			sortedWords,
+			peaks,
+			superchats,
+			memberships,
 			fanClubName,
 			customLiveSummary,
 			aiOverride,
+			loadCreatorContext,
 		} = params;
 		if (senderCount < LIVE_SUMMARY_MIN_SENDERS) {
 			this.logger.debug(logText("log.live.summaryTooFew"), {
@@ -99,32 +137,81 @@ export class LiveSummaryRequester {
 			return undefined;
 		}
 
+		const topWords = sortedWords.slice(0, 5).map(([word]) => word);
+		const peakSummary = formatPeakSummary(peaks);
 		const template = renderLiveSummary({
 			template: customLiveSummary,
+			creatorName,
+			title,
+			time: duration,
 			senderCount,
 			fanClubName,
 			viewerChatCount,
+			topWords,
 			topSenders,
+			peakSummary,
+			superchatCount: superchats?.count,
+			membershipCount: memberships?.count,
 		});
 		const commentary = this.commentary;
 		if (!commentary || !this.isAiEnabled()) return { template };
 
-		const top10Words = sortedWords.slice(0, 10).map(([word, count]) => `${word}(${count})`);
-		const prompt = [
-			"请生成直播总结",
-			`弹幕发言人数：${senderCount}`,
-			...(fanClubName ? [`粉丝团名：${fanClubName}`] : []),
-			`弹幕总数：${viewerChatCount}`,
-			`热词TOP10：${top10Words.join("、")}`,
-			`弹幕排行TOP5：${topSenders.map(([u, c]) => `${u}(${c}条)`).join("、")}`,
-		].join("，");
-		// 联网搜索是场景开关,盖在 per-UP 覆盖之上(per-UP 没有这一项)。
-		const override = this.isWebSearchEnabled() ? { ...aiOverride, webSearch: true } : aiOverride;
+		const prompt = formatLiveSummaryInput({
+			creatorName,
+			title,
+			category,
+			duration,
+			fanClubName,
+			followersDelta,
+			senderCount,
+			viewerChatCount,
+			topWords: sortedWords.slice(0, 12),
+			topSenders,
+			peaks,
+			superchatCount: superchats?.count,
+			superchatHighlights: superchats?.highlights,
+			membershipCount: memberships?.count,
+			membershipsByTier: memberships?.byTier,
+		});
+		const webSearchOverride = this.isWebSearchEnabled()
+			? { ...aiOverride, webSearch: true }
+			: aiOverride;
 		const ai = (async (): Promise<string | undefined> => {
+			let effectiveOverride = webSearchOverride;
+			if (loadCreatorContext) {
+				try {
+					const loaded = await loadCreatorContext();
+					if (loaded) {
+						const mergedContext: CreatorCommentFields = {
+							...(loaded.prompt ? { prompt: loaded.prompt } : {}),
+							...(loaded.memories ? { memories: loaded.memories } : {}),
+						};
+						effectiveOverride = {
+							...webSearchOverride,
+							creatorContext: {
+								...mergedContext,
+								...webSearchOverride?.creatorContext,
+							},
+						};
+					}
+				} catch {
+					// 只读上下文读取失败时忽略，继续生成直播总结
+				}
+			}
+			if (creatorName && effectiveOverride?.creatorContext) {
+				effectiveOverride = {
+					...effectiveOverride,
+					creatorContext: { ...effectiveOverride.creatorContext, creatorName },
+				};
+			}
 			try {
-				const aiResult = await commentary.comment(prompt, "liveSummary", undefined, override, [
-					sourceKey,
-				]);
+				const aiResult = await commentary.comment(
+					prompt,
+					"liveSummary",
+					undefined,
+					effectiveOverride,
+					[sourceKey],
+				);
 				this.logger.debug(logText("log.live.summaryCompleted"), {
 					event: "live.summary_completed",
 					sourceKey,

@@ -170,9 +170,13 @@ const PROBES: Record<TemplateKey, () => string | Promise<string>> = {
 	liveSummary: () =>
 		renderLiveSummary({
 			template: PROBE_TEMPLATE,
+			creatorName: "主播",
+			title: "直播标题",
+			time: "1:00",
 			senderCount: 3,
 			fanClubName: "粉丝牌",
 			viewerChatCount: 9,
+			topWords: ["热词1", "热词2"],
 			topSenders: [
 				["甲", 1],
 				["乙", 2],
@@ -180,6 +184,9 @@ const PROBES: Record<TemplateKey, () => string | Promise<string>> = {
 				["丁", 4],
 				["戊", 5],
 			],
+			peakSummary: "00:30 弹幕飙升 2.5x",
+			superchatCount: 2,
+			membershipCount: 1,
 		}),
 	viewerChat: () => {
 		let text = "";

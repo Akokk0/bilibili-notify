@@ -564,6 +564,36 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 		expect(labels(doc)).toEqual(["body"]);
 		expect(doc.querySelector("#wordCloudCanvas")).not.toBeNull();
 	});
+
+	it("词云:传入直播标题、时长、发言统计与热词时渲染头部元信息与底部摘要条", async () => {
+		const wc = DEFAULT_CARD_SKIN.cards.wordcloud;
+		if (!wc) throw new Error("默认皮肤缺词云卡");
+		const { vnode } = renderSkinnedCard({
+			kind: "wordcloud",
+			card: wc,
+			props: {
+				creatorName: "兔月眠子",
+				liveTitle: "今晚打游戏",
+				duration: "2小时15分",
+				dateLabel: "2026-12-09",
+				senderCount: 320,
+				messageCount: 2100,
+				topWords: ["逆风", "翻盘", "笑死", "第四个词不显示"],
+			} as never,
+		});
+		const html = await renderToString(createSSRApp({ render: () => vnode }));
+		const doc = new JSDOM(html).window.document;
+		const text = doc.body.textContent ?? "";
+		expect(text).toContain("兔月眠子");
+		expect(text).toContain("今晚打游戏");
+		expect(text).toContain("2小时15分 · 2026-12-09");
+		expect(text).toContain("320");
+		expect(text).toContain("2100");
+		expect(text).toContain("逆风");
+		expect(text).toContain("翻盘");
+		expect(text).toContain("笑死");
+		expect(text).not.toContain("第四个词不显示");
+	});
 });
 
 describe("皮肤渲染器 — 资产变量与皮肤字体(ADR-0014 决策 13 的 🔗)", () => {

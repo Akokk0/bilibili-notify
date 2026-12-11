@@ -194,12 +194,12 @@ describe("AI 迁移 · 最老一代:扁平连接字段", () => {
 		});
 	});
 
-	it("看图那两条路也一并搬进桶里", () => {
+	it("旧看图设置解析后只保留原生多模态开关", () => {
 		const ai = parseAi(
 			legacy({ enableVision: true, vision: { baseUrl: "", apiKey: "sk-v", model: "qwen-vl" } }),
 		);
 		expect(ai.providers.custom?.enableVision).toBe(true);
-		expect(ai.providers.custom?.vision).toMatchObject({ apiKey: "sk-v", model: "qwen-vl" });
+		expect(ai.providers.custom).not.toHaveProperty("vision");
 	});
 });
 
@@ -285,7 +285,6 @@ describe("AI 迁移 · 桶内字段的默认值与拒收", () => {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		});
 	});
 

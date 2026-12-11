@@ -6,4 +6,10 @@
 export type WordCloudCardInput = {
 	creatorName: string;
 	creatorAvatarUrl?: string;
+	liveTitle?: string;
+	duration?: string;
+	dateLabel?: string;
+	senderCount?: number;
+	messageCount?: number;
+	topWords?: readonly string[];
 };

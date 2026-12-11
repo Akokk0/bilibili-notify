@@ -41,7 +41,6 @@ const DRAFT = {
 	enabled: true,
 	// 下发的遮挡(没动过的 key):送出去前要拿掉,带着它是 400。
 	apiKey: { masked: "••••••••" },
-	vision: { apiKey: { masked: "••••••••" }, baseUrl: "", model: "" },
 	baseUrl: "https://api.example.com/v1",
 	model: "test-model",
 	persona: { name: "恶魔兔", traits: "调皮，会整活" },
@@ -184,7 +183,6 @@ describe("AI 试一句面板", () => {
 					model: "test-model",
 					persona: { name: "恶魔兔", traits: "调皮，会整活" },
 					presets: [],
-					vision: { baseUrl: "", model: "" },
 				},
 			});
 		});

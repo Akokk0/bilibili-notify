@@ -5,7 +5,7 @@ import { i18n, useT } from "../../i18n";
  * delta for /api/settings.
  */
 
-import { TEMPLATE_VARIABLES, type TemplateKey } from "@bilibili-notify/internal/template-variables";
+import type { TEMPLATE_VARIABLES, TemplateKey } from "@bilibili-notify/internal/template-variables";
 import {
 	type BuiltinTemplates,
 	type EffectiveMembershipTemplate,
@@ -649,11 +649,6 @@ type UnionVariableName<K extends readonly TemplateKey[]> = {
 }[K[number]];
 type UnionDescriptions<K extends readonly TemplateKey[]> = Record<UnionVariableName<K>, string>;
 
-/** 表里的变量名,顺序跟表一致;`{}` 由这里统一补。 */
-function variableNamesOf<K extends TemplateKey>(key: K): VariableNameOf<K>[] {
-	return Object.keys(TEMPLATE_VARIABLES[key]) as VariableNameOf<K>[];
-}
-
 /**
  * 表里一条文案的变量 → 提示条的一行行。`key` 只用来把说明表钉到表里那条文案的变量名上;
  * 展示次序照说明表(沿用改造前),不跟着表的字段顺序漂。
@@ -679,57 +674,21 @@ function mergedVars<K extends readonly TemplateKey[]>(
 	}));
 }
 
-/**
- * 表里 `un1` … `un5` / `dc1` … `dc5` 是逐格登记的;提示条照旧折成 `{un1..5}` / `{dc1..5}`。
- * 只折连续、同前缀、编号递增的那一段,别的变量名原样一个个列。
- */
-function foldedVars(names: readonly string[], desc: Record<string, string>): VarSpec[] {
-	const out: VarSpec[] = [];
-	for (let i = 0; i < names.length; ) {
-		const first = names[i] as string;
-		const numbered = /^([A-Za-z_]+)(\d+)$/.exec(first);
-		let last = i;
-		let end = i;
-		if (numbered) {
-			const stem = numbered[1] as string;
-			const start = Number(numbered[2]);
-			while (last + 1 < names.length) {
-				const next = /^([A-Za-z_]+)(\d+)$/.exec(names[last + 1] as string);
-				if (next === null || next[1] !== stem || Number(next[2]) !== start + (last + 1 - i)) {
-					break;
-				}
-				last += 1;
-			}
-			end = start + (last - i);
-		}
-		out.push({
-			code: last > i ? `{${first}..${end}}` : `{${first}}`,
-			desc: desc[first] as string,
-		});
-		i = last + 1;
-	}
-	return out;
-}
-
-const summaryUnDescOf = () => i18n.t("sourceUi.pages.rules.sections.text.47");
-const summaryDcDescOf = () => i18n.t("sourceUi.pages.rules.sections.text.48");
 const summaryDescOf = () =>
 	({
-		dmc: i18n.t("sourceUi.pages.rules.sections.dmc.49"),
+		name: i18n.t("sourceUi.pages.rules.sections.name.53"),
+		title: i18n.t("rules.liveSummary.title"),
+		time: liveTimeDescOf(),
 		fanclub: i18n.t("sourceUi.pages.rules.sections.fanclub.50"),
-		dca: i18n.t("sourceUi.pages.rules.sections.dca.51"),
-		un1: summaryUnDescOf(),
-		un2: summaryUnDescOf(),
-		un3: summaryUnDescOf(),
-		un4: summaryUnDescOf(),
-		un5: summaryUnDescOf(),
-		dc1: summaryDcDescOf(),
-		dc2: summaryDcDescOf(),
-		dc3: summaryDcDescOf(),
-		dc4: summaryDcDescOf(),
-		dc5: summaryDcDescOf(),
+		senders: i18n.t("sourceUi.pages.rules.sections.dmc.49"),
+		messages: i18n.t("sourceUi.pages.rules.sections.dca.51"),
+		topWords: i18n.t("rules.liveSummary.topWords"),
+		topSenders: i18n.t("rules.liveSummary.topSenders"),
+		peak: i18n.t("rules.liveSummary.peak"),
+		superchats: i18n.t("rules.liveSummary.superchats"),
+		memberships: i18n.t("rules.liveSummary.memberships"),
 	}) satisfies VariableDescriptions<"liveSummary">;
-const summaryVarsOf = () => foldedVars(variableNamesOf("liveSummary"), summaryDescOf());
+const summaryVarsOf = () => varsOf("liveSummary", summaryDescOf());
 
 /** 开播 / 直播中 / 下播三格的时长说明同一句,抽出来免得三处漂开。 */
 const liveTimeDescOf = () => i18n.t("sourceUi.pages.rules.sections.text.52");

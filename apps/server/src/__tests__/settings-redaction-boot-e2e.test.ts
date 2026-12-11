@@ -193,7 +193,6 @@ describe("设置里的机密接在开机路径上", () => {
 								thinkingLevel: "medium",
 								extraParams: "",
 								enableVision: false,
-								vision: { baseUrl: "", apiKey: "", model: "" },
 							},
 						},
 					},

@@ -1,4 +1,4 @@
-import { createCreatorMemoryExtractor } from "../ai/memory-extraction.js";
+import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
 import { speechPayload } from "../ai/speech.js";
 /**
  * Server-side push-pipeline wiring: target dispatch, push routing, post delivery,
@@ -58,6 +58,7 @@ import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
 import { evaluateJevRules } from "../ai/jev.js";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
+import type { AiUsageStore } from "../ai/usage-store.js";
 import type { ConfigStore } from "../config/store.js";
 import type { HistoryStore } from "../history/store.js";
 import { logText } from "../i18n/index.js";
@@ -158,6 +159,7 @@ export interface PipelineRuntime extends Disposable {
 		query: string,
 	): Promise<Result<{ candidates: CreatorCandidate[] }>>;
 	readonly commentary: CommentaryGenerator | null;
+	readonly usageStore?: AiUsageStore;
 	/** 只给测试世界挂假点评用。 */
 	setCommentary(commentary: CommentaryGenerator | null): void;
 	/** 只给测试世界挂假出图器用。 */
@@ -262,6 +264,7 @@ export interface PipelineRuntimeOptions {
 	configStore: ConfigStore;
 	historyStore: HistoryStore;
 	creatorMemoryStore?: CreatorMemoryStore;
+	usageStore?: AiUsageStore;
 	subscriptionStore: SubscriptionStore;
 	/**
 	 * Display-cache source for uname/uavatar (history snapshot + source sub
@@ -558,6 +561,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		sourceStatus,
 		...(opts.creatorStats ? { creatorStats: opts.creatorStats } : {}),
 		aiToolProviders: opts.aiToolProviders,
+		usageStore: opts.usageStore,
 	};
 	let commentary: CommentaryGenerator | null = createCommentary(aiDeps);
 
@@ -645,16 +649,6 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
 	const creatorMemoryStore = opts.creatorMemoryStore;
-	const memoryExtractor = creatorMemoryStore
-		? createCreatorMemoryExtractor({
-				ai: () => commentary ?? undefined,
-				memoryStore: creatorMemoryStore,
-				logger: postsCtx.logger,
-			})
-		: undefined;
-	if (memoryExtractor) {
-		opts.serviceCtx.onDispose(() => memoryExtractor.close(), "flush");
-	}
 	const postQueue = createPostQueue({
 		logger: postsCtx.logger,
 		bus: opts.bus,
@@ -697,12 +691,32 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 						readCreatorMemory: (identity) => creatorMemoryStore.get(identity),
 						recordPostComment: (identity, entry) =>
 							creatorMemoryStore.recordComment(identity, entry),
-						...(memoryExtractor
-							? {
-									scheduleMemoryExtraction: (identity, input) =>
-										memoryExtractor.schedule(identity, input),
-								}
-							: {}),
+						applyCreatorMemoryOp: async (identity, op) => {
+							if (op.action === "add") {
+								const res = await creatorMemoryStore.addMemory(identity, {
+									content: op.content,
+									source: "comment",
+								});
+								if (!res.ok) return res;
+								return ok({
+									message: res.deduplicated
+										? CREATOR_MEMORY_TOOL_TEXTS.savedDeduplicated(res.item.id, res.item.content)
+										: CREATOR_MEMORY_TOOL_TEXTS.savedNew(res.item.id, res.item.content),
+								});
+							}
+							if (op.action === "update") {
+								const res = await creatorMemoryStore.updateMemory(identity, op.id, {
+									content: op.content,
+								});
+								if (!res.ok) return res;
+								return ok({
+									message: CREATOR_MEMORY_TOOL_TEXTS.updated(res.item.id, res.item.content),
+								});
+							}
+							const res = await creatorMemoryStore.deleteMemory(identity, op.id);
+							if (!res.ok) return res;
+							return ok({ message: CREATOR_MEMORY_TOOL_TEXTS.deleted(op.id) });
+						},
 					}
 				: {}),
 		},
@@ -742,6 +756,9 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				imageFetcher: opts.imageFetcher,
 				readImage: opts.readImage,
 				sendFor: (id) => boundLivePush(push, id),
+				...(creatorMemoryStore
+					? { readCreatorMemory: (identity) => creatorMemoryStore.get(identity) }
+					: {}),
 			})
 		: undefined;
 	if (live) handles.push(live);
@@ -1010,6 +1027,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		fetchProfile,
 		fetchVideoViews,
 		searchCreators,
+		usageStore: opts.usageStore,
 		// getter,理由同下面的 `imageRenderer` —— 这也是个会被热重载重新赋值的 let。
 		// 写成普通属性的话它就是**启动那一刻的值拷贝**:没配 AI 起的服务永远是 null,
 		// 主人在设置页补上 apiKey 后热重载确实把实例建起来了,可读这个字段的聊天路由还是拿到 null,

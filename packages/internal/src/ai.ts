@@ -277,7 +277,7 @@ export function resolveJevService(jev?: {
 export const AI_CREATOR_PROMPT_MAX = 2000;
 export const AI_MEMORY_MAX_ITEMS = 50;
 export const AI_MEMORY_ITEM_MAX_CHARS = 300;
-export const AI_RECENT_COMMENTS_MAX = 8;
+export const AI_RECENT_COMMENTS_MAX = 5;
 export const AI_RECENT_COMMENTS_PROMPT_LIMIT = 2;
 export const AI_RECENT_COMMENT_PROMPT_SUMMARY_MAX_CHARS = 120;
 export const AI_RECENT_COMMENT_PROMPT_COMMENT_MAX_CHARS = 140;
@@ -391,7 +391,6 @@ export interface AiProviderProfileShape<S = string> {
 	nativeWeb?: boolean;
 	safetyCheck?: boolean;
 	enableVision: boolean;
-	vision: { baseUrl: string; apiKey: S; model: string };
 }
 
 /**
@@ -409,7 +408,6 @@ export const EMPTY_AI_PROVIDER_PROFILE: AiProviderProfileShape = {
 	thinkingLevel: "medium",
 	extraParams: "",
 	enableVision: false,
-	vision: { baseUrl: "", apiKey: "", model: "" },
 };
 
 /**
@@ -429,6 +427,15 @@ export function resolveAIProfile<S = string>(ai: {
 }): AiProviderProfileShape<S | string> {
 	const profile = aiProfileAt(ai.providers, ai.activeProfile ?? "");
 	return profile ? normalizeDeepSeekProfile(profile) : EMPTY_AI_PROVIDER_PROFILE;
+}
+
+export function resolveAIProfileById(
+	ai: { providers?: Record<string, AiProviderProfileShape | undefined> },
+	profileId: string | undefined,
+): AiProviderProfileShape | undefined {
+	const profile = profileId ? aiProfileAt(ai.providers, profileId) : undefined;
+	if (!profile?.apiKey.trim() || !profile.baseUrl.trim() || !profile.model.trim()) return undefined;
+	return normalizeDeepSeekProfile(profile);
 }
 
 /**

@@ -49,6 +49,5 @@ export function coreToolLabelTexts(
 		},
 		// 联网搜索。转圈态就是「联网搜索「关键词」」—— 搜了什么比搜过有用。
 		web_search: { label: packageText("ai.tools.webSearch") },
-		describe_image: { label: packageText("ai.tools.describeImage") },
 	};
 }

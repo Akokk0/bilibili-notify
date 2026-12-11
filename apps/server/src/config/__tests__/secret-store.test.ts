@@ -243,7 +243,6 @@ describe("ConfigStore + secretStore — apiKey 拆分", () => {
 					deepseek: {
 						provider: "deepseek",
 						apiKey: "sk-ds",
-						vision: { apiKey: "sk-ds-vision" },
 					},
 					openrouter: { provider: "openrouter", apiKey: "sk-or" },
 				},
@@ -253,7 +252,6 @@ describe("ConfigStore + secretStore — apiKey 拆分", () => {
 		await store2.load();
 		expect(memKey(store2, "deepseek")).toBe("sk-ds");
 		expect(memKey(store2, "openrouter")).toBe("sk-or");
-		expect(store2.getGlobals().ai.providers.deepseek?.vision.apiKey).toBe("sk-ds-vision");
 	});
 
 	it("注水后键序仍是 zod 规范形态 — 只改无关字段不该让 ai 被误判成变了", async () => {

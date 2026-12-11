@@ -36,7 +36,6 @@ function mountSidebar() {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	vi.mocked(api.get).mockResolvedValue({ core: JSON.parse(JSON.stringify(g)) });

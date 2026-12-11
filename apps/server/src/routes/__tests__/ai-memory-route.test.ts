@@ -90,7 +90,6 @@ async function setupRoute(opts: { globalMemoryEnabled?: boolean; subs?: SubWithP
 				thinkingLevel: "medium",
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: "", model: "vm" },
 			},
 		},
 		memory: { enabled: opts.globalMemoryEnabled ?? true },

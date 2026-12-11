@@ -1,11 +1,7 @@
 /**
  * 单元测试 —— 下发给浏览器的核心设置:密钥格换 `{ masked }`(ADR-0021 决策 44)。
  *
- * 密钥数量随「各家一套配置」翻了好几倍:**每个服务商桶里两把**(主模型的 `apiKey` 与看图副模型的
- * `vision.apiKey`),外加联网搜索每个后端一把。副模型常在另一家,所以那把是真正独立的密钥。
- *
- * 判据是 schema 上的 `secret` 标记,不是键名 —— 所以这里刻意**遍历所有桶**去断言:写死家数 / 键名的
- * 实现会在注册表加一家时静默漏掉那一家,那就是明文 key 直接进浏览器。
+ * 遍历所有实例，确保 schema 标记的密钥都能打码。
  */
 
 import { AI_PROVIDER_IDS, makeDefaultGlobalSettings } from "@bilibili-notify/internal";
@@ -31,14 +27,13 @@ function withAllBuckets() {
 				thinkingLevel: "medium" as const,
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: `sk-vision-${id}`, model: "" },
 			},
 		]),
 	);
 	return g;
 }
 
-function bucket(apiKey: string, visionKey = "") {
+function bucket(apiKey: string) {
 	return {
 		provider: "deepseek" as const,
 		label: "",
@@ -50,16 +45,14 @@ function bucket(apiKey: string, visionKey = "") {
 		thinkingLevel: "medium" as const,
 		extraParams: "",
 		enableVision: false,
-		vision: { baseUrl: "", apiKey: visionKey, model: "qwen-vl" },
 	};
 }
 
-describe("globalConfigView — 每个桶的两把 key 都要打码", () => {
-	it("所有桶、两把 key 全换成 { masked }", () => {
+describe("globalConfigView — 每个桶的 key 都要打码", () => {
+	it("各桶的 key 全换成 { masked }", () => {
 		const out = globalConfigView(withAllBuckets());
 		for (const id of AI_PROVIDER_IDS) {
 			expect(out.ai.providers[id]?.apiKey).toEqual({ masked: DOTS });
-			expect(out.ai.providers[id]?.vision.apiKey).toEqual({ masked: DOTS });
 		}
 	});
 
@@ -67,7 +60,6 @@ describe("globalConfigView — 每个桶的两把 key 都要打码", () => {
 		// 兜底:哪怕将来加了新的密钥字段,只要它带 `sk-` 前缀又标了 secret 就会被这里抓到。
 		const json = JSON.stringify(globalConfigView(withAllBuckets()));
 		expect(json).not.toContain("sk-main-");
-		expect(json).not.toContain("sk-vision-");
 	});
 
 	it("baseUrl 是仅备份那一档,面板照常看见明文", () => {
@@ -80,15 +72,6 @@ describe("globalConfigView — 每个桶的两把 key 都要打码", () => {
 		g.ai.providers = { deepseek: bucket("") };
 		const out = globalConfigView(g);
 		expect(out.ai.providers.deepseek?.apiKey).toBe("");
-		expect(out.ai.providers.deepseek?.vision.apiKey).toBe("");
-	});
-
-	it("只有副模型 key 的桶也照样打码 —— 别看主 key 空就跳过整桶", () => {
-		const g = makeDefaultGlobalSettings();
-		g.ai.providers = { deepseek: bucket("", "sk-vision-only") };
-		expect(globalConfigView(g).ai.providers.deepseek?.vision.apiKey).toEqual({
-			masked: DOTS,
-		});
 	});
 
 	it("没添加过的家不会被凭空造出来", () => {

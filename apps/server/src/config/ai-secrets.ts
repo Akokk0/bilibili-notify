@@ -1,9 +1,6 @@
 /**
  * AI 密钥与核心设置文件(`config/settings/core.json`)之间的唯一通道。
  *
- * 「按实例分桶」之后密钥不再是一把,而是**每个实例桶两把** —— 主模型的
- * `apiKey` 与看图副模型的 `vision.apiKey`。两者可以使用不同的服务商。
- *
  * 三个函数配成一套:
  *
  * - {@link collectAiSecrets} 收集要存进加密袋的
@@ -13,7 +10,7 @@
  * 三者必须互为逆运算:`apply(strip(g), collect(g))` 恒等于 `g`。破了这条就意味着
  * 「重启一次配置就掉一部分」,而这种故障看着像「配置丢了」,极难溯源。
  *
- * **袋子的键是自描述的路径**(`"<实例id>"` / `"<实例id>:vision"`),而不是固定的
+ * **袋子的键是自描述的路径**(`"<实例id>"` / `"search:<后端>"`),而不是固定的
  * 一批字段名:添加实例时这里自动跟上,不必再改一次数据结构。上一代按服务商分桶
  * 时袋键就是服务商名 —— 迁移刻意保留桶键,袋子无需搬迁。
  */
@@ -23,16 +20,11 @@ import type { ConfigSecrets } from "./secret-store.js";
 
 type ExtraAiSecrets = Pick<ConfigSecrets, "speechApiKey" | "deepseekSpeechApiKey" | "jevApiKey">;
 
-/** 视觉副模型那把 key 在袋子里的后缀。 */
-const VISION_SUFFIX = ":vision";
+/** 旧视觉副模型密钥的后缀，用于识别旧袋键的归属。 */
+const LEGACY_VISION_SUFFIX = ":vision";
 
 /** 搜索后端的袋键前缀。 */
 const SEARCH_PREFIX = "search:";
-
-/** 一把 AI 密钥在袋子里的键。 */
-export function aiSecretKey(profileId: string, vision = false): string {
-	return vision ? `${profileId}${VISION_SUFFIX}` : profileId;
-}
 
 /**
  * 联网搜索后端的 key 在袋子里的键(`search:bocha` / `search:tavily`)。
@@ -52,11 +44,11 @@ export function isSearchSecretKey(bagKey: string): boolean {
 }
 
 /**
- * 一把袋键是不是某个实例 id 名下的(主模型那把或看图副模型那把)。配置仓在 `ai.providers` 里**一家**被隔离时,
+ * 一把袋键是不是某个实例 id 名下的(包括旧视觉密钥)。配置仓在 `ai.providers` 里**一家**被隔离时,
  * 只留这一家名下的旧袋键(它在内存里不在,收集不到),别家照「删一家,key 跟着消失」重算;袋键怎么拼的规矩只住这个文件。
  */
 export function isInstanceSecretKey(bagKey: string, profileId: string): boolean {
-	return bagKey === aiSecretKey(profileId) || bagKey === aiSecretKey(profileId, true);
+	return bagKey === profileId || bagKey === `${profileId}${LEGACY_VISION_SUFFIX}`;
 }
 
 /**
@@ -69,8 +61,7 @@ export function collectAiSecrets(g: GlobalSettings): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const [id, p] of Object.entries(g.ai.providers)) {
 		if (!p) continue;
-		if (p.apiKey) out[aiSecretKey(id)] = p.apiKey;
-		if (p.vision.apiKey) out[aiSecretKey(id, true)] = p.vision.apiKey;
+		if (p.apiKey) out[id] = p.apiKey;
 	}
 	for (const [backend, key] of Object.entries(g.ai.search.keys)) {
 		if (key) out[searchSecretKey(backend)] = key;
@@ -110,19 +101,19 @@ export function applyAiSecrets(
 ): GlobalSettings {
 	return mapAiSecrets(
 		g,
-		(id, vision) => bag[aiSecretKey(id, vision)] ?? "",
+		(id) => bag[id] ?? "",
 		(backend) => bag[searchSecretKey(backend)] ?? "",
 		extraSecrets,
 	);
 }
 
 /**
- * 对每个已存在的桶里的两把 key、以及搜索后端的每格 key 各取一次新值。
+ * 对每个已存在的桶里的 key、以及搜索后端的每格 key 各取一次新值。
  * 只读入参,返回新对象。**没有早退**:就算一个实例桶都没有,搜索 key 也要照走。
  */
 function mapAiSecrets(
 	g: GlobalSettings,
-	next: (profileId: string, vision: boolean) => string,
+	next: (profileId: string) => string,
 	nextSearch: (backend: string) => string,
 	extraSecrets: ExtraAiSecrets,
 ): GlobalSettings {
@@ -166,8 +157,7 @@ function mapAiSecrets(
 								id,
 								p && {
 									...p,
-									apiKey: next(id, false),
-									vision: { ...p.vision, apiKey: next(id, true) },
+									apiKey: next(id),
 								},
 							]),
 						),

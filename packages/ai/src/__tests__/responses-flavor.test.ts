@@ -152,6 +152,49 @@ describe("responses 风味:路由与请求形状", () => {
 		expect(oai.chatCreate.mock.calls[0][0].safety_check).toEqual({ level: "high" });
 	});
 
+	it("uses the lightweight profile's Responses API for titles", async () => {
+		const gen = makeGen({
+			lightConnection: aiConfig({ model: "light-title", apiFlavor: "responses" }),
+		});
+		oai.responsesCreate.mockResolvedValueOnce({ output: [msgItem("Short title")] });
+		await expect(gen.summarizeTitle([{ role: "user", content: "Subject" }])).resolves.toBe(
+			"Short title",
+		);
+		expect(params(0)).toMatchObject({ model: "light-title", max_output_tokens: 256 });
+		expect(oai.chatCreate).not.toHaveBeenCalled();
+	});
+
+	it("continues a tool turn on a chat fallback without executing the tool twice", async () => {
+		const gen = makeGen({
+			fallbackConnection: aiConfig({ model: "backup-model" }),
+		});
+		oai.responsesCreate
+			.mockResolvedValueOnce({ output: [fnCallItem("fake_tool", {}, "call_1")] })
+			.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }));
+		oai.chatCreate.mockResolvedValueOnce({
+			choices: [{ message: { role: "assistant", content: "Fallback answer" } }],
+		});
+		await expect(gen.chatStateless([{ role: "user", content: "Subject" }])).resolves.toBe(
+			"Fallback answer",
+		);
+		expect(toolsMock.executeTool).toHaveBeenCalledOnce();
+		expect(oai.chatCreate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				model: "backup-model",
+				messages: expect.arrayContaining([
+					expect.objectContaining({
+						role: "assistant",
+						tool_calls: [
+							{ id: "call_1", type: "function", function: { name: "fake_tool", arguments: "{}" } },
+						],
+					}),
+					{ role: "tool", tool_call_id: "call_1", content: "tool-result" },
+				]),
+			}),
+			expect.anything(),
+		);
+	});
+
 	it.each(["chat", "responses"] as const)(
 		"recognizes a streamed terminal refusal via %s",
 		async (apiFlavor) => {
@@ -508,6 +551,27 @@ describe("responses 风味:temperature 一律不发", () => {
 });
 
 describe("responses 风味:工具环", () => {
+	it.each(["Final answer", " "])("保留最后一条工具结果，无工具收尾（%j）", async (text) => {
+		oai.responsesCreate
+			.mockResolvedValueOnce(streamOf([completed([fnCallItem("fake_tool", {}, "fc_last")])]))
+			.mockResolvedValueOnce(streamOf([textDelta(text), completed([msgItem(text)])]));
+
+		const result = await makeGen().chatStatelessStream([{ role: "user", content: "Hi" }], {
+			onDelta: () => {},
+			maxToolRounds: 1,
+		});
+
+		expect(result).toBe(text.trim() ? text : "（工具调用轮次已达上限）");
+		expect(oai.responsesCreate).toHaveBeenCalledTimes(2);
+		expect(params(1)).not.toHaveProperty("tools");
+		expect(params(1)).not.toHaveProperty("tool_choice");
+		expect(params(1).input).toEqual(
+			expect.arrayContaining([
+				{ type: "function_call_output", call_id: "fc_last", output: "tool-result" },
+			]),
+		);
+	});
+
 	it("function_call → 执行 → function_call_output 回填;上一轮 output(含 reasoning)原样回传", async () => {
 		oai.responsesCreate
 			.mockResolvedValueOnce(
@@ -595,6 +659,29 @@ describe("responses 风味:工具环", () => {
 });
 
 describe("responses 风味:失败语义", () => {
+	it.each([false, true])("429 Retry-After 重试一次，保留请求方式 (stream=%s)", async (stream) => {
+		oai.responsesCreate
+			.mockRejectedValueOnce(
+				Object.assign(new Error("429 Too Many Requests"), {
+					status: 429,
+					headers: new Headers({ "retry-after": "0" }),
+				}),
+			)
+			.mockResolvedValueOnce(
+				stream
+					? streamOf([textDelta("OK"), completed([msgItem("OK")])])
+					: { output: [msgItem("OK")] },
+			);
+		const gen = makeGen();
+		const messages = [{ role: "user", content: "Hi" }] as const;
+		const result = stream
+			? gen.chatStatelessStream(messages, { onDelta: () => {} })
+			: gen.chatStateless(messages);
+		await expect(result).resolves.toBe("OK");
+		expect(oai.responsesCreate).toHaveBeenCalledTimes(2);
+		expect(params(1)).toEqual(params(0));
+	});
+
 	it("请求失败不回落 chat completions —— 静默换协议只会把配置错演成玄学", async () => {
 		oai.responsesCreate.mockRejectedValueOnce(Object.assign(new Error("404"), { status: 404 }));
 		const gen = makeGen();

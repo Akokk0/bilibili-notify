@@ -177,12 +177,6 @@ describe("groupDiffsBySection", () => {
 			expect(getFieldLabel("ai.providers.openrouter.apiKey")?.label).toBe("OpenRouter · API Key");
 		});
 
-		it("视觉副模型那几格(路径再深一层)也认得出来", () => {
-			expect(getFieldLabel("ai.providers.siliconflow.vision.apiKey")?.label).toBe(
-				"硅基流动 · 视觉 API Key",
-			);
-		});
-
 		it("字段名不认识 → 老实说不认识,不硬造一个半截标签", () => {
 			expect(getFieldLabel("ai.providers.deepseek.__nope__")).toBeNull();
 		});
@@ -195,7 +189,6 @@ describe("groupDiffsBySection", () => {
 			const entry = getFieldLabel("ai.providers.my-deepseek.apiKey");
 			expect(entry?.secret).toBe(true);
 			expect(entry?.label).toBe("my-deepseek · API Key");
-			expect(getFieldLabel("ai.providers.my-deepseek.vision.apiKey")?.secret).toBe(true);
 		});
 
 		it("非常规桶 id 的普通字段照样归进 AI 组,不掉「其他」", () => {

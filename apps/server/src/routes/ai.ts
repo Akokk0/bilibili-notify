@@ -8,6 +8,7 @@ import type {
 	AiConversationView,
 	AiTestPushResponse,
 	AiToolTraceView,
+	AiUsageResponse,
 	CreatorMemoryDetailResponse,
 	CreatorMemoryDetailView,
 	CreatorMemoryItemResponse,
@@ -130,12 +131,8 @@ const aiDisabledMessage = () => serverText("service.routes.ai.text.1");
 const aiKeyMissingMessage = () => serverText("service.routes.ai.text.2");
 /** 会话不在了(被删 / 从没有过)。 */
 const conversationGoneMessage = () => serverText("service.routes.ai.text.3");
-/**
- * 想带图,但主模型看不见、也没配视觉副模型。这句是**按控件名指路**的,两个引号里的名字必须与设置页
- * FIELD_LABELS 里的 label 一字不差 —— 指向一个叫不出名字的控件,比不给指引更让人打转。
- * 它是在叫主人去配置,所以是 `not_configured`,不是 `unsupported`。
- */
-const visionNotSetMessage = () => serverText("service.routes.ai.text.4");
+/** 当前模型无法接收聊天图片。 */
+const visionNotSetMessage = () => serverText("ai.chat.imagesNotConfigured");
 function stillUsesProfile(ai: AiSettings, expected: ReturnType<typeof resolveAIProfile<string>>) {
 	const current = resolveAIProfile(ai);
 	return (
@@ -189,6 +186,22 @@ export function createAiRoute(
 	},
 ): Hono {
 	const app = new Hono();
+	const usageStore = () => deps.runtime.pipeline?.usageStore;
+
+	app.get("/usage", async (c) => {
+		const store = usageStore();
+		if (!store) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
+		const days = Number(c.req.query("days")?.trim() || "7");
+		return c.json<AiUsageResponse>(await store.query(days));
+	});
+
+	app.delete("/usage", async (c) => {
+		const store = usageStore();
+		if (!store) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
+		await store.clear();
+		return c.json(ok());
+	});
+
 	const jevClient = opts?.jevClient ?? {
 		evaluate: evaluateJevRules,
 		listModels: listJevModels,
@@ -342,8 +355,10 @@ export function createAiRoute(
 
 		// 用草稿配置**临时**造一个 generator,用完即弃 —— 绝不碰正在跑的 commentary 实例,
 		// 否则「试一句」会把未保存的人格泄进真实推送。
+		const store = pipeline.usageStore;
 		const generator = new CommentaryGenerator({
 			serviceCtx: deps.runtime.serviceCtx,
+			onUsage: store && ((entry) => void store.record(entry)),
 			// 草稿里没带的 apiKey(页面从未见过真值) —— 用已存的那把补回来。
 			// 两边都要按**同一个桶**取:草稿选的是哪家,就拿那家已存的 key。
 			config: toGeneratorConfig(
@@ -565,15 +580,11 @@ export function createAiRoute(
 		const conv = await store().get(c.req.param("id"));
 		if (!conv) return respondFailure(c, fail("not_found", conversationGoneMessage()));
 
-		// 附件。看图有**两条路**:主模型自己看(enableVision),或交给副模型转文字
-		// (vision.model)。两条都没开的话图是彻底没人看的 —— 静默吞掉会让主人看着
-		// 女仆一本正经地聊天却对图只字不提,以为是模型笨,而真正的原因在另一个页面上。
 		const attached = parsed.data.images ?? [];
 		if (attached.length > 0) {
 			const aiCfg = deps.store.getGlobals().ai;
 			const aiProfile = resolveAIProfile(aiCfg);
-			const mainModelCanSee = canSendModelImages(aiProfile);
-			if (!mainModelCanSee && !aiProfile.vision.model.trim()) {
+			if (!canSendModelImages(aiProfile)) {
 				return respondFailure(c, fail("not_configured", visionNotSetMessage()));
 			}
 		}
@@ -1315,33 +1326,23 @@ async function resolveAttachedImages(
  * zod 的 `.default("")` 会把「没带」和「空串」糊成一个,所以按**解析前的原始体**判断带没带。
  *
  * 按**草稿选中的那份实例**去已存配置里取对应桶的 key —— 取错桶就会用 A 家的 key 打 B 家的接口。
- * 主模型与视觉副模型两把各自判断:主人可能只换了其中一把。
  */
 export function withStoredApiKey(
 	draft: AiSettings,
 	stored: AiSettings,
 	rawDraft: unknown,
 ): AiSettings {
-	const id = draft.activeProfile;
-	const d = aiProfileAt(draft.providers, id);
-	if (!d) return draft;
-	const s = aiProfileAt(stored.providers, id);
-	const rawBucket = asRecord(asRecord(asRecord(rawDraft).providers)[id]);
-	const sent = (bag: Record<string, unknown>) => typeof bag.apiKey === "string";
-	return {
-		...draft,
-		providers: {
-			...draft.providers,
-			[id]: {
-				...d,
-				apiKey: sent(rawBucket) ? d.apiKey : (s?.apiKey ?? ""),
-				vision: {
-					...d.vision,
-					apiKey: sent(asRecord(rawBucket.vision)) ? d.vision.apiKey : (s?.vision.apiKey ?? ""),
-				},
-			},
-		},
-	};
+	const rawProviders = asRecord(asRecord(rawDraft).providers);
+	let providers: AiSettings["providers"] | undefined;
+	for (const id of new Set([draft.activeProfile, draft.fallbackProfile, draft.lightProfile])) {
+		if (!id) continue;
+		const profile = aiProfileAt(draft.providers, id);
+		if (!profile || typeof asRecord(rawProviders[id]).apiKey === "string") continue;
+		const apiKey = aiProfileAt(stored.providers, id)?.apiKey ?? "";
+		providers ??= { ...draft.providers };
+		providers[id] = { ...profile, apiKey };
+	}
+	return providers ? { ...draft, providers } : draft;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

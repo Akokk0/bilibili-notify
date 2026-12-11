@@ -18,17 +18,24 @@
  * 在这里做一次性翻译,推送链路不感知差异。
  */
 
-import { type CommentaryCallOverride, webSearchExecutorFromSettings } from "@bilibili-notify/ai";
+import {
+	type AiConnectionSettings,
+	type CommentaryCallOverride,
+	webSearchExecutorFromSettings,
+} from "@bilibili-notify/ai";
 import {
 	type ActivePersonaShape,
 	type AIBuiltinPresetShape,
+	type AiProviderProfileShape,
 	type AiSettings,
 	presetsOf,
 	resolveActivePersona,
 	resolveAIProfile,
+	resolveAIProfileById,
 	resolveSubscriptionPersona,
 	resolveWebSearchMode,
 	type Subscription,
+	type WebSearchBackendId,
 } from "@bilibili-notify/internal";
 import { textSettingsOf } from "@bilibili-notify/internal/i18n";
 import { builtinPresetsFor } from "@bilibili-notify/internal/texts/builtin";
@@ -39,14 +46,31 @@ export function builtinPersonasOf(settings: Parameters<typeof textSettingsOf>[0]
 }
 
 export function toGeneratorConfig(ai: AiSettings, builtins: readonly AIBuiltinPresetShape[]) {
-	const p = resolveAIProfile(ai);
-	const active = resolveActivePersona(ai, builtins);
+	const backend = ai.search?.backend ?? "bocha";
+	const light =
+		ai.lightProfile === ai.activeProfile ? undefined : resolveAIProfileById(ai, ai.lightProfile);
+	const fallback =
+		ai.fallbackProfile === ai.activeProfile
+			? undefined
+			: resolveAIProfileById(ai, ai.fallbackProfile);
+	return {
+		...generatorConnection(resolveAIProfile(ai), backend),
+		...generatorPersona(resolveActivePersona(ai, builtins)),
+		maxHistory: 6,
+		...(light ? { lightConnection: generatorConnection(light, backend) } : {}),
+		...(fallback ? { fallbackConnection: generatorConnection(fallback, backend) } : {}),
+		lightForCommentary: ai.lightForCommentary ?? false,
+	};
+}
+
+function generatorConnection(
+	p: AiProviderProfileShape,
+	backend: WebSearchBackendId,
+): AiConnectionSettings {
 	return {
 		apiKey: p.apiKey,
 		baseURL: p.baseUrl,
 		model: p.model,
-		...generatorPersona(active),
-		maxHistory: 6,
 		// 方言归属写在桶里 —— activeProfile 只是实例指针,同一家可以有多份实例。
 		provider: p.provider,
 		// 接口风味同样跟桶走:chat completions(现状)或 responses。
@@ -54,16 +78,9 @@ export function toGeneratorConfig(ai: AiSettings, builtins: readonly AIBuiltinPr
 		enableThinking: p.enableThinking,
 		thinkingLevel: p.thinkingLevel,
 		extraParams: p.extraParams,
-		nativeWeb: resolveWebSearchMode(p, ai.search?.backend ?? "bocha").hosted,
+		nativeWeb: resolveWebSearchMode(p, backend).hosted,
 		safetyCheck: p.safetyCheck,
-		// 主模型自己支持视觉时开它,图直接下挂,省一次往返也不掉保真度。
-		// 配了视觉副模型则副模型优先(见 CommentaryGenerator#resolveImages)。
 		enableVision: p.enableVision,
-		vision: {
-			baseURL: p.vision.baseUrl,
-			apiKey: p.vision.apiKey,
-			model: p.vision.model,
-		},
 	};
 }
 

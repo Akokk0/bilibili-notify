@@ -42,31 +42,6 @@ describe("executeTool —— 不是接口的错,但调用本身就不成立 → 
 			message: "未知工具: subscribe_user",
 		});
 	});
-
-	it("describe_image:没有图 → unavailable;序号不对 → invalid;副模型抛错 → unavailable", async () => {
-		expect(await run("describe_image", { index: "1" })).toEqual({
-			ok: false,
-			code: "unavailable",
-			message: "看图功能当前不可用（没有配置视觉模型，或本条消息没有图片）",
-		});
-		const ctx = { images: ["data:image/png;base64,AA"], describe: vi.fn(async () => "一只猫") };
-		expect(await executeTool("describe_image", { index: "2" }, null, ctx)).toEqual({
-			ok: false,
-			code: "invalid",
-			message: "图片序号不对：本条消息只有 1 张图，请给 1 到 1 之间的整数序号（不是图片地址）",
-		});
-		const broken = {
-			images: ["data:image/png;base64,AA"],
-			describe: vi.fn(async () => {
-				throw new Error("副模型挂了");
-			}),
-		};
-		expect(await executeTool("describe_image", { index: "1" }, null, broken)).toEqual({
-			ok: false,
-			code: "unavailable",
-			message: "看图失败: 副模型挂了",
-		});
-	});
 });
 
 describe("executeTool —— 成功与「查了、没有」仍是成功", () => {

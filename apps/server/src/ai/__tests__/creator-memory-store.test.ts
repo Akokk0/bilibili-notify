@@ -1,10 +1,15 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AI_MEMORY_MAX_ITEMS, AI_RECENT_COMMENTS_MAX } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { dataPath } from "../../runtime/roots.js";
 import { createCreatorMemoryStore } from "../creator-memory-store.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const fs = await importOriginal<typeof import("node:fs/promises")>();
+	return { ...fs, readdir: vi.fn(fs.readdir), readFile: vi.fn(fs.readFile) };
+});
 
 const silentLogger = {
 	info: vi.fn(),
@@ -52,6 +57,48 @@ describe("CreatorMemoryStore", () => {
 		expect(recC.memories).toEqual([]);
 		expect(await store2.listIdentities()).toHaveLength(2);
 		await store2.close();
+	});
+
+	it("lists identities in filename order with at most 16 concurrent reads", async () => {
+		const dir = dataPath(dataRoot, "ai", "memory");
+		await mkdir(dir, { recursive: true });
+		const entries = Array.from({ length: 18 }, (_, index) => ({
+			filename: `${String(index).padStart(2, "0")}.json`,
+			identity: { sourceKey: "fake", externalId: String(99 - index) },
+		}));
+		for (const { filename, identity } of entries) {
+			await writeFile(
+				join(dir, filename),
+				JSON.stringify({
+					version: 1,
+					identity,
+					memories: [{ id: "m1", content: "fact", source: "manual", createdAt: "", updatedAt: "" }],
+				}),
+			);
+		}
+		vi.mocked<(dir: string) => Promise<string[]>>(readdir).mockResolvedValueOnce(
+			entries.map(({ filename }) => filename).reverse(),
+		);
+		const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+		let pending = 0;
+		let peak = 0;
+		const reads = vi.mocked(readFile).mockImplementation(async (path, options) => {
+			pending += 1;
+			peak = Math.max(peak, pending);
+			try {
+				return await fs.readFile(path, options);
+			} finally {
+				pending -= 1;
+			}
+		});
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		try {
+			expect(await store.listIdentities()).toEqual(entries.map(({ identity }) => identity));
+			expect(peak).toBe(16);
+		} finally {
+			reads.mockRestore();
+			await store.close();
+		}
 	});
 
 	it("deduplicates normalized memory content, allows updating/re-adding manual or deleted memories, and enforces AI_MEMORY_MAX_ITEMS", async () => {
@@ -191,40 +238,39 @@ describe("CreatorMemoryStore", () => {
 		await store2.close();
 	});
 
-	it("persists memoryExtracted on matching recentComments and clears it if postId is re-recorded", async () => {
-		const id = { sourceKey: "bilibili", externalId: "mark-test" };
+	it("caps get() recentComments at AI_RECENT_COMMENTS_MAX even when older files hold more entries", async () => {
+		const id = { sourceKey: "bilibili", externalId: "legacy-max" };
 		const store1 = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
-		await store1.recordComment(id, {
-			postId: "p1",
-			postSummary: "第一期",
-			comment: "点评1",
-			url: "https://example.com/p1",
-		});
-		await store1.recordComment(id, {
-			postId: "p2",
-			postSummary: "第二期",
-			comment: "点评2",
-			url: "https://example.com/p2",
-		});
-
-		await store1.markCommentsExtracted(id, ["p1"]);
+		for (let i = 1; i <= AI_RECENT_COMMENTS_MAX; i += 1) {
+			await store1.recordComment(id, {
+				postId: `p${i}`,
+				postSummary: `第 ${i} 期`,
+				comment: `点评 ${i}`,
+				url: `https://example.com/p${i}`,
+			});
+		}
 		await store1.close();
+
+		const dir = dataPath(dataRoot, "ai", "memory");
+		const { readdirSync, readFileSync } = await import("node:fs");
+		const file = join(dir, readdirSync(dir)[0] ?? "");
+		const raw = JSON.parse(readFileSync(file, "utf8")) as {
+			recentComments: Array<Record<string, unknown>>;
+		};
+		raw.recentComments.push({
+			postId: "p-extra-1",
+			postSummary: "超出的旧动态",
+			comment: "超出的旧点评",
+			url: "https://example.com/extra1",
+			createdAt: "2026-11-01T10:00:00.000Z",
+			memoryExtracted: true,
+		});
+		await writeFile(file, JSON.stringify(raw), "utf8");
 
 		const store2 = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
 		const loaded = await store2.get(id);
-		expect(loaded.recentComments.find((c) => c.postId === "p1")?.memoryExtracted).toBe(true);
-		expect(loaded.recentComments.find((c) => c.postId === "p2")?.memoryExtracted).toBeUndefined();
-
-		await store2.recordComment(id, {
-			postId: "p1",
-			postSummary: "第一期（重推）",
-			comment: "点评1新版",
-			url: "https://example.com/p1",
-		});
-		const afterRerecord = await store2.get(id);
-		expect(
-			afterRerecord.recentComments.find((c) => c.postId === "p1")?.memoryExtracted,
-		).toBeUndefined();
+		expect(loaded.recentComments).toHaveLength(AI_RECENT_COMMENTS_MAX);
+		expect(loaded.recentComments.some((c) => c.postId === "p-extra-1")).toBe(false);
 		await store2.close();
 	});
 });

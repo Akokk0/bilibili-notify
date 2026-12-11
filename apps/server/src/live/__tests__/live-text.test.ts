@@ -274,6 +274,53 @@ describe("renderLiveSummary — topSenders <5 守卫", () => {
 	});
 });
 
+describe("renderLiveSummary — 新版语义占位符与可选段", () => {
+	it("完整渲染所有 11 个变量并支持出厂默认模板", () => {
+		const out = renderLiveSummary({
+			template: templateDefaultsFor("zh-CN").liveSummary,
+			creatorName: "兔月眠子",
+			title: "今晚打游戏",
+			time: "2小时15分",
+			fanClubName: "小趴兔",
+			senderCount: 320,
+			viewerChatCount: 2100,
+			topWords: ["逆风", "翻盘", "笑死"],
+			topSenders: [
+				["甲", 18],
+				["乙", 12],
+			],
+			peakSummary: "00:42 弹幕飙升 3.2x（逆风、翻盘）",
+			superchatCount: 4,
+			membershipCount: 2,
+		});
+		expect(out).toBe(
+			[
+				"兔月眠子 直播复盘《今晚打游戏》",
+				"时长 2小时15分 · 320 位小趴兔观众发出 2100 条弹幕 · 4 条醒目留言 · 2 位新会员",
+				"本场热词：逆风、翻盘、笑死",
+				"最高能时刻：00:42 弹幕飙升 3.2x（逆风、翻盘）",
+				"活跃观众：",
+				"1. 甲 (18)",
+				"2. 乙 (12)",
+			].join("\n"),
+		);
+	});
+
+	it("缺省可选字段与 0 条 SC/会员时，对应 [[...]] 可选段整段消隐不留空行", () => {
+		const out = renderLiveSummary({
+			template: templateDefaultsFor("zh-CN").liveSummary,
+			creatorName: "兔月眠子",
+			senderCount: 12,
+			viewerChatCount: 45,
+			topWords: [],
+			topSenders: [],
+			superchatCount: 0,
+			membershipCount: 0,
+		});
+		expect(out).toBe("兔月眠子 直播复盘\n12 位观众发出 45 条弹幕");
+	});
+});
+
 describe("`-key` 老写法不再认", () => {
 	it("renderLiveText:`-name` 原样留着,`{name}` 照常填值", () => {
 		expect(renderLiveText("liveStart", "-name {name}", { name: "绫", time: "1分" })).toBe(

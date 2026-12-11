@@ -91,8 +91,23 @@ describe("桶内字段的默认值与拒收", () => {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		});
+	});
+
+	it("旧视觉设置在解析时丢弃，原生多模态开关保留", () => {
+		const ai = AiSettingsSchema.parse(
+			modern({
+				providers: {
+					custom: {
+						provider: "custom",
+						enableVision: true,
+						vision: { apiKey: "legacy-key", model: "qwen-vl" },
+					},
+				},
+			}),
+		);
+		expect(ai.providers.custom?.enableVision).toBe(true);
+		expect(ai.providers.custom).not.toHaveProperty("vision");
 	});
 
 	it("统一官方入口，已有网关改归自定义并保留实例和连接配置", () => {

@@ -28,11 +28,7 @@ import { logText } from "../i18n/index.js";
  *     `aiApiKeys` the user never asked to drop.
  */
 export interface ConfigSecrets {
-	/**
-	 * 各家各自的 AI 密钥。键是自描述路径:`"<provider>"` = 主模型那把,
-	 * `"<provider>:vision"` = 看图副模型那把(见 `./ai-secrets.ts`)。
-	 * 最多 5 家 × 2 把。
-	 */
+	/** 模型实例与搜索后端的密钥，分别以实例 id 和 `search:<后端>` 为键。 */
 	aiApiKeys?: Record<string, string>;
 	speechApiKey?: string;
 	deepseekSpeechApiKey?: string;

@@ -124,12 +124,6 @@ describe("formatDiffValue", () => {
 			});
 		});
 
-		it("视觉副模型的密钥同理", () => {
-			expect(formatDiffValue("ai.providers.openrouter.vision.apiKey", "sk-vision")).toEqual({
-				display: "••• 已改",
-			});
-		});
-
 		it("不是密钥的那些照常显示", () => {
 			expect(formatDiffValue("ai.providers.deepseek.model", "deepseek-chat")).toEqual({
 				display: "deepseek-chat",

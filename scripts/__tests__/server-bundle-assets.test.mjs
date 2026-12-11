@@ -22,11 +22,11 @@ describe("missingServerBundleFiles", () => {
 
 	it("多出来的文件不算数,少的逐个点名", () => {
 		const present = SERVER_BUNDLE_FILES.filter(
-			(f) => f !== "jieba_rs_wasm_bg.wasm" && f !== "static/render.js",
+			(f) => f !== "bn.config.example.yaml" && f !== "silk.wasm",
 		);
 		expect(missingServerBundleFiles([...present, "extra.txt"])).toEqual([
-			"static/render.js",
-			"jieba_rs_wasm_bg.wasm",
+			"silk.wasm",
+			"bn.config.example.yaml",
 		]);
 	});
 
@@ -67,8 +67,8 @@ describe("missingServerBundleFilesIn", () => {
 	it("按目录实际内容判断,子目录里的也算", async () => {
 		await seedManifestFiles();
 		await writeServerBundleManifest(dir);
-		await rm(join(dir, "jieba_rs_wasm_bg.wasm"));
-		expect(await missingServerBundleFilesIn(dir)).toEqual(["jieba_rs_wasm_bg.wasm"]);
+		await rm(join(dir, "silk.wasm"));
+		expect(await missingServerBundleFilesIn(dir)).toEqual(["silk.wasm"]);
 	});
 
 	// dist 不是一个文件:入口之外还有带 hash 的分块,名字每次构建都变。装配那一刻把盘上的
@@ -85,11 +85,8 @@ describe("missingServerBundleFilesIn", () => {
 			].sort(),
 		);
 		await rm(join(dir, "main-Cd34.mjs"));
-		await rm(join(dir, "jieba_rs_wasm_bg.wasm"));
-		expect(await missingServerBundleFilesIn(dir)).toEqual([
-			"jieba_rs_wasm_bg.wasm",
-			"main-Cd34.mjs",
-		]);
+		await rm(join(dir, "silk.wasm"));
+		expect(await missingServerBundleFilesIn(dir)).toEqual(["silk.wasm", "main-Cd34.mjs"]);
 	});
 
 	it("清单本身不在 → 只报它,不去猜别的", async () => {
@@ -99,10 +96,10 @@ describe("missingServerBundleFilesIn", () => {
 
 	it("清单不记自己,只记文件(posix 分隔、排好序)", async () => {
 		await seed("boot.mjs");
-		await seed("static/render.js");
+		await seed("sub/nested.js");
 		await seed("a-chunk.mjs");
 		const files = await writeServerBundleManifest(dir);
-		expect(files).toEqual(["a-chunk.mjs", "boot.mjs", "static/render.js"]);
+		expect(files).toEqual(["a-chunk.mjs", "boot.mjs", "sub/nested.js"]);
 		expect(JSON.parse(await readFile(join(dir, BUNDLE_MANIFEST_FILE), "utf8"))).toEqual({ files });
 	});
 });

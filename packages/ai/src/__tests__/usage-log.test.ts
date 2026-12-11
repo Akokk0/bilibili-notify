@@ -22,7 +22,12 @@ import {
 	type PackageTextKey,
 } from "@bilibili-notify/internal/texts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { CommentaryGenerator, type CommentaryGeneratorSettings } from "../commentary-generator";
+import {
+	CommentaryGenerator,
+	type CommentaryGeneratorOptions,
+	type CommentaryGeneratorSettings,
+} from "../commentary-generator";
+import type { AiUsageScene } from "../usage";
 import { aiConfig, streamOf, testNouns, textChunk } from "./harness";
 
 // ---------------------------------------------------------------------------
@@ -48,25 +53,7 @@ vi.mock("../tools", () => ({
 	renderToolDefinitions: () => [
 		{ type: "function", function: { name: "fake_tool", parameters: {} } },
 	],
-	DESCRIBE_IMAGE_TOOL: {
-		type: "function",
-		function: { name: "describe_image", parameters: {} },
-	},
-	// describe_image 真的转给 visionCtx.describe(照真实工具的序号语义),别的工具回一句占位 ——
-	// 「看图工具那条路也是一批一行」要靠这一跳走到副模型。
-	executeTool: vi.fn(
-		async (
-			name: string,
-			args: Record<string, string>,
-			_subs: unknown,
-			visionCtx?: { images: string[]; describe: (url: string) => Promise<string> },
-		) =>
-			name === "describe_image" && visionCtx
-				? visionCtx
-						.describe(visionCtx.images[Number(args.index) - 1])
-						.then((text) => ({ ok: true as const, text }))
-				: { ok: true as const, text: "tool-result" },
-	),
+	executeTool: vi.fn(async () => ok({ text: "tool-result" })),
 }));
 
 // ---------------------------------------------------------------------------
@@ -74,7 +61,10 @@ vi.mock("../tools", () => ({
 // ---------------------------------------------------------------------------
 
 /** 一台记下全部 info 日志的 generator。 */
-function makeGen(over: Partial<CommentaryGeneratorSettings> = {}): {
+function makeGen(
+	over: Partial<CommentaryGeneratorSettings> = {},
+	onUsage?: CommentaryGeneratorOptions["onUsage"],
+): {
 	gen: CommentaryGenerator;
 	info: string[];
 } {
@@ -91,6 +81,7 @@ function makeGen(over: Partial<CommentaryGeneratorSettings> = {}): {
 		serviceCtx,
 		config: aiConfig(over),
 		nouns: testNouns,
+		onUsage,
 	});
 	return { gen, info };
 }
@@ -120,6 +111,52 @@ beforeEach(() => {
 	oai.responsesCreate.mockReset();
 });
 
+it("reports the model, scene and token totals without letting the listener fail the reply", async () => {
+	const onUsage = vi.fn(() => {
+		throw new Error("Listener failed");
+	});
+	const { gen } = makeGen({}, onUsage);
+	oai.chatCreate.mockResolvedValueOnce(msgResp("Reply", chatUsage(120, 90, 35, 12)));
+
+	await expect(gen.comment("Post", "post")).resolves.toBe("Reply");
+	expect(onUsage).toHaveBeenCalledExactlyOnceWith({
+		scene: "post",
+		model: "gpt-test",
+		rounds: 1,
+		inputTokens: 120,
+		cachedTokens: 90,
+		outputTokens: 35,
+		reasoningTokens: 12,
+		cacheMeasuredInput: 120,
+		cacheMeasuredHits: 90,
+		unfinished: false,
+		ts: expect.any(Number),
+	});
+});
+
+it("keeps concurrent calls attributed to their own scenes and models", async () => {
+	const onUsage = vi.fn();
+	const { gen } = makeGen({}, onUsage);
+	oai.chatCreate.mockImplementation(async ({ model }: { model: string }) =>
+		model === "post-model"
+			? msgResp("Post reply", chatUsage(120, 90, 35, 12))
+			: msgResp("Chat reply", chatUsage(40, 10, 15, 5)),
+	);
+
+	await Promise.all([
+		gen.comment("Post", "post", undefined, { model: "post-model" }),
+		gen.chatStateless([{ role: "user", content: "Chat" }]),
+	]);
+
+	expect(onUsage).toHaveBeenCalledTimes(2);
+	expect(onUsage).toHaveBeenCalledWith(
+		expect.objectContaining({ scene: "post", model: "post-model", inputTokens: 120 }),
+	);
+	expect(onUsage).toHaveBeenCalledWith(
+		expect.objectContaining({ scene: "chat", model: "gpt-test", inputTokens: 40 }),
+	);
+});
+
 // ---------------------------------------------------------------------------
 // tests
 // ---------------------------------------------------------------------------
@@ -143,21 +180,31 @@ describe("用量日志 —— 每种逻辑调用有自己的标签", () => {
 	const stream = () => oai.chatCreate.mockResolvedValueOnce(streamOf([textChunk("好")]));
 	const history = [{ role: "user" as const, content: "在吗" }];
 
-	it.each<[string, string, (gen: CommentaryGenerator) => Promise<unknown>, () => void]>([
-		["comment(post)", "作品点评", (gen) => gen.comment("x", "post"), nonStream],
-		["comment(liveSummary)", "下播总结", (gen) => gen.comment("x", "liveSummary"), nonStream],
-		["comment() 无场景(锐评等)", "其他点评", (gen) => gen.comment("x"), nonStream],
-		["chat()", "试推送", (gen) => gen.chat("x"), nonStream],
-		["chatStateless()", "面板聊天", (gen) => gen.chatStateless(history), nonStream],
+	it.each<
+		[string, string, AiUsageScene, (gen: CommentaryGenerator) => Promise<unknown>, () => void]
+	>([
+		["comment(post)", "作品点评", "post", (gen) => gen.comment("x", "post"), nonStream],
+		[
+			"comment(liveSummary)",
+			"下播总结",
+			"liveSummary",
+			(gen) => gen.comment("x", "liveSummary"),
+			nonStream,
+		],
+		["comment() 无场景(锐评等)", "其他点评", "other", (gen) => gen.comment("x"), nonStream],
+		["chat()", "试推送", "testPush", (gen) => gen.chat("x"), nonStream],
+		["chatStateless()", "面板聊天", "chat", (gen) => gen.chatStateless(history), nonStream],
 		[
 			"chatStatelessStream()",
 			"面板聊天",
+			"chat",
 			(gen) => gen.chatStatelessStream(history, { onDelta() {} }),
 			stream,
 		],
-		["generateRaw()", "结构化生成", (gen) => gen.generateRaw("sys", "user"), stream],
-	])("%s → %s", async (_method, label, call, arrange) => {
-		const { gen, info } = makeGen();
+		["generateRaw()", "结构化生成", "other", (gen) => gen.generateRaw("sys", "user"), stream],
+	])("%s → %s", async (_method, label, scene, call, arrange) => {
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
 		arrange();
 
 		await call(gen);
@@ -165,6 +212,7 @@ describe("用量日志 —— 每种逻辑调用有自己的标签", () => {
 		const lines = usageLines(info);
 		expect(lines).toHaveLength(1);
 		expect(lines[0].startsWith(`[usage] ${label} · 模型=gpt-test · 1 轮 · `)).toBe(true);
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scene, rounds: 1 }));
 	});
 
 	it("per-UP 覆盖了模型 → 行里写的是这次真用的那个", async () => {
@@ -197,7 +245,8 @@ function toolCallResp(usage?: unknown) {
 
 describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () => {
 	it("工具环两轮 → 一行、2 轮、四格各自加总(缓存不并进输入)", async () => {
-		const { gen, info } = makeGen();
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
 		oai.chatCreate
 			.mockResolvedValueOnce(toolCallResp(chatUsage(100, 80, 10, 4)))
 			.mockResolvedValueOnce(msgResp("查到了", chatUsage(150, 100, 20, 6)));
@@ -207,6 +256,15 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		expect(usageLines(info)).toEqual([
 			"[usage] 试推送 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 180)· 输出 30(思考 10)",
 		]);
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				rounds: 2,
+				inputTokens: 250,
+				cachedTokens: 180,
+				outputTokens: 30,
+				reasoningTokens: 10,
+			}),
+		);
 	});
 
 	it("有一轮没报缓存命中 → 总行那格写「未知」,其余照加 —— 半截的和不许冒充准数", async () => {
@@ -223,7 +281,8 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 	});
 
 	it("有一轮压根没带 usage → 四格全「未知」,轮数照写", async () => {
-		const { gen, info } = makeGen();
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
 		oai.chatCreate
 			.mockResolvedValueOnce(toolCallResp())
 			.mockResolvedValueOnce(msgResp("查到了", chatUsage(150, 100, 20, 6)));
@@ -233,6 +292,46 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		expect(usageLines(info)).toEqual([
 			"[usage] 试推送 · 模型=gpt-test · 2 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
 		]);
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				rounds: 2,
+				inputTokens: 150,
+				cachedTokens: 100,
+				outputTokens: 20,
+				reasoningTokens: 6,
+				cacheMeasuredInput: 150,
+				cacheMeasuredHits: 100,
+			}),
+		);
+	});
+
+	it("sums all reported fields but measures cache hits only on rounds with a valid pair", async () => {
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
+		oai.chatCreate
+			.mockResolvedValueOnce(toolCallResp({ prompt_tokens: 100, prompt_cache_hit_tokens: 80 }))
+			.mockResolvedValueOnce(toolCallResp({ prompt_tokens: 150, completion_tokens: 20 }))
+			.mockResolvedValueOnce(toolCallResp({ prompt_cache_hit_tokens: 5, completion_tokens: 7 }))
+			.mockResolvedValueOnce(
+				msgResp("Reply", { prompt_tokens: 20, prompt_cache_hit_tokens: 30, completion_tokens: 4 }),
+			);
+
+		await gen.chat("Look it up");
+
+		expect(usageLines(info)).toEqual([
+			"[usage] 试推送 · 模型=gpt-test · 4 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
+		]);
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				rounds: 4,
+				inputTokens: 270,
+				cachedTokens: 115,
+				outputTokens: 31,
+				reasoningTokens: undefined,
+				cacheMeasuredInput: 100,
+				cacheMeasuredHits: 80,
+			}),
+		);
 	});
 
 	it("一轮 usage 都没拿到 → 照样记一行,数字全写「未知」", async () => {
@@ -290,16 +389,19 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 	});
 
 	it("第一发就被拒 → 不记 —— 没有哪一轮的 token 看得见", async () => {
-		const { gen, info } = makeGen();
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
 		oai.chatCreate.mockRejectedValueOnce(Object.assign(new Error("402"), { status: 402 }));
 
 		await expect(gen.comment("x", "post")).rejects.toThrow();
 
 		expect(usageLines(info)).toEqual([]);
+		expect(onUsage).not.toHaveBeenCalled();
 	});
 
 	it("工具环第二轮失败 → 第一轮已经花掉的照记,标「未完成」", async () => {
-		const { gen, info } = makeGen();
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
 		oai.chatCreate
 			.mockResolvedValueOnce(toolCallResp(chatUsage(100, 80, 10, 4)))
 			.mockRejectedValueOnce(Object.assign(new Error("402"), { status: 402 }));
@@ -309,6 +411,13 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		expect(usageLines(info)).toEqual([
 			"[usage] 试推送 · 模型=gpt-test · 1 轮 · 输入 100(缓存命中 80)· 输出 10(思考 4)· 未完成",
 		]);
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				unfinished: true,
+				rounds: 1,
+				inputTokens: 100,
+			}),
+		);
 	});
 });
 
@@ -611,7 +720,8 @@ describe("用量日志 —— responses 风味", () => {
 
 describe("用量日志 —— 不走 callAPI 的两条副路", () => {
 	it("起标题:记一行,模型是主模型", async () => {
-		const { gen, info } = makeGen();
+		const onUsage = vi.fn();
+		const { gen, info } = makeGen({}, onUsage);
 		oai.chatCreate.mockResolvedValueOnce(msgResp("晚上问好", chatUsage(40, 0, 4, 0)));
 
 		await gen.summarizeTitle([
@@ -622,6 +732,28 @@ describe("用量日志 —— 不走 callAPI 的两条副路", () => {
 		expect(usageLines(info)).toEqual([
 			"[usage] 起标题 · 模型=gpt-test · 1 轮 · 输入 40(缓存命中 0)· 输出 4(思考 0)",
 		]);
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				scene: "title",
+				inputTokens: 40,
+				unfinished: false,
+			}),
+		);
+	});
+
+	it("reports an unfinished title when the provider returned usage but no title", async () => {
+		const onUsage = vi.fn();
+		const { gen } = makeGen({}, onUsage);
+		oai.chatCreate.mockResolvedValueOnce(msgResp("", chatUsage(40, 0, 4, 0)));
+
+		await expect(gen.summarizeTitle([{ role: "user", content: "Title" }])).rejects.toThrow();
+		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				scene: "title",
+				inputTokens: 40,
+				unfinished: true,
+			}),
+		);
 	});
 
 	it("起标题请求失败 → 不记", async () => {
@@ -633,141 +765,15 @@ describe("用量日志 —— 不走 callAPI 的两条副路", () => {
 		expect(usageLines(info)).toEqual([]);
 	});
 
-	it("看图:一次 describeImages 不管几张只记一行,单位是「张」,各张加总;点评另记一行", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			// 副模型先看图(两张按序发出),主模型后点评(comment 的图片分流在 callAPI 之前)。
-			.mockResolvedValueOnce(msgResp("一只猫", chatUsage(800, 0, 30, 0)))
-			.mockResolvedValueOnce(msgResp("一只狗", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
-
-		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
-
-		expect(usageLines(info)).toEqual([
-			"[usage] 看图 · 模型=qwen-vl · 2 张 · 输入 1400(缓存命中 100)· 输出 50(思考 5)",
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 200(缓存命中 100)· 输出 10(思考 0)",
-		]);
-	});
-
-	it("看图:一批里有一张失败 → 成功的照加,标「未完成」", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockRejectedValueOnce(new Error("拉不动图"))
-			.mockResolvedValueOnce(msgResp("一只狗", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
-
-		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
-
-		expect(usageLines(info)[0]).toBe(
-			"[usage] 看图 · 模型=qwen-vl · 1 张 · 输入 600(缓存命中 100)· 输出 20(思考 5)· 未完成",
-		);
-	});
-
-	it("看图:回来了但是空 choices(审查 / 上游异常)→ 不算成功那张,标「未完成」", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockResolvedValueOnce({ choices: [], usage: chatUsage(900, 0, 0, 0) })
-			.mockResolvedValueOnce(msgResp("一只狗", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
-
-		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
-
-		expect(usageLines(info)[0]).toBe(
-			"[usage] 看图 · 模型=qwen-vl · 1 张 · 输入 600(缓存命中 100)· 输出 20(思考 5)· 未完成",
-		);
-	});
-
-	it("看图:一张都没成功返回 → 不记看图那行,点评照记", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockRejectedValueOnce(new Error("拉不动图"))
-			.mockRejectedValueOnce(new Error("拉不动图"))
-			.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
+	it("带图的点评只记主模型用量", async () => {
+		const { gen, info } = makeGen({ enableVision: true });
+		oai.chatCreate.mockResolvedValueOnce(msgResp("好可爱", chatUsage(200, 100, 10, 0)));
 
 		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
 
 		expect(usageLines(info)).toEqual([
 			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 200(缓存命中 100)· 输出 10(思考 0)",
 		]);
-	});
-
-	it("聊天里的 describe_image 工具那条路同样一批一行(一次调用看一张 → 1 张)", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			// 主模型第一轮:要看第 1 张图。
-			.mockResolvedValueOnce({
-				choices: [
-					{
-						message: {
-							role: "assistant",
-							content: null,
-							tool_calls: [
-								{
-									id: "c1",
-									type: "function",
-									function: { name: "describe_image", arguments: '{"index":1}' },
-								},
-							],
-						},
-					},
-				],
-				usage: chatUsage(300, 0, 15, 0),
-			})
-			// 副模型描述那一张。
-			.mockResolvedValueOnce(msgResp("一只猫", chatUsage(800, 0, 30, 0)))
-			// 主模型第二轮:作答。
-			.mockResolvedValueOnce(msgResp("是只猫", chatUsage(400, 300, 10, 0)));
-
-		await gen.chatStateless([{ role: "user", content: "这是什么" }], {
-			imageUrls: ["https://img/cat.jpg", "https://img/dog.jpg"],
-		});
-
-		expect(usageLines(info)).toEqual([
-			"[usage] 看图 · 模型=qwen-vl · 1 张 · 输入 800(缓存命中 0)· 输出 30(思考 0)",
-			"[usage] 面板聊天 · 模型=gpt-test · 2 轮 · 输入 700(缓存命中 300)· 输出 25(思考 0)",
-		]);
-	});
-
-	it("注入工具交回的图转文字(toolImagesFor)同样一批一行", async () => {
-		const { gen, info } = makeGen({ vision: { model: "qwen-vl" } });
-		oai.chatCreate
-			.mockResolvedValueOnce(
-				streamOf([
-					{
-						choices: [
-							{
-								delta: {
-									tool_calls: [
-										{ index: 0, id: "c1", function: { name: "shoot", arguments: "{}" } },
-									],
-								},
-							},
-						],
-					},
-				]),
-			)
-			.mockResolvedValueOnce(msgResp("截图一", chatUsage(800, 0, 30, 0)))
-			.mockResolvedValueOnce(msgResp("截图二", chatUsage(600, 100, 20, 5)))
-			.mockResolvedValueOnce(streamOf([textChunk("看过了")]));
-
-		await gen.chatStatelessStream([{ role: "user", content: "截个图看看" }], {
-			onDelta() {},
-			extraTools: [
-				{
-					label: "截图",
-					definition: { type: "function", function: { name: "shoot", parameters: {} } },
-					execute: async () =>
-						ok({
-							text: "截好了",
-							images: ["https://img/a.png", "https://img/b.png"],
-						}),
-				},
-			],
-		});
-
-		expect(usageLines(info)[0]).toBe(
-			"[usage] 看图 · 模型=qwen-vl · 2 张 · 输入 1400(缓存命中 100)· 输出 50(思考 5)",
-		);
 	});
 });
 

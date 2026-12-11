@@ -105,7 +105,7 @@ interface Harness {
 	emitPipelineError: ReturnType<typeof vi.fn>;
 	readCreatorMemory: ReturnType<typeof vi.fn>;
 	recordPostComment: ReturnType<typeof vi.fn>;
-	scheduleMemoryExtraction: ReturnType<typeof vi.fn>;
+	applyCreatorMemoryOp: ReturnType<typeof vi.fn>;
 	logs: Array<{ level: string; msg: string; args: unknown[] }>;
 }
 
@@ -146,7 +146,7 @@ function harness(
 		recentComments: [],
 	}));
 	const recordPostComment = vi.fn(async () => {});
-	const scheduleMemoryExtraction = vi.fn();
+	const applyCreatorMemoryOp = vi.fn(async () => ({ ok: true as const, message: "saved" }));
 	const logs: Harness["logs"] = [];
 	const rec =
 		(level: string) =>
@@ -173,7 +173,7 @@ function harness(
 		...(over.withSemanticFilter === false ? {} : { semanticFilter }),
 		emitPipelineError,
 		...(over.withCreatorMemory
-			? { readCreatorMemory, recordPostComment, scheduleMemoryExtraction }
+			? { readCreatorMemory, recordPostComment, applyCreatorMemoryOp }
 			: {}),
 	} as unknown as DeliverPostDeps;
 	return {
@@ -192,7 +192,7 @@ function harness(
 		emitPipelineError,
 		readCreatorMemory,
 		recordPostComment,
-		scheduleMemoryExtraction,
+		applyCreatorMemoryOp,
 		logs,
 	};
 }
@@ -600,7 +600,7 @@ describe("deliverPost — AI 点评", () => {
 		});
 		await run(custom);
 		expect(custom.comment).toHaveBeenCalledWith(
-			"阿绫发布了一条作品，内容如下：\n正文",
+			"【当前创作者】阿绫\n\n【作品类型】作品\n\n【正文】\n正文",
 			"post",
 			[],
 			aiOverride,
@@ -612,7 +612,9 @@ describe("deliverPost — AI 点评", () => {
 
 		const dflt = harness({ withImage: false, withAi: true, post: { text: "正文" } });
 		await run(dflt);
-		expect(dflt.comment.mock.calls[0]?.[0]).toBe("阿绫发布了一条作品，内容如下：\n正文");
+		expect(dflt.comment.mock.calls[0]?.[0]).toBe(
+			"【当前创作者】阿绫\n\n【作品类型】作品\n\n【正文】\n正文",
+		);
 	});
 
 	it.each(["zh-CN", "en", "ja", "zh-TW"] as const)(
@@ -631,7 +633,7 @@ describe("deliverPost — AI 点评", () => {
 			i18n.set({ locale, voice: "plain" });
 			await run(h);
 			expect(h.comment.mock.calls[0]?.[0]).toBe(
-				"阿绫发布了一条作品，内容如下：\n标题：专栏题\n今天发新歌\n视频标题：新歌 MV\n（转发自 原作者：原文）",
+				"【当前创作者】阿绫\n\n【作品类型】视频作品\n\n【标题】专栏题\n\n【视频标题】新歌 MV\n\n【正文】\n今天发新歌\n\n【转发原内容】来自 原作者：原文",
 			);
 		},
 	);
@@ -1392,19 +1394,27 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(h);
 
 		expect(h.readCreatorMemory).toHaveBeenCalledWith({ sourceKey: "fake", externalId: "x1" });
-		expect(h.comment.mock.calls[0]?.[3]).toEqual({
-			creatorContext: {
-				prompt: "平时叫她阿绫",
-				memories: [{ content: "周五常更新夜航系列", source: "chat" }],
-				recentComments: [
-					{
-						postSummary: "第一期剪完了",
-						comment: "第一期氛围很棒！",
-						createdAt: "2026-11-29T10:00:00.000Z",
-					},
-				],
-			},
+		const overrideArg = h.comment.mock.calls[0]?.[3] as {
+			creatorContext?: unknown;
+			onCreatorMemoryOp?: (op: { action: string; content?: string }) => Promise<unknown>;
+		};
+		expect(overrideArg.creatorContext).toMatchObject({
+			prompt: "平时叫她阿绫",
+			memories: [{ id: "m1", content: "周五常更新夜航系列", source: "chat" }],
+			recentComments: [
+				{
+					postSummary: "第一期剪完了",
+					comment: "第一期氛围很棒！",
+					createdAt: "2026-11-29T10:00:00.000Z",
+				},
+			],
 		});
+		expect(overrideArg.onCreatorMemoryOp).toBeTypeOf("function");
+		await overrideArg.onCreatorMemoryOp?.({ action: "add", content: "每期都会加字幕" });
+		expect(h.applyCreatorMemoryOp).toHaveBeenCalledWith(
+			{ sourceKey: "fake", externalId: "x1" },
+			{ action: "add", content: "每期都会加字幕" },
+		);
 		expect(h.recordPostComment).toHaveBeenCalledWith(
 			{ sourceKey: "fake", externalId: "x1" },
 			{
@@ -1413,10 +1423,6 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 				comment: "第二期来接力啦！",
 				url: LINK,
 			},
-		);
-		expect(h.scheduleMemoryExtraction).toHaveBeenCalledWith(
-			{ sourceKey: "fake", externalId: "x1" },
-			{ creatorName: "阿绫" },
 		);
 	});
 
@@ -1434,7 +1440,7 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(off);
 		expect(off.readCreatorMemory).not.toHaveBeenCalled();
 		expect(off.recordPostComment).not.toHaveBeenCalled();
-		expect(off.scheduleMemoryExtraction).not.toHaveBeenCalled();
+		expect(off.applyCreatorMemoryOp).not.toHaveBeenCalled();
 		expect(off.comment.mock.calls[0]?.[3]).toEqual({
 			creatorContext: { prompt: "关注配乐" },
 		});
@@ -1450,7 +1456,6 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		await run(emptyReply);
 		expect(emptyReply.readCreatorMemory).toHaveBeenCalledTimes(1);
 		expect(emptyReply.recordPostComment).not.toHaveBeenCalled();
-		expect(emptyReply.scheduleMemoryExtraction).not.toHaveBeenCalled();
 	});
 
 	it("记忆读/写抛错时 fail-open：记 warn 日志并继续生成点评或推送", async () => {
@@ -1463,12 +1468,43 @@ describe("deliverPost — 创作者记忆读写与容错", () => {
 		});
 		h.readCreatorMemory.mockRejectedValueOnce(new Error("read boom"));
 		h.recordPostComment.mockRejectedValueOnce(new Error("write boom"));
-		h.comment.mockResolvedValueOnce("照常写出来的点评");
+		h.applyCreatorMemoryOp.mockRejectedValueOnce(new Error("op boom"));
+		h.comment.mockImplementationOnce(async (_prompt, _scene, _imgs, override) => {
+			const res = await override?.onCreatorMemoryOp?.({ action: "add", content: "一条事实" });
+			expect(res).toMatchObject({ ok: false });
+			return "照常写出来的点评";
+		});
 
 		await run(h);
 
 		expect(h.comment).toHaveBeenCalledTimes(1);
 		expect(h.push).toHaveBeenCalledTimes(1);
 		expect(h.logs.filter((l) => l.level === "warn").length).toBeGreaterThanOrEqual(2);
+	});
+
+	it("向 AI 传结构化作品素材（显式标出【当前创作者】、【作品类型】、【标题】与【正文】）", async () => {
+		const h = harness({
+			withImage: false,
+			withAi: true,
+			post: { title: "测试标题", text: "正文内容" },
+		});
+		await run(h);
+		const prompt = h.comment.mock.calls[0]?.[0] as string;
+		expect(prompt).toContain("【当前创作者】");
+		expect(prompt).toContain("【作品类型】");
+		expect(prompt).toContain("【标题】测试标题");
+		expect(prompt).toContain("【正文】\n正文内容");
+	});
+
+	it("uses the article title for AI commentary when the post title is blank", async () => {
+		const h = harness({
+			withImage: false,
+			withAi: true,
+			post: { title: "   ", article: { title: "Article title" }, text: "" },
+		});
+
+		await run(h);
+
+		expect(h.comment.mock.calls[0]?.[0]).toContain("【标题】Article title");
 	});
 });

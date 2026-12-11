@@ -26,62 +26,71 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vite-plus/test";
-import { ASSET_DIR } from "../image-renderer";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { injectWordCloudScript, wordCloudInitScript } from "../templates/wordcloud";
 import { renderViaDefaultSkin } from "./fixtures/skin-render";
 
-describe("ASSET_DIR — 自带静态资源的所在", () => {
-	it("目录下确实躺着词云那两个脚本", () => {
-		// 源码下是 `src/static/`,打包产物下是 `lib/static/`(pack 的 copy 规则搬过去)。
-		// 两边相对 ASSET_DIR 都是同级的 `static/`,所以同一行代码两种形态都成立。
-		expect(existsSync(join(ASSET_DIR, "static/wordcloud2.min.js"))).toBe(true);
-		expect(existsSync(join(ASSET_DIR, "static/render.js"))).toBe(true);
-	});
-
-	it("拿它真能把两个脚本读进词云 HTML —— 不是只算出一个看着像的路径", async () => {
-		// 照 `ImageRenderer.generateWordCloudImg` 的拼法:皮肤画卡 + 把画词那段脚本
-		// 注在 `</body>` 之前。脚本是从 ASSET_DIR 现读的两个文件拼出来的。
+describe("wordCloudInitScript — 零依赖内联词云布局", () => {
+	it("无需读盘即可生成包含确定性螺旋布局的词云 HTML", async () => {
 		const html = injectWordCloudScript(
 			await renderViaDefaultSkin("wordcloud", { creatorName: "咩栗" }, { title: "弹幕词云" }),
-			wordCloudInitScript([["弹幕", 3]], ASSET_DIR),
+			wordCloudInitScript([["弹幕", 3]]),
 		);
-		// wordcloud2.min.js 的入口名与 render.js 里的函数名,各证明一个文件读到了。
-		expect(html).toContain("WordCloud");
-		expect(html).toContain("renderAutoFitWordCloud");
+		expect(html).toContain("renderZeroDepWordCloud");
+		expect(html).toContain("window.wordcloudDone = true");
+		expect(html).not.toContain("WordCloud(canvas");
 	});
-});
 
-/**
- * 谁把这个包打进 bundle,谁就得把 `static/` 一起搬过去。
- *
- * `ASSET_DIR` 指的是「本模块所在的那个目录」。被内联进别人的 bundle 之后,那就变成
- * **别人的**产物目录 —— pack 给 `packages/image/lib/` 拷的那一份完全帮不上忙。下游
- * 打包目标得自己管:
- *
- *   - 独立端 server bundle → `dist/static/`
- *
- * 当年的 koishi 插件 bundle 就漏过:它的构建只拷了 jieba 的 wasm,`static/` 没管,
- * 于是词云在那一端必 ENOENT —— 而且构建全绿,打出来的包也全绿,只有用户点一次词云
- * 才看得到。这条测试就是为了不再漏第二次。
- *
- * 只查「配置里声明了没有」而不去查产物:`vp test` 不该依赖先跑一遍 build。产物层面
- * 的验证靠手动跑一次真实词云。
- */
-describe("凡是内联 image 的打包目标,都必须随包带 static/", () => {
-	const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
-	const TARGETS = [{ label: "独立端 server bundle", file: "scripts/assemble-server-bundle.mjs" }];
+	it("等待字体就绪后，以画布自身的字体测量并绘制词云", async () => {
+		const html = injectWordCloudScript(
+			await renderViaDefaultSkin("wordcloud", { creatorName: "Streamer" }, { title: "Wordcloud" }),
+			wordCloudInitScript([["chat", 3]]),
+		);
+		const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+		if (!script) throw new Error("Missing wordcloud script");
 
-	it.each(TARGETS)("$label 的构建里搬了 static", async ({ file }) => {
-		const text = await readFile(join(REPO_ROOT, file), "utf8");
-		// 用 monorepo 源路径(始终存在、与 lib/static 同内容):对 workspace 包做
-		// require.resolve 是 CJS 解析,CI 全新环境里没有残留的 lib 产物,会直接
-		// Cannot find module。
-		const code = text
-			.split("\n")
-			.filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-			.join("\n");
-		expect(code).toContain("packages/image/src/static");
+		let finishLoading: () => void = () => {};
+		const fontsReady = new Promise<void>((resolve) => {
+			finishLoading = resolve;
+		});
+		const ctx = {
+			font: "",
+			scale: vi.fn(),
+			measureText: vi.fn(() => ({ width: 100 })),
+			save: vi.fn(),
+			translate: vi.fn(),
+			fillText: vi.fn(),
+			restore: vi.fn(),
+		};
+		const frame = { querySelector: vi.fn(() => null) };
+		const canvas = {
+			closest: vi.fn((selector: string) => (selector === '[data-bn="frame"]' ? frame : null)),
+			getContext: () => ctx,
+		};
+		const window = { wordcloudDone: false };
+		const rendering: unknown = runInNewContext(script, {
+			document: {
+				body: { querySelector: () => null },
+				fonts: { ready: fontsReady },
+				getElementById: () => canvas,
+			},
+			getComputedStyle: (element: unknown) =>
+				element === canvas
+					? { width: "640px", height: "400px", fontFamily: "CanvasFont" }
+					: { fontFamily: "serif" },
+			window,
+		});
+
+		await Promise.resolve();
+		expect(ctx.measureText).not.toHaveBeenCalled();
+		expect(window.wordcloudDone).toBe(false);
+		finishLoading();
+		await rendering;
+		expect(canvas.closest).toHaveBeenCalledWith('[data-bn="frame"]');
+		expect(ctx.font).toMatch(/ CanvasFont$/);
+		expect(ctx.fillText).toHaveBeenCalledWith("chat", 0, 0);
+		expect(window.wordcloudDone).toBe(true);
 	});
 });
 

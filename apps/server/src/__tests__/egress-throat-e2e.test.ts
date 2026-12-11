@@ -334,7 +334,6 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 					thinkingLevel: "medium" as const,
 					extraParams: "",
 					enableVision: false,
-					vision: { baseUrl: "", apiKey: "", model: "" },
 				},
 			},
 		};

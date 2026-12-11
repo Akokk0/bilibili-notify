@@ -14,7 +14,7 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * - `model` / `messages`:整段对话与模型选择,覆盖 = 请求变成另一回事
  * - `input`:responses 风味下的整段对话,与 `messages` 同罪
  * - `stream`:流式与非流式在代码里是两条分支,这里改它只会让分支与实际不符
- * - `tools` / `tool_choice`:覆盖会连带废掉看图(describe_image)与全部只读工具
+ * - `tools` / `tool_choice`:覆盖会连带废掉全部只读工具
  *
  * `temperature` 刻意**不在**这里:女仆自己一律不发它(走服务商默认),想调的主人
  * 只剩这个框能写 —— 挡掉它就把唯一的口子也堵死了。

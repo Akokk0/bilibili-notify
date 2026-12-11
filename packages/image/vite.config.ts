@@ -20,6 +20,5 @@ export default defineConfig({
 		// ASSET_DIR),源码与两种产物都成立,不需要任何注入。有一条测试盯着源码里
 		// 不许再出现裸 `__dirname`。
 		deps: { onlyBundle: false },
-		copy: [{ from: "src/static", to: "lib" }],
 	},
 });

@@ -8,7 +8,7 @@ import { logText } from "../../i18n/index.js";
  * **不判断「引擎拆了没有」**:那是宿主的事,调用方拿到锚点后把每个锚点的 `messages` 再包一层。
  */
 
-import type { CommentaryCallOverride } from "@bilibili-notify/ai";
+import type { CommentaryCallOverride, CreatorCommentFields } from "@bilibili-notify/ai";
 import type { CardSkinChoice } from "@bilibili-notify/image";
 import type { ImageRef, Logger, MessageLayoutSegment } from "@bilibili-notify/internal";
 import type { LivePushAnchor } from "../live-types";
@@ -34,6 +34,12 @@ export interface RecapOptions extends CardSkinChoice {
 	creator: { name: string; avatar?: ImageRef };
 	/** 粉丝团的名字;没有就不带。 */
 	fanClubName?: string;
+	liveTitle?: string;
+	category?: string;
+	duration?: string;
+	dateLabel?: string;
+	followersDelta?: number;
+	loadCreatorContext?: () => Promise<CreatorCommentFields | undefined>;
 }
 
 export interface RecapDeps {
@@ -69,12 +75,21 @@ export function recapAnchors(options: RecapOptions, deps: RecapDeps): LivePushAn
 			role: "extra",
 			extra: "wordcloud",
 			messages: (async () => {
+				const meta = {
+					...(options.liveTitle === undefined ? {} : { liveTitle: options.liveTitle }),
+					...(options.duration === undefined ? {} : { duration: options.duration }),
+					...(options.dateLabel === undefined ? {} : { dateLabel: options.dateLabel }),
+					senderCount: snapshot.senderCount,
+					messageCount: snapshot.viewerChatCount,
+					...(sortedWords.length > 0 ? { topWords: sortedWords.slice(0, 3).map(([w]) => w) } : {}),
+				};
 				const img = await deps.wordcloud.generate(
 					sortedWords,
 					creator.name,
 					creator.avatar,
 					options.cardSkin,
 					options.cardSkinKnobs,
+					meta,
 				);
 				if (!img) return undefined;
 				return [
@@ -90,13 +105,24 @@ export function recapAnchors(options: RecapOptions, deps: RecapDeps): LivePushAn
 		try {
 			made = deps.summary.generate({
 				sourceKey: options.sourceKey,
+				creatorName: creator.name,
+				...(options.liveTitle === undefined ? {} : { title: options.liveTitle }),
+				...(options.category === undefined ? {} : { category: options.category }),
+				...(options.duration === undefined ? {} : { duration: options.duration }),
+				...(options.followersDelta === undefined ? {} : { followersDelta: options.followersDelta }),
 				topSenders: snapshot.topSenders,
 				senderCount: snapshot.senderCount,
 				viewerChatCount: snapshot.viewerChatCount,
 				sortedWords,
+				peaks: snapshot.peaks,
+				superchats: snapshot.superchats,
+				memberships: snapshot.memberships,
 				...(options.fanClubName === undefined ? {} : { fanClubName: options.fanClubName }),
 				customLiveSummary: options.summaryTemplate,
 				aiOverride: options.aiOverride,
+				...(options.loadCreatorContext === undefined
+					? {}
+					: { loadCreatorContext: options.loadCreatorContext }),
 			});
 		} catch (e) {
 			anchors.push({

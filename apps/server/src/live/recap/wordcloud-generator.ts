@@ -7,10 +7,19 @@ import { logText } from "../../i18n/index.js";
  * original `live-service` heuristic: a board-level wordcloud needs a baseline
  * vocabulary or it looks empty.
  */
-const WORDCLOUD_MIN_WORDS = 50;
+const WORDCLOUD_MIN_WORDS = 15;
 
 /** Cap on how many top words are passed into the wordcloud renderer. */
-const WORDCLOUD_TOP_WORDS = 90;
+const WORDCLOUD_TOP_WORDS = 100;
+
+export interface WordcloudMeta {
+	liveTitle?: string;
+	duration?: string;
+	dateLabel?: string;
+	senderCount?: number;
+	messageCount?: number;
+	topWords?: readonly string[];
+}
 
 /**
  * Wraps {@link ImageRenderer.generateWordCloudImg} with the engine's gating
@@ -62,6 +71,7 @@ export class WordcloudGenerator {
 		cardSkin?: string,
 		/** 这位 UP 那层旋钮覆盖(按皮肤 id 分,ADR-0014 决策 17 的 🔗);undefined = 全跟全局。 */
 		cardSkinKnobs?: CardSkinChoice["cardSkinKnobs"],
+		meta?: WordcloudMeta,
 	): Promise<Buffer | undefined> {
 		if (sortedWords.length < WORDCLOUD_MIN_WORDS) {
 			this.logger.debug(logText("log.live.wordcloudTooFew"), {
@@ -84,7 +94,11 @@ export class WordcloudGenerator {
 				sortedWords.slice(0, WORDCLOUD_TOP_WORDS),
 				masterName,
 				masterAvatar,
-				{ cardSkin, cardSkinKnobs },
+				{
+					...(cardSkin === undefined ? {} : { cardSkin }),
+					...(cardSkinKnobs === undefined ? {} : { cardSkinKnobs }),
+					...(meta ?? {}),
+				},
 			);
 		} catch (e) {
 			this.logger.error(logText("log.live.wordcloudFailed"), { event: "live.wordcloud_failed" }, e);

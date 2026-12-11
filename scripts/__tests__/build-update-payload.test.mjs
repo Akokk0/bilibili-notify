@@ -47,13 +47,12 @@ describe("buildUpdatePayload", () => {
 			await writeFile(path, content);
 		};
 		for (const file of SERVER_BUNDLE_FILES) {
-			if (file === "index.mjs" || file === "package.json" || file === "static/render.js") continue;
+			if (file === "index.mjs" || file === "package.json") continue;
 			if (file === BUNDLE_MANIFEST_FILE) continue; // 最后由装配那一步写,见下
 			await put(file, `// ${file}\n`);
 		}
 		if (overrides.serverEntry !== false) await put("index.mjs", "console.log('bn');\n");
 		await put("package.json", JSON.stringify({ version: "0.9.0" }));
-		await put("static/render.js", "// 词云\n");
 		if (overrides.webEntry !== false)
 			await writeFile(join(webDist, "index.html"), "<!doctype html><title>bn</title>");
 		await writeFile(join(webDist, "assets", "app.js"), "export {};\n");
@@ -82,8 +81,8 @@ describe("buildUpdatePayload", () => {
 		// 入口与 package.json 在**根**:resolveAppVersion 与 web-dist 都按 index.mjs 就近解析。
 		expect(await readFile(at("index.mjs"), "utf8")).toContain("console.log");
 		expect(JSON.parse(await readFile(at("package.json"), "utf8")).version).toBe("0.9.0");
-		// 运行时资产要跟着走,否则词云 / wasm 这类 __dirname 读盘的东西当场炸。
-		expect(await readFile(at("static", "render.js"), "utf8")).toContain("词云");
+		// 运行时资产要跟着走,否则 wasm 这类 __dirname 读盘的东西当场炸。
+		expect(await readFile(at("silk.wasm"), "utf8")).toContain("silk.wasm");
 		// dashboard 必须落在 web-dist/ —— 服务端就是按这个同级目录找它的。
 		expect(await readFile(at("web-dist", "index.html"), "utf8")).toContain("<title>bn</title>");
 		expect(await readFile(at("web-dist", "assets", "app.js"), "utf8")).toContain("export");
@@ -146,12 +145,12 @@ describe("buildUpdatePayload", () => {
 			buildUpdatePayload({ serverDist: noServer.serverDist, webDist: noServer.webDist, outFile }),
 		).rejects.toThrow(/index\.mjs/);
 
-		// 不只是入口:按路径读盘的资产漏一个也是坏包,只是要等用户点到词云 / 分词才炸。
+		// 不只是入口:按路径读盘的资产漏一个也是坏包,只是要等用户点到对应功能才炸。
 		const noWasm = await seedDists();
-		await rm(join(noWasm.serverDist, "jieba_rs_wasm_bg.wasm"));
+		await rm(join(noWasm.serverDist, "silk.wasm"));
 		await expect(
 			buildUpdatePayload({ serverDist: noWasm.serverDist, webDist: noWasm.webDist, outFile }),
-		).rejects.toThrow(/jieba_rs_wasm_bg\.wasm/);
+		).rejects.toThrow(/silk\.wasm/);
 
 		const noWeb = await seedDists({ webEntry: false });
 		await expect(

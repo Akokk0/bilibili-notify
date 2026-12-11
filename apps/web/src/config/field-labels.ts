@@ -354,6 +354,33 @@ export const FIELD_LABELS = {
 		},
 		section: "ai",
 	},
+	"ai.fallbackProfile": {
+		get label() {
+			return i18n.t("aiSettings.page.global.fallbackProfile");
+		},
+		get hint() {
+			return i18n.t("aiSettings.page.global.fallbackProfileHint");
+		},
+		section: "ai",
+	},
+	"ai.lightProfile": {
+		get label() {
+			return i18n.t("aiSettings.page.global.lightProfile");
+		},
+		get hint() {
+			return i18n.t("aiSettings.page.global.lightProfileHint");
+		},
+		section: "ai",
+	},
+	"ai.lightForCommentary": {
+		get label() {
+			return i18n.t("aiSettings.page.global.lightForCommentary");
+		},
+		get hint() {
+			return i18n.t("aiSettings.page.global.lightForCommentaryHint");
+		},
+		section: "ai",
+	},
 	// 实例桶里的方言归属字段(经 `ai.providers.<实例>.provider` 前缀规则继承到这条)。
 	"ai.provider": {
 		get label() {
@@ -585,9 +612,6 @@ export const FIELD_LABELS = {
 	},
 
 	// ── 图片理解 ──────────────────────────────────────────────────────────
-	// 这个开关是在**声明主模型的能力**，不是在选「把图发给谁」。写成后者的话
-	// （旧文案「主模型直接看图」）会让人以为打开就等于图归主模型看 —— 而下面
-	// 配了视觉模型时它其实完全不生效。
 	"ai.enableVision": {
 		get label() {
 			return i18n.t("aiSettings.page.vision.directAria");
@@ -596,34 +620,6 @@ export const FIELD_LABELS = {
 			return i18n.t("sourceUi.config.field.labels.hint.55");
 		},
 		section: "ai",
-	},
-	"ai.vision.model": {
-		get label() {
-			return i18n.t("sourceUi.config.field.labels.label.56");
-		},
-		get hint() {
-			return i18n.t("sourceUi.config.field.labels.hint.57");
-		},
-		section: "ai",
-	},
-	"ai.vision.baseUrl": {
-		get label() {
-			return i18n.t("sourceUi.config.field.labels.label.58");
-		},
-		get hint() {
-			return i18n.t("sourceUi.config.field.labels.hint.59");
-		},
-		section: "ai",
-	},
-	"ai.vision.apiKey": {
-		get label() {
-			return i18n.t("sourceUi.config.field.labels.label.60");
-		},
-		get hint() {
-			return i18n.t("sourceUi.config.field.labels.hint.61");
-		},
-		section: "ai",
-		secret: true,
 	},
 	"ai.test.target": {
 		get label() {

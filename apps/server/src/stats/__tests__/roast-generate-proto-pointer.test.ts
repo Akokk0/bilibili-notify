@@ -1,8 +1,7 @@
 /**
  * `ai.activeProfile` 写成原型名(`constructor` 这类)而表里没有这一家:锐评不抛,按「AI 没配齐」回失败。
  *
- * 用真配置仓与真的点评生成器(不 mock `@bilibili-notify/ai`):指针取到原型上的函数时,
- * `toGeneratorConfig` 读 `vision.baseUrl` 就抛 TypeError,路由回 503「服务端出错了」。
+ * 使用真实配置仓和点评生成器，验证原型方法不会被当成已配置的实例。
  */
 
 import { mkdtemp, rm } from "node:fs/promises";

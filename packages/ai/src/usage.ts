@@ -1,10 +1,37 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { packageText } from "@bilibili-notify/internal/texts";
-/**
- * 一次 AI 调用花了多少 token —— 读法与记账。
- *
- * 只进日志,不落盘、不上面板、不换算成本。存在的理由是让主人能在日志里看见
- * 「这条点评吃了多少、缓存命中了多少」,而不必去各家控制台对账单。
- */
+
+export type AiUsageScene = "post" | "liveSummary" | "chat" | "testPush" | "title" | "other";
+
+export interface AiUsageRecord {
+	scene: AiUsageScene;
+	model: string;
+	rounds: number;
+	inputTokens: number | undefined;
+	cachedTokens: number | undefined;
+	outputTokens: number | undefined;
+	reasoningTokens: number | undefined;
+	/** Paired counts from rounds that reported both input and valid cache hits. */
+	cacheMeasuredInput?: number;
+	cacheMeasuredHits?: number;
+	unfinished: boolean;
+	/** Unix time in milliseconds. */
+	ts: number;
+}
+
+const usageScope = new AsyncLocalStorage<{
+	scene: AiUsageScene;
+	onUsage: (record: AiUsageRecord) => void;
+}>();
+
+export function withAiUsage<T>(
+	scene: AiUsageScene,
+	onUsage: ((record: AiUsageRecord) => void) | undefined,
+	run: () => T,
+): T {
+	// An unobserved generator may itself run inside an observed call's tool.
+	return onUsage ? usageScope.run({ scene, onUsage }, run) : usageScope.exit(run);
+}
 
 /**
  * 一轮请求的用量,四格。**缺的格子是 undefined,不是 0** —— 0 是「真的一个
@@ -81,6 +108,35 @@ function sumRounds(rounds: readonly TokenUsage[]): TokenUsage {
 	};
 }
 
+function sumReportedRounds(rounds: readonly TokenUsage[]) {
+	let inputTokens: number | undefined;
+	let cachedTokens: number | undefined;
+	let outputTokens: number | undefined;
+	let reasoningTokens: number | undefined;
+	let cacheMeasuredInput = 0;
+	let cacheMeasuredHits = 0;
+	const add = (total: number | undefined, value: number | undefined) =>
+		value === undefined ? total : (total ?? 0) + value;
+	for (const { input, cached, output, reasoning } of rounds) {
+		inputTokens = add(inputTokens, input);
+		cachedTokens = add(cachedTokens, cached);
+		outputTokens = add(outputTokens, output);
+		reasoningTokens = add(reasoningTokens, reasoning);
+		if (input !== undefined && cached !== undefined && cached <= input) {
+			cacheMeasuredInput += input;
+			cacheMeasuredHits += cached;
+		}
+	}
+	return {
+		inputTokens,
+		cachedTokens,
+		outputTokens,
+		reasoningTokens,
+		cacheMeasuredInput,
+		cacheMeasuredHits,
+	};
+}
+
 /**
  * 一次**逻辑调用**的用量日志行 —— 工具环跑了几轮就加总几轮,只出这一行。
  *
@@ -97,6 +153,25 @@ export function formatUsageLine(
 	opts: { unfinished?: boolean; unit?: "round" | "image" } = {},
 ): string {
 	const t = sumRounds(rounds);
+	// The protocol runner formats this line in its finally block. The scope keeps
+	// the scene and listener local to the call, including concurrent tool loops.
+	const observer = usageScope.getStore();
+	if (observer && rounds.length > 0 && opts.unit !== "image") {
+		try {
+			usageScope.exit(() =>
+				observer.onUsage({
+					scene: observer.scene,
+					model,
+					rounds: rounds.length,
+					...sumReportedRounds(rounds),
+					unfinished: opts.unfinished ?? false,
+					ts: Date.now(),
+				}),
+			);
+		} catch {
+			// Usage reporting is independent of the model response.
+		}
+	}
 	const n = (v: number | undefined) =>
 		v === undefined ? packageText("ai.log.usage.unknown") : String(v);
 	return packageText("ai.log.usage.line", {

@@ -1,4 +1,5 @@
-import { displayNameOf } from "@bilibili-notify/contract";
+import type { CreatorCommentFields } from "@bilibili-notify/ai";
+import { type CreatorMemoryItemView, displayNameOf } from "@bilibili-notify/contract";
 import type { ImageRenderer, LiveCardInput } from "@bilibili-notify/image";
 import type {
 	Disposable,
@@ -114,6 +115,10 @@ export interface BindLivePushOptions {
 	 * 发出去不等的后台活，登记进 `track`,关停等它推完 —— 推送落历史的那一笔得赶在各写道关门之前交进去。
 	 */
 	serviceCtx: Pick<ServiceContext, "track">;
+	readCreatorMemory?: (
+		identity: Identity,
+	) => Promise<{ memories: readonly CreatorMemoryItemView[] } | undefined>;
+	aiMemoryEnabled?: (sub: Subscription) => boolean;
 	/** 只有测试会换。 */
 	now?: () => number;
 }
@@ -240,17 +245,36 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		sub: Subscription,
 		settings: LiveSettings,
 		facts: LiveDetails,
+		meta: { duration?: string; dateLabel?: string; followersDelta?: number } = {},
 	): LivePushAnchor[] {
 		const profile = opts.profile(sub.id);
+		const identity = subscriptionIdentityOf(sub);
 		const creatorName = displayNameOf(
 			{ eventName: facts.creator?.name, profileName: profile?.name },
-			opts.identityLabel(subscriptionIdentityOf(sub)),
+			opts.identityLabel(identity),
 		);
 		const creatorAvatar = settings.extras.wordcloud ? opts.avatarRef(sub.id) : undefined;
+		const memoryEnabled = opts.aiMemoryEnabled ? opts.aiMemoryEnabled(sub) : false;
+		const loadCreatorContext: (() => Promise<CreatorCommentFields | undefined>) | undefined =
+			opts.readCreatorMemory &&
+			(memoryEnabled || Boolean(settings.aiOverride?.creatorContext?.prompt?.trim()))
+				? async () => {
+						const mem = memoryEnabled ? await opts.readCreatorMemory?.(identity) : undefined;
+						if (!mem) return undefined;
+						return {
+							memories: mem.memories.map((m) => ({
+								id: m.id,
+								content: m.content,
+								source: m.source,
+								updatedAt: m.updatedAt,
+							})),
+						};
+					}
+				: undefined;
 		const anchors = recapAnchors(
 			{
 				subscriptionId: sub.id,
-				sourceKey: subscriptionIdentityOf(sub).sourceKey,
+				sourceKey: identity.sourceKey,
 				extras: {
 					wordcloud: settings.extras.wordcloud,
 					liveSummary: settings.extras.liveSummary,
@@ -263,6 +287,12 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 					...(creatorAvatar === undefined ? {} : { avatar: creatorAvatar }),
 				},
 				...(profile?.fanClubName ? { fanClubName: profile.fanClubName } : {}),
+				...(facts.title ? { liveTitle: facts.title } : {}),
+				...(facts.category ? { category: facts.category } : {}),
+				...(meta.duration === undefined ? {} : { duration: meta.duration }),
+				...(meta.dateLabel === undefined ? {} : { dateLabel: meta.dateLabel }),
+				...(meta.followersDelta === undefined ? {} : { followersDelta: meta.followersDelta }),
+				...(loadCreatorContext === undefined ? {} : { loadCreatorContext }),
 				cardSkin: settings.cardSkin,
 				cardSkinKnobs: settings.cardSkinKnobs,
 			},
@@ -524,14 +554,20 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		const facts: LiveDetails = { ...defined(session?.lastDetails), ...defined(reported.details) };
 		const startedAt = millisOf(session?.startedAt) ?? millisOf(reported.startedAt);
 		const endedAt = Date.parse(endedAtIso);
+		const duration = startedAt === undefined ? undefined : formatDuration(startedAt, endedAt);
+		const dateLabel = endedAtIso.slice(0, 10);
+		const fansNow = opts.profile(id)?.followers;
+		const fansChanged =
+			fansNow !== undefined && session?.followersAtStart !== undefined
+				? fansNow - session.followersAtStart
+				: undefined;
 		// 收集器在另一个场次监听者里清空；这里先在结束那一刻同步取快照。
-		const extras = recapFor(sub, opts.settings(sub), facts);
+		const extras = recapFor(sub, opts.settings(sub), facts, {
+			duration,
+			dateLabel,
+			followersDelta: fansChanged,
+		});
 		enqueue(id, LivePushKind.LiveEnd, () => {
-			const fansNow = opts.profile(id)?.followers;
-			const fansChanged =
-				fansNow !== undefined && session?.followersAtStart !== undefined
-					? fansNow - session.followersAtStart
-					: undefined;
 			return pushCard(id, {
 				status: "end",
 				pushKind: LivePushKind.LiveEnd,

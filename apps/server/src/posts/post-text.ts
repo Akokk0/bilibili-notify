@@ -6,9 +6,13 @@ export type PostTextStyle = "plain" | "labeled" | "prompt";
 
 const filled = (text: string | undefined): text is string => !!text && text.trim() !== "";
 
+export function postTitleOf(post: Post): string | undefined {
+	return filled(post.title) ? post.title : post.article?.title;
+}
+
 /** 一条作品自己的三段字,按拼出来的顺序;不含被转发的原作品。 */
 function ownSections(post: Post, style: PostTextStyle): string[] {
-	const title = filled(post.title) ? post.title : post.article?.title;
+	const title = postTitleOf(post);
 	const videoTitle = post.video?.title;
 	if (style === "plain") return [post.text, title, videoTitle].filter(filled);
 	return [

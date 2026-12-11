@@ -1,5 +1,9 @@
 import type { CreatorMemorySummaryView } from "@bilibili-notify/contract";
-import { AI_MEMORY_ITEM_MAX_CHARS } from "@bilibili-notify/internal/ai";
+import {
+	AI_MEMORY_ITEM_MAX_CHARS,
+	AI_RECENT_COMMENTS_MAX,
+	AI_RECENT_COMMENTS_PROMPT_LIMIT,
+} from "@bilibili-notify/internal/ai";
 import {
 	Avatar,
 	Btn,
@@ -347,9 +351,18 @@ export function MemorySettings() {
 
 						<div>
 							<div className="mb-2 flex items-center justify-between gap-2">
-								<span className="text-bn-sm font-semibold text-bn-text-primary">
-									{tx("aiSettings.page.memory.recentHeading")}
-								</span>
+								<div className="flex flex-wrap items-baseline gap-2">
+									<span className="text-bn-sm font-semibold text-bn-text-primary">
+										{tx("aiSettings.page.memory.recentHeading")}
+									</span>
+									{(detail?.recentComments.length ?? 0) > 0 ? (
+										<span className="text-bn-xs text-bn-text-tertiary">
+											{tx("aiSettings.page.memory.recentWindowHint", {
+												count: AI_RECENT_COMMENTS_PROMPT_LIMIT,
+											})}
+										</span>
+									) : null}
+								</div>
 								{(detail?.recentComments.length ?? 0) > 0 ? (
 									<Btn
 										size="sm"
@@ -366,32 +379,47 @@ export function MemorySettings() {
 								<EmptyNote size="sm">{tx("aiSettings.page.memory.emptyComments")}</EmptyNote>
 							) : (
 								<div className="flex flex-col gap-2">
-									{detail?.recentComments.map((entry) => (
-										<div
-											key={entry.postId}
-											className="rounded-bn-sm border border-bn-border-subtle bg-bn-surface-muted p-3"
-										>
-											<div className="flex items-start justify-between gap-3">
-												<div className="min-w-0 flex-1 space-y-1">
-													<div className="text-bn-xs text-bn-text-tertiary">
-														{entry.createdAt.slice(0, 10)} · {entry.postSummary}
+									{detail?.recentComments.slice(0, AI_RECENT_COMMENTS_MAX).map((entry, index) => {
+										const archived = index >= AI_RECENT_COMMENTS_PROMPT_LIMIT;
+										return (
+											<div
+												key={entry.postId}
+												data-recent-window={archived ? "archived" : "active"}
+												className={
+													archived
+														? "rounded-bn-sm border border-dashed border-bn-border-subtle/70 bg-bn-surface-muted/40 p-3 opacity-55 transition-opacity hover:opacity-85"
+														: "rounded-bn-sm border border-bn-border-subtle bg-bn-surface-muted p-3"
+												}
+											>
+												<div className="flex items-start justify-between gap-3">
+													<div className="min-w-0 flex-1 space-y-1">
+														<div className="flex flex-wrap items-center gap-1.5 text-bn-xs text-bn-text-tertiary">
+															{archived ? (
+																<Pill color="var(--color-bn-text-tertiary)" subtle size="sm">
+																	{tx("aiSettings.page.memory.recentArchivedBadge")}
+																</Pill>
+															) : null}
+															<span>
+																{entry.createdAt.slice(0, 10)} · {entry.postSummary}
+															</span>
+														</div>
+														<div className="text-bn-sm text-bn-text-primary wrap-break-word">
+															{entry.comment}
+														</div>
 													</div>
-													<div className="text-bn-sm text-bn-text-primary wrap-break-word">
-														{entry.comment}
-													</div>
+													<Btn
+														size="sm"
+														variant="outline"
+														disabled={deleteCommentMut.isPending}
+														onClick={() => deleteCommentMut.mutate(entry.postId)}
+													>
+														<Icon.trash size={12} />
+														{tx("aiSettings.page.memory.delete")}
+													</Btn>
 												</div>
-												<Btn
-													size="sm"
-													variant="outline"
-													disabled={deleteCommentMut.isPending}
-													onClick={() => deleteCommentMut.mutate(entry.postId)}
-												>
-													<Icon.trash size={12} />
-													{tx("aiSettings.page.memory.delete")}
-												</Btn>
 											</div>
-										</div>
-									))}
+										);
+									})}
 								</div>
 							)}
 						</div>

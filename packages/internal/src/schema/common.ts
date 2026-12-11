@@ -319,16 +319,8 @@ export const AiProviderProfileSchema = z
 		nativeWeb: z.boolean().optional(),
 		/** 请求 DeepSeek 审核输入和输出，并等候审核结果后显示回答。 */
 		safetyCheck: z.boolean().optional(),
-		/** 向支持视觉的主模型直接发送图片。配置了视觉副模型时优先走副模型。 */
+		/** 向支持视觉的主模型直接发送图片。 */
 		enableVision: z.boolean().default(false),
-		/** 视觉副模型先将图片转成文字。空模型名表示停用，地址和密钥留空时沿用主模型。 */
-		vision: z
-			.object({
-				baseUrl: markBackupOnly(z.string(), { url: true }).default(""),
-				apiKey: markSecret(z.string()).default(""),
-				model: z.string().default(""),
-			})
-			.default({ baseUrl: "", apiKey: "", model: "" }),
 	})
 	.overwrite(normalizeDeepSeekProfile);
 export type AiProviderProfile = z.infer<typeof AiProviderProfileSchema>;
@@ -374,6 +366,22 @@ const AiSettingsObjectSchema = z.object({
 			error: () => prototypeNameMessage(packageText("internal.settings.aiActiveProfile")),
 		})
 		.default(""),
+	// Zod 4 applies defaults inside optional object fields. Older settings views can omit them.
+	fallbackProfile: z
+		.string()
+		.refine((id) => !isPrototypeName(id), {
+			error: () => prototypeNameMessage(packageText("internal.settings.aiFallbackProfile")),
+		})
+		.default("")
+		.optional(),
+	lightProfile: z
+		.string()
+		.refine((id) => !isPrototypeName(id), {
+			error: () => prototypeNameMessage(packageText("internal.settings.aiLightProfile")),
+		})
+		.default("")
+		.optional(),
+	lightForCommentary: z.boolean().default(false).optional(),
 	/**
 	 * 各实例各一套配置,键是**实例 id**(同一家服务商可以有多份)。**稀疏** ——
 	 * 键存在 = 主人添加过这份,不存在 = 还没添加。设置页左栏据此只列已添加的那几块。

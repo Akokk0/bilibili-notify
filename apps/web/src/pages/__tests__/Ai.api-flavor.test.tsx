@@ -46,7 +46,6 @@ function globals(provider: ProviderId, flavor: "chat" | "responses" = "chat") {
 			thinkingLevel: "medium",
 			extraParams: "",
 			enableVision: false,
-			vision: { baseUrl: "", apiKey: "", model: "" },
 		},
 	};
 	return JSON.parse(JSON.stringify(g));

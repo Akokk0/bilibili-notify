@@ -21,6 +21,7 @@ import {
 } from "@bilibili-notify/internal/texts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommentaryGenerator, type CommentaryGeneratorSettings } from "../commentary-generator";
+import { ModelRefusal, sanitizeErr } from "../error-utils";
 import {
 	aiConfig,
 	fakeServiceCtx,
@@ -152,6 +153,175 @@ beforeEach(() => {
 	oai.ctorArgs.length = 0;
 	toolsMock.executeTool.mockClear();
 	toolsMock.executeTool.mockResolvedValue({ ok: true, text: "tool-result" });
+});
+
+const LIGHT_CONNECTION = aiConfig({
+	model: "light-model",
+	apiKey: "light-secret",
+	baseURL: "https://light.test/v1",
+});
+const FALLBACK_CONNECTION = aiConfig({
+	model: "backup-model",
+	apiKey: "backup-secret",
+	baseURL: "https://backup.test/v1",
+});
+
+describe("AI profile routing", () => {
+	it("routes commentary to the light profile while chat and model overrides use the primary", async () => {
+		const { gen } = makeGen({ lightConnection: LIGHT_CONNECTION, lightForCommentary: true });
+		oai.create.mockResolvedValue(msgResp("ok"));
+		await gen.comment("post", "post");
+		await gen.comment("live", "liveSummary");
+		await gen.comment("override", "post", undefined, { model: "explicit-model" });
+		await gen.chatStateless([{ role: "user", content: "chat" }]);
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+			"light-model",
+			"light-model",
+			"explicit-model",
+			"gpt-test",
+		]);
+	});
+
+	it.each([500, 429])("switches to the fallback profile after HTTP %s", async (status) => {
+		const { gen, warn } = makeGen({
+			lightConnection: LIGHT_CONNECTION,
+			lightForCommentary: true,
+			fallbackConnection: FALLBACK_CONNECTION,
+		});
+		oai.create.mockRejectedValueOnce(
+			Object.assign(new Error("light-secret backup-secret sk-test"), { status }),
+		);
+		oai.create.mockResolvedValueOnce(msgResp("Fallback answer"));
+		await expect(gen.comment("post", "post")).resolves.toBe("Fallback answer");
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+			"light-model",
+			"backup-model",
+		]);
+		expect(oai.ctorArgs.at(-1)).toMatchObject({
+			apiKey: "backup-secret",
+			baseURL: "https://backup.test/v1",
+		});
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn.mock.calls.flat(Infinity).join(" ")).not.toMatch(
+			/light-secret|backup-secret|sk-test/,
+		);
+	});
+
+	it("does not switch to a text-only fallback when the request includes an image", async () => {
+		const { gen } = makeGen({ enableVision: true, fallbackConnection: FALLBACK_CONNECTION });
+		oai.create.mockRejectedValue(Object.assign(new Error("Unavailable"), { status: 503 }));
+
+		await expect(
+			gen.chatStateless([{ role: "user", content: "Describe the image" }], {
+				imageUrls: ["https://images.test/photo.jpg"],
+			}),
+		).rejects.toThrow("Unavailable");
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual(["gpt-test"]);
+	});
+
+	it.each([{ apiKey: "another-key" }, { baseURL: "https://other.test/v1" }])(
+		"does not switch a document request to a fallback with %j",
+		async (connection) => {
+			const { gen } = makeGen({
+				fallbackConnection: aiConfig({ model: "backup-model", ...connection }),
+			});
+			oai.create.mockRejectedValue(Object.assign(new Error("Unavailable"), { status: 503 }));
+
+			await expect(
+				gen.chatStatelessStream([{ role: "user", content: "Read the document" }], {
+					onDelta: vi.fn(),
+					documentId: "file-test",
+				}),
+			).rejects.toThrow("Unavailable");
+			expect(oai.ctorArgs).toHaveLength(1);
+		},
+	);
+
+	it("sends the original image to a fallback that supports images", async () => {
+		const { gen } = makeGen({
+			enableVision: true,
+			fallbackConnection: { ...FALLBACK_CONNECTION, enableVision: true },
+		});
+		const url = "https://images.test/photo.jpg";
+		oai.create
+			.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }))
+			.mockResolvedValueOnce(msgResp("Fallback image description"));
+
+		await expect(
+			gen.chatStateless([{ role: "user", content: "Describe the image" }], { imageUrls: [url] }),
+		).resolves.toBe("Fallback image description");
+		expect(createParams(1)).toMatchObject({ model: "backup-model" });
+		expect(createParams(1).messages.find((message) => message.role === "user")?.content).toEqual([
+			{ type: "text", text: "Describe the image" },
+			{ type: "image_url", image_url: { url } },
+		]);
+	});
+
+	it("does not fail over a cancelled request or a model refusal", async () => {
+		const { gen } = makeGen({ fallbackConnection: FALLBACK_CONNECTION });
+		const controller = new AbortController();
+		oai.create.mockImplementationOnce(() => {
+			controller.abort();
+			throw Object.assign(new Error("Unavailable"), { status: 500 });
+		});
+		await expect(
+			gen.comment("abort", "post", undefined, { signal: controller.signal }),
+		).rejects.toMatchObject({ cancelled: true });
+
+		oai.create.mockResolvedValueOnce({ choices: [{ finish_reason: "content_filter" }] });
+		await expect(gen.comment("refused", "post")).rejects.toBeInstanceOf(ModelRefusal);
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual(["gpt-test", "gpt-test"]);
+	});
+
+	it.each([
+		textChunk("first text"),
+		{ choices: [{ delta: { reasoning_content: "first thought" } }] },
+	])("does not switch providers once streamed content reaches the caller", async (chunk) => {
+		const { gen } = makeGen({ fallbackConnection: FALLBACK_CONNECTION });
+		oai.create.mockResolvedValueOnce({
+			async *[Symbol.asyncIterator]() {
+				yield chunk;
+				throw Object.assign(new Error("Connection dropped"), { status: 503 });
+			},
+		});
+		const onDelta = vi.fn();
+		const onReasoning = vi.fn();
+		await expect(
+			gen.chatStatelessStream([{ role: "user", content: "Subject" }], { onDelta, onReasoning }),
+		).rejects.toThrow("Connection dropped");
+		expect(onDelta.mock.calls.length + onReasoning.mock.calls.length).toBe(1);
+		expect(oai.create).toHaveBeenCalledOnce();
+	});
+
+	it.each([new Error("Connection timed out"), new TypeError("fetch failed")])(
+		"tries a fallback only once after a transport failure",
+		async (error) => {
+			const { gen } = makeGen({
+				lightConnection: LIGHT_CONNECTION,
+				fallbackConnection: FALLBACK_CONNECTION,
+			});
+			oai.create
+				.mockRejectedValueOnce(error)
+				.mockRejectedValueOnce(
+					Object.assign(new Error("backup-secret light-secret sk-test"), { status: 502 }),
+				);
+			await expect(gen.comment("post", "post")).rejects.toThrow("*** *** ***");
+			expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+				"gpt-test",
+				"backup-model",
+			]);
+		},
+	);
+
+	it("redacts all configured API keys, including plain occurrences", () => {
+		const config = aiConfig({
+			lightConnection: LIGHT_CONNECTION,
+			fallbackConnection: FALLBACK_CONNECTION,
+		});
+		expect(
+			sanitizeErr(new Error("sk-test, light-secret, backup-secret, Bearer token"), config),
+		).toBe("***, ***, ***, Bearer ***");
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -333,6 +503,26 @@ describe("CommentaryGenerator — 配置守卫", () => {
 	it("baseURL 缺失 → comment() 抛「AI baseURL 未配置」", async () => {
 		const { gen } = makeGen({ baseURL: "" });
 		await expect(gen.comment("hi")).rejects.toThrow("AI baseURL 未配置");
+	});
+
+	it("同一连接与超时的请求复用客户端，更新配置后重建", async () => {
+		const config = makeConfig();
+		const { gen } = makeGen();
+		oai.create.mockResolvedValue(msgResp("OK"));
+
+		await Promise.all([gen.comment("First"), gen.comment("Second")]);
+		expect(oai.ctorArgs).toHaveLength(1);
+		expect(oai.ctorArgs[0]).toMatchObject({ timeout: 120_000 });
+
+		await gen.comment("Short deadline", undefined, undefined, { timeoutMs: 20_000 });
+		await gen.summarizeTitle([{ role: "user", content: "Title subject" }]);
+		expect(oai.ctorArgs).toHaveLength(2);
+		expect(oai.ctorArgs[1]).toMatchObject({ timeout: 20_000 });
+
+		gen.updateConfig({ ...config, model: "updated-model" });
+		await gen.comment("After update");
+		expect(oai.ctorArgs).toHaveLength(3);
+		expect(createParams(4)).toMatchObject({ model: "updated-model" });
 	});
 });
 
@@ -638,12 +828,50 @@ describe("CommentaryGenerator.chat — 单发 + 工具循环", () => {
 		expect(toolsMock.executeTool.mock.calls[0]?.[1]).toEqual({ q: "abc" });
 	});
 
-	it("tool-calling 持续返回工具调用 → MAX_ROUNDS(8)后返回上限提示", async () => {
+	it("tool-calling 持续返回工具调用 → MAX_ROUNDS(8)后用已有结果生成正文", async () => {
 		const { gen } = makeGen();
-		oai.create.mockResolvedValue(toolCallResp("fake_tool", {}));
+		for (let round = 0; round < 8; round++) {
+			oai.create.mockResolvedValueOnce(toolCallResp("fake_tool", {}, `call_${round}`));
+		}
+		oai.create.mockResolvedValueOnce(msgResp("最终回答"));
 		const result = await gen.chat("死循环工具");
-		expect(result).toBe("（工具调用轮次已达上限）");
-		expect(oai.create).toHaveBeenCalledTimes(8);
+		expect(result).toBe("最终回答");
+		expect(oai.create).toHaveBeenCalledTimes(9);
+		const wrapUp = oai.create.mock.calls[8]?.[0];
+		expect(wrapUp).not.toHaveProperty("tools");
+		expect(wrapUp).not.toHaveProperty("tool_choice");
+		expect(wrapUp.messages.at(-1)).toEqual({
+			role: "tool",
+			tool_call_id: "call_7",
+			content: "tool-result",
+		});
+	});
+
+	it.each(["answer", "empty", "failure"])("comment 工具预算用完后收尾 (%s)", async (outcome) => {
+		const { gen } = makeGen();
+		const save = vi.fn(async () => ({ ok: true as const, message: "Saved" }));
+		for (let round = 0; round < 4; round++) {
+			oai.create.mockResolvedValueOnce(
+				toolCallResp("remember_creator_fact", { content: "A recurring series" }, `call_${round}`),
+			);
+		}
+		if (outcome === "failure") {
+			oai.create.mockRejectedValueOnce(new Error("Provider failed during wrap-up"));
+		} else {
+			oai.create.mockResolvedValueOnce(msgResp(outcome === "answer" ? "A finished comment" : " "));
+		}
+		const result = gen.comment("New post", "post", undefined, { onCreatorMemoryOp: save });
+		if (outcome === "answer") {
+			await expect(result).resolves.toBe("A finished comment");
+		} else {
+			await expect(result).rejects.toThrow(/wrap-up/i);
+		}
+		expect(oai.create).toHaveBeenCalledTimes(5);
+		expect(save).toHaveBeenCalledTimes(3);
+		const wrapUp = oai.create.mock.calls[4]?.[0];
+		expect(wrapUp).not.toHaveProperty("tools");
+		expect(wrapUp).not.toHaveProperty("tool_choice");
+		expect(wrapUp.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call_3" });
 	});
 
 	it("工具参数 JSON 解析失败 → 不抛,作为工具错误结果继续", async () => {
@@ -834,6 +1062,30 @@ const toolChunk = (index: number, part: Record<string, unknown>) => ({
 });
 
 describe("CommentaryGenerator.summarizeTitle", () => {
+	it("tries the light profile first and falls back to the primary for titles", async () => {
+		const { gen } = makeGen({
+			lightConnection: aiConfig({
+				model: "light-title",
+				apiKey: "light-title-key",
+				baseURL: "https://light.test/v1",
+			}),
+		});
+		oai.create.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }));
+		oai.create.mockResolvedValueOnce(msgResp("Primary title"));
+
+		await expect(gen.summarizeTitle([{ role: "user", content: "Subject" }])).resolves.toBe(
+			"Primary title",
+		);
+		expect(oai.create.mock.calls.map(([params]) => params.model)).toEqual([
+			"light-title",
+			"gpt-test",
+		]);
+		expect(oai.ctorArgs[0]).toMatchObject({
+			apiKey: "light-title-key",
+			baseURL: "https://light.test/v1",
+		});
+	});
+
 	it("多语言标题截断按字符计算，不把emoji截成半个代理对", async () => {
 		const { gen } = makeGen();
 		oai.create.mockResolvedValueOnce(msgResp("aaaaaaaaaaaaaaa😀"));
@@ -2024,13 +2276,7 @@ describe("CommentaryGenerator — 限流时按网关点名的时间回来", () =
 	});
 });
 
-describe("CommentaryGenerator — 副路两把闸也别放大超时", () => {
-	/**
-	 * 主路的 maxRetries 归零了,标题与视觉这两个副 client 当时漏了 —— 一道 60s 的
-	 * 视觉闸叠上 SDK 默认的两次重试就是 180s,而视觉在推送热路径上(动态带图就走
-	 * 它)。这两条都是**可降级**的增补(标题没了就用默认标题、图描述不出来就不描述),
-	 * 拿延迟换成功率不划算:归零,快速失败。
-	 */
+describe("CommentaryGenerator — 标题客户端", () => {
 	it("标题客户端 maxRetries 归零", async () => {
 		const { gen } = makeGen();
 		oai.create.mockResolvedValueOnce(msgResp("标题"));
@@ -2039,14 +2285,6 @@ describe("CommentaryGenerator — 副路两把闸也别放大超时", () => {
 			{ role: "assistant", content: "是 A 君。" },
 		]);
 		expect(oai.ctorArgs.at(-1)).toMatchObject({ maxRetries: 0 });
-	});
-
-	it("视觉客户端 maxRetries 归零", async () => {
-		const { gen } = makeGen({ vision: { model: "v-test" } });
-		oai.create.mockResolvedValue(msgResp("一张图"));
-		await gen.comment("看图说话", "post", ["https://img.test/a.png"]);
-		const visionCtor = oai.ctorArgs.find((a) => (a as { timeout?: number }).timeout === 60_000);
-		expect(visionCtor).toMatchObject({ maxRetries: 0 });
 	});
 });
 
@@ -2143,35 +2381,4 @@ it("额外参数的日志诊断使用平实文字，解析和请求回退保持"
 		message: '额外请求参数必须是一个 JSON 对象,比如 {"top_k": 40}',
 	});
 	expect(oai.create).toHaveBeenCalledTimes(2);
-});
-
-it("视觉失败去重保留且仅记录脱敏异常链，主模型仍正常回答", async () => {
-	const { gen, warn } = makeGen({
-		provider: "custom",
-		vision: { model: "qwen-vl", apiKey: "vision-secret-key", baseURL: "https://vision.test/v1" },
-	});
-	const error = new Error("upstream failure: vision-secret-key", {
-		cause: new Error("Bearer another-secret"),
-	});
-	oai.create.mockImplementation(async (params: { model: string }) => {
-		if (params.model === "qwen-vl") throw error;
-		return msgResp("answer");
-	});
-	const images = ["https://user:pass@image.test/a.png?token=secret", "data:image/png;base64,QUJD"];
-	await expect(gen.comment("one", "post", images)).resolves.toBe("answer");
-	await expect(gen.comment("two", "post", images)).resolves.toBe("answer");
-	expect(oai.create).toHaveBeenCalledTimes(6);
-	expect(warn).toHaveBeenCalledTimes(1);
-	expect(warn.mock.lastCall?.[0]).toBe("视觉图片处理失败，本轮该图片没有描述");
-	const fields = warn.mock.lastCall?.[1] as {
-		imageIndex: number;
-		imageLabel: string;
-		error: Error;
-	};
-	expect(fields).toMatchObject({ imageIndex: 1, imageLabel: "https://image.test/a.png" });
-	expect(fields.error.message).toBe("upstream failure: ***");
-	expect(fields.error.cause).toMatchObject({ message: "Bearer ***" });
-	expect(fields.error.stack).not.toContain("vision-secret-key");
-	expect((fields.error.cause as Error).stack).not.toContain("another-secret");
-	expect(error.message).toContain("vision-secret-key");
 });

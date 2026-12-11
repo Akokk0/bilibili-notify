@@ -66,7 +66,6 @@ describe("planImport", () => {
 				thinkingLevel: "medium",
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: "", model: "" },
 			},
 		};
 
@@ -91,7 +90,6 @@ describe("planImport", () => {
 				thinkingLevel: "medium",
 				extraParams: "",
 				enableVision: false,
-				vision: { baseUrl: "", apiKey: "", model: "" },
 			},
 		};
 

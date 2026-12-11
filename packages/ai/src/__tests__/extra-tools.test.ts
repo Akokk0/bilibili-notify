@@ -346,13 +346,17 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		oai.create.mockResolvedValueOnce(streamOf([textChunk("一整套做完啦")]));
 	}
 
-	it("默认闸仍是 8 轮:第 9 轮才开口的话,回的是上限提示", async () => {
+	it("默认闸仍是 8 轮:第 9 轮省略工具，只收尾输出正文", async () => {
 		toolRounds(8);
+		const tool = makeTool();
 		const reply = await makeGen().chatStatelessStream(HIST, {
 			onDelta: () => {},
-			extraTools: [makeTool()],
+			extraTools: [tool],
 		});
-		expect(reply).toContain("上限");
+		expect(reply).toBe("一整套做完啦");
+		expect(tool.execute).toHaveBeenCalledTimes(8);
+		expect(oai.create).toHaveBeenCalledTimes(9);
+		expect(oai.create.mock.calls[8]?.[0]).not.toHaveProperty("tools");
 	});
 
 	it("maxToolRounds 放宽 → 工具轮多于 8 也收得到正文", async () => {
@@ -369,11 +373,9 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 	const lookTool = () =>
 		makeTool({ execute: vi.fn(async () => ok({ text: "这是直播卡的截图", images: [SHOT] })) });
 
-	/** 主模型那几次请求里,带着这张截图的 user 消息(副模型那趟本来就带图,不算)。 */
+	/** 带着截图的 user 消息。 */
 	function imageMessages(): Array<{ role: string; content: unknown }> {
-		const all = oai.create.mock.calls
-			.filter((c) => (c[0] as { model: string }).model !== "qwen-vl")
-			.flatMap((c) => (c[0] as CreateParams).messages ?? []);
+		const all = oai.create.mock.calls.flatMap((c) => (c[0] as CreateParams).messages ?? []);
 		return all.filter(
 			(m) =>
 				m.role === "user" &&
@@ -396,39 +398,16 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		const msgs = createParams(1).messages;
 		const toolAt = msgs.findIndex((m) => m.role === "tool");
 		const imageAt = msgs.findIndex((m) => imageMessages().includes(m));
-		expect(String(msgs[toolAt]?.content)).toContain("这是直播卡的截图");
+		expect(msgs[toolAt]?.content).toBe("这是直播卡的截图");
 		expect(imageAt).toBeGreaterThan(toolAt);
 	});
 
-	it("主模型看不见、配了看图副模型 → 截图转成文字并进工具结果,图不下挂", async () => {
-		// 按模型分派:副模型那一趟插在主模型两趟之间,排队式的 Once 会被它抢走一个。
-		const main = [streamOf([callChunk({ brief: "看看" })]), streamOf([textChunk("看过了")])];
-		oai.create.mockImplementation(async (p: { model: string }) =>
-			p.model === "qwen-vl"
-				? { choices: [{ message: { role: "assistant", content: "粉色玻璃卡,标题压住了封面" } }] }
-				: main.shift(),
-		);
-		await makeGen({ vision: { model: "qwen-vl", baseURL: "", apiKey: "" } }).chatStatelessStream(
-			HIST,
-			{ onDelta: () => {}, extraTools: [lookTool()] },
-		);
-
-		const mainCalls = oai.create.mock.calls.filter(
-			(c) => (c[0] as { model: string }).model !== "qwen-vl",
-		);
-		const last = mainCalls.at(-1)?.[0] as CreateParams;
-		const toolMsg = last.messages.find((m) => m.role === "tool");
-		expect(String(toolMsg?.content)).toContain("这是直播卡的截图");
-		expect(String(toolMsg?.content)).toContain("标题压住了封面");
-		expect(imageMessages()).toHaveLength(0);
-	});
-
-	it("两样都没有 → 工具结果里说一句看不见,不报错、不下挂图", async () => {
+	it("主模型看不见 → 工具结果说明截图已省略，并要求如实告知用户", async () => {
 		oai.create
 			.mockResolvedValueOnce(streamOf([callChunk({ brief: "看看" })]))
 			.mockResolvedValueOnce(streamOf([textChunk("看不见也回一句")]));
 		const events: Array<{ phase: string; ok?: boolean }> = [];
-		const reply = await makeGen().chatStatelessStream(HIST, {
+		const reply = await makeGen({ enableVision: false }).chatStatelessStream(HIST, {
 			onDelta: () => {},
 			onToolEvent: (ev) => events.push(ev),
 			extraTools: [lookTool()],
@@ -437,7 +416,26 @@ describe("chatStatelessStream × 卡片工坊的管道", () => {
 		expect(reply).toBe("看不见也回一句");
 		expect(events.find((e) => e.phase === "end")?.ok).toBe(true);
 		const toolMsg = createParams(1).messages.find((m) => m.role === "tool");
-		expect(String(toolMsg?.content)).toMatch(/看不见/);
+		expect(toolMsg?.content).toMatch(
+			/^这是直播卡的截图\n\n.*无法查看图片.*省略.*不要编造.*告知用户你看不到预览/,
+		);
 		expect(imageMessages()).toHaveLength(0);
+	});
+
+	it("does not switch to a text-only fallback after a tool has attached an image", async () => {
+		const tool = lookTool();
+		oai.create
+			.mockResolvedValueOnce(streamOf([callChunk({ brief: "Preview" })]))
+			.mockRejectedValue(Object.assign(new Error("Unavailable"), { status: 503 }));
+
+		await expect(
+			makeGen({
+				enableVision: true,
+				fallbackConnection: aiConfig({ model: "text-only", enableVision: false }),
+			}).chatStatelessStream(HIST, { onDelta() {}, extraTools: [tool] }),
+		).rejects.toThrow("Unavailable");
+
+		expect(tool.execute).toHaveBeenCalledOnce();
+		expect(oai.create.mock.calls.map(([params]) => params.model)).not.toContain("text-only");
 	});
 });

@@ -683,8 +683,8 @@ describe("ImageRenderer 词云卡", () => {
 		// 画布归内置块,脚本归 `wordCloudInitScript` —— 两半都在,词云才画得出来。
 		// 验红:把 postProcess 那一路掐掉,后两条红(画布还在,但永远没人往上画)。
 		expect(html).toContain('id="wordCloudCanvas"');
-		expect(html).toContain("renderAutoFitWordCloud");
-		expect(html.indexOf("renderAutoFitWordCloud")).toBeLessThan(html.indexOf("</body>"));
+		expect(html).toContain("renderZeroDepWordCloud");
+		expect(html.indexOf("renderZeroDepWordCloud")).toBeLessThan(html.indexOf("</body>"));
 		expect(h.fallbacks).toEqual([]);
 	});
 
