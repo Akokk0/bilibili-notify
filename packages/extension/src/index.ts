@@ -114,6 +114,7 @@ export type {
 } from "@bilibili-notify/internal";
 /** ctx、挂载点、upgrade 与来源契约的本体;门只逐个转给拓展。 */
 export type {
+	BrowserLoginOptions,
 	ExtensionContext,
 	ExtensionDevtoolsContext,
 	ExtensionFetchHandler,

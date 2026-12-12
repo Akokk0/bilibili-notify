@@ -132,9 +132,14 @@ CMD ["node", "boot.mjs"]
 # ---- runtime ----------------------------------------------------------------
 
 # chromium / 字体 / tini / ca-certificates / tzdata 全部来自 base(apps/base.Dockerfile),
-# 这里不再跑 apt —— 主镜像每次发版重建 apt 层会产生新 digest,用户被迫重拉 300MB;
-# base 化后该层跨版本稳定。
+# 浏览器扫码另需虚拟显示。单独安装的小层不改变已经发布的 b1 底座。
 FROM ${BN_BASE_IMAGE} AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth util-linux \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=755 apps/browser-login.sh /usr/local/bin/bn-login-chromium
+# 断网检查降权、虚拟显示和 Chromium 入口。构建时无需访问任何登录站点。
+RUN --network=none /usr/local/bin/bn-login-chromium --version
 
 # BN_CONFIG 是 B 模型开关:loader 检测到此 env 就走"first-boot seed env 进 yaml,
 # 之后 yaml 是真相,env 被忽略"逻辑(见 src/config/loader.ts)。配置目录跟 state

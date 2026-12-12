@@ -67,6 +67,15 @@ vp dlx @bilibili-notify/bn@alpha dev
 
 登录凭据按拓展隔离保存在 `ctx.secrets`。启动时读取并重新确认，退出时清除。验证码、上游票据与待扫会话只留内存；只把可公开的字段放进状态、账号、错误和日志。账号切换时中止旧账号的业务请求，使先发出的响应无法覆盖新状态。
 
+### 用官网二维码登录（API 1 修订 10）
+
+声明了订阅来源的拓展可在 `beginLogin` 里调用 `ctx.beginBrowserLogin(options, signal)`。只使用可信的固定 HTTPS 官网地址。不要接受订阅、群聊或面板输入作为登录网址、选择器或域名。
+
+- `url` 是登录页。`resourceDomains` 列出官网和静态资源根域名（最多 12 个，含各自的子域名）。页面导航限于登录页同源。填写 `qrSelector` 指向页面上可见的 PNG 数据图片，`successSelector` 指向仅登录后出现的可见元素。`qrLifetimeMs` 从出码起计，默认 60 秒，上限 180 秒。
+- `errorPaths` 可列出同源的安全检查页路径。如果给了 `errorCodeParam`，宿主只取该参数里的数字错误码。平台拒绝时应提示原因并暂停，不要自动在另一条登录路径上重试。
+- 成功出码后只把 `qr` 交给 `awaiting-scan`。异步等待 `completion`，成功时用 `ctx.createCookieSession(result.cookieSnapshot)` 恢复仅属于登录站点的内存会话，核验账号后再保存。不要把快照、凭据或登录页面写入日志或公开状态。
+- 每个拓展同时只能等待一次扫码。重新登录、退出、来源停止时中止传入的信号。宿主在取消、超时、完成或拓展停用时回收独立浏览器，未配置本机 Chromium 时返回 `not_configured`。不会使用卡片渲染的远程端点。
+
 ## 包与入口
 
 根目录保留`extension.json`。新模板将市场名称、命名空间和作者资料放在 `.bn-extension/marketplace.json`。发行ZIP包含构建后的`extension.json`、单文件`index.mjs`，可选`README.md`、`CHANGELOG.md`及`locales/<语言码>.json`；开发入口`devtools.mjs`不进入发行ZIP。

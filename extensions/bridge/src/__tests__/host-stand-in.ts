@@ -136,6 +136,9 @@ export function hostFor(
 	});
 
 	const ctx: ExtensionContext = {
+		async beginBrowserLogin() {
+			throw new Error("bridge does not use browser login");
+		},
 		createCookieSession() {
 			throw new Error("bridge does not use login sessions");
 		},

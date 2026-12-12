@@ -35,6 +35,18 @@ import type {
 } from "../source";
 import type { ExtensionView } from "./wire";
 
+/** 由来源提供官网的固定地址、资源域名和页面标记，不接收脚本或浏览器端点。 */
+export interface BrowserLoginOptions {
+	readonly url: string;
+	readonly resourceDomains: readonly string[];
+	readonly qrSelector: string;
+	readonly successSelector: string;
+	/** 从出码起计，默认 60 秒，最长 180 秒。 */
+	readonly qrLifetimeMs?: number;
+	readonly errorPaths?: readonly string[];
+	readonly errorCodeParam?: string;
+}
+
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /**
@@ -349,6 +361,16 @@ export interface ExtensionI18n {
  * 更难 debug(面板写着「已停用」,定时器还在跑)。
  */
 export interface ExtensionContext extends IntegrationContext {
+	/** API 1/10。只有 qr 可以交给面板。completion 的会话交 createCookieSession，先向平台核验，再存 secrets。 */
+	beginBrowserLogin(
+		options: BrowserLoginOptions,
+		signal: AbortSignal,
+	): Promise<
+		Result<{
+			qr: { dataUrl: string; expiresAt: string };
+			completion: Promise<Result<{ cookieSnapshot: string }>>;
+		}>
+	>;
 	/** 独立的内存登录会话。快照包含凭据，只经 secrets 显式保存；坏快照抛 TypeError。 */
 	createCookieSession(snapshot?: string): {
 		header(url: string): string;
