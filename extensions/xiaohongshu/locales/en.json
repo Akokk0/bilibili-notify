@@ -1,0 +1,39 @@
+{
+	"marketplace.notes": "Scan with Xiaohongshu to follow creators by ID or profile link and preview note links in group chats. Additional verification may be required.",
+	"auth.required": "Sign in to Xiaohongshu first.",
+	"auth.preparing": "Getting the Xiaohongshu login QR code.",
+	"auth.qr": "Could not get a valid QR code. Try again later.",
+	"auth.qrExpired": "The QR code expired. Request a new code.",
+	"auth.scanned": "Confirm login in the Xiaohongshu app.",
+	"auth.checking": "Verifying your Xiaohongshu account.",
+	"auth.changed": "The restored account differs from the previous login. Scan again.",
+	"auth.verify": "Requests paused. Complete verification on Xiaohongshu before trying again.",
+	"auth.storage": "Could not read or save the Xiaohongshu session. Check local storage.",
+	"auth.expired": "Your Xiaohongshu session expired. Scan again.",
+	"request.unavailable": "Xiaohongshu data is unavailable. Try again later.",
+	"request.cancelled": "Xiaohongshu request cancelled.",
+	"request.limited": "Xiaohongshu temporarily limited requests. Try again later.",
+	"link.invalid": "Use a Xiaohongshu note URL or a shared short link.",
+	"profile.input": "Paste a profile link or enter the 24-character ID at the end of the profile URL.",
+	"feed.incomplete": "The note list was incomplete. The next check will resume from the previous position.",
+	"note.incomplete": "Could not verify the note. Check that it is still accessible.",
+	"$manifest": {
+		"name": "Xiaohongshu",
+		"description": "Follow photo and video notes and preview Xiaohongshu links in group chats.",
+		"contributes": {
+			"subscription": {
+				"label": "Xiaohongshu",
+				"creatorNoun": "Creator",
+				"postNoun": "Note",
+				"externalIdNoun": "UID",
+				"displayIdNoun": "XHS ID",
+				"postTemplates": {
+					"post": "{name} published a new Xiaohongshu note",
+					"postVideo": "{name} published a new video note"
+				}
+			}
+		}
+	},
+	"auth.browser": "The browser could not complete QR sign-in. Check whether the browser on the BN host can open the Xiaohongshu sign-in page.",
+	"auth.ipRisk": "Xiaohongshu reported an IP risk (error 300012). Requests are paused. Try again later."
+}

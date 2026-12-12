@@ -1,0 +1,301 @@
+import { type ExtensionContext, fail, ok, type Result } from "@bilibili-notify/extension";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { type Handler, host } from "./host";
+import { login, owner, ref, success } from "./login";
+
+beforeEach(() => {
+	vi.useFakeTimers();
+});
+afterEach(() => {
+	vi.useRealTimers();
+});
+it("uses the official QR, verifies the browser account over HTTP, then restores without a browser", async () => {
+	let confirm!: (result: Result<{ cookieSnapshot: string }>) => void;
+	const completion = new Promise<Result<{ cookieSnapshot: string }>>((resolve) => {
+		confirm = resolve;
+	});
+	const qr = {
+		dataUrl: "data:image/png;base64,ZmFrZQ==",
+		expiresAt: new Date(Date.now() + 60000).toISOString(),
+	};
+	const requests: string[] = [];
+	const http: Handler = (url, options) => {
+		requests.push(url.pathname);
+		if (!new Headers(options.headers).get("cookie")?.includes("web_session=session-fixture"))
+			throw Error("Missing session");
+		if (url.pathname.endsWith("/otherinfo"))
+			return success({ basic_info: { nickname: "梅子", user_id: owner } });
+		return login(url, options);
+	};
+	const browser: ExtensionContext["beginBrowserLogin"] = async (options) => {
+		if (new URL(options.url).hostname !== "www.xiaohongshu.com") throw Error("Not official");
+		return ok({ qr, completion });
+	};
+	const app = host(http, undefined, undefined, undefined, browser);
+	expect(await app.auth.beginLogin()).toEqual(ok());
+	expect(app.auth.state()).toEqual({ status: "awaiting-scan", qr });
+	expect(requests).toEqual([]);
+	expect(app.secrets.size).toBe(0);
+	const jar = app.ctx.createCookieSession();
+	jar.ingest(
+		"https://www.xiaohongshu.com/",
+		"a1=browser-fixture; Domain=xiaohongshu.com; Path=/; Secure",
+	);
+	jar.ingest(
+		"https://www.xiaohongshu.com/",
+		"web_session=session-fixture; Domain=xiaohongshu.com; Path=/; Secure; HttpOnly",
+	);
+	confirm(ok({ cookieSnapshot: jar.snapshot() }));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(app.auth.state().status).toBe("logged-in");
+	expect(app.auth.account?.()).toEqual({ name: "阿青" });
+	expect(requests).toEqual(["/api/sns/web/v2/user/me"]);
+	expect(
+		await app.source.fetchProfile?.(
+			{ sourceKey: "xiaohongshu", externalId: owner },
+			new AbortController().signal,
+		),
+	).toMatchObject({ ok: true, name: "梅子" });
+	app.dispose();
+	const after = host(http, app.secrets);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(after.auth.account?.()).toEqual({ name: "阿青" });
+	await after.auth.logout();
+	expect(app.secrets.size).toBe(0);
+	after.dispose();
+});
+it("keeps a blocked website login out of the HTTP fallback and observes its cooldown on restart", async () => {
+	const open = vi.fn(async () =>
+		fail("rate_limited", "private upstream error", { upstreamCode: 300012 }),
+	);
+	const app = host(login, undefined, undefined, undefined, open);
+	expect(await app.auth.beginLogin()).toMatchObject({
+		ok: false,
+		code: "rate_limited",
+		upstreamCode: 300012,
+	});
+	expect(app.auth.state()).toMatchObject({
+		status: "error",
+		message: expect.stringContaining("300012"),
+	});
+	expect(app.fetch).not.toHaveBeenCalled();
+	app.dispose();
+	const restarted = host(login, undefined, undefined, app.state, open);
+	expect(await restarted.auth.beginLogin()).toMatchObject({ ok: false, code: "rate_limited" });
+	expect(open).toHaveBeenCalledTimes(1);
+	expect(restarted.fetch).not.toHaveBeenCalled();
+	restarted.dispose();
+});
+it("does not accept a late browser confirmation and does not verify a guest snapshot", async () => {
+	let done!: (result: Result<{ cookieSnapshot: string }>) => void;
+	const open: ExtensionContext["beginBrowserLogin"] = async () =>
+		ok({
+			qr: {
+				dataUrl: "data:image/png;base64,ZmFrZQ==",
+				expiresAt: new Date(Date.now() + 1000).toISOString(),
+			},
+			completion: new Promise<Result<{ cookieSnapshot: string }>>((resolve) => {
+				done = resolve;
+			}),
+		});
+	const app = host(login, undefined, undefined, undefined, open);
+	const jar = app.ctx.createCookieSession();
+	jar.ingest(
+		"https://www.xiaohongshu.com/",
+		"a1=browser-fixture; Domain=xiaohongshu.com; Path=/; Secure",
+	);
+	const guest = jar.snapshot();
+	jar.ingest(
+		"https://www.xiaohongshu.com/",
+		"web_session=session-fixture; Domain=xiaohongshu.com; Path=/; Secure; HttpOnly",
+	);
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(1200);
+	done(ok({ cookieSnapshot: jar.snapshot() }));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(app.auth.state()).toMatchObject({
+		status: "error",
+		message: expect.stringContaining("过期"),
+	});
+	expect(app.secrets.size).toBe(0);
+	await app.auth.beginLogin();
+	done(ok({ cookieSnapshot: guest }));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(app.auth.account?.()).toBeNull();
+	expect(app.fetch).not.toHaveBeenCalled();
+	expect(app.secrets.size).toBe(0);
+	await app.auth.beginLogin();
+	await app.auth.logout();
+	done(ok({ cookieSnapshot: jar.snapshot() }));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(app.auth.state().status).toBe("logged-out");
+	expect(app.secrets.size).toBe(0);
+	app.dispose();
+});
+it("verifies the scanned session before exposing it, restores it and forgets it on logout", async () => {
+	const app = host(login, undefined, async () => ok({ ref }));
+	const changed = vi.fn();
+	app.auth.onChange(changed);
+	expect(app.auth.state().status).toBe("logged-out");
+	expect(await app.auth.beginLogin()).toEqual(ok());
+	expect(app.auth.state()).toMatchObject({
+		status: "awaiting-scan",
+		qr: { dataUrl: expect.stringMatching(/^data:image\/png;base64,/) },
+	});
+	expect(app.secrets.size).toBe(0);
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(changed).toHaveBeenCalled();
+	expect(app.auth.state().status).toBe("logged-in");
+	expect(app.auth.account?.()).toEqual({ name: "阿青", avatar: ref });
+	expect(app.secrets.size).toBe(1);
+	expect(JSON.stringify(app.auth.state())).not.toContain("session-fixture");
+	app.dispose();
+	const next = host(login, app.secrets);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(next.auth.account?.()).toEqual({ name: "阿青" });
+	expect(next.fetch).toHaveBeenCalledTimes(1);
+	expect(await next.auth.logout()).toEqual(ok());
+	expect(app.secrets.size).toBe(0);
+	expect(next.auth.account?.()).toBeNull();
+	next.dispose();
+});
+
+it("starts an isolated QR session and verifies a login_info session when the response sets no cookie", async () => {
+	let activated = false;
+	const app = host((url, opt) => {
+		if (url.pathname.endsWith("/login/activate")) {
+			activated = !!JSON.parse(String(opt.body)).client_public_key_base64;
+			return success({ session: "anonymous" });
+		}
+		if (url.pathname.endsWith("/qrcode/status")) {
+			if (!url.searchParams.has("client_public_key_base64")) throw Error("incomplete handshake");
+			return success({ code_status: 2, login_info: { session: "session-fixture" } });
+		}
+		return login(url, opt);
+	});
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(activated).toBe(true);
+	expect(app.auth.state().status).toBe("logged-in");
+	app.dispose();
+});
+it("keeps a security challenge out of the QR and pauses new attempts across restarts", async () => {
+	const app = host(() => ({ status: 461, body: { code: 300012, msg: "private-server-text" } }));
+	const r = await app.auth.beginLogin();
+	expect(r).toMatchObject({ ok: false, code: "rate_limited", upstreamCode: 300012 });
+	expect(JSON.stringify(app.auth.state())).not.toContain("private-server-text");
+	app.dispose();
+	const next = host(login, undefined, undefined, app.state);
+	expect(await next.auth.beginLogin()).toMatchObject({ ok: false, code: "rate_limited" });
+	expect(next.fetch).not.toHaveBeenCalled();
+	next.dispose();
+});
+it("stops when the QR expires and never commits a late verification after logout", async () => {
+	let expired = true;
+	let finish!: () => void;
+	const app = host(async (url, opt) => {
+		if (expired && url.pathname.endsWith("/qrcode/status")) return success({ code_status: 3 });
+		if (url.pathname.endsWith("/user/me"))
+			await new Promise<void>((done) => {
+				finish = done;
+			});
+		return login(url, opt);
+	});
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(app.auth.state().status).toBe("error");
+	const calls = app.fetch.mock.calls.length;
+	await vi.advanceTimersByTimeAsync(60000);
+	expect(app.fetch).toHaveBeenCalledTimes(calls);
+	expired = false;
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(3000);
+	await app.auth.logout();
+	finish();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(app.auth.state().status).toBe("logged-out");
+	expect(app.secrets.size).toBe(0);
+	app.dispose();
+});
+
+it("requires a real session transition, not the visitor cookie, when a QR status reports success", async () => {
+	const app = host((u, opt) => {
+		if (u.pathname.endsWith("/qrcode/status")) return success({ code_status: 2 });
+		if (u.pathname.endsWith("/user/me"))
+			return success({ nickname: "Guest", user_id: "b".repeat(24) });
+		return login(u, opt);
+	});
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(app.auth.account?.()).toBeNull();
+	expect(app.secrets.size).toBe(0);
+	app.dispose();
+});
+it("a different account returned by the server after restart cannot replace the saved account", async () => {
+	const app = host(login);
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(3000);
+	app.dispose();
+	const saved = new Map(app.secrets);
+	const next = host(
+		() => success({ guest: false, nickname: "other", user_id: "c".repeat(24) }),
+		saved,
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(next.auth.state().status).toBe("error");
+	expect(next.auth.account?.()).toBeNull();
+	expect(saved).toEqual(app.secrets);
+	next.dispose();
+});
+it("does not accept a QR confirmation that arrives after the deadline", async () => {
+	let send!: () => void;
+	const app = host(async (url, opt) => {
+		if (url.pathname.endsWith("/qrcode/status"))
+			await new Promise<void>((done) => {
+				send = done;
+			});
+		return login(url, opt);
+	});
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(65000);
+	send();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(app.auth.state().status).toBe("error");
+	expect(app.secrets.size).toBe(0);
+	app.dispose();
+});
+it("requires a new scan after server session expiry and stops further lookups", async () => {
+	const app = host((u, opt) =>
+		u.pathname.endsWith("/otherinfo") ? { status: 401 } : login(u, opt),
+	);
+	await app.auth.beginLogin();
+	await vi.advanceTimersByTimeAsync(3000);
+	const search = () => app.source.searchCreators("b".repeat(24), new AbortController().signal);
+	expect(await search()).toMatchObject({ ok: false, code: "unauthorized" });
+	expect(app.auth.state().status).toBe("expired");
+	expect(app.auth.account?.()).toBeNull();
+	app.fetch.mockClear();
+	expect((await search()).ok).toBe(false);
+	expect(app.fetch).not.toHaveBeenCalled();
+	app.dispose();
+});
+
+it("explains an IP restriction before QR creation without leaking identifiers or offering a fake verification link", async () => {
+	const app = host(() => ({
+		status: 461,
+		body: { code: 300012, success: false, msg: "IP at risk. fake-sensitive-id", data: null },
+	}));
+	const result = await app.auth.beginLogin();
+	expect(result).toMatchObject({ ok: false, code: "rate_limited", upstreamCode: 300012 });
+	expect(app.auth.state()).toEqual({
+		status: "error",
+		message: expect.stringMatching(/IP.*300012/),
+	});
+	expect(JSON.stringify(app.auth.state())).not.toContain("fake-sensitive-id");
+	expect(app.fetch).toHaveBeenCalledTimes(1);
+	await app.auth.beginLogin();
+	expect(app.fetch).toHaveBeenCalledTimes(1);
+	expect(app.auth.state()).toMatchObject({ message: expect.stringMatching(/IP.*300012/) });
+	expect(app.secrets.size).toBe(0);
+	app.dispose();
+});

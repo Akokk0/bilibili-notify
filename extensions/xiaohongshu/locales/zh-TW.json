@@ -1,0 +1,39 @@
+{
+	"marketplace.notes": "用小紅書 App 掃碼後，透過創作者 ID 或個人頁分享連結訂閱新筆記，也可在群組中預覽筆記連結。網頁版可能要求額外驗證。",
+	"auth.required": "請先登入小紅書帳號。",
+	"auth.preparing": "正在取得小紅書登入 QR Code。",
+	"auth.qr": "未取得有效的登入 QR Code，請稍後再試。",
+	"auth.qrExpired": "QR Code 已過期，請重新掃碼。",
+	"auth.scanned": "請在小紅書 App 內確認登入。",
+	"auth.checking": "正在核對小紅書帳號。",
+	"auth.changed": "復原的帳號與上次登入不一致，請重新掃碼。",
+	"auth.verify": "小紅書要求安全驗證，已暫停請求。請在小紅書完成驗證後再試。",
+	"auth.storage": "無法讀取或儲存小紅書登入資料，請檢查本機儲存空間。",
+	"auth.expired": "小紅書登入已失效，請重新掃碼。",
+	"request.unavailable": "暫時無法讀取小紅書資料，請稍後再試。",
+	"request.cancelled": "小紅書請求已取消。",
+	"request.limited": "小紅書暫時限制了請求，請稍後再試。",
+	"link.invalid": "請使用小紅書筆記的完整連結或分享短連結。",
+	"profile.input": "請貼上個人頁分享連結，或輸入網址末尾的 24 位創作者 ID。",
+	"feed.incomplete": "筆記列表不完整，保留上次進度，稍後重試。",
+	"note.incomplete": "無法核對筆記詳情，請確認筆記仍可存取。",
+	"$manifest": {
+		"name": "小紅書",
+		"description": "訂閱創作者的圖文和影片筆記，解析群組中的小紅書筆記連結。",
+		"contributes": {
+			"subscription": {
+				"label": "小紅書",
+				"creatorNoun": "創作者",
+				"postNoun": "筆記",
+				"externalIdNoun": "創作者 ID",
+				"displayIdNoun": "小紅書號",
+				"postTemplates": {
+					"post": "{name}發佈了一篇小紅書筆記",
+					"postVideo": "{name}發佈了一篇影片筆記"
+				}
+			}
+		}
+	},
+	"auth.browser": "瀏覽器未能完成小紅書掃碼。請檢查 BN 所在機器的瀏覽器能否開啟官網登入頁。",
+	"auth.ipRisk": "小紅書提示目前存取存在 IP 風險（錯誤碼 300012）。請求已暫停，請稍後重試。"
+}
