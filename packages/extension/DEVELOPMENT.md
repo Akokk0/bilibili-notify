@@ -13,7 +13,11 @@
 | 3 | 作品收藏数 |
 | 4 | 适配器单次发送测试 `options.singleAttempt`、纯文本群接收测试码 `groupTestReply: "token"` |
 | 5 | 作品卡头说明 `post.label`、主话题 `post.topic`、图文附卡 `post.attachment`、直播热度 `heatScore` 与贵宾人数 `vipViewers` |
-| 6 | 来源自带的开播、直播中、下播文字模板 |
+| 6 | 来源自带的作品和直播文字模板 |
+| 7 | 直播间弹幕与礼物汇总 |
+| 8 | 链接预览按需准备卡片图片 |
+| 9 | 观众进入直播间 |
+| 10 | 作品独立标题 `post.title` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -114,6 +118,8 @@ export function activate(ctx: ExtensionContext): void {
 声明 `apiRevision: 7` 及 `liveEnd` 后可调用 `reportLiveInteraction(externalId, report)`。弹幕使用 `{ kind: "viewerChat", viewer: { id, name }, text }`，清单须同时声明 `liveStart` 和 `viewerChat`。礼物使用 `{ kind: "gift", count }`，只累计到当前场次，`count` 是本次新增件数。声明 `apiRevision: 9`、`liveStart`、`liveEnd` 和 `viewerEnter` 后可上报观众进场 `{ kind: "viewerEnter", viewer: { id, name } }`。来源负责确认房间归属及消息去重。
 
 当来源可以降级继续工作时，例如实时连接暂不可用但轮询仍在运行，契约修订 7 的来源上下文可在 `reportProblem` 上报中传入 `warning: true`。带 `externalId` 的警示显示在订阅卡底部。私聊仍由 `notify` 控制。
+
+作品上报和群聊链接预览从修订 10 起可用 `post.title` 单独传图文标题，`post.text` 只放正文。过滤与点评会读取标题。视频标题仍放在 `post.video.title`。
 
 作品上报和群聊链接预览可用 `post.stats.saves` 传收藏数。平台未给出数值时省略，明确为零时传 `0`。使用此字段的拓展要求 `apiRevision: 3`。
 

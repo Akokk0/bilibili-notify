@@ -514,6 +514,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 			publishedAt: utcIsoOf(reported.publishedAt),
 			text: text.trim() === "" ? "" : text,
 		};
+		if (reported.title !== undefined) post.title = reported.title;
 		if (reported.label !== undefined) post.label = reported.label;
 		if (reported.topic !== undefined) post.topic = reported.topic;
 		if (reported.attachment) {
