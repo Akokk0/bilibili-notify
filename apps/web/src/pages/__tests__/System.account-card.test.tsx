@@ -268,6 +268,22 @@ describe("扫码方式", () => {
 		fireEvent.keyDown(document, { key: "Escape" });
 		await waitFor(() => expect(ws.close).toHaveBeenCalled());
 	});
+	it("账号状态先于官网连接确认登录时，之后退出不会自动重开扫码选择", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		pushState({ status: "logged-in", loggedInAt: NOW });
+		await waitFor(() => expect(socket().close).toHaveBeenCalled());
+		expect(modal()).toBeNull();
+		pushState({ status: "logged-out" });
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		expect(modal()).toBeNull();
+		fireEvent.click(startButton());
+		expect(screen.getByRole("button", { name: "官网扫码" })).toBeTruthy();
+	});
 	it("验证连接超时会关闭并提示重新扫码", async () => {
 		const socket = website();
 		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");

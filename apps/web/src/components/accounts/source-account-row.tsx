@@ -11,7 +11,7 @@ import {
 } from "@bilibili-notify/ui";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AUTH_STATUS_ACCENT, AUTH_STATUS_LABELS, authMessageOf } from "../../config/auth-status";
 import { useSourceAuth } from "../../hooks/use-source-auth";
 import { useT } from "../../i18n";
@@ -63,6 +63,10 @@ export function SourceAccountRow({
 	} = useSortable({ id: account.sourceKey, disabled: total < 2 || busy });
 	const [chooseLogin, setChooseLogin] = useState(false);
 	const closeLogin = useCallback(() => setChooseLogin(false), []);
+	// The shared account update can arrive before the private socket's completion frame.
+	useEffect(() => {
+		if (loggedIn) closeLogin();
+	}, [loggedIn, closeLogin]);
 	const open = session.scanning && !session.dismissed;
 	const startStandard = () => {
 		closeLogin();
