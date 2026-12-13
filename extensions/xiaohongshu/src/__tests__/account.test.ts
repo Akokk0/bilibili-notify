@@ -413,3 +413,31 @@ it("announces waiting for confirmation only once and still announces the avatar"
 	expect(events.slice(-2)).toEqual(["logged-in", ref]);
 	app.dispose();
 });
+
+it("restores the rotated session from a creator query after a restart", async () => {
+	const app = host((url, options) =>
+		url.pathname.endsWith("/otherinfo")
+			? {
+					...success({ basic_info: { nickname: "阿青" } }),
+					headers: {
+						"set-cookie": "web_session=renewed; Domain=xiaohongshu.com; Path=/; Secure; HttpOnly",
+					},
+				}
+			: login(url, options),
+	);
+	await signIn(app);
+	expect((await app.source.searchCreators(owner, new AbortController().signal)).ok).toBe(true);
+	app.dispose();
+	const next = host(
+		(_, options) =>
+			new Headers(options.headers).get("cookie")?.includes("web_session=renewed")
+				? success({ nickname: "阿青", user_id: owner })
+				: { status: 401 },
+		app.secrets,
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(next.auth.account?.()?.name).toBe("阿青");
+	await next.auth.logout();
+	expect(app.secrets.size).toBe(0);
+	next.dispose();
+});

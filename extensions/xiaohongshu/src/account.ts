@@ -97,6 +97,18 @@ export function createAccount(ctx: ExtensionContext) {
 	function error(message: string) {
 		publish({ status: "error", message });
 	}
+	function saveSession(web: WebSession, uid: string, s: AbortSignal) {
+		return write(async () => {
+			if (s.aborted) return cancelled();
+			const snapshot = JSON.stringify({
+				uid,
+				cookies: web.cookies.snapshot(),
+				webSsk: JSON.stringify(web.signing.webSsk),
+			});
+			if (ctx.secrets.get(SECRET) === snapshot) return ok();
+			return ctx.secrets.set(SECRET, snapshot);
+		});
+	}
 	async function verify(web: WebSession, s: AbortSignal, expected?: string) {
 		const me = await request(web, { op: "v2/user/me" }, s);
 		if (s.aborted) return;
@@ -130,18 +142,7 @@ export function createAccount(ctx: ExtensionContext) {
 			error(ctx.i18n.t("auth.changed"));
 			return;
 		}
-		const saved = await write(() =>
-			s.aborted
-				? Promise.resolve(cancelled())
-				: ctx.secrets.set(
-						SECRET,
-						JSON.stringify({
-							uid,
-							cookies: web.cookies.snapshot(),
-							webSsk: JSON.stringify(web.signing.webSsk),
-						}),
-					),
-		);
+		const saved = await saveSession(web, uid, s);
 		if (s.aborted) return;
 		if (!saved.ok) {
 			error(ctx.i18n.t("auth.storage"));
@@ -406,8 +407,14 @@ export function createAccount(ctx: ExtensionContext) {
 	const query: Query = async (cmd, caller) => {
 		const current = session;
 		if (!current) return fail("unauthorized", ctx.i18n.t("auth.required"));
-		const s = AbortSignal.any([signal(), caller]);
+		const accountSignal = signal();
+		const s = AbortSignal.any([accountSignal, caller]);
 		const read = await request(current.web, cmd, s);
+		if (read.ok && !accountSignal.aborted && session === current) {
+			const saved = await saveSession(current.web, current.uid, accountSignal);
+			if (!saved.ok && !accountSignal.aborted)
+				ctx.logger.warn(ctx.i18n.t("auth.storage"), { code: saved.code });
+		}
 		if (s.aborted) return cancelled();
 		if (!read.ok && read.code === "unauthorized") {
 			replace();
