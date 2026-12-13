@@ -18,7 +18,7 @@ it("面板官网扫码等待同一个连接完成，核验前不共享二维码"
 		for (const cookie of ["a1=browser-fixture", "web_session=session-fixture"])
 			jar.ingest(
 				"https://www.xiaohongshu.com/",
-				cookie + "; Domain=xiaohongshu.com; Path=/; Secure",
+				`${cookie}; Domain=xiaohongshu.com; Path=/; Secure`,
 			);
 		return ok({
 			qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
@@ -441,3 +441,42 @@ it("restores the rotated session from a creator query after a restart", async ()
 	expect(app.secrets.size).toBe(0);
 	next.dispose();
 });
+
+it.each([true, false])(
+	"cleans up an interrupted save and reports persistent storage errors (temporary failure: %s)",
+	async (temporary) => {
+		const owner = new AbortController();
+		const app = host(login, undefined, undefined, undefined, async () => {
+			const jar = app.ctx.createCookieSession();
+			for (const cookie of ["a1=browser-fixture", "web_session=session-fixture"])
+				jar.ingest(
+					"https://www.xiaohongshu.com/",
+					`${cookie}; Domain=xiaohongshu.com; Path=/; Secure`,
+				);
+			return ok({
+				qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
+				completion: Promise.resolve(ok({ cookieSnapshot: jar.snapshot() })),
+			});
+		});
+		const save = app.ctx.secrets.set;
+		vi.spyOn(app.ctx.secrets, "set").mockImplementation(async (key, value) => {
+			owner.abort();
+			return save(key, value);
+		});
+		const remove = vi.spyOn(app.ctx.secrets, "delete");
+		if (temporary) remove.mockResolvedValueOnce(fail("unavailable", "disk"));
+		else remove.mockResolvedValue(fail("unavailable", "disk"));
+		await app.auth.beginLogin({ signal: owner.signal });
+		await vi.advanceTimersByTimeAsync(0);
+		if (temporary) {
+			expect(app.secrets.size).toBe(0);
+			expect(app.auth.state().status).toBe("logged-out");
+		} else
+			expect(app.auth.state()).toMatchObject({
+				status: "error",
+				message: expect.stringContaining("存储"),
+			});
+		expect(app.auth.account?.()).toBeNull();
+		app.dispose();
+	},
+);

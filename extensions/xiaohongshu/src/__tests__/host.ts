@@ -4,6 +4,7 @@ import {
 	type FetchOptions,
 	fail,
 	ok,
+	type Result,
 	type SourceAuth,
 	type SourceDef,
 } from "@bilibili-notify/extension";
@@ -21,7 +22,12 @@ export type Handler = (url: URL, options: FetchOptions) => Reply | Promise<Reply
 interface TestHost {
 	source: SourceDef;
 	auth: SourceAuth;
-	ctx: Pick<ExtensionContext, "reportProblem" | "resolveProblem" | "createCookieSession">;
+	ctx: Pick<ExtensionContext, "reportProblem" | "resolveProblem" | "createCookieSession"> & {
+		secrets: {
+			set: (key: string, value: string) => Promise<Result>;
+			delete: (key: string) => Promise<Result>;
+		};
+	};
 	fetch: Mock<ExtensionContext["http"]["fetch"]>;
 	secrets: Map<string, string>;
 	state: Map<string, unknown>;

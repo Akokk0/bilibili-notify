@@ -257,14 +257,13 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		return obj.message === "success" || (obj.message === undefined && hasValidationTicket);
 	}
 	async function loginInBrowser(a: Attempt, request: BrowserLoginRequest): Promise<Result> {
+		let cleanup: Promise<Result> | undefined;
 		const cancel = () => {
-			if (active !== a) return;
-			end();
-			void enqueue(() => ctx.secrets.delete(cookieKey));
-			publish({ status: "logged-out" });
+			if (active === a) cleanup = logout();
 		};
 		if (request.signal.aborted) {
 			cancel();
+			await cleanup;
 			return fail("conflict", t("expired"));
 		}
 		request.signal.addEventListener("abort", cancel, { once: true });
@@ -333,6 +332,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 			return failure(a, t(interrupted));
 		} finally {
 			request.signal.removeEventListener("abort", cancel);
+			await cleanup;
 		}
 	}
 	async function beginLogin(method?: BrowserLoginRequest | "http") {
@@ -390,7 +390,12 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 	async function logout() {
 		replace();
 		const token = epoch;
-		const r = await enqueue(() => ctx.secrets.delete(cookieKey));
+		const r = await enqueue(async () => {
+			const removed = await ctx.secrets.delete(cookieKey);
+			if (!removed.ok && removed.code === "unavailable" && token === epoch && !ctx.signal.aborted)
+				return ctx.secrets.delete(cookieKey);
+			return removed;
+		});
 		if (epoch === token && !ctx.signal.aborted)
 			publish(r.ok ? state : { status: "error", message: t("saveFailed") });
 		if (!r.ok) return r;

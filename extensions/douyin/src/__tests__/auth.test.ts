@@ -44,7 +44,7 @@ function fixture(
 				secrets.set(k, v);
 				return { ok: true };
 			},
-			delete: async (k: string) => {
+			delete: async (k: string): ReturnType<ExtensionContext["secrets"]["delete"]> => {
 				await deletion;
 				secrets.delete(k);
 				return { ok: true };
@@ -203,6 +203,7 @@ function fixture(
 			pollRateLimit = new Headers(retryAfter ? { "Retry-After": retryAfter } : {});
 		},
 		secrets,
+		store: ctx.secrets,
 		redact: ctx.redact,
 		dispose: () => {
 			for (const [callback] of ctx.onDispose.mock.calls) callback();
@@ -232,6 +233,30 @@ function storedSession() {
 }
 
 describe("source account", () => {
+	it("reports failed cleanup after cancelling the login during credential storage", async () => {
+		const owner = new AbortController();
+		const f = fixture(undefined, undefined, undefined, {}, async () => ({
+			ok: true,
+			qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
+			completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
+		}));
+		const save = f.store.set;
+		vi.spyOn(f.store, "set").mockImplementation(async (key, value) => {
+			vi.spyOn(f.store, "delete").mockResolvedValue({
+				ok: false,
+				code: "unavailable",
+				message: "disk",
+			});
+			owner.abort();
+			return save(key, value);
+		});
+		await f.auth.beginLogin({ signal: owner.signal });
+		await vi.waitFor(
+			() => expect(f.auth.state()).toEqual({ status: "error", message: "auth.saveFailed" }),
+			{ timeout: 300 },
+		);
+		expect(f.auth.account()).toBeNull();
+	});
 	it.each([
 		["invalid", "auth.redirect"],
 		["timeout", "auth.expired"],

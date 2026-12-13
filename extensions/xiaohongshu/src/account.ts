@@ -294,11 +294,9 @@ export function createAccount(ctx: ExtensionContext) {
 		return ok();
 	}
 	async function interactive(s: AbortSignal, owner: BrowserLoginRequest) {
+		let cleanup: Promise<Result> | undefined;
 		const cancel = () => {
-			if (s.aborted || session) return;
-			replace();
-			void write(() => ctx.secrets.delete(SECRET));
-			publish({ status: "logged-out" });
+			if (!s.aborted && !session) cleanup = auth.logout();
 		};
 		owner.signal.addEventListener("abort", cancel, { once: true });
 		try {
@@ -311,6 +309,7 @@ export function createAccount(ctx: ExtensionContext) {
 			return result;
 		} finally {
 			owner.signal.removeEventListener("abort", cancel);
+			await cleanup;
 		}
 	}
 
@@ -394,7 +393,12 @@ export function createAccount(ctx: ExtensionContext) {
 		async logout() {
 			if (life.signal.aborted || ctx.signal.aborted) return cancelled();
 			const s = replace();
-			const removed = await write(() => ctx.secrets.delete(SECRET));
+			const removed = await write(async () => {
+				const result = await ctx.secrets.delete(SECRET);
+				if (!result.ok && result.code === "unavailable" && !s.aborted)
+					return ctx.secrets.delete(SECRET);
+				return result;
+			});
 			if (s.aborted) return cancelled();
 			if (!removed.ok) {
 				error(ctx.i18n.t("auth.storage"));
