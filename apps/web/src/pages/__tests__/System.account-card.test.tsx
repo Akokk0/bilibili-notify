@@ -122,6 +122,182 @@ afterEach(() => {
 	cleanup();
 });
 
+describe("扫码方式", () => {
+	const browserLogin = { origin: "https://login.example.com", preferred: false };
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+	it("只在明确选择普通扫码后用账号接口，失败后仍可改用官网", async () => {
+		H.auth = { state: { status: "logged-out" }, browserLogin };
+		H.postResult = { state: { status: "error", message: "拒绝 2156" }, browserLogin };
+		renderSystem();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		expect(screen.getByRole("button", { name: "普通扫码" }).getAttribute("aria-pressed")).toBe(
+			"true",
+		);
+		expect(H.posted).toEqual([]);
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await screen.findByText("拒绝 2156");
+		expect(H.posted).toEqual(["/api/sources/library/auth"]);
+		fireEvent.click(startButton());
+		expect(screen.getByRole("button", { name: "官网扫码" }).getAttribute("aria-pressed")).toBe(
+			"true",
+		);
+	});
+	function website() {
+		let channel!: FakeSocket;
+		class FakeSocket extends EventTarget {
+			static OPEN = 1;
+			readyState = 1;
+			bufferedAmount = 0;
+			close = vi.fn();
+			send = vi.fn();
+			constructor(public url: string) {
+				super();
+				channel = this;
+				setTimeout(() => this.dispatchEvent(new Event("open")), 0);
+			}
+			push(data: unknown) {
+				act(() => {
+					this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data) }));
+				});
+			}
+		}
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => ({ ok: true, json: async () => ({ ticket: "example" }) })),
+		);
+		vi.stubGlobal("WebSocket", FakeSocket);
+		H.auth = { state: { status: "logged-out" }, browserLogin };
+		renderSystem();
+		return () => channel;
+	}
+	it.each(["mouse", "touch"])("官网验证用 %s 在画面内操作，收起后断开", async (pointerType) => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		expect(screen.getByText(browserLogin.origin)).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() =>
+			expect(socket().send).toHaveBeenCalledWith(
+				JSON.stringify({ type: "start", sourceKey: "library" }),
+			),
+		);
+		expect(socket().url).toContain("/ws/login?ticket=example");
+		const ws = socket();
+		ws.push({ type: "qr", image: QR, expiresAt: new Date(Date.now() + 60000).toISOString() });
+		expect(screen.getByAltText("书库登录二维码")).toBeTruthy();
+		pushState({ status: "confirming" });
+		ws.push({ type: "frame", image: "data:image/jpeg;base64,AAAA", view: 7 });
+		const frame = screen.getByAltText("官网安全验证");
+		vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 200, 100));
+		for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+			const event = new MouseEvent(type, {
+				bubbles: true,
+				clientX: 110,
+				clientY: type === "pointerdown" ? 45 : 70,
+			});
+			Object.assign(event, { pointerId: 7, pointerType, isPrimary: true });
+			fireEvent(frame, event);
+		}
+		const controls = ws.send.mock.calls.slice(1).map(([raw]) => JSON.parse(raw));
+		expect(controls).toEqual(
+			["down", "move", "up"].map((phase) => ({
+				type: "pointer",
+				view: 7,
+				phase,
+				x: 0.5,
+				y: phase === "down" ? 0.25 : 0.5,
+			})),
+		);
+		ws.push({ type: "sms", view: 8, canSend: true });
+		fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+		fireEvent.change(screen.getByLabelText("短信验证码"), { target: { value: "456789" } });
+		fireEvent.click(screen.getByRole("button", { name: "验证" }));
+		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "code", view: 8, code: "456789" }));
+		expect(
+			JSON.stringify(
+				qc
+					.getQueryCache()
+					.getAll()
+					.map((q) => q.state.data),
+			),
+		).not.toContain("456789");
+		expect(H.posted).toEqual([]);
+		fireEvent.keyDown(document, { key: "Escape" });
+		await waitFor(() => expect(ws.close).toHaveBeenCalled());
+		expect(modal()).toBeNull();
+	});
+	it("官网要求补填绑定手机号时才显示输入框，只由发起者手动发码，切到验证码后清除号码", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		const ws = socket();
+		ws.push({ type: "sms", view: 2, canSend: true, phoneRequired: true, canVerify: false });
+		expect(screen.queryByLabelText("短信验证码")).toBeNull();
+		const phone = screen.getByLabelText("绑定手机号");
+		const send = screen.getByRole("button", { name: "发送验证码" }) as HTMLButtonElement;
+		fireEvent.change(phone, { target: { value: "abc123" } });
+		expect(send.disabled).toBe(true);
+		fireEvent.change(phone, { target: { value: "13000000000" } });
+		expect(ws.send).toHaveBeenCalledTimes(1);
+		fireEvent.click(send);
+		expect(ws.send).toHaveBeenCalledWith(
+			JSON.stringify({ type: "send", view: 2, phone: "13000000000" }),
+		);
+		expect(screen.queryByDisplayValue("13000000000")).toBeNull();
+		ws.push({ type: "sms", view: 3, canSend: false, canVerify: true });
+		expect(screen.queryByLabelText("绑定手机号")).toBeNull();
+		fireEvent.change(screen.getByLabelText("短信验证码"), { target: { value: "012345" } });
+		fireEvent.click(screen.getByRole("button", { name: "验证" }));
+		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "code", view: 3, code: "012345" }));
+		expect(
+			JSON.stringify(
+				qc
+					.getQueryCache()
+					.getAll()
+					.map((q) => q.state.data),
+			),
+		).not.toMatch(/13000000000|012345/);
+		expect(H.posted).toEqual([]);
+		fireEvent.keyDown(document, { key: "Escape" });
+		await waitFor(() => expect(ws.close).toHaveBeenCalled());
+	});
+	it("验证连接超时会关闭并提示重新扫码", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		vi.useFakeTimers();
+		try {
+			fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+			await act(async () => vi.advanceTimersByTimeAsync(21000));
+			expect(socket().close).toHaveBeenCalled();
+			expect(screen.getByText("官网验证连接已断开，请重新扫码。")).toBeTruthy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it("官网验证断线时提示重新扫码，不自动发起下一次", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		act(() => {
+			socket().dispatchEvent(new Event("close"));
+		});
+		expect(await screen.findByText("官网验证连接已断开，请重新扫码。")).toBeTruthy();
+		expect(H.posted).toEqual([]);
+	});
+});
+
 describe("系统页账号卡 · 六种登录状态", () => {
 	it.each([
 		[

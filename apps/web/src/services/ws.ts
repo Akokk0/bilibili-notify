@@ -99,6 +99,12 @@ function buildWsUrl(baseUrl: string, ticket: string | null): string {
 	return url.toString();
 }
 
+/** A sign-in attempt belongs to this socket only. Reconnection starts no new login. */
+export async function openLoginSocket() {
+	const ticket = await fetchWsTicket();
+	return new WebSocket(buildWsUrl(`${defaultBaseUrl()}/login`, ticket));
+}
+
 export function connectWs(baseUrl = defaultBaseUrl()): WsClient {
 	const handlers = new Set<(env: WsEnvelope) => void>();
 	const statusHandlers = new Set<(status: WsStatus) => void>();

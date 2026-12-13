@@ -8,11 +8,10 @@ import {
 	Pill,
 	QrPanel,
 	StatusDot,
-	TInput,
 } from "@bilibili-notify/ui";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useId, useState } from "react";
+import { useCallback, useState } from "react";
 import { AUTH_STATUS_ACCENT, AUTH_STATUS_LABELS, authMessageOf } from "../../config/auth-status";
 import { useSourceAuth } from "../../hooks/use-source-auth";
 import { useT } from "../../i18n";
@@ -22,53 +21,13 @@ import { DragHandle } from "../drag-handle";
 import { SourceIcon } from "../platform-meta";
 import { AccountFace, accountRowId } from "./account-face";
 
+import { BrowserLoginDialog } from "./browser-login-dialog";
+import { SmsVerification } from "./sms-verification";
+
 export interface ScanSession {
 	scanning: boolean;
 	dismissed: boolean;
 }
-function SmsVerification({ submit }: { submit: (code: string) => Promise<void> }) {
-	const tx = useT();
-	const inputId = useId();
-	const [code, setCode] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string>();
-	return (
-		<form
-			className="grid gap-3"
-			onSubmit={async (event) => {
-				event.preventDefault();
-				if (busy || !/^\d{4,8}$/.test(code)) return;
-				setError(undefined);
-				setBusy(true);
-				setCode("");
-				try {
-					await submit(code);
-				} catch (err) {
-					setError(errorTextOf(err));
-				} finally {
-					setBusy(false);
-				}
-			}}
-		>
-			<label htmlFor={inputId} className="grid gap-1 text-bn-sm">
-				{tx("accounts.smsCode")}
-				<TInput
-					id={inputId}
-					secret
-					autoComplete="one-time-code"
-					value={code}
-					onChange={setCode}
-					disabled={busy}
-				/>
-			</label>
-			{error && <ErrorNote size="sm">{error}</ErrorNote>}
-			<Btn type="submit" size="sm" disabled={busy || !/^\d{4,8}$/.test(code)}>
-				{tx("accounts.verify")}
-			</Btn>
-		</form>
-	);
-}
-
 export function SourceAccountRow({
 	account,
 	source,
@@ -102,7 +61,13 @@ export function SourceAccountRow({
 		transition,
 		isDragging,
 	} = useSortable({ id: account.sourceKey, disabled: total < 2 || busy });
+	const [chooseLogin, setChooseLogin] = useState(false);
+	const closeLogin = useCallback(() => setChooseLogin(false), []);
 	const open = session.scanning && !session.dismissed;
+	const startStandard = () => {
+		closeLogin();
+		auth.startLogin.mutate(undefined, { onError: (e) => setError(errorTextOf(e)) });
+	};
 	const message = authMessageOf(state);
 	const verification = state.status === "confirming" ? state.verification : undefined;
 	return (
@@ -186,7 +151,8 @@ export function SourceAccountRow({
 					onClick={() => {
 						setError(null);
 						if (state.status === "awaiting-scan" || session.scanning) onDismiss(false);
-						else auth.startLogin.mutate(undefined, { onError: (e) => setError(errorTextOf(e)) });
+						else if (account.browserLogin) setChooseLogin(true);
+						else startStandard();
 					}}
 				>
 					{auth.startLogin.isPending
@@ -208,6 +174,17 @@ export function SourceAccountRow({
 					}}
 				/>
 			</div>
+			{chooseLogin && !loggedIn && account.browserLogin && !open ? (
+				<BrowserLoginDialog
+					sourceKey={account.sourceKey}
+					label={label}
+					website={account.browserLogin}
+					retry={state.status === "error"}
+					onCancel={closeLogin}
+					startStandard={startStandard}
+					tour={tour}
+				/>
+			) : null}
 			{open && (state.status === "awaiting-scan" || state.status === "confirming") ? (
 				<ModalShell
 					title={tx("accounts.scanTitle", { source: label })}
