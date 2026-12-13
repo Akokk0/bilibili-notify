@@ -578,7 +578,7 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 				dateLabel: "2026-12-09",
 				senderCount: 320,
 				messageCount: 2100,
-				topWords: ["逆风", "翻盘", "笑死", "第四个词不显示"],
+				topWords: ["逆风", "  ", "翻盘", "笑死", "第四个词不显示"],
 			} as never,
 		});
 		const html = await renderToString(createSSRApp({ render: () => vnode }));
@@ -586,6 +586,8 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 		const text = doc.body.textContent ?? "";
 		expect(text).toContain("兔月眠子");
 		expect(text).toContain("今晚打游戏");
+		expect(text).toContain("弹幕词云");
+		expect(text).toContain("本场热词");
 		expect(text).toContain("2小时15分 · 2026-12-09");
 		expect(text).toContain("320");
 		expect(text).toContain("2100");
