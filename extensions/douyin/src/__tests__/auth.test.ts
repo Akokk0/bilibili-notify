@@ -292,11 +292,15 @@ describe("source account", () => {
 				"lf-ucenter-web.yhgfb-cn-static.com",
 				"lf-security.bytegoofy.com",
 				"lf-cdn-tos.bytescm.com",
+				"verify.zijieapi.com",
 			];
 			for (const domain of fixtureDomains)
 				expect(options.resourceDomains.some((d) => domain === d || domain.endsWith(`.${d}`))).toBe(
 					true,
 				);
+			expect(options.resourceDomains.length).toBeLessThanOrEqual(12);
+			expect(options.resourceDomains).not.toContain("zijieapi.com");
+			expect(options.verificationOrigins).not.toContain("https://verify.zijieapi.com");
 			expect(options.verificationOrigins).toContain("https://rmc.bytedance.com");
 			expect(options.verificationOrigins).not.toContain("https://live.douyin.com");
 			expect(request).toBe(owner);

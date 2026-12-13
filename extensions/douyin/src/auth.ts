@@ -284,7 +284,6 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 					url: `${WEB}/`,
 					resourceDomains: [
 						"douyin.com",
-						"douyincdn.com",
 						"bytetos.com",
 						"douyinstatic.com",
 						"byteimg.com",
@@ -294,6 +293,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 						"bytescm.com",
 						"yhgfb-cn-static.com",
 						"privacy.zijieapi.com",
+						"verify.zijieapi.com",
 						"bytednsdoc.com",
 					],
 					verificationOrigins: [
