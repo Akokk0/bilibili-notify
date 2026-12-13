@@ -9,6 +9,7 @@
 	"auth.changed": "The restored account differs from the previous login. Scan again.",
 	"auth.verify": "Requests paused. Complete verification on Xiaohongshu before trying again.",
 	"auth.storage": "Could not read or save the Xiaohongshu session. Check local storage.",
+	"auth.failed": "Could not verify the Xiaohongshu account. Scan the QR code again.",
 	"auth.expired": "Your Xiaohongshu session expired. Scan again.",
 	"request.unavailable": "Xiaohongshu data is unavailable. Try again later.",
 	"request.cancelled": "Xiaohongshu request cancelled.",

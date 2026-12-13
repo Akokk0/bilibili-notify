@@ -9,6 +9,7 @@
 	"auth.changed": "恢复的账号与上次登录不一致，请重新扫码。",
 	"auth.verify": "小红书要求安全验证，已暂停请求。请在小红书完成验证后再试。",
 	"auth.storage": "无法读取或保存小红书登录信息，请检查本地存储。",
+	"auth.failed": "未能确认小红书账号，请重新扫码。",
 	"auth.expired": "小红书登录已失效，请重新扫码。",
 	"request.unavailable": "暂时无法读取小红书数据，请稍后重试。",
 	"request.cancelled": "小红书请求已取消。",

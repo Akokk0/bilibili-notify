@@ -377,3 +377,39 @@ it("resumes the saved account after a restart during Retry-After, without pollin
 	expect(next.auth.state().status).toBe("logged-in");
 	next.dispose();
 });
+
+it.each([{ status: 401 }, success({ guest: true }), success({ user_id: owner })])(
+	"does not report an expired account when the first scan cannot be verified (%#)",
+	async (reply) => {
+		const app = host((url, options) =>
+			url.pathname.endsWith("/user/me") ? reply : login(url, options),
+		);
+		await app.auth.beginLogin("http");
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(app.auth.state().status).toBe("error");
+		expect(app.secrets.size).toBe(0);
+		app.dispose();
+	},
+);
+
+it("announces waiting for confirmation only once and still announces the avatar", async () => {
+	let waiting = true;
+	const app = host(
+		(url, options) =>
+			waiting && url.pathname.endsWith("/qrcode/status")
+				? success({ code_status: 1 })
+				: login(url, options),
+		undefined,
+		async () => ok({ ref }),
+	);
+	const events: string[] = [];
+	app.auth.onChange(() => events.push(app.auth.account?.()?.avatar ?? app.auth.state().status));
+	await app.auth.beginLogin("http");
+	events.length = 0;
+	await vi.advanceTimersByTimeAsync(6500);
+	expect(events).toEqual(["confirming"]);
+	waiting = false;
+	await vi.advanceTimersByTimeAsync(2000);
+	expect(events.slice(-2)).toEqual(["logged-in", ref]);
+	app.dispose();
+});

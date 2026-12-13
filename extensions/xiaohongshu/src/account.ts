@@ -63,7 +63,17 @@ export function createAccount(ctx: ExtensionContext) {
 	let life = new AbortController();
 	let timer: Disposable | undefined;
 	let writes = Promise.resolve<Result>(ok());
+	let announcedName: string | undefined;
+	let announcedAvatar: ImageRef | undefined;
 	function publish(next: AuthState) {
+		if (
+			announcedName === session?.name &&
+			announcedAvatar === session?.avatar &&
+			JSON.stringify(state) === JSON.stringify(next)
+		)
+			return;
+		announcedName = session?.name;
+		announcedAvatar = session?.avatar;
 		state = next;
 		for (const callback of listeners) callback();
 	}
@@ -91,9 +101,10 @@ export function createAccount(ctx: ExtensionContext) {
 		const me = await request(web, { op: "v2/user/me" }, s);
 		if (s.aborted) return;
 		if (!me.ok) {
-			if (me.code === "unauthorized") publish({ status: "expired", message: me.message });
+			if (expected && me.code === "unauthorized")
+				publish({ status: "expired", message: me.message });
 			else {
-				error(me.message);
+				error(me.code === "unauthorized" ? ctx.i18n.t("auth.failed") : me.message);
 				if (expected && !s.aborted) {
 					const delay = me.code === "rate_limited" ? cooldownMs() || 60000 : 60000;
 					timer = ctx.setTimeout(() => verify(web, s, expected), Math.min(delay, 2_147_483_647));
@@ -103,8 +114,16 @@ export function createAccount(ctx: ExtensionContext) {
 		}
 		const uid = id(me.data.user_id),
 			name = str(me.data.nickname);
-		if (me.data.guest === true || !uid || !name || !webSessionId(web)) {
-			publish({ status: "expired", message: ctx.i18n.t("auth.expired") });
+		if (me.data.guest === true || !webSessionId(web)) {
+			publish({
+				status: expected ? "expired" : "error",
+				message: ctx.i18n.t(expected ? "auth.expired" : "auth.failed"),
+			});
+			return;
+		}
+		if (!uid || !name) {
+			error(ctx.i18n.t("request.unavailable"));
+			if (expected && !s.aborted) timer = ctx.setTimeout(() => verify(web, s, expected), 60000);
 			return;
 		}
 		if (expected && expected !== uid) {
@@ -183,7 +202,7 @@ export function createAccount(ctx: ExtensionContext) {
 				const status = read.data.code_status ?? read.data.codeStatus;
 				if (status === 2) {
 					if (!webSessionId(web) || webSessionId(web) === previous) {
-						error(ctx.i18n.t("auth.expired"));
+						error(ctx.i18n.t("auth.failed"));
 						return;
 					}
 					publish({ status: "confirming", message: ctx.i18n.t("auth.checking") });
@@ -251,7 +270,7 @@ export function createAccount(ctx: ExtensionContext) {
 				}
 				const web = restoreSession(ctx, result.cookieSnapshot);
 				if (!webSessionId(web)) {
-					error(ctx.i18n.t("auth.expired"));
+					error(ctx.i18n.t("auth.failed"));
 					return;
 				}
 				publish({ status: "confirming", message: ctx.i18n.t("auth.checking") });

@@ -9,6 +9,7 @@
 	"auth.changed": "復原的帳號與上次登入不一致，請重新掃碼。",
 	"auth.verify": "小紅書要求安全驗證，已暫停請求。請在小紅書完成驗證後再試。",
 	"auth.storage": "無法讀取或儲存小紅書登入資料，請檢查本機儲存空間。",
+	"auth.failed": "未能確認小紅書帳號，請重新掃碼。",
 	"auth.expired": "小紅書登入已失效，請重新掃碼。",
 	"request.unavailable": "暫時無法讀取小紅書資料，請稍後再試。",
 	"request.cancelled": "小紅書請求已取消。",
