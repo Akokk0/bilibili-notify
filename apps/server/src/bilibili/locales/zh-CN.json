@@ -119,6 +119,8 @@
 	"log.bilibili.auth.changeNotifyFailed": "登录状态变更通知失败",
 	"log.bilibili.auth.scanSupersededResult": "扫码流程已开始，丢弃旧检查的成功结果",
 	"log.bilibili.auth.invalidNavigation": "导航信息缺少有效的登录状态或用户 ID",
+	"log.bilibili.auth.avatarRestoreFailed": "本地账号头像暂时无法读取，保留昵称",
+	"log.bilibili.auth.accountCacheWriteFailed": "账号资料缓存写入失败，登录状态不受影响",
 	"log.bilibili.auth.avatarFetchFailed": "账号头像获取失败，本次不写入头像",
 	"log.bilibili.auth.checkSuperseded": "登录检查已失效，丢弃本轮结果",
 	"log.bilibili.auth.authLostIgnored": "当前没有登录会话，忽略登录失效报告",

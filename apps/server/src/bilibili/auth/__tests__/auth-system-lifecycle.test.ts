@@ -71,6 +71,133 @@ it("B 站账号头像使用宿主允许的地址范围", async () => {
 	}
 });
 
+describe("登录账号资料跨重启恢复", () => {
+	const info = { code: 0, data: { mid: 42, uname: "Tester", face: "https://i0.hdslb.com/a.jpg" } };
+	const partial = { code: 0, data: { mid: 42 } };
+
+	function setup() {
+		vi.mocked(LoginFlow.prototype.reportAccountInfo).mockRestore();
+		vi.mocked(LoginFlow.prototype.reportLoggedOut).mockRestore();
+		const nav = vi.spyOn(Api.prototype, "fetchMyselfInfo").mockResolvedValue(info);
+		const fetchImage = vi.fn();
+		async function boot(dir = "avatars") {
+			const w = world();
+			await w.seed({ cookies: C0 });
+			const images = createImageStore({ dir: join(dataDir, dir) });
+			const writer = images.register({ name: "account", listRefs: async () => [] });
+			fetchImage.mockImplementation(() => writer.put(png(10, 10, 1)));
+			const system = await startAuthSystem({
+				serviceCtx: w.host.serviceCtx,
+				integrationStore: w.store,
+				accountImages: writer,
+				createImageFetcher: () => ({ fetchImage, storeImage: writer.put }),
+			});
+			const settle = async () => {
+				for (const task of w.host.tracked) await task;
+			};
+			await settle();
+			return {
+				auth: system.auth,
+				healthCheckNow: system.healthCheckNow,
+				state: system.context.ctx.state,
+				settle,
+				store: w.store,
+				async close() {
+					await settle();
+					await system.dispose();
+					await w.store.close();
+					await images.close();
+				},
+			};
+		}
+		return { nav, fetchImage, boot };
+	}
+
+	it("启动遇到风控时先等确认，同一 UID 恢复后不重下已有头像，退出后彻底忘掉", async () => {
+		const { nav, fetchImage, boot } = setup();
+		const before = await boot();
+		const account = before.auth.account();
+		expect(account).toEqual({ name: "Tester", avatar: expect.any(String) });
+		await before.close();
+
+		nav.mockResolvedValueOnce({ code: -352 }).mockResolvedValue(partial);
+		const after = await boot();
+		try {
+			expect(after.auth.state().status).toBe("confirming");
+			expect(after.auth.account()).toBeNull();
+			await after.healthCheckNow();
+			expect(after.auth.account()).toEqual(account);
+			expect(fetchImage).toHaveBeenCalledTimes(1);
+			await after.auth.logout();
+			expect(after.auth.account()).toBeNull();
+		} finally {
+			await after.close();
+		}
+		const again = await boot();
+		expect(again.auth.account()).toBeNull();
+		await again.close();
+	});
+
+	it("资料写盘失败不影响登录或昵称，下次心跳重试，未变化时不重复写", async () => {
+		const { nav, boot } = setup();
+		const w = await boot();
+		try {
+			const save = vi.spyOn(w.state, "set").mockResolvedValueOnce(fail("unavailable", "disk full"));
+			nav.mockResolvedValue({ code: 0, data: { mid: 42, uname: "新昵称" } });
+			await w.healthCheckNow();
+			await w.settle();
+			expect(w.auth.state().status).toBe("logged-in");
+			expect(w.auth.account()?.name).toBe("新昵称");
+			await w.healthCheckNow();
+			await w.settle();
+			await w.healthCheckNow();
+			expect(save).toHaveBeenCalledTimes(2);
+		} finally {
+			await w.close();
+		}
+		nav.mockResolvedValue(partial);
+		const after = await boot();
+		expect(after.auth.account()?.name).toBe("新昵称");
+		await after.close();
+	});
+
+	it("头像文件已被清理时，用本次导航提供的地址重新抓图", async () => {
+		const { nav, fetchImage, boot } = setup();
+		const before = await boot();
+		const account = before.auth.account();
+		await before.close();
+		nav.mockResolvedValue({ code: 0, data: { mid: 42, face: info.data.face } });
+		const after = await boot("empty-avatars");
+		try {
+			expect(fetchImage).toHaveBeenCalledTimes(2);
+			expect(after.auth.account()).toEqual(account);
+		} finally {
+			await after.close();
+		}
+	});
+
+	it("恢复备份换登录后若暂时受限，不展示旧账号。新 UID 缺资料也不串号", async () => {
+		const { nav, boot } = setup();
+		const before = await boot();
+		try {
+			expect(before.auth.account()?.name).toBe("Tester");
+			nav.mockResolvedValueOnce({ code: -352 }).mockResolvedValue({ code: 0, data: { mid: 99 } });
+			expect((await before.store.restoreSecrets("bilibili", { "http.cookies": C1 })).ok).toBe(true);
+			expect(before.auth.account()).toBeNull();
+			expect(before.auth.state().status).toBe("confirming");
+			await before.healthCheckNow();
+			expect(before.auth.state().status).toBe("logged-in");
+			expect(before.auth.account()).toBeNull();
+		} finally {
+			await before.close();
+		}
+		nav.mockResolvedValue(partial);
+		const again = await boot();
+		expect(again.auth.account()).toBeNull();
+		await again.close();
+	});
+});
+
 describe("停与存储把手", () => {
 	it("stop 幂等、没起过也能调;收上下文之后存储把手已关(登录系统自己不关它)", async () => {
 		const w = world();

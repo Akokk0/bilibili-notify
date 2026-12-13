@@ -1193,6 +1193,40 @@ describe("LoginFlow — 账号头像这条后台线", () => {
 		expect(h.flow.account()).toEqual({ name: "n", avatar: "ref-a" });
 	});
 
+	it("同一 UID 换头像时下载失败保留旧图，下次心跳拿到新图再换", async () => {
+		const fetchAvatar = vi
+			.fn<(url: string) => Promise<string | undefined>>()
+			.mockResolvedValueOnce("ref-a")
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce("ref-b");
+		const h = makeFlow({ fetchAvatar });
+		await logIn(h, A);
+		await Promise.all(h.scFake.tracked);
+		h.api.fetchMyselfInfo.mockResolvedValue(profile("新昵称", B));
+		await h.flow.healthCheckNow();
+		await Promise.all(h.scFake.tracked);
+		expect(h.flow.account()).toEqual({ name: "新昵称", avatar: "ref-a" });
+		await h.flow.healthCheckNow();
+		await Promise.all(h.scFake.tracked);
+		expect(h.flow.account()).toEqual({ name: "新昵称", avatar: "ref-b" });
+	});
+
+	it("换 UID 后即使头像地址相同也重新取图，迟到的旧头像不能覆盖", async () => {
+		const pending = deferred<string | undefined>();
+		const fetchAvatar = vi
+			.fn<(url: string) => Promise<string | undefined>>()
+			.mockReturnValueOnce(pending.promise)
+			.mockResolvedValueOnce("ref-new");
+		const h = makeFlow({ fetchAvatar });
+		await logIn(h, A);
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile("新账号", A, 99));
+		await h.flow.healthCheckNow();
+		pending.resolve("ref-old");
+		await Promise.all(h.scFake.tracked);
+		expect(fetchAvatar).toHaveBeenCalledTimes(2);
+		expect(h.flow.account()).toEqual({ name: "新账号", avatar: "ref-new" });
+	});
+
 	it("没有持久缓存时，新实例拿到资料后重新抓头像", async () => {
 		const fetchAvatar = vi.fn(async (_url: string): Promise<string | undefined> => "ref-a");
 		const before = makeFlow({ fetchAvatar });

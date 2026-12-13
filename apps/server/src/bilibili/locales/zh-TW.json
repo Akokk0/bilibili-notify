@@ -10,6 +10,8 @@
 	"log.bilibili.auth.changeNotifyFailed": "登入狀態變更通知失敗",
 	"log.bilibili.auth.scanSupersededResult": "掃碼流程已開始，捨棄舊檢查的成功結果",
 	"log.bilibili.auth.invalidNavigation": "導覽資訊缺少有效的登入狀態或使用者 ID",
+	"log.bilibili.auth.avatarRestoreFailed": "本機帳號頭像暫時無法讀取，保留暱稱",
+	"log.bilibili.auth.accountCacheWriteFailed": "帳號資料快取寫入失敗，登入狀態不受影響",
 	"log.bilibili.auth.avatarFetchFailed": "帳號頭像取得失敗，本次不寫入頭像",
 	"log.bilibili.auth.checkSuperseded": "登入檢查已失效，捨棄本輪結果",
 	"log.bilibili.auth.authLostIgnored": "目前沒有登入工作階段，忽略登入失效回報",

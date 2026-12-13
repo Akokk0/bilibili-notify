@@ -10,6 +10,8 @@
 	"log.bilibili.auth.changeNotifyFailed": "Failed to notify login state changes",
 	"log.bilibili.auth.scanSupersededResult": "QR login has started; discarding the previous check result",
 	"log.bilibili.auth.invalidNavigation": "Missing or invalid login status or user ID in the navigation response",
+	"log.bilibili.auth.avatarRestoreFailed": "Could not restore the local account avatar. Keeping the nickname.",
+	"log.bilibili.auth.accountCacheWriteFailed": "Failed to update the account profile cache. Login status is unchanged.",
 	"log.bilibili.auth.avatarFetchFailed": "Failed to fetch the account avatar; skipping this avatar update",
 	"log.bilibili.auth.checkSuperseded": "Login check was superseded; discarding its result",
 	"log.bilibili.auth.authLostIgnored": "No login session exists; ignoring the invalidation report",

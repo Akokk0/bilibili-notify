@@ -13,6 +13,7 @@ import QRCode from "qrcode";
 import type { Api } from "../api/api";
 import type { MyselfResponse } from "../api/types";
 import { logText, t as serverText } from "../i18n.js";
+import type { AccountCache } from "./account-cache.js";
 import {
 	authStateFromLoginState,
 	type BiliAccount,
@@ -26,6 +27,7 @@ export interface LoginFlowOptions {
 	api: Api;
 	/** Periodic auth probe cadence in ms. 0 disables the heartbeat. */
 	healthCheckMs: number;
+	accountCache?: AccountCache;
 	/**
 	 * 把账号头像抓进图库,回引用;抓不到回 `undefined`、不抛。不给就不抓头像。
 	 * 抓头像是登录状态之外的一条后台线:它失败、迟到都不碰登录状态。
@@ -66,6 +68,9 @@ export class LoginFlow {
 
 	/** 内部原形;对外的 `AuthState` 与账号都由它算出来。 */
 	private state: BiliLoginState = { status: "checking" };
+	private readonly accountCache?: AccountCache;
+	/** 保留资料只限同一段登录，恢复备份换入的凭据要重新确认。 */
+	private confirmedLogin?: number;
 	private readonly fetchAvatar?: (url: string) => Promise<ImageRef | undefined>;
 	/** 同一段登录里，同一账号同一张图只抓一次。 */
 	private avatarFetching?: { login: number; mid: number; url: string };
@@ -135,16 +140,18 @@ export class LoginFlow {
 		this.healthCheckMs = opts.healthCheckMs;
 		this.logger = opts.serviceCtx.logger;
 		this.fetchAvatar = opts.fetchAvatar;
+		this.accountCache = opts.accountCache;
 		this.lastNotified = this.changeKey();
 	}
 
-	/** Lifecycle hook for adapter symmetry. No initial work required today. */
+	/** 只准备本地资料。登录结论和资料归属都由随后的导航请求确认。 */
 	async start(): Promise<void> {
-		// no-op; cookies are loaded by the adapter; reportAccountInfo() is the actual entry.
+		await this.accountCache?.load();
 	}
 
 	/** Tear down all timers. Idempotent. */
 	stop(): void {
+		this.avatarFetching = undefined;
 		this.detachHealthCheck();
 		this.clearLoginTimer();
 		this.clearLoginExpiryTimer();
@@ -210,6 +217,10 @@ export class LoginFlow {
 	async reportAccountInfo(): Promise<void> {
 		// 来这里探活的都是手里有登录凭据的(开机存着的、恢复备份换进来的、扫码刚成功的):有会话可丢。
 		this.hasSession = true;
+		if (this.state.status === "logged-in" && this.confirmedLogin !== this.api.loginGeneration) {
+			this.transition({ status: "checking" });
+			this.notifyIfChanged();
+		}
 		await this.probeAccount("account");
 	}
 
@@ -245,7 +256,9 @@ export class LoginFlow {
 			// 旧登录仍有效，但不能盖掉在途时新开的二维码。保留心跳，重扫超时后能恢复。
 			this.logger.debug(logText("log.bilibili.auth.scanSupersededResult"), { stage });
 		} else {
-			this.reportLoggedIn(this.accountFromInfo(res.data));
+			const account = this.accountFromInfo(res.data);
+			this.accountCache?.save(account);
+			this.reportLoggedIn(account);
 			this.maybeFetchAvatar();
 		}
 		if (stage === "account") this.attachHealthCheck();
@@ -254,7 +267,7 @@ export class LoginFlow {
 	private accountFromInfo(data: MyselfResponse["data"]): BiliAccount | undefined {
 		if (!data || !Number.isSafeInteger(data.mid) || data.mid <= 0) return undefined;
 		const current = this.state.status === "logged-in" ? this.state.account : undefined;
-		const prev = current?.mid === data.mid ? current : undefined;
+		const prev = current?.mid === data.mid ? current : this.accountCache?.get(data.mid);
 		const name = (typeof data.uname === "string" && data.uname.trim()) || prev?.name;
 		if (!name) return undefined;
 		const avatarUrl = (typeof data.face === "string" && data.face.trim()) || prev?.avatarUrl || "";
@@ -280,7 +293,9 @@ export class LoginFlow {
 				const now = this.state;
 				if (now.status !== "logged-in" || now.account?.mid !== mid || now.account.avatarUrl !== url)
 					return;
-				this.transition({ ...now, account: { ...now.account, avatar: { url, ref } } });
+				const account = { ...now.account, avatar: { url, ref } };
+				this.accountCache?.save(account);
+				this.transition({ ...now, account });
 				this.notifyIfChanged();
 			} catch (error) {
 				this.logger.warn(logText("log.bilibili.auth.avatarFetchFailed"), { error });
@@ -334,6 +349,7 @@ export class LoginFlow {
 	/** Mark the session as logged-out for a specific reason. */
 	reportLoggedOut(reasonKey: "notLogin" | "authLost" = "notLogin"): void {
 		this.hasSession = false;
+		this.accountCache?.save(undefined);
 		// 登出一并结束扫码会话:在途的旧码回应迟到时不得把登出的结果盖掉。
 		this.endScanSession();
 		// P2:登出后心跳无意义(runHealthCheck 对 logged-out 直接 return),
@@ -534,6 +550,7 @@ export class LoginFlow {
 	): void {
 		const prev = this.state;
 		this.hasSession = true;
+		this.confirmedLogin = this.api.loginGeneration;
 		this.transition({
 			status: "logged-in",
 			reason: reasonKey,

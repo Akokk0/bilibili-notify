@@ -11,6 +11,7 @@ import { Api } from "../api/index.js";
 import type { BiliContext } from "../context.js";
 import { logText, t as serverText } from "../i18n.js";
 import { fetchAvatar } from "../images.js";
+import { AccountCache } from "./account-cache.js";
 import { LoginFlow } from "./login-flow.js";
 
 /**
@@ -103,6 +104,7 @@ export function createAuthSystem(opts: CreateAuthSystemOptions): AuthSystem {
 		api,
 		// 心跳起步是关着的:间隔住在 B 站设置里,由来源 `start` 读了设置、经 `setHealthCheckMs` 挂上(读不懂就一直关着)。
 		healthCheckMs: 0,
+		accountCache: new AccountCache(ctx.state, opts.accountImages, serviceCtx),
 		fetchAvatar: (url) => fetchAvatar(url, { images: avatarImages, logger: log }),
 	});
 	flow = flowFinal;
