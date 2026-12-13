@@ -17,6 +17,8 @@ import { passport, smsFields } from "./passport";
 import { cookieValue, dict, str, trusted, WEB } from "./web";
 
 const cookieKey = "login.cookies";
+// Until the login is accepted, a failed cancellation cleanup must leave no resumable session.
+const pendingPrefix = "pending:";
 type Attempt = {
 	controller: AbortController;
 	session: ReturnType<typeof passport>;
@@ -220,7 +222,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		}
 		await confirmAccount(a, 0);
 	}
-	async function confirmAccount(a: Attempt, retries: number): Promise<Result> {
+	async function confirmAccount(a: Attempt, retries: number, interactive = false): Promise<Result> {
 		if (!valid(a)) return fail("conflict", t("expired"));
 		const verified = await a.session.account(signal(a));
 		if (!valid(a)) return fail("conflict", t("expired"));
@@ -236,11 +238,11 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 				verified,
 			);
 		}
-		const stored = await enqueue(async () =>
-			valid(a)
-				? ctx.secrets.set(cookieKey, a.session.jar.snapshot())
-				: fail("conflict", t("expired")),
-		);
+		const stored = await enqueue(async () => {
+			if (!valid(a)) return fail("conflict", t("expired"));
+			const snapshot = a.session.jar.snapshot();
+			return ctx.secrets.set(cookieKey, interactive ? pendingPrefix + snapshot : snapshot);
+		});
 		if (!valid(a)) return fail("conflict", t("expired"));
 		if (!stored.ok) return failure(a, t("saveFailed"), stored);
 		cookies = a.session.jar;
@@ -248,7 +250,13 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		identity.abort();
 		identity = new AbortController();
 		end();
+		const from = identity.signal;
 		publish({ status: "logged-in", loggedInAt: new Date().toISOString() });
+		if (interactive) {
+			const committed = await persistCookies(from);
+			if (!currentSession(from)) return fail("conflict", t("expired"));
+			if (!committed.ok) ctx.logger.warn(t("saveFailed"), { code: committed.code });
+		}
 		await loadAvatar(verified.avatarUrl);
 		return ok();
 	}
@@ -326,7 +334,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 			}
 			a.session = passport(ctx, ctx.createCookieSession(done.cookieSnapshot));
 			publish({ status: "confirming", message: t("accountChecking") });
-			return await confirmAccount(a, 2);
+			return await confirmAccount(a, 2, true);
 		} catch {
 			return failure(a, t(interrupted));
 		} finally {
@@ -503,7 +511,9 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		return state.status === "logged-in" ? persistCookies(from) : ok();
 	}
 	const saved = ctx.secrets.get<string>(cookieKey);
-	if (saved) {
+	if (typeof saved === "string" && saved.startsWith(pendingPrefix)) {
+		void logout();
+	} else if (saved) {
 		try {
 			cookies = ctx.createCookieSession(saved);
 			state = { status: "confirming", message: t("checking") };

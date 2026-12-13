@@ -26,6 +26,8 @@ import {
 } from "./client";
 
 const SECRET = "login.session";
+// A cancelled save may survive a failed delete. Only a confirmed session can be restored.
+const pendingPrefix = "pending:";
 // 官网的普通手机号登录和二维码并排。只有安全验证弹窗里的输入框才属于扫码后的二次验证。
 const challenge =
 	":is(#captcha_container, #captcha-container, .captcha-container, .verify-container, .r-captcha-modal, .captcha-modal, .fe-captcha-app:has(.captcha-modal__header, .sms-code-get-text))";
@@ -97,7 +99,7 @@ export function createAccount(ctx: ExtensionContext) {
 	function error(message: string) {
 		publish({ status: "error", message });
 	}
-	function saveSession(web: WebSession, uid: string, s: AbortSignal) {
+	function saveSession(web: WebSession, uid: string, s: AbortSignal, pending = false) {
 		return write(async () => {
 			if (s.aborted) return cancelled();
 			const snapshot = JSON.stringify({
@@ -105,11 +107,17 @@ export function createAccount(ctx: ExtensionContext) {
 				cookies: web.cookies.snapshot(),
 				webSsk: JSON.stringify(web.signing.webSsk),
 			});
-			if (ctx.secrets.get(SECRET) === snapshot) return ok();
-			return ctx.secrets.set(SECRET, snapshot);
+			const value = pending ? pendingPrefix + snapshot : snapshot;
+			if (ctx.secrets.get(SECRET) === value) return ok();
+			return ctx.secrets.set(SECRET, value);
 		});
 	}
-	async function verify(web: WebSession, s: AbortSignal, expected?: string): Promise<Result> {
+	async function verify(
+		web: WebSession,
+		s: AbortSignal,
+		expected?: string,
+		interactive = false,
+	): Promise<Result> {
 		const me = await request(web, { op: "v2/user/me" }, s);
 		if (s.aborted) return cancelled();
 		function rejected(reason: Failure) {
@@ -136,7 +144,7 @@ export function createAccount(ctx: ExtensionContext) {
 			error(message);
 			return fail("conflict", message);
 		}
-		const saved = await saveSession(web, uid, s);
+		const saved = await saveSession(web, uid, s, interactive);
 		if (s.aborted) return cancelled();
 		if (!saved.ok) {
 			const message = ctx.i18n.t("auth.storage");
@@ -146,6 +154,11 @@ export function createAccount(ctx: ExtensionContext) {
 		const current: Session = { web, uid, name };
 		session = current;
 		publish({ status: "logged-in", loggedInAt: new Date().toISOString() });
+		if (interactive) {
+			const committed = await saveSession(web, uid, s);
+			if (s.aborted) return cancelled();
+			if (!committed.ok) ctx.logger.warn(ctx.i18n.t("auth.storage"), { code: committed.code });
+		}
 		const avatar = await image(ctx, mediaUrl(me.data.images ?? me.data.imageb), s);
 		if (avatar && !s.aborted && session === current) {
 			current.avatar = avatar;
@@ -158,6 +171,10 @@ export function createAccount(ctx: ExtensionContext) {
 		if (!saved) return;
 		try {
 			if (typeof saved !== "string") throw Error();
+			if (saved.startsWith(pendingPrefix)) {
+				void auth.logout();
+				return;
+			}
 			const raw = JSON.parse(saved);
 			const uid = id(raw?.uid);
 			if (!uid || typeof raw.cookies !== "string") throw Error();
@@ -270,7 +287,7 @@ export function createAccount(ctx: ExtensionContext) {
 					return fail("unauthorized", message);
 				}
 				publish({ status: "confirming", message: ctx.i18n.t("auth.checking") });
-				return verify(web, s);
+				return verify(web, s, undefined, !!owner);
 			})
 			.catch(() => {
 				if (s.aborted) return cancelled();

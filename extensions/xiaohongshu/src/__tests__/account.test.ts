@@ -33,6 +33,10 @@ it("面板官网扫码等待同一个连接完成，核验前不共享二维码"
 	expect(states.join("")).not.toContain("private");
 	expect(app.auth.browserLogin?.preferred).toBe(true);
 	app.dispose();
+	const restored = host(login, app.secrets);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(restored.auth.account?.()?.name).toBe("阿青");
+	restored.dispose();
 });
 it("仅为发起官网扫码的面板声明短信验证，验证中断后不保存会话", async () => {
 	const attempt = { signal: new AbortController().signal };
@@ -478,6 +482,12 @@ it.each([true, false])(
 			});
 		expect(app.auth.account?.()).toBeNull();
 		app.dispose();
+		const next = host(login, app.secrets);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(next.fetch).not.toHaveBeenCalled();
+		expect(next.auth.account?.()).toBeNull();
+		expect(next.secrets.size).toBe(0);
+		next.dispose();
 	},
 );
 

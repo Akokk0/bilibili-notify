@@ -256,6 +256,12 @@ describe("source account", () => {
 			{ timeout: 300 },
 		);
 		expect(f.auth.account()).toBeNull();
+		f.dispose();
+		const restarted = fixture(f.secrets.get("login.cookies"));
+		await vi.waitFor(() => expect(restarted.secrets.size).toBe(0));
+		expect(restarted.requests).toHaveLength(0);
+		expect(restarted.auth.account()).toBeNull();
+		restarted.dispose();
 	});
 	it.each([
 		["invalid", "auth.redirect"],
@@ -308,6 +314,9 @@ describe("source account", () => {
 		expect(states.join("")).not.toContain("private-qr");
 		expect(f.requests.map((r) => r.url.pathname)).toEqual(["/passport/account/info/v2/"]);
 		expect(f.secrets.has("login.cookies")).toBe(true);
+		const restored = fixture(f.secrets.get("login.cookies"));
+		await vi.waitFor(() => expect(restored.auth.account()?.name).toBe("Douyin tester"));
+		restored.dispose();
 	});
 	it("官网确认后 HTTP 仍是游客时拒绝保存，取消时不再核验", async () => {
 		const attempt = new AbortController();
