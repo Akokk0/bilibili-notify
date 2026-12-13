@@ -100,8 +100,11 @@ export function loginBrowserLauncher(explicit: string | undefined) {
 			// Keep popups blocked. No portable profile, shared renderer or external debugger.
 			ignoreDefaultArgs: ["--disable-popup-blocking", ...(desktop ? ["about:blank"] : [])],
 			waitForInitialPage: !desktop,
-			args: ["--disable-dev-shm-usage", desktop ? "--no-startup-window" : "--start-minimized"],
-			defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 1 },
+			// Xvfb has a private display. Keep its login window active even without a window manager.
+			args: ["--disable-dev-shm-usage", ...(desktop ? ["--no-startup-window"] : [])],
+			// Use the native scale. Forcing 1x in a minimized HiDPI window can give cross-site
+			// frames the wrong viewport until the first screenshot or manual activation.
+			defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 0 },
 		});
 		if (!desktop) return browser;
 		// --start-minimized alone doesn't prevent newPage() from bringing a tab to the front.

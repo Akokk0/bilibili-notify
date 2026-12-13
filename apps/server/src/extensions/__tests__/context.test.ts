@@ -964,6 +964,54 @@ addEventListener("message",e=>{
 	);
 
 	it.skipIf(!chromium || !["darwin", "win32"].includes(process.platform))(
+		"最小化时官网跨站组件在出码前就能按实际可见尺寸初始化",
+		async () => {
+			const h = loginFixture(
+				`<!doctype html><body>
+<img hidden class="code" width="128" height="128" src="${fixtureCode}">
+<script>
+addEventListener("message", e => {
+ if (e.origin === "https://verify.example.org" && e.data === "ready")
+  document.querySelector("img").hidden = false;
+});
+</script>
+<iframe style="display:block;border:0" width="400" height="200" src="https://verify.example.org/security"></iframe>`,
+				loginBrowserLauncher(undefined),
+				`<!doctype html><body><script>
+function ready() {
+ if (innerWidth === 400 && innerHeight === 200)
+  parent.postMessage("ready", "https://login.example.com");
+ else requestAnimationFrame(ready);
+}
+requestAnimationFrame(ready);
+</script>`,
+			);
+			const ctrl = new AbortController();
+			const panel = createLoginPanel(
+				"https://login.example.com",
+				AbortSignal.any([ctrl.signal, AbortSignal.timeout(6500)]),
+				() => {},
+			);
+			try {
+				const start = await h.ctx.beginBrowserLogin(
+					{
+						...loginRequest,
+						resourceDomains: ["example.com", "example.org"],
+						verificationOrigins: ["https://verify.example.org"],
+					},
+					h.ctx.signal,
+					panel.request,
+				);
+				expect(start.ok).toBe(true);
+			} finally {
+				ctrl.abort();
+				await h.runtime.dispose();
+			}
+		},
+		12000,
+	);
+
+	it.skipIf(!chromium || !["darwin", "win32"].includes(process.platform))(
 		"桌面扫码窗口保持最小化，只有页面处于活动状态才查询扫码结果的官网也能完成登录",
 		async () => {
 			const h = loginFixture(
