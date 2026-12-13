@@ -401,17 +401,20 @@ describe("拓展 ctx", () => {
 		async () => {
 			const h = loginFixture(`<img class="code" width="120" height="120" src="${fixtureCode}">`);
 			const ctrl = new AbortController();
+			let dragged = false;
 			const panel = createLoginPanel("https://login.example.com", ctrl.signal, (event) => {
-				if (event.type !== "frame") return;
+				if (event.type !== "frame" || dragged) return;
+				dragged = true;
 				panel.input({ type: "pointer", phase: "down", view: event.view + 1, x: 0.1, y: 0.1 });
-				for (const phase of ["down", "move", "up"] as const)
-					panel.input({
-						type: "pointer",
-						phase,
-						view: event.view,
-						x: phase === "down" ? 0.1 : 0.8,
-						y: 0.5,
-					});
+				const pointer = (phase: "down" | "move" | "up" | "cancel", x: number) =>
+					panel.input({ type: "pointer", phase, view: event.view, x, y: 0.5 });
+				// A burst can arrive faster than Chromium processes the individual events.
+				pointer("down", 0.1);
+				for (let i = 1; i <= 120; i++) pointer("move", 0.1 + i / 600);
+				pointer("cancel", 0.3);
+				pointer("down", 0.1);
+				for (let i = 1; i <= 120; i++) pointer("move", 0.1 + i / 160);
+				pointer("up", 0.85);
 			});
 			try {
 				const started = await h.ctx.beginBrowserLogin(

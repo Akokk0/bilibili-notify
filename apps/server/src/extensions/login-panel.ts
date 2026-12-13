@@ -17,15 +17,35 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 	panels.set(request, panel);
 	let pending = Promise.resolve();
 	let queued = 0;
+	let tail: { handle: LoginPanel["handle"]; event: LoginPanelInput } | undefined;
 	return {
 		request,
 		input(event: LoginPanelInput) {
 			const handle = panel.handle;
-			if (!handle || signal.aborted || queued >= 96) return;
+			if (!handle || signal.aborted) return;
+			// Only combine adjacent, unprocessed moves on the same challenge.
+			// A release must still fit even when Chromium is lagging behind.
+			if (
+				event.type === "pointer" &&
+				event.phase === "move" &&
+				tail?.handle === handle &&
+				tail.event.type === "pointer" &&
+				tail.event.phase === "move" &&
+				tail.event.view === event.view
+			) {
+				tail.event = event;
+				return;
+			}
+			const release =
+				event.type === "pointer" && (event.phase === "up" || event.phase === "cancel");
+			if (queued >= (release ? 96 : 95)) return;
+			const item = { handle, event };
+			tail = item;
 			queued++;
 			pending = pending
 				.then(async () => {
-					if (!signal.aborted && panel.handle === handle) await handle(event);
+					if (tail === item) tail = undefined;
+					if (!signal.aborted && panel.handle === handle) await handle(item.event);
 				})
 				.catch(() => {})
 				.finally(() => {
