@@ -30,6 +30,12 @@ export async function expand(
 			signal,
 		});
 		if (!response.ok) return fail(response.code, ctx.i18n.t("request.unavailable"));
+		if (response.status === 429)
+			return fail("rate_limited", ctx.i18n.t("request.limited"), { upstreamCode: response.status });
+		if (response.status >= 500)
+			return fail("unavailable", ctx.i18n.t("request.unavailable"), {
+				upstreamCode: response.status,
+			});
 		const location = response.headers.get("location");
 		if (!location || ![301, 302, 303, 307, 308].includes(response.status)) return invalid();
 		url = URL.parse(location, url);

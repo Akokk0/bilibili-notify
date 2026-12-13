@@ -90,6 +90,14 @@ export function createClient(ctx: ExtensionContext) {
 			? saved.reason
 			: "request.limited";
 
+	function businessFailure(code: unknown) {
+		if (
+			(typeof code === "number" && code !== 0) ||
+			(typeof code === "string" && code !== "" && code !== "0")
+		)
+			return fail("unknown", ctx.i18n.t("request.unavailable"), { upstreamCode: code });
+		return unavailable();
+	}
 	const unavailable = () => fail("unavailable", ctx.i18n.t("request.unavailable"));
 	const cancelled = () => fail("indeterminate", ctx.i18n.t("request.cancelled"));
 	function cooldownMs() {
@@ -192,19 +200,16 @@ export function createClient(ctx: ExtensionContext) {
 			// 用户搜索也会以 1000 表示成功，其他接口仍要求 0。
 			const searchSuccess =
 				cmd.op === "v1/search/usersearch" && code === 1000 && value.success === true;
-			if (
-				!res.isSuccess ||
-				value.success === false ||
-				(code !== 0 && !searchSuccess) ||
-				!value.data ||
-				typeof value.data !== "object" ||
-				Array.isArray(value.data)
-			)
+			if (!res.isSuccess)
+				return fail("unavailable", ctx.i18n.t("request.unavailable"), { upstreamCode: res.status });
+			if (value.success === false || (code !== 0 && !searchSuccess))
+				return businessFailure(value.code);
+			if (!value.data || typeof value.data !== "object" || Array.isArray(value.data))
 				return unavailable();
 			for (const line of res.headers.getSetCookie()) cookies.ingest(url, line);
 			const data = row(value.data);
 			if (cmd.op === "v1/search/usersearch" && row(data.result).success === false)
-				return unavailable();
+				return businessFailure(row(data.result).code);
 			if (exchange) {
 				const encrypted = extractEncryptedSsk(value);
 				if (encrypted) signing.setWebSsk({ "xhs-pc-web": exchange.acceptEncryptedSsk(encrypted) });

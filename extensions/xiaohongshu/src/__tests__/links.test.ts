@@ -92,3 +92,16 @@ it("uses video cover and duration, checks the link and author, and cancels delay
 	expect((await note.prepareForCard?.(caller))?.ok).toBe(false);
 	app.dispose();
 });
+
+it.each([
+	[429, "rate_limited"],
+	[503, "unavailable"],
+] as const)("preserves HTTP %s when a short link cannot redirect", async (status, code) => {
+	const app = host(() => ({ status }));
+	expect(await app.source.resolveLink?.("https://xhslink.com/a/bb", caller)).toMatchObject({
+		ok: false,
+		code,
+		upstreamCode: status,
+	});
+	app.dispose();
+});

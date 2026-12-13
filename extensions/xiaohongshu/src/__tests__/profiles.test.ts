@@ -98,6 +98,8 @@ it("区分没有找到博主、搜索失败和访问受限，受限后沿用来�
 		switch (JSON.parse(String(opt.body)).search_user_request.keyword) {
 			case "无匹配":
 				return success({ users: [] });
+			case "平台拒绝":
+				return { body: { success: false, code: 123456, msg: "internal" } };
 			case "搜索失败":
 				return success({ users: [], result: { success: false, code: -1 } });
 			case "访问受限":
@@ -110,7 +112,16 @@ it("区分没有找到博主、搜索失败和访问受限，受限后沿用来�
 		await signIn(app);
 		const search = (query: string) => app.source.searchCreators(query, live);
 		expect(await search("无匹配")).toEqual(ok({ candidates: [] }));
-		expect(await search("搜索失败")).toMatchObject({ ok: false, code: "unavailable" });
+		expect(await search("搜索失败")).toMatchObject({
+			ok: false,
+			code: "unknown",
+			upstreamCode: -1,
+		});
+		expect(await search("平台拒绝")).toMatchObject({
+			ok: false,
+			code: "unknown",
+			upstreamCode: 123456,
+		});
 		expect(await search("访问受限")).toMatchObject({ ok: false, code: "rate_limited" });
 		expect(await search("小青")).toMatchObject({ ok: false, code: "rate_limited" });
 	} finally {
