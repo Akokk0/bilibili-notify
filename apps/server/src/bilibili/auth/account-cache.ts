@@ -10,7 +10,7 @@ import type { BiliAccount } from "./login-state.js";
 
 const ACCOUNT_KEY = "auth.account";
 const savedAccount = z.object({
-	mid: z.number().int().positive(),
+	uid: z.number().int().positive(),
 	name: z.string().trim().min(1),
 	avatar: z.object({ url: z.string().min(1), ref: z.string().regex(IMAGE_REF_PATTERN) }).optional(),
 });
@@ -29,7 +29,10 @@ export class AccountCache {
 	async load(): Promise<void> {
 		const raw = this.state.get(ACCOUNT_KEY);
 		if (raw === undefined) return;
-		const parsed = savedAccount.safeParse(raw);
+		// Read old development snapshots once, then rewrite only after verifying the account.
+		const legacy = raw !== null && typeof raw === "object" && "mid" in raw && !("uid" in raw);
+		const parsed = savedAccount.safeParse(legacy ? { ...raw, uid: raw.mid } : raw);
+		if (legacy) this.dirty = true;
 		if (!parsed.success) {
 			this.dirty = true;
 			return;
@@ -46,8 +49,8 @@ export class AccountCache {
 		this.dirty = true;
 	}
 
-	get(mid: number): BiliAccount | undefined {
-		return this.cached?.mid === mid ? { ...this.cached, avatarUrl: "" } : undefined;
+	get(uid: number): BiliAccount | undefined {
+		return this.cached?.uid === uid ? { ...this.cached, avatarUrl: "" } : undefined;
 	}
 
 	/** 先换内存，写盘按集成存储的队列顺序落地。写失败留到下一次确认时重试。 */
@@ -55,7 +58,7 @@ export class AccountCache {
 		const prev = this.cached;
 		if (
 			!this.dirty &&
-			prev?.mid === account?.mid &&
+			prev?.uid === account?.uid &&
 			prev?.name === account?.name &&
 			prev?.avatar?.ref === account?.avatar?.ref &&
 			prev?.avatar?.url === account?.avatar?.url
@@ -63,7 +66,7 @@ export class AccountCache {
 			return;
 
 		const next = account && {
-			mid: account.mid,
+			uid: account.uid,
 			name: account.name,
 			...(account.avatar && { avatar: account.avatar }),
 		};

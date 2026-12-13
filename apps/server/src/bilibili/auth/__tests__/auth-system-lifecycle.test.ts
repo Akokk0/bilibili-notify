@@ -138,6 +138,24 @@ describe("登录账号资料跨重启恢复", () => {
 		await again.close();
 	});
 
+	it("核对 UID 后恢复旧版资料并按当前格式保存", async () => {
+		const { nav, boot } = setup();
+		const before = await boot();
+		try {
+			expect((await before.state.set("auth.account", { mid: 42, name: "旧资料" })).ok).toBe(true);
+		} finally {
+			await before.close();
+		}
+		nav.mockResolvedValue(partial);
+		const after = await boot();
+		try {
+			expect(after.auth.account()?.name).toBe("旧资料");
+			expect(after.state.get("auth.account")).toEqual({ uid: 42, name: "旧资料" });
+		} finally {
+			await after.close();
+		}
+	});
+
 	it("资料写盘失败不影响登录或昵称，下次心跳重试，未变化时不重复写", async () => {
 		const { nav, boot } = setup();
 		const w = await boot();

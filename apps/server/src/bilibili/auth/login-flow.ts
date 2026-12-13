@@ -73,7 +73,7 @@ export class LoginFlow {
 	private confirmedLogin?: number;
 	private readonly fetchAvatar?: (url: string) => Promise<ImageRef | undefined>;
 	/** 同一段登录里，同一账号同一张图只抓一次。 */
-	private avatarFetching?: { login: number; mid: number; url: string };
+	private avatarFetching?: { login: number; uid: number; url: string };
 	private readonly changeListeners = new Set<() => void>();
 	/** 上一次叫 `onChange` 时的(状态,账号);两样都没变就不叫。 */
 	private lastNotified: string;
@@ -266,12 +266,13 @@ export class LoginFlow {
 
 	private accountFromInfo(data: MyselfResponse["data"]): BiliAccount | undefined {
 		if (!data || !Number.isSafeInteger(data.mid) || data.mid <= 0) return undefined;
+		const uid = data.mid;
 		const current = this.state.status === "logged-in" ? this.state.account : undefined;
-		const prev = current?.mid === data.mid ? current : this.accountCache?.get(data.mid);
+		const prev = current?.uid === uid ? current : this.accountCache?.get(uid);
 		const name = (typeof data.uname === "string" && data.uname.trim()) || prev?.name;
 		if (!name) return undefined;
 		const avatarUrl = (typeof data.face === "string" && data.face.trim()) || prev?.avatarUrl || "";
-		return { mid: data.mid, name, avatarUrl, avatar: prev?.avatar };
+		return { uid, name, avatarUrl, avatar: prev?.avatar };
 	}
 
 	/** 同一账号换头像时，等新图入库再换引用。下载失败只等下次心跳。 */
@@ -279,19 +280,19 @@ export class LoginFlow {
 		const fetchAvatar = this.fetchAvatar;
 		const s = this.state;
 		if (!fetchAvatar || s.status !== "logged-in" || !s.account) return;
-		const { mid, avatarUrl: url, avatar } = s.account;
+		const { uid, avatarUrl: url, avatar } = s.account;
 		if (!url || avatar?.url === url) return;
 		const login = this.api.loginGeneration;
 		const pending = this.avatarFetching;
-		if (pending && pending.login === login && pending.mid === mid && pending.url === url) return;
-		const mine = { login, mid, url };
+		if (pending && pending.login === login && pending.uid === uid && pending.url === url) return;
+		const mine = { login, uid, url };
 		this.avatarFetching = mine;
 		const task = (async () => {
 			try {
 				const ref = await fetchAvatar(url);
 				if (!ref || this.avatarFetching !== mine || this.api.loginGeneration !== login) return;
 				const now = this.state;
-				if (now.status !== "logged-in" || now.account?.mid !== mid || now.account.avatarUrl !== url)
+				if (now.status !== "logged-in" || now.account?.uid !== uid || now.account.avatarUrl !== url)
 					return;
 				const account = { ...now.account, avatar: { url, ref } };
 				this.accountCache?.save(account);

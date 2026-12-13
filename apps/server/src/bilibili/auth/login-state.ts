@@ -37,7 +37,7 @@ export const LOGIN_FAILURE_MESSAGES: Record<LoginFailureKey, string> = {
  * `avatarUrl` 可能是空串:没有头像地址就不抓头像。
  */
 export interface BiliAccount {
-	mid: number;
+	uid: number;
 	name: string;
 	avatarUrl: string;
 	/** 最近一次成功入库的头像，换图期间可能与当前地址不同。 */
