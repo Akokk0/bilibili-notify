@@ -154,8 +154,6 @@ function translate(item: Dynamic, isRepost: boolean): Post {
 		publishedAt: isoOfSeconds(author.pub_ts),
 		text: "",
 	};
-	const topic = mod.topic?.name;
-	if (topic) post.topic = topic;
 	// 内层(被转发的原动态)不展示互动数。
 	if (!isRepost && stat) {
 		post.stats = {
@@ -164,11 +162,8 @@ function translate(item: Dynamic, isRepost: boolean): Post {
 			likes: countOf(stat.like),
 		};
 	}
-	const attachment = attachmentOf(mod.additional);
-	if (attachment) post.attachment = attachment;
 
-	// 充电专属且未充电:接口把 module_dynamic 整体清空,不管外层 type 是什么,落进下面任何一个分支都只会
-	// 画出空白正文。在类型分发之前短路,画占位 —— 递归到被转发的原动态时同样生效。
+	// 锁定时只显示充电提示，跳过接口仍返回的话题和附加卡片。
 	if (isChargeOnlyLocked(item)) {
 		const badge = author.icon_badge;
 		post.locked = {
@@ -178,6 +173,11 @@ function translate(item: Dynamic, isRepost: boolean): Post {
 		};
 		return post;
 	}
+
+	const topic = mod.topic?.name;
+	if (topic) post.topic = topic;
+	const attachment = attachmentOf(mod.additional);
+	if (attachment) post.attachment = attachment;
 
 	switch (item.type) {
 		case DYNAMIC_TYPE_WORD:
@@ -323,15 +323,15 @@ function countOf(stat: Loose): number {
 // ── 充电专属 ──────────────────────────────────────────────────────────────────
 
 /**
- * 是否「充电专属且当前不可见」:`basic.is_only_fans` 为真,且 module_dynamic 被接口整体清空(desc / major /
- * topic / additional 全缺席)。已充电用户拉到的同一条动态 `is_only_fans` 也是 true,但内容齐全,不会命中 ——
- * 按内容有无判定,不按 type,避免漏判某个具体的 DYNAMIC_TYPE_* 变体。
+ * 已充电账号拉到的动态也带 is_only_fans。只有正文和主体都缺失时才显示占位，
+ * 公开话题和附加卡片在锁定状态下也可能存在。
  */
 function isChargeOnlyLocked(item: Dynamic): boolean {
 	const basic = item.basic as Loose;
 	if (!basic?.is_only_fans) return false;
-	const mod = (item.modules as Loose | undefined)?.module_dynamic;
-	return !mod?.desc && !mod?.major && !mod?.topic && !mod?.additional;
+	if (item.type === DYNAMIC_TYPE_FORWARD && item.orig?.modules) return false;
+	const mod = item.modules?.module_dynamic;
+	return !mod?.major && !mod?.desc?.text && !mod?.desc?.rich_text_nodes?.length;
 }
 
 // ── 正文 ──────────────────────────────────────────────────────────────────────

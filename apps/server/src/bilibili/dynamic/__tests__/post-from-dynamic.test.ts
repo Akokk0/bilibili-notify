@@ -683,6 +683,63 @@ describe("充电专属 → locked", () => {
 		}
 	});
 
+	it("正文锁定时只显示充电提示，不展示视频预约", () => {
+		const post = postFromDynamic(
+			raw(
+				"DYNAMIC_TYPE_DRAW",
+				{
+					desc: null,
+					major: null,
+					additional: {
+						type: "ADDITIONAL_TYPE_RESERVE",
+						reserve: { title: "视频预约", button: { uncheck: { text: "预约" } } },
+					},
+				},
+				{ basic: { is_only_fans: true } },
+			),
+		);
+		expect(post.locked?.title).toBe("充电专属内容");
+		expect(post.attachment).toBeUndefined();
+	});
+
+	it("转发锁定的原动态时，内层只显示充电提示，外层保留转发语", () => {
+		const orig = raw(
+			"DYNAMIC_TYPE_WORD",
+			{ ...desc(), topic: { name: "幕后花絮" } },
+			{ basic: { is_only_fans: true } },
+		);
+		const post = postFromDynamic(raw("DYNAMIC_TYPE_FORWARD", desc(text("转发语")), { orig }));
+		expect(post.repost?.locked?.title).toBe("充电专属内容");
+		expect(post.repost?.topic).toBeUndefined();
+		expect(post.text).toBe("转发语");
+	});
+
+	it("转发没有附言但原动态可见时，不能用充电提示盖住原动态", () => {
+		const orig = raw("DYNAMIC_TYPE_WORD", desc(text("原动态正文")));
+		const post = postFromDynamic(
+			raw(
+				"DYNAMIC_TYPE_FORWARD",
+				{ ...desc(), topic: { name: "幕后花絮" } },
+				{
+					basic: { is_only_fans: true },
+					orig,
+				},
+			),
+		);
+		expect(post.locked).toBeUndefined();
+		expect(post.repost?.text).toBe("原动态正文");
+	});
+
+	it("已充电账号能看到纯图片动态时，保留图片", () => {
+		const post = postFromDynamic(
+			raw("DYNAMIC_TYPE_DRAW", opus({ pics: [{ url: "https://example.com/pic.jpg" }] }), {
+				basic: { is_only_fans: true },
+			}),
+		);
+		expect(post.locked).toBeUndefined();
+		expect(post.images?.[0]?.url).toBe("https://example.com/pic.jpg");
+	});
+
 	it("已充电用户拉到的同一条(is_only_fans 为真但内容齐全)不算锁住", () => {
 		const post = postFromDynamic(
 			raw("DYNAMIC_TYPE_WORD", desc(text("内容齐全")), { basic: { is_only_fans: true } }),
