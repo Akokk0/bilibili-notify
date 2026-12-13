@@ -1562,6 +1562,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 		const httpServer = server as unknown as HttpServer;
 		extensionUpgrades.attach(httpServer);
 		wsServer = createWsServer({
+			loginSource: (key) => runtime.sourceRegistry.get(key)?.auth,
 			httpServer,
 			bus: runtime.bus,
 			serviceCtx: runtime.serviceCtx,

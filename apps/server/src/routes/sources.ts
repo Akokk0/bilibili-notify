@@ -21,6 +21,7 @@ import { imageRefDataUrl } from "../images/image-data-url.js";
 import type { ImageStore } from "../images/image-store.js";
 import type { SourceView } from "../subscriptions/registry.js";
 import { createSourceStatusReader } from "../subscriptions/source-status.js";
+import { browserLoginActive } from "../ws/browser-login.js";
 import { pipelineNotReadyMessage, respondFailure } from "./respond-failure.js";
 import type { RouteDeps } from "./types.js";
 
@@ -198,7 +199,7 @@ export function createSourcesRoute(deps: RouteDeps, opts: SourcesRouteOptions): 
 		const found = authOf(c.req.param("sourceKey"));
 		if ("failure" in found) return respondFailure(c, found.failure);
 		try {
-			if (found.auth.state().status === "awaiting-scan") {
+			if (browserLoginActive(found.auth) || found.auth.state().status === "awaiting-scan") {
 				return respondFailure(c, fail("conflict", t("sources.auth.alreadyScanning")));
 			}
 			const begun = await found.auth.beginLogin();

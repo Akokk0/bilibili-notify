@@ -1445,6 +1445,7 @@ export interface SourceAuthResponse {
 
 /** One registered source's login identity, independent of subscription profiles. */
 export interface AccountView extends SourceAuthResponse {
+	browserLogin?: { origin: string; preferred: boolean };
 	sourceKey: string;
 }
 

@@ -3,8 +3,8 @@ import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MessageBus } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import type { MessageBus, SourceAuth } from "@bilibili-notify/internal";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 import { createWsTicketStore } from "../auth/ws-ticket.js";
 import type { BootstrapConfig } from "../config/schema.js";
@@ -169,6 +169,82 @@ describe("WS upgrade gate", () => {
 		await rm(dataDir, { recursive: true, force: true });
 	});
 
+	it("官网扫码需要一次性票据，单独占用连接，断开后取消，别的连接不能接管", async () => {
+		const wsTicketStore = createWsTicketStore({ ttlMs: 30000 });
+		let cancelled = false;
+		const auth: SourceAuth = {
+			browserLogin: { origin: "https://login.example.com" },
+			state: () => ({ status: "logged-out" }),
+			async beginLogin(request) {
+				if (!request || request === "http") throw Error("missing owner");
+				await new Promise<void>((resolve) =>
+					request.signal.addEventListener(
+						"abort",
+						() => {
+							cancelled = true;
+							resolve();
+						},
+						{ once: true },
+					),
+				);
+				return { ok: true };
+			},
+			logout: async () => ({ ok: true }),
+			onChange: () => ({ dispose() {} }),
+		};
+		wsServer = createWsServer({
+			httpServer,
+			bus,
+			serviceCtx,
+			authRequired: true,
+			wsTicketStore,
+			loginSource: (key) => (key === "sample" ? auth : undefined),
+		});
+		const url = `ws://127.0.0.1:${port}/ws/login`,
+			origin = `http://127.0.0.1:${port}`;
+		expect((await tryConnect(url, { Origin: origin })).outcome).toBe("rejected");
+		const open = async () => {
+			const ws = (
+				await tryConnect(`${url}?ticket=${wsTicketStore.issue().ticket}`, { Origin: origin })
+			).ws;
+			if (!ws) throw Error("missing socket");
+			const frames = collectFrames(ws);
+			ws.send(JSON.stringify({ type: "start", sourceKey: "sample" }));
+			return { frames, ws };
+		};
+		const owner = await open();
+		try {
+			await owner.frames.waitFor((msg) => msg.type === "waiting");
+			// The bound number is a send control, not a new login. A ping after
+			// the control must still get a pong over the original connection.
+			owner.ws.send(JSON.stringify({ type: "send", view: 1, phone: "13000000000" }));
+			await new Promise<void>((resolve, reject) => {
+				owner.ws.once("pong", () => resolve());
+				owner.ws.once("close", () => reject(new Error("owner disconnected")));
+				owner.ws.ping();
+			});
+			expect(owner.ws.readyState).toBe(WebSocket.OPEN);
+			const other = await open();
+			try {
+				await other.frames.waitFor((msg) => msg.type === "error");
+				expect(cancelled).toBe(false);
+			} finally {
+				other.ws.close();
+			}
+		} finally {
+			owner.ws.close();
+		}
+		await vi.waitFor(() => expect(cancelled).toBe(true));
+		cancelled = false;
+		const invalid = await open();
+		try {
+			await invalid.frames.waitFor((msg) => msg.type === "waiting");
+			invalid.ws.send(JSON.stringify({ type: "send", view: 1, phone: "not-a-number" }));
+			await vi.waitFor(() => expect(cancelled).toBe(true));
+		} finally {
+			invalid.ws.close();
+		}
+	});
 	it("auth required: upgrade without a ticket is rejected (401)", async () => {
 		wsServer = createWsServer({
 			httpServer,

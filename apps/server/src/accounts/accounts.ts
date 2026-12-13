@@ -14,6 +14,14 @@ export function accountViews(
 			{
 				sourceKey,
 				state,
+				...(auth.browserLogin
+					? {
+							browserLogin: {
+								origin: auth.browserLogin.origin,
+								preferred: auth.browserLogin.preferred === true,
+							},
+						}
+					: {}),
 				...(account
 					? {
 							account: {
