@@ -1,5 +1,5 @@
 import type { LoginPanelEvent, LoginPanelInput } from "@bilibili-notify/contract";
-import type { SourceAuth } from "@bilibili-notify/internal";
+import type { FailureCode, SourceAuth } from "@bilibili-notify/internal";
 import { WebSocket } from "ws";
 import { z } from "zod";
 import { createLoginPanel } from "../extensions/login-panel.js";
@@ -54,11 +54,12 @@ export function handleLoginConnection(
 		if (event.type === "frame" && socket.bufferedAmount > 256 * 1024) return;
 		socket.send(JSON.stringify(event));
 	}
-	function failure(message = t("sources.auth.operationFailed")) {
-		send({ type: "error", message });
+	function failure(code: FailureCode = "unavailable", message = t("sources.auth.operationFailed")) {
+		send({ type: "error", code, message });
 		stop();
 	}
-	let timer = setTimeout(failure, 10000);
+	const timeout = () => failure("timeout");
+	let timer = setTimeout(timeout, 10000);
 	const heartbeat = setInterval(() => {
 		if (!alive) {
 			stop();
@@ -74,22 +75,22 @@ export function handleLoginConnection(
 	socket.on("error", stop);
 	async function begin(key: string) {
 		auth = lookup(key);
-		if (!auth?.browserLogin) return failure(t("sources.auth.unsupported"));
+		if (!auth?.browserLogin) return failure("unsupported", t("sources.auth.unsupported"));
 		if (
 			owners.has(auth) ||
 			auth.state().status === "awaiting-scan" ||
 			auth.state().status === "logged-in"
 		)
-			return failure(t("sources.auth.alreadyScanning"));
+			return failure("conflict", t("sources.auth.alreadyScanning"));
 		owners.set(auth, controller);
 		clearTimeout(timer);
-		timer = setTimeout(failure, 430000);
+		timer = setTimeout(timeout, 430000);
 		panel = createLoginPanel(auth.browserLogin.origin, signal, send);
 		send({ type: "waiting" });
 		const result = await auth.beginLogin(panel.request);
 		if (signal.aborted) return;
-		if (lookup(key) !== auth) return failure(t("sources.notRunning"));
-		if (!result.ok) return failure(result.message);
+		if (lookup(key) !== auth) return failure("unavailable", t("sources.notRunning"));
+		if (!result.ok) return failure(result.code, result.message);
 		if (auth.state().status !== "logged-in") return failure();
 		send({ type: "complete" });
 		stop();

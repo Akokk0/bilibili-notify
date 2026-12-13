@@ -1,3 +1,5 @@
+import type { FailureCode } from "@bilibili-notify/internal";
+
 /** Per-socket messages. Never part of the dashboard's shared channel cache. */
 export type LoginPanelInput =
 	| { type: "send"; view: number; phone?: string }
@@ -22,4 +24,4 @@ export type LoginPanelEvent =
 	| { type: "qr"; image: string; expiresAt: string }
 	| { type: "waiting" }
 	| { type: "complete" }
-	| { type: "error"; message: string };
+	| { type: "error"; code: FailureCode; message: string };

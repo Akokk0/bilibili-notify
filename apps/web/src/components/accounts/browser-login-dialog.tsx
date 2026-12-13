@@ -108,7 +108,7 @@ function WebsiteSession({
 		}
 		function disconnect() {
 			if (done) return;
-			setStep({ type: "error", message: "" });
+			setStep({ type: "error", code: "unavailable", message: "" });
 			end();
 		}
 		void openLoginSocket()

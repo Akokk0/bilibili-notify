@@ -172,11 +172,13 @@ describe("WS upgrade gate", () => {
 	it("官网扫码需要一次性票据，单独占用连接，断开后取消，别的连接不能接管", async () => {
 		const wsTicketStore = createWsTicketStore({ ttlMs: 30000 });
 		let cancelled = false;
+		let rejectLogin = false;
 		const auth: SourceAuth = {
 			browserLogin: { origin: "https://login.example.com" },
 			state: () => ({ status: "logged-out" }),
 			async beginLogin(request) {
 				if (!request || request === "http") throw Error("missing owner");
+				if (rejectLogin) return { ok: false, code: "not_configured", message: "no browser" };
 				await new Promise<void>((resolve) =>
 					request.signal.addEventListener(
 						"abort",
@@ -226,7 +228,9 @@ describe("WS upgrade gate", () => {
 			expect(owner.ws.readyState).toBe(WebSocket.OPEN);
 			const other = await open();
 			try {
-				await other.frames.waitFor((msg) => msg.type === "error");
+				expect(await other.frames.waitFor((msg) => msg.type === "error")).toMatchObject({
+					code: "conflict",
+				});
 				expect(cancelled).toBe(false);
 			} finally {
 				other.ws.close();
@@ -243,6 +247,17 @@ describe("WS upgrade gate", () => {
 			await vi.waitFor(() => expect(cancelled).toBe(true));
 		} finally {
 			invalid.ws.close();
+		}
+		rejectLogin = true;
+		const rejected = await open();
+		try {
+			expect(await rejected.frames.waitFor((msg) => msg.type === "error")).toEqual({
+				type: "error",
+				code: "not_configured",
+				message: "no browser",
+			});
+		} finally {
+			rejected.ws.close();
 		}
 	});
 	it("auth required: upgrade without a ticket is rejected (401)", async () => {
