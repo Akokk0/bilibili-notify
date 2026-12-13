@@ -330,11 +330,15 @@ describe("拓展 ctx", () => {
 	it.skipIf(!chromium)(
 		"官网扫码入口先显示再挂载事件时，可以进入扫码并在出码后停止点击",
 		async () => {
-			const h =
-				loginFixture(`<button id="open" onclick="if(this.dataset.ready)document.querySelector('img').hidden=false;this.dataset.ready='true'">Login</button>
-<img hidden class="code" width=120 height=120 src="${fixtureCode}">`);
+			const h = loginFixture(`<button id="open">Login</button>
+<img hidden class="code" width=120 height=120 src="${fixtureCode}">
+<script>
+setTimeout(() => {
+  document.querySelector('#open').onclick = () => { document.querySelector('img').hidden = false };
+}, 9500);
+</script>`);
 			const ctrl = new AbortController();
-			const timeout = setTimeout(() => ctrl.abort(), 8000);
+			const timeout = setTimeout(() => ctrl.abort(), 18000);
 			const panel = createLoginPanel("https://login.example.com", ctrl.signal, () => {});
 			try {
 				const started = await h.ctx.beginBrowserLogin(
@@ -349,7 +353,7 @@ describe("拓展 ctx", () => {
 				await h.runtime.dispose();
 			}
 		},
-		12000,
+		21000,
 	);
 	it.skipIf(!chromium)(
 		"官网验证窗口在二维码和短信登录混排时保持扫码，先跳过隐藏或尚未加载的二维码",

@@ -208,7 +208,7 @@ export async function runLoginPanel(
 	let sessionChanged: (() => Promise<boolean>) | undefined;
 	let deadline = Date.now() + 180000;
 	let qrShown = false,
-		openCount = 0,
+		openDelay = 3500,
 		nextOpen = 0,
 		smsFrame: Frame | undefined,
 		smsOrigin: string | undefined,
@@ -408,14 +408,14 @@ export async function runLoginPanel(
 		if (
 			!qr &&
 			!qrShown &&
-			openCount < 3 &&
 			Date.now() >= nextOpen &&
 			options.openSelector &&
 			(await visible(page, options.openSelector, "click"))
 		) {
-			// Some sites paint the login button before its click handler is mounted.
-			openCount++;
-			nextOpen = Date.now() + 3500;
+			// The login button can appear seconds before its handler is mounted.
+			// Back off until the QR deadline instead of exhausting retries during page load.
+			nextOpen = Date.now() + openDelay;
+			openDelay = Math.min(openDelay + 500, 15000);
 		}
 		if (qr && (!qrShown || waiting)) {
 			const image = await capture(session, qr, "png");
