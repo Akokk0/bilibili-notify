@@ -1,0 +1,315 @@
+import { isIP } from "node:net";
+import { isCookiePublicSuffix } from "@bilibili-notify/http";
+import { fail, ok, type Result } from "@bilibili-notify/internal";
+import type { BrowserLoginOptions, ExtensionContext } from "@bilibili-notify/internal/extension";
+import type { Browser, Page } from "puppeteer-core";
+import { logText, t } from "../i18n/index.js";
+import { createCookieSession, isSessionCookie } from "./cookie-session.js";
+import { runLoginPanel, takeLoginPanel } from "./login-panel.js";
+
+export type LaunchLoginBrowser = () => Promise<Pick<Browser, "newPage" | "close">>;
+type Login = ExtensionContext["beginBrowserLogin"];
+type Completion = Result<{ cookieSnapshot: string }>;
+const DEFAULT_QR_MS = 60_000;
+
+// The server is built without lib.dom. Only these fields are read inside the login page.
+type LoginWindow = {
+	document: {
+		querySelector(css: string): {
+			src?: string;
+			naturalWidth: number;
+			naturalHeight: number;
+			checkVisibility(options?: { visibilityProperty: boolean }): boolean;
+			getBoundingClientRect(): { width: number; height: number };
+		} | null;
+	};
+};
+
+function failure(
+	code: "unavailable" | "timeout" | "indeterminate" | "not_configured" | "conflict" | "invalid",
+) {
+	return fail(code, t("sources.auth.operationFailed"));
+}
+
+function validWebUrl(url: URL, domains: readonly string[]) {
+	return (
+		url.protocol === "https:" &&
+		!url.port &&
+		!url.username &&
+		!url.password &&
+		!isIP(url.hostname) &&
+		!url.hostname.startsWith("[") &&
+		domains.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`))
+	);
+}
+
+function validDomain(domain: string) {
+	return (
+		typeof domain === "string" &&
+		domain.length <= 253 &&
+		/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain) &&
+		!isIP(domain) &&
+		!isCookiePublicSuffix(domain) &&
+		!/\.(?:localhost|local|internal|lan|home|invalid|test)$/.test(domain)
+	);
+}
+
+async function restrict(
+	page: Page,
+	url: URL,
+	domains: readonly string[],
+	blocked: AbortController,
+	verificationOrigins: readonly string[],
+) {
+	await page.setBypassServiceWorker(true);
+	await page.setRequestInterception(true);
+	page.on("request", (req) => {
+		const dest = URL.parse(req.url());
+		const navigation = req.isNavigationRequest();
+		const permitted =
+			dest &&
+			((validWebUrl(dest, domains) &&
+				(!navigation ||
+					url.origin === dest.origin ||
+					(req.frame() !== null &&
+						req.frame() !== page.mainFrame() &&
+						verificationOrigins.includes(dest.origin)))) ||
+				(!navigation && dest.protocol === "data:" && req.resourceType() === "image"));
+		if (!permitted && navigation && req.frame() === page.mainFrame()) blocked.abort();
+		void (permitted ? req.continue({}, 0) : req.abort()).catch(() => {});
+	});
+}
+
+async function loginCookies(page: Page, origin: URL, names?: readonly string[]) {
+	return (await page.browserContext().cookies()).flatMap((cookie) => {
+		const hostOnly = !cookie.domain.startsWith(".");
+		const domain = hostOnly ? cookie.domain : cookie.domain.slice(1);
+		if (
+			cookie.partitionKey ||
+			(names && !names.includes(cookie.name)) ||
+			(domain !== origin.hostname && (hostOnly || !origin.hostname.endsWith(`.${domain}`)))
+		)
+			return [];
+		const entry = {
+			key: cookie.name,
+			value: cookie.value,
+			domain,
+			hostOnly,
+			path: cookie.path,
+			httpOnly: cookie.httpOnly,
+			secure: cookie.secure,
+			sameSite: cookie.sameSite?.toLowerCase(),
+			expires: cookie.session ? "Infinity" : new Date(cookie.expires * 1000).toJSON(),
+		};
+		// A site can set auxiliary cookies that Chromium accepts but our HTTP
+		// client cannot send. Never let one such entry discard a valid login.
+		return isSessionCookie(entry) ? [entry] : [];
+	});
+}
+
+// Compare only the named markers for this login. Cookie values stay with
+// the browser session and are never passed to the interactive panel.
+function watchSession(page: Page, url: URL, names?: readonly string[]) {
+	if (!names?.length) return;
+	const markers = async () =>
+		(await loginCookies(page, url, names))
+			.filter((cookie) => cookie.value && url.pathname.startsWith(cookie.path))
+			.map((cookie) => `${cookie.key}=${cookie.value}`);
+	return async () => {
+		const initial = new Set(await markers());
+		return async () => (await markers()).some((value) => !initial.has(value));
+	};
+}
+
+async function snapshot(
+	page: Page,
+	origin: URL,
+	redact: (value: string) => void,
+	signal: AbortSignal,
+): Promise<Completion> {
+	const cookies = await loginCookies(page, origin);
+	if (!cookies.length) return failure("unavailable");
+	const jar = createCookieSession(JSON.stringify({ cookies }), redact, signal);
+	return ok({ cookieSnapshot: jar.snapshot() });
+}
+
+// A new, temporary browser for each attempt. The extension never receives a browser handle.
+export function createBrowserLogin(
+	launch: LaunchLoginBrowser | undefined,
+	ctx: Pick<ExtensionContext, "redact" | "signal" | "onDispose" | "logger">,
+): Login {
+	let active: { completion: Promise<Completion>; signal: AbortSignal } | undefined;
+	ctx.onDispose(async () => {
+		await active?.completion;
+	});
+	return async (options: BrowserLoginOptions, caller: AbortSignal, request) => {
+		if (!launch) return failure("not_configured");
+		if (active?.signal.aborted) await active.completion;
+		if (active) return failure("conflict");
+		const blocked = new AbortController();
+		let restriction: ReturnType<typeof fail> | undefined;
+		const panel = request ? takeLoginPanel(request) : undefined;
+		if (request && !panel) return failure("invalid");
+		const signal = AbortSignal.any([
+			caller,
+			ctx.signal,
+			blocked.signal,
+			...(request ? [request.signal, AbortSignal.timeout(420000)] : []),
+		]);
+		if (signal.aborted) return failure("indeterminate");
+		const url = URL.parse(options.url);
+		const domains = [...options.resourceDomains];
+		const origins = panel ? (options.verificationOrigins ?? []) : [];
+		const lifetime = options.qrLifetimeMs ?? DEFAULT_QR_MS;
+		if (!Number.isInteger(lifetime) || lifetime < 1 || lifetime > 180_000)
+			return failure("invalid");
+		if (
+			!url ||
+			!domains.length ||
+			domains.length > 12 ||
+			!domains.every(validDomain) ||
+			origins.length > 5 ||
+			origins.some((value) => {
+				const at = URL.parse(value);
+				return !at || at.origin !== value || !validWebUrl(at, domains);
+			}) ||
+			(panel && panel.origin !== url.origin) ||
+			!validWebUrl(url, domains)
+		)
+			return failure("invalid");
+		let show!: (result: Awaited<ReturnType<Login>>) => void;
+		const ready = new Promise<Awaited<ReturnType<Login>>>((resolve) => {
+			show = resolve;
+		});
+		let stage = "launch";
+		const showQr = (qr: { dataUrl: string; expiresAt: string }) => {
+			stage = "verification";
+			show(ok({ qr, completion }));
+		};
+		const collect = (page: Page) => {
+			stage = "session";
+			return snapshot(page, url, ctx.redact, signal);
+		};
+		const task = async (): Promise<Completion> => {
+			const browser = await launch();
+			let closing: Promise<void> | undefined;
+			const close = () => {
+				closing ??= browser.close().catch(() => {});
+			};
+			signal.addEventListener("abort", close, { once: true });
+			try {
+				signal.throwIfAborted();
+				const page = await browser.newPage();
+				await restrict(page, url, domains, blocked, origins);
+				// 部分官网失去焦点后会暂停扫码轮询。只让登录页保持活动，宿主窗口仍可最小化。
+				await page.emulateFocusedPage(true);
+				page.on("framenavigated", (frame) => {
+					if (frame !== page.mainFrame()) return;
+					const dest = URL.parse(frame.url());
+					if (dest?.origin !== url.origin) {
+						blocked.abort();
+						return;
+					}
+					if (options.errorPaths?.includes(dest.pathname)) {
+						const raw = options.errorCodeParam
+							? dest.searchParams.get(options.errorCodeParam)
+							: null;
+						const upstreamCode = raw && /^\d{1,9}$/.test(raw) ? Number(raw) : undefined;
+						restriction = fail("rate_limited", t("sources.auth.verificationFailed"), {
+							upstreamCode,
+						});
+						blocked.abort();
+					}
+				});
+				signal.throwIfAborted();
+				stage = "navigation";
+				await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 15000, signal });
+				signal.throwIfAborted();
+				stage = "qr";
+				if (panel) {
+					const verified = await runLoginPanel(
+						page,
+						options,
+						panel,
+						signal,
+						lifetime,
+						showQr,
+						watchSession(page, url, options.sessionCookieNames),
+					);
+					if (!verified || signal.aborted || URL.parse(page.url())?.origin !== url.origin)
+						return failure("timeout");
+					return await collect(page);
+				}
+				// 官网可能先挂空的 img，再异步换成二维码。只读已经加载的图片，不截整页。
+				const image = await page.waitForFunction(
+					(selector: string) => {
+						const el = (globalThis as unknown as LoginWindow).document.querySelector(selector);
+						return el?.src?.startsWith("data:image/png;base64,") &&
+							el.naturalWidth > 0 &&
+							el.naturalHeight > 0 &&
+							el.checkVisibility()
+							? el.src
+							: false;
+					},
+					{ timeout: 12000, signal, polling: 200 },
+					options.qrSelector,
+				);
+				const dataUrl = await image.jsonValue();
+				if (URL.parse(page.url())?.origin !== url.origin) return failure("invalid");
+				if (
+					!dataUrl ||
+					dataUrl.length > 512 * 1024 ||
+					!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(dataUrl)
+				)
+					return failure("unavailable");
+				signal.throwIfAborted();
+				const deadline = Date.now() + lifetime;
+				const qr = { dataUrl, expiresAt: new Date(deadline).toISOString() };
+				showQr(qr);
+				// 最小化后动画帧会暂停。像二维码一样定时检查，仍要求登录标记可见且有尺寸。
+				await page.waitForFunction(
+					(selector: string) => {
+						const el = (globalThis as unknown as LoginWindow).document.querySelector(selector);
+						if (!el?.checkVisibility({ visibilityProperty: true })) return false;
+						const bounds = el.getBoundingClientRect();
+						return bounds.width > 0 && bounds.height > 0;
+					},
+					{ timeout: lifetime, signal, polling: 200 },
+					options.successSelector,
+				);
+				if (Date.now() >= deadline) return failure("timeout");
+				if (URL.parse(page.url())?.origin !== url.origin) return failure("invalid");
+				return await collect(page);
+			} finally {
+				signal.removeEventListener("abort", close);
+				close();
+				await closing;
+			}
+		};
+		const completion: Promise<Completion> = task()
+			.catch((err) => {
+				if (restriction) return restriction;
+				if (blocked.signal.aborted) return failure("invalid");
+				if (signal.aborted) return failure("indeterminate");
+				return failure(
+					err instanceof Error && err.name === "TimeoutError" ? "timeout" : "unavailable",
+				);
+			})
+			.finally(() => {
+				active = undefined;
+			});
+		active = { completion, signal };
+		void completion.then((result) => {
+			if (result.ok) return;
+			show(result);
+			if (caller.aborted || ctx.signal.aborted || request?.signal.aborted) return;
+			// Browser errors may contain URLs, cookies or page text. Log only fixed fields.
+			ctx.logger.warn(logText("log.extension.browserLoginFailed"), {
+				event: "extension.browser_login_failed",
+				stage,
+				code: result.code,
+			});
+		});
+		return ready;
+	};
+}

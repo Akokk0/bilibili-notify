@@ -1,0 +1,40 @@
+{
+	"marketplace.notes": "新增小红书图文和视频笔记订阅。扫码登录后可按昵称或小红书号搜索博主，也可在群聊中预览笔记链接。",
+	"auth.required": "请先登录小红书账号。",
+	"auth.preparing": "正在获取小红书登录二维码。",
+	"auth.qr": "未取得有效的登录二维码，请稍后重试。",
+	"auth.qrExpired": "二维码已过期，请重新扫码。",
+	"auth.scanned": "请在小红书 App 内确认登录。",
+	"auth.checking": "正在核对小红书账号。",
+	"auth.changed": "恢复的账号与上次登录不一致，请重新扫码。",
+	"auth.verify": "小红书要求安全验证，已暂停请求。请在小红书完成验证后再试。",
+	"auth.storage": "无法读取或保存小红书登录信息，请检查本地存储。",
+	"auth.failed": "未能确认小红书账号，请重新扫码。",
+	"auth.expired": "小红书登录已失效，请重新扫码。",
+	"request.unavailable": "暂时无法读取小红书数据，请稍后重试。",
+	"request.cancelled": "小红书请求已取消。",
+	"request.limited": "小红书暂时限制了请求，请稍后再试。",
+	"link.invalid": "请使用小红书笔记的完整链接或分享短链。",
+	"profile.input": "请输入昵称、小红书号、主页分享链接或 24 位博主 ID。",
+	"feed.incomplete": "笔记列表不完整，保留上次进度，稍后重试。",
+	"note.incomplete": "无法核对笔记详情，请确认笔记仍可访问。",
+	"$manifest": {
+		"name": "小红书",
+		"description": "订阅博主的图文和视频笔记，解析群聊中的小红书笔记链接。",
+		"contributes": {
+			"subscription": {
+				"label": "小红书",
+				"creatorNoun": "博主",
+				"postNoun": "笔记",
+				"externalIdNoun": "博主 ID",
+				"displayIdNoun": "小红书号",
+				"postTemplates": {
+					"post": "{name}发布了一篇小红书笔记",
+					"postVideo": "{name}发布了一篇视频笔记"
+				}
+			}
+		}
+	},
+	"auth.browser": "浏览器未能完成小红书扫码。请检查 BN 所在机器的浏览器能否打开官网登录页。",
+	"auth.ipRisk": "小红书提示当前访问存在 IP 风险（错误码 300012）。请求已暂停，请稍后重试。"
+}

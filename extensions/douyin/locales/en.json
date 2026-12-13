@@ -13,6 +13,8 @@
 	"auth.scanned": "Confirm on your phone. Waiting for Douyin.",
 	"auth.saveFailed": "The account change could not be saved. Check local storage.",
 	"auth.requesting": "Requesting a sign-in code from Douyin.",
+	"auth.browser": "Sign-in on the Douyin website did not finish. Check the browser configuration in BN or try again later.",
+	"auth.verificationInterrupted": "Douyin verification was interrupted. Scan a new QR code. If you already requested a text message, wait before trying again.",
 	"auth.qrFailed": "Douyin did not return a usable QR code. Try again later.",
 	"auth.wrongCode": "Invalid verification code. Check it and try again.",
 	"auth.accountChecking": "Sign-in confirmed on your phone. Checking your Douyin account details again.",
@@ -59,5 +61,5 @@
 	},
 	"api.private": "This creator’s Douyin account is private.",
 	"auth.prepareFailed": "Could not initialize the Douyin sign-in session. Please try again later.",
-	"marketplace.notes": "Douyin live connections now report viewer enter events so highlighted viewers trigger entry alerts."
+	"marketplace.notes": "Douyin website QR sign-in supports clicks, drags and SMS verification in BN. Standard QR sign-in remains the default."
 }

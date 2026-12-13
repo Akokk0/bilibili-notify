@@ -13,6 +13,7 @@ import QRCode from "qrcode";
 import type { Api } from "../api/api";
 import type { MyselfResponse } from "../api/types";
 import { logText, t as serverText } from "../i18n.js";
+import type { AccountCache } from "./account-cache.js";
 import {
 	authStateFromLoginState,
 	type BiliAccount,
@@ -26,6 +27,7 @@ export interface LoginFlowOptions {
 	api: Api;
 	/** Periodic auth probe cadence in ms. 0 disables the heartbeat. */
 	healthCheckMs: number;
+	accountCache?: AccountCache;
 	/**
 	 * 把账号头像抓进图库,回引用;抓不到回 `undefined`、不抛。不给就不抓头像。
 	 * 抓头像是登录状态之外的一条后台线:它失败、迟到都不碰登录状态。
@@ -66,11 +68,12 @@ export class LoginFlow {
 
 	/** 内部原形;对外的 `AuthState` 与账号都由它算出来。 */
 	private state: BiliLoginState = { status: "checking" };
+	private readonly accountCache?: AccountCache;
+	/** 保留资料只限同一段登录，恢复备份换入的凭据要重新确认。 */
+	private confirmedLogin?: number;
 	private readonly fetchAvatar?: (url: string) => Promise<ImageRef | undefined>;
-	/** 抓成功的头像:`url` 是那张图的来源地址,`ref` 是图库引用。只在内存。 */
-	private avatar?: { url: string; ref: ImageRef };
-	/** 正在抓的那一次(按登出代数 + 地址认),同一次不重复发。 */
-	private avatarFetching?: { gen: number; url: string };
+	/** 同一段登录里，同一账号同一张图只抓一次。 */
+	private avatarFetching?: { login: number; uid: number; url: string };
 	private readonly changeListeners = new Set<() => void>();
 	/** 上一次叫 `onChange` 时的(状态,账号);两样都没变就不叫。 */
 	private lastNotified: string;
@@ -112,7 +115,7 @@ export class LoginFlow {
 	 * 登录流那一半。
 	 *
 	 * **它不是登录代**。「罐子里装的是哪一段登录」的记号只有一份,在 `Api`(`api.loginGeneration`:一段登录成立
-	 * —— 开机恢复、恢复备份、扫码确认成功 —— 与结束时各走一步);登录检查(开机确认、心跳、补取账号)在入口把两个
+	 * —— 开机恢复、恢复备份、扫码确认成功 —— 与结束时各走一步);登录检查(开机确认、心跳、扫码后取账号)在入口把两个
 	 * 一起记下(`checkStarted`),落地前都比。不并成一个,是因为这一个只在登出时走,扫码轮询靠它认「确认成功且其间
 	 * 没登出过」(`pollOnce`);登录成立时也让它走,那个例外就认不出来了。
 	 *
@@ -137,16 +140,18 @@ export class LoginFlow {
 		this.healthCheckMs = opts.healthCheckMs;
 		this.logger = opts.serviceCtx.logger;
 		this.fetchAvatar = opts.fetchAvatar;
+		this.accountCache = opts.accountCache;
 		this.lastNotified = this.changeKey();
 	}
 
-	/** Lifecycle hook for adapter symmetry. No initial work required today. */
+	/** 只准备本地资料。登录结论和资料归属都由随后的导航请求确认。 */
 	async start(): Promise<void> {
-		// no-op; cookies are loaded by the adapter; reportAccountInfo() is the actual entry.
+		await this.accountCache?.load();
 	}
 
 	/** Tear down all timers. Idempotent. */
 	stop(): void {
+		this.avatarFetching = undefined;
 		this.detachHealthCheck();
 		this.clearLoginTimer();
 		this.clearLoginExpiryTimer();
@@ -157,13 +162,12 @@ export class LoginFlow {
 		return authStateFromLoginState(this.state);
 	}
 
-	/** 登录着的账号;没登录或还没取到卡片是 null。头像抓进图库之后才有 `avatar`。 */
+	/** 登录着的账号，没登录或还没取到资料是 null。 */
 	account(): SourceAccount | null {
 		const s = this.state;
 		if (s.status !== "logged-in" || !s.account) return null;
-		const avatar =
-			this.avatar && this.avatar.url === s.account.avatarUrl ? this.avatar.ref : undefined;
-		return avatar === undefined ? { name: s.account.name } : { name: s.account.name, avatar };
+		const { name, avatar } = s.account;
+		return avatar ? { name, avatar: avatar.ref } : { name };
 	}
 
 	/** 状态或账号可能变了就叫一声(两样都没变不叫);要做事自己再读 `authState()` / `account()`。 */
@@ -213,104 +217,91 @@ export class LoginFlow {
 	async reportAccountInfo(): Promise<void> {
 		// 来这里探活的都是手里有登录凭据的(开机存着的、恢复备份换进来的、扫码刚成功的):有会话可丢。
 		this.hasSession = true;
+		if (this.state.status === "logged-in" && this.confirmedLogin !== this.api.loginGeneration) {
+			this.transition({ status: "checking" });
+			this.notifyIfChanged();
+		}
+		await this.probeAccount("account");
+	}
+
+	/** 开机、扫码和心跳都只查一次导航信息。只有开机和扫码负责挂心跳。 */
+	private async probeAccount(stage: "account" | "health-check"): Promise<void> {
 		const asked = this.checkStarted();
-		let personalInfo: MyselfResponse;
+		let res: MyselfResponse;
 		try {
-			personalInfo = await this.api.fetchMyselfInfo();
-		} catch (e) {
+			res = await this.api.fetchMyselfInfo();
+		} catch (error) {
 			if (this.supersededSince(asked)) return;
-			this.reportTransientFailure(e, "personal-info");
-			this.attachHealthCheck();
+			if (stage === "health-check") {
+				this.logger.warn(logText("log.bilibili.auth.heartbeatFailed"), { error });
+			} else {
+				this.reportTransientFailure(error, "personal-info");
+				this.attachHealthCheck();
+			}
 			return;
 		}
 		if (this.supersededSince(asked)) return;
-		if (personalInfo.code !== 0) {
-			this.reportLoginCheck(personalInfo.code);
-			if (personalInfo.code !== -101) this.attachHealthCheck();
+		if (res.code === -101) {
+			if (this.hasSession) this.reportLoggedOut("authLost");
+			else
+				this.logger.debug(logText("log.bilibili.auth.authLostIgnored"), {
+					stage,
+					upstreamCode: -101,
+				});
 			return;
 		}
-		const account = await this.fetchAccount(personalInfo.data?.mid);
-		// 取卡片是第二次网络往返,窗口和探活那次一样宽 —— 必须再比一次。
-		if (this.supersededSince(asked)) return;
-		// 取卡片的途中主人发起了重扫(调用处:开机确认时状态是 checking,扫码成功后是 logged-in,都不会合法地是 qr):
-		// 这份成功问的是上一帧,不得把等待扫码的二维码盖成已登录,账号也不写。
-		if (this.state.status === "qr") {
-			this.logger.debug(logText("log.bilibili.auth.scanSupersededResult"), { stage: "account" });
-			// 登录其实是成立的(探活回了 0、没被登出也没被新登录取代),只是这份结果不落到状态上:心跳得挂着,
-			// 新码超时停在出错之后靠它把状态带回已登录。没登录过起步的那条路上心跳在登出时已经摘了。
-			this.attachHealthCheck();
-			return;
+		if (res.code !== 0) {
+			this.reportTransientFailure(res.code, "status");
+		} else if (this.state.status === "qr") {
+			// 旧登录仍有效，但不能盖掉在途时新开的二维码。保留心跳，重扫超时后能恢复。
+			this.logger.debug(logText("log.bilibili.auth.scanSupersededResult"), { stage });
+		} else {
+			const account = this.accountFromInfo(res.data);
+			this.accountCache?.save(account);
+			this.reportLoggedIn(account);
+			this.maybeFetchAvatar();
 		}
-		this.reportLoggedIn(account);
-		this.attachHealthCheck();
-		// 头像在登录状态确定之后另起一条后台线,不等它。
-		this.maybeFetchAvatar();
+		if (stage === "account") this.attachHealthCheck();
 	}
 
-	/**
-	 * 按用户 id 取一次用户卡片,收成我们用得到的那几格。取不到(请求抛了、非 0 码、形状不对)回 `undefined`、
-	 * 记一行 warn(只带上游的码,不带整个回应),**不碰登录状态**:账号信息缺着不影响「已登录」。
-	 */
-	private async fetchAccount(mid: unknown): Promise<BiliAccount | undefined> {
-		if (typeof mid !== "number") {
-			this.logger.warn(logText("log.bilibili.auth.missingAccountId"));
-			return undefined;
-		}
-		try {
-			return this.accountFromCardResponse(await this.api.fetchUserCard(String(mid), true));
-		} catch (e) {
-			this.logger.warn(logText("log.bilibili.auth.cardFetchFailed"), { error: e });
-			return undefined;
-		}
+	private accountFromInfo(data: MyselfResponse["data"]): BiliAccount | undefined {
+		if (!data || !Number.isSafeInteger(data.mid) || data.mid <= 0) return undefined;
+		const uid = data.mid;
+		const current = this.state.status === "logged-in" ? this.state.account : undefined;
+		const prev = current?.uid === uid ? current : this.accountCache?.get(uid);
+		const name = (typeof data.uname === "string" && data.uname.trim()) || prev?.name;
+		if (!name) return undefined;
+		const avatarUrl = (typeof data.face === "string" && data.face.trim()) || prev?.avatarUrl || "";
+		return { uid, name, avatarUrl, avatar: prev?.avatar };
 	}
 
-	/** B 站用户卡片结果 → 我们的账号。原字段名(`card.name` / `card.face`)只留在这一处。 */
-	private accountFromCardResponse(
-		res: Awaited<ReturnType<Api["fetchUserCard"]>>,
-	): BiliAccount | undefined {
-		if (!res.ok) {
-			this.logger.warn(logText("log.bilibili.auth.cardRejected"), {
-				upstreamCode: res.upstreamCode,
-				code: res.code,
-				message: res.message,
-			});
-			return undefined;
-		}
-		const card = res.data?.card;
-		if (typeof card?.name !== "string" || card.name === "") {
-			this.logger.warn(logText("log.bilibili.auth.cardMissingName"));
-			return undefined;
-		}
-		return { name: card.name, avatarUrl: typeof card.face === "string" ? card.face : "" };
-	}
-
-	/**
-	 * 登录着且有账号、而头像还没抓成(或网址变了)时,另起一条后台活把头像抓进图库。
-	 * 抓不到:账号照常、头像缺着,**不碰登录状态**(这条路上没有任何一处会走到 `reportLoggedOut` /
-	 * `reportTransientFailure`)。回来时核「还是不是当初那段登录、那个头像网址」,不是就整份丢掉。
-	 */
+	/** 同一账号换头像时，等新图入库再换引用。下载失败只等下次心跳。 */
 	private maybeFetchAvatar(): void {
 		const fetchAvatar = this.fetchAvatar;
 		const s = this.state;
 		if (!fetchAvatar || s.status !== "logged-in" || !s.account) return;
-		const url = s.account.avatarUrl;
-		if (!url || this.avatar?.url === url) return;
-		const gen = this.authGeneration;
-		if (this.avatarFetching?.gen === gen && this.avatarFetching.url === url) return;
-		const mine = { gen, url };
+		const { uid, avatarUrl: url, avatar } = s.account;
+		if (!url || avatar?.url === url) return;
+		const login = this.api.loginGeneration;
+		const pending = this.avatarFetching;
+		if (pending && pending.login === login && pending.uid === uid && pending.url === url) return;
+		const mine = { login, uid, url };
 		this.avatarFetching = mine;
 		const task = (async () => {
 			try {
 				const ref = await fetchAvatar(url);
-				if (this.avatarFetching === mine) this.avatarFetching = undefined;
-				if (ref === undefined || gen !== this.authGeneration) return;
+				if (!ref || this.avatarFetching !== mine || this.api.loginGeneration !== login) return;
 				const now = this.state;
-				if (now.status !== "logged-in" || now.account?.avatarUrl !== url) return;
-				this.avatar = { url, ref };
+				if (now.status !== "logged-in" || now.account?.uid !== uid || now.account.avatarUrl !== url)
+					return;
+				const account = { ...now.account, avatar: { url, ref } };
+				this.accountCache?.save(account);
+				this.transition({ ...now, account });
 				this.notifyIfChanged();
-			} catch (e) {
+			} catch (error) {
+				this.logger.warn(logText("log.bilibili.auth.avatarFetchFailed"), { error });
+			} finally {
 				if (this.avatarFetching === mine) this.avatarFetching = undefined;
-				this.logger.warn(logText("log.bilibili.auth.avatarFetchFailed"), { error: e });
 			}
 		})();
 		this.serviceCtx.track(task);
@@ -359,6 +350,7 @@ export class LoginFlow {
 	/** Mark the session as logged-out for a specific reason. */
 	reportLoggedOut(reasonKey: "notLogin" | "authLost" = "notLogin"): void {
 		this.hasSession = false;
+		this.accountCache?.save(undefined);
 		// 登出一并结束扫码会话:在途的旧码回应迟到时不得把登出的结果盖掉。
 		this.endScanSession();
 		// P2:登出后心跳无意义(runHealthCheck 对 logged-out 直接 return),
@@ -559,33 +551,15 @@ export class LoginFlow {
 	): void {
 		const prev = this.state;
 		this.hasSession = true;
-		const fallback = prev.status === "logged-in" ? prev.account : undefined;
+		this.confirmedLogin = this.api.loginGeneration;
 		this.transition({
 			status: "logged-in",
 			reason: reasonKey,
 			// 同一段登录里再进已登录不换时刻(账号补到、瞬时失败后恢复都不算新登录)。
 			loggedInAt: prev.status === "logged-in" ? prev.loggedInAt : new Date().toISOString(),
-			account: account ?? fallback,
+			account,
 		});
 		this.notifyIfChanged();
-	}
-
-	private reportLoginCheck(code: number): void {
-		if (code === 0) {
-			this.reportLoggedIn();
-		} else if (code === -101) {
-			// 探活回 -101:登着的登录失效了。没有会话可丢(只有宿主 devtools 在「没登录」的 failed 上手动探活才走到)就还是「没登录」。
-			if (!this.hasSession) {
-				this.logger.debug(logText("log.bilibili.auth.authLostIgnored"), {
-					stage: "health-check",
-					upstreamCode: -101,
-				});
-				return;
-			}
-			this.reportLoggedOut("authLost");
-		} else {
-			this.reportTransientFailure(code, "status");
-		}
 	}
 
 	private reportTransientFailure(detail: unknown, stage: "personal-info" | "status"): void {
@@ -632,8 +606,7 @@ export class LoginFlow {
 	/** 换原形(不通知:通知是 reporter 的最后一步)。 */
 	private transition(next: BiliLoginState): void {
 		this.state = next;
-		// 离开已登录就忘掉抓到的头像:登出之后那张图不再有人引用,重新登录时要重新抓。
-		if (next.status !== "logged-in") this.avatar = undefined;
+		if (next.status !== "logged-in") this.avatarFetching = undefined;
 	}
 
 	// ---- Health check ----
@@ -678,45 +651,7 @@ export class LoginFlow {
 
 	private async runHealthCheck(): Promise<void> {
 		if (this.shouldSkipHealthCheck()) return;
-		// skip 判据取的是**发请求之前**那一帧,答复回来时状态可能早就变了。
-		const asked = this.checkStarted();
-		try {
-			const res = await this.api.fetchMyselfInfo();
-			if (this.supersededSince(asked)) return;
-			// 探活在途时主人发起了重扫:成功的结果问的是登录那一帧,不得把等待扫码的二维码盖成已登录。
-			if (res.code === 0 && this.state.status === "qr") {
-				this.logger.debug(logText("log.bilibili.auth.scanSupersededResult"), {
-					stage: "health-check",
-				});
-				return;
-			}
-			this.reportLoginCheck(res.code);
-			if (res.code === 0) {
-				// 已登录而账号信息缺着(取卡片失败过、或扫码失败回来时没带上)就补取一次;每次心跳至多一次,
-				// 本来就有间隔,不另设退避。失败不影响登录状态。
-				await this.fillMissingAccount(asked, res.data?.mid);
-				// 头像之前没抓成的话心跳顺手补一次(不等它,心跳的判定到此为止)。
-				this.maybeFetchAvatar();
-			}
-		} catch (e) {
-			this.logger.warn(logText("log.bilibili.auth.heartbeatFailed"), { error: e });
-		}
-	}
-
-	private async fillMissingAccount(
-		asked: { auth: number; login: number },
-		mid: unknown,
-	): Promise<void> {
-		const s = this.state;
-		if (s.status !== "logged-in" || s.account) return;
-		const account = await this.fetchAccount(mid);
-		if (this.supersededSince(asked) || !account) return;
-		// 补取的途中发起了重扫(状态已不是已登录):账号只补给登录着的那一帧,不得把二维码盖成已登录。
-		if (this.state.status !== "logged-in") {
-			this.logger.debug(logText("log.bilibili.auth.accountResultSuperseded"));
-			return;
-		}
-		this.reportLoggedIn(account);
+		await this.probeAccount("health-check");
 	}
 
 	// ---- Timer disposal helpers ----

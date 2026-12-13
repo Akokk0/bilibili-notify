@@ -1248,6 +1248,7 @@
 	"log.extension.stopNotifyFailed": "拓展停止通知执行失败",
 	"log.extension.callbackFailed": "拓展回调执行失败",
 	"log.extension.revokeFailed": "拓展登记撤销失败，继续撤销其余登记",
+	"log.extension.browserLoginFailed": "拓展官网扫码未完成",
 	"log.extension.registrationFailed": "拓展登记失败",
 	"log.host.stopping": "收到退出请求，开始关闭服务",
 	"log.host.closeFailed": "服务关闭失败，仍按既定退出码退出",

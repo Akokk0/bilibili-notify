@@ -42,7 +42,7 @@ export function applySourceAuthChanged(
 			? {
 					accounts: prev.accounts.map((account) =>
 						account.sourceKey === data.sourceKey
-							? { sourceKey: data.sourceKey, state: data.state }
+							? { sourceKey: data.sourceKey, state: data.state, browserLogin: account.browserLogin }
 							: account,
 					),
 				}
@@ -69,7 +69,9 @@ export function useSourceAuth(sourceKey: string, { enabled = true }: { enabled?:
 			prev?.accounts
 				? {
 						accounts: prev.accounts.map((account) =>
-							account.sourceKey === sourceKey ? { sourceKey, ...saved } : account,
+							account.sourceKey === sourceKey
+								? { sourceKey, browserLogin: account.browserLogin, ...saved }
+								: account,
 						),
 					}
 				: prev,

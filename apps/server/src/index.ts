@@ -122,7 +122,11 @@ import { resolveExpectedParent, startParentWatch } from "./runtime/parent-watch.
 import { createPipelineRuntime } from "./runtime/pipeline.js";
 import { browserSubtreeRss } from "./runtime/process-tree.js";
 import { startProfileRefresh } from "./runtime/profile-refresh.js";
-import { createPuppeteerAdapter, type PuppeteerAdapter } from "./runtime/puppeteer.js";
+import {
+	createPuppeteerAdapter,
+	loginBrowserLauncher,
+	type PuppeteerAdapter,
+} from "./runtime/puppeteer.js";
 import { createReportCommand } from "./runtime/report-command.js";
 import { type ResourceMonitor, startResourceMonitor } from "./runtime/resource-monitor.js";
 import { resolveRestartAbility, runningInContainer } from "./runtime/restart-ability.js";
@@ -1341,6 +1345,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 		const extensionMounts = createExtensionMounts({ logger: log });
 		const extensionUpgrades = createExtensionUpgrades();
 		loadedExtensions = await loadExtensions({
+			launchLoginBrowser: loginBrowserLauncher(bootstrap.chromePath),
 			createImageFetcher: runtime.createImageFetcher,
 			reservedIntegrationKeys: BUILTIN_INTEGRATION_KEYS,
 			developmentEntry: devtools?.developmentEntry,
@@ -1557,6 +1562,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 		const httpServer = server as unknown as HttpServer;
 		extensionUpgrades.attach(httpServer);
 		wsServer = createWsServer({
+			loginSource: (key) => runtime.sourceRegistry.get(key)?.auth,
 			httpServer,
 			bus: runtime.bus,
 			serviceCtx: runtime.serviceCtx,

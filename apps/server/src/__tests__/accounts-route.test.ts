@@ -57,6 +57,14 @@ function authOf(): SourceAuth {
 	};
 }
 
+it("accounts exposes only a supported website origin and default, never the browser session", async () => {
+	const browserLogin = { origin: "https://login.example.com", preferred: true, token: "sensitive" };
+	await register("sample", { ...authOf(), browserLogin });
+	const res = await appOf().request("/api/accounts");
+	const body = (await res.json()) as AccountsResponse;
+	expect(body.accounts[0]?.browserLogin).toEqual({ origin: browserLogin.origin, preferred: true });
+	expect(JSON.stringify(body)).not.toContain("sensitive");
+});
 it("accounts lists login sources in registration order and picks only public account fields", async () => {
 	await register("acme.first", authOf());
 	await register("acme.noauth");

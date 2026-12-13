@@ -163,6 +163,7 @@
 	"log.extension.stopNotifyFailed": "Extension stop notification failed",
 	"log.extension.callbackFailed": "Extension callback failed",
 	"log.extension.revokeFailed": "Extension registration cleanup failed; continuing with remaining registrations",
+	"log.extension.browserLoginFailed": "Extension website QR sign-in did not complete",
 	"log.extension.registrationFailed": "Extension registration failed",
 	"log.host.stopping": "Shutdown requested; stopping service",
 	"log.host.closeFailed": "Service cleanup failed; exiting with the intended exit code",

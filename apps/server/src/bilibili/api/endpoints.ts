@@ -4,7 +4,7 @@ export const ALL_DYNAMIC_URL =
 	"https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?platform=web&features=itemOpusStyle";
 export const COOKIE_INFO_URL = "https://passport.bilibili.com/x/passport-login/web/cookie/info";
 export const USER_INFO_URL = "https://api.bilibili.com/x/space/wbi/acc/info";
-export const MYSELF_INFO_URL = "https://api.bilibili.com/x/member/web/account";
+export const MYSELF_INFO_URL = "https://api.bilibili.com/x/web-interface/nav";
 export const LOGIN_QR_CODE_URL =
 	"https://passport.bilibili.com/x/passport-login/web/qrcode/generate";
 export const LOGIN_STATUS_URL = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll";

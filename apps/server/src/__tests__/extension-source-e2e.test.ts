@@ -69,7 +69,7 @@ export function activate(ctx) {
 		source.reportPost(ID, {
 			postId: "p2",
 			url: "https://probe.invalid/p2",
-			post: { publishedAt: ${JSON.stringify(STARTED_AT_WIRE)}, text: "多了一格", title: "不开放的格" },
+			post: { publishedAt: ${JSON.stringify(STARTED_AT_WIRE)}, text: "多了一格", subtitle: "不开放的格" },
 		}),
 	);
 	ctx.onAction("report.liveStart", () =>
@@ -415,7 +415,7 @@ describe("拓展订阅源 e2e:经来源登记表,上报进到推送、在播、�
 					subscriptionIds: [SUB_ID],
 					outcome: "rejected",
 				});
-				expect(discrepancies?.[0]?.reasons.join("")).toContain("post.title");
+				expect(discrepancies?.[0]?.reasons.join("")).toContain("post.subtitle");
 			},
 			{ timeout: 10_000 },
 		);

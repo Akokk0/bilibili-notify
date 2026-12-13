@@ -925,7 +925,18 @@ export class Api {
 	 * 的调用方(直播建连 / 卡片预览)请改用 {@link fetchCachedMyself}。
 	 */
 	async fetchMyselfInfo(): Promise<MyselfResponse> {
-		return this.fetchJson(EP.MYSELF_INFO_URL, "fetchMyselfInfo");
+		// 导航接口还带有与登录无关的资料，只把需要的字段交给登录流程与直播身份缓存。
+		const res = await this.fetchJson<{
+			code: number;
+			data?: MyselfResponse["data"] & { isLogin?: boolean };
+		}>(EP.MYSELF_INFO_URL, "fetchMyselfInfo");
+		if (res.code !== 0) return { code: res.code };
+		const data = res.data;
+		if (data?.isLogin === false) return { code: -101 };
+		if (data?.isLogin !== true || !Number.isSafeInteger(data.mid) || data.mid <= 0) {
+			throw new Error(logText("log.bilibili.auth.invalidNavigation"));
+		}
+		return { code: 0, data: { mid: data.mid, uname: data.uname, face: data.face } };
 	}
 
 	/**
@@ -937,15 +948,9 @@ export class Api {
 		return this.selfInfoCache.get();
 	}
 
-	async fetchUserCard(
-		uid: string,
-		withPhoto = false,
-	): Promise<Result<{ data: UserCardResponse["data"] }>> {
+	async fetchUserCard(uid: string): Promise<Result<{ data: UserCardResponse["data"] }>> {
 		return this.retryResult<UserCardResponse["data"]>(
-			() =>
-				this.client.get(
-					`${EP.USER_CARD_URL}?mid=${encodeURIComponent(uid)}${withPhoto ? "&photo=true" : ""}`,
-				),
+			() => this.client.get(`${EP.USER_CARD_URL}?mid=${encodeURIComponent(uid)}`),
 			"fetchUserCard",
 			{ [-404]: "not_found", [-403]: "rate_limited" },
 		);

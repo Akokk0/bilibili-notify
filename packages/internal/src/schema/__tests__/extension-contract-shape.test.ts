@@ -48,11 +48,11 @@ interface ContractRow {
  * 只登记拓展**交给 BN**、或 BN 照着它画 / 收的那几份:清单、译文文件、搜人候选、视图、上报与读取结果。
  */
 const CONTRACT: readonly ContractRow[] = [
-	{ name: "群聊作品", schema: ExtensionLinkPreviewSchema, digest: "9f92fb1ccbd18b61" },
+	{ name: "群聊作品", schema: ExtensionLinkPreviewSchema, digest: "49517f092bbeaebc" },
 	{ name: "当前清单", schema: ExtensionManifestSchema, digest: "aff4dc9428fca2ba" },
 	{ name: "译文文件", schema: ExtensionLocaleFileSchema, digest: "670586c69f847aea" },
 	{ name: "视图", schema: ExtensionViewSchema, digest: "c7459400b5bf8f92" },
-	{ name: "上报:作品", schema: ExtensionPostReportSchema, digest: "7883477f9f066f1e" },
+	{ name: "上报:作品", schema: ExtensionPostReportSchema, digest: "76127a43d8ccdb17" },
 	{
 		name: "上报:直播信号",
 		schema: ExtensionLiveSignalReportSchema,
@@ -86,7 +86,7 @@ const CONTRACT: readonly ContractRow[] = [
 ];
 
 /** 上面那些摘要是在哪个契约小号上记的。 */
-const PINNED_REVISION = 9;
+const PINNED_REVISION = 10;
 
 const HOW_TO_FIX = [
 	"契约形状变了(或契约小号变了,而这里记的还是旧的)。",

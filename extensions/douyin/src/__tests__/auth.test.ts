@@ -12,6 +12,7 @@ function fixture(
 		ref: `${"a".repeat(64)}.png`,
 	}),
 	accountResponse: { status?: number; setCookie?: string } = {},
+	beginBrowserLogin?: ExtensionContext["beginBrowserLogin"],
 ) {
 	const requests: { url: URL; headers: Headers; method?: string; body?: unknown }[] = [];
 	const ops: string[] = [],
@@ -32,6 +33,7 @@ function fixture(
 		redirect = "https://www.douyin.com/sso/callback";
 	const ctx = {
 		createCookieSession: testCookieSession,
+		beginBrowserLogin,
 		fetchImage,
 		signal: new AbortController().signal,
 		i18n: { t: (k: string) => k },
@@ -42,7 +44,7 @@ function fixture(
 				secrets.set(k, v);
 				return { ok: true };
 			},
-			delete: async (k: string) => {
+			delete: async (k: string): ReturnType<ExtensionContext["secrets"]["delete"]> => {
 				await deletion;
 				secrets.delete(k);
 				return { ok: true };
@@ -201,6 +203,7 @@ function fixture(
 			pollRateLimit = new Headers(retryAfter ? { "Retry-After": retryAfter } : {});
 		},
 		secrets,
+		store: ctx.secrets,
 		redact: ctx.redact,
 		dispose: () => {
 			for (const [callback] of ctx.onDispose.mock.calls) callback();
@@ -230,6 +233,112 @@ function storedSession() {
 }
 
 describe("source account", () => {
+	it("reports failed cleanup after cancelling the login during credential storage", async () => {
+		const owner = new AbortController();
+		const f = fixture(undefined, undefined, undefined, {}, async () => ({
+			ok: true,
+			qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
+			completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
+		}));
+		const save = f.store.set;
+		vi.spyOn(f.store, "set").mockImplementation(async (key, value) => {
+			vi.spyOn(f.store, "delete").mockResolvedValue({
+				ok: false,
+				code: "unavailable",
+				message: "disk",
+			});
+			owner.abort();
+			return save(key, value);
+		});
+		await f.auth.beginLogin({ signal: owner.signal });
+		await vi.waitFor(
+			() => expect(f.auth.state()).toEqual({ status: "error", message: "auth.saveFailed" }),
+			{ timeout: 300 },
+		);
+		expect(f.auth.account()).toBeNull();
+		f.dispose();
+		const restarted = fixture(f.secrets.get("login.cookies"));
+		await vi.waitFor(() => expect(restarted.secrets.size).toBe(0));
+		expect(restarted.requests).toHaveLength(0);
+		expect(restarted.auth.account()).toBeNull();
+		restarted.dispose();
+	});
+	it.each([
+		["invalid", "auth.redirect"],
+		["rate_limited", "auth.verificationInterrupted"],
+		["timeout", "auth.expired"],
+		["unavailable", "auth.verificationInterrupted"],
+	] as const)(
+		"官网出码后验证中断按原因提示，不再让用户检查浏览器配置 (%s)",
+		async (code, message) => {
+			const f = fixture(undefined, undefined, undefined, {}, async () => ({
+				ok: true,
+				qr: { dataUrl: "private-qr", expiresAt: new Date(Date.now() + 60000).toISOString() },
+				completion: Promise.resolve({ ok: false, code, message: "private failure details" }),
+			}));
+			const result = await f.auth.beginLogin({ signal: new AbortController().signal });
+			expect(result).toMatchObject({ ok: false, code, message });
+			expect(f.auth.state()).toEqual({ status: "error", message });
+			expect(f.secrets.size).toBe(0);
+		},
+	);
+
+	it("官网会话不把二维码广播给其他面板，HTTP 核对本人后才保存", async () => {
+		const owner = { signal: new AbortController().signal };
+		const f = fixture(undefined, undefined, undefined, {}, async (options, _, request) => {
+			expect(options.url).toBe("https://www.douyin.com/");
+			expect(options.sessionCookieNames).toEqual(["sessionid", "sessionid_ss"]);
+			const fixtureDomains = [
+				"lf-ucenter-web.yhgfb-cn-static.com",
+				"lf-security.bytegoofy.com",
+				"lf-cdn-tos.bytescm.com",
+			];
+			for (const domain of fixtureDomains)
+				expect(options.resourceDomains.some((d) => domain === d || domain.endsWith(`.${d}`))).toBe(
+					true,
+				);
+			expect(options.verificationOrigins).toContain("https://rmc.bytedance.com");
+			expect(options.verificationOrigins).not.toContain("https://live.douyin.com");
+			expect(request).toBe(owner);
+			return {
+				ok: true,
+				qr: { dataUrl: "private-qr", expiresAt: new Date(Date.now() + 60000).toISOString() },
+				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
+			};
+		});
+		const states: string[] = [];
+		f.auth.onChange(() => states.push(JSON.stringify(f.auth.state())));
+		expect(await f.auth.beginLogin(owner)).toEqual({ ok: true });
+		expect(f.auth.state().status).toBe("logged-in");
+		expect(f.auth.account()?.name).toBe("Douyin tester");
+		expect(states.join("")).not.toContain("private-qr");
+		expect(f.requests.map((r) => r.url.pathname)).toEqual(["/passport/account/info/v2/"]);
+		expect(f.secrets.has("login.cookies")).toBe(true);
+		const restored = fixture(f.secrets.get("login.cookies"));
+		await vi.waitFor(() => expect(restored.auth.account()?.name).toBe("Douyin tester"));
+		restored.dispose();
+	});
+	it("官网确认后 HTTP 仍是游客时拒绝保存，取消时不再核验", async () => {
+		const attempt = new AbortController();
+		const f = fixture(undefined, { is_visitor_account: true }, undefined, {}, async () => {
+			return {
+				ok: true,
+				qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
+				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
+			};
+		});
+		expect(await f.auth.beginLogin({ signal: attempt.signal })).toMatchObject({
+			ok: false,
+			code: "unauthorized",
+		});
+		expect(f.auth.state().status).toBe("error");
+		expect(f.secrets.size).toBe(0);
+		const pending = f.auth.beginLogin({ signal: attempt.signal });
+		attempt.abort();
+		expect((await pending).ok).toBe(false);
+		expect(f.auth.state().status).toBe("logged-out");
+		expect(f.requests).toHaveLength(1);
+	});
 	it.each(["logout", "beginLogin"] as const)(
 		"stops using account credentials as soon as %s starts",
 		async (action) => {

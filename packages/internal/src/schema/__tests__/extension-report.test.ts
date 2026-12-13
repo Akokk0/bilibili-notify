@@ -86,8 +86,10 @@ describe("post report", () => {
 		expect(rejected("post", { ...POST, unexpected: true })).toContainEqual(
 			expect.objectContaining({ path: ["unexpected"], code: "unknown-field" }),
 		);
-		expect(rejected("post", { ...POST, post: { ...POST.post, title: "not open" } })).toContainEqual(
-			expect.objectContaining({ path: ["post", "title"], code: "unknown-field" }),
+		expect(
+			rejected("post", { ...POST, post: { ...POST.post, subtitle: "not open" } }),
+		).toContainEqual(
+			expect.objectContaining({ path: ["post", "subtitle"], code: "unknown-field" }),
 		);
 		expect(
 			rejected("post", { ...POST, post: { ...POST.post, video: { repost: true } } }),
@@ -168,12 +170,13 @@ describe("post report", () => {
 		]);
 	});
 
-	it("truncates body and video title but only drops other overlong optional text", () => {
+	it("truncates body, post and video titles but only drops other overlong optional text", () => {
 		const result = checkExtensionReport("post", {
 			...POST,
 			post: {
 				...POST.post,
 				text: "x".repeat(SUBSCRIPTION_REPORT_TEXT_MAX + 1),
+				title: "a".repeat(SUBSCRIPTION_REPORT_TITLE_MAX + 1),
 				video: {
 					title: "y".repeat(SUBSCRIPTION_REPORT_TITLE_MAX + 1),
 					description: "z".repeat(SUBSCRIPTION_REPORT_TEXT_MAX + 1),
@@ -182,11 +185,13 @@ describe("post report", () => {
 		});
 		if (!result.ok) throw new Error(JSON.stringify(result.issues));
 		expect(result.value.post.text).toHaveLength(SUBSCRIPTION_REPORT_TEXT_MAX);
+		expect(result.value.post.title).toBe("a".repeat(SUBSCRIPTION_REPORT_TITLE_MAX));
 		expect(result.value.post.video).toEqual({
 			title: "y".repeat(SUBSCRIPTION_REPORT_TITLE_MAX),
 		});
 		expect(result.dropped).toEqual([
 			{ path: ["post", "text"], code: "too-long", limit: SUBSCRIPTION_REPORT_TEXT_MAX },
+			{ path: ["post", "title"], code: "too-long", limit: SUBSCRIPTION_REPORT_TITLE_MAX },
 			{ path: ["post", "video", "title"], code: "too-long", limit: SUBSCRIPTION_REPORT_TITLE_MAX },
 			{
 				path: ["post", "video", "description"],

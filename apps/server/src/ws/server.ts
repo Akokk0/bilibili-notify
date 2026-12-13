@@ -1,6 +1,7 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { ResourceSample, ResourcesHydrate } from "@bilibili-notify/contract";
+import type { SourceAuth } from "@bilibili-notify/internal";
 import { type Disposable, issuesFromZod, type MessageBus } from "@bilibili-notify/internal";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import { isDesktopWsTokenAllowed } from "../auth/desktop-token.js";
@@ -8,6 +9,7 @@ import { isOriginAllowed, normalizeAllowedOrigins } from "../auth/origin.js";
 import type { WsTicketStore } from "../auth/ws-ticket.js";
 import { logText, t as serverText } from "../i18n/index.js";
 import type { NodeServiceContext } from "../runtime/service-context.js";
+import { handleLoginConnection } from "./browser-login.js";
 import { attachChannelWiring, buildStateHydrate } from "./channels.js";
 import { createLogChannel, type LogChannel } from "./log-channel.js";
 import {
@@ -35,6 +37,7 @@ interface ResourceMonitorSource {
 /** Public options accepted by `createWsServer`. */
 export interface CreateWsServerOptions {
 	httpServer: HttpServer;
+	loginSource?: (key: string) => SourceAuth | undefined;
 	bus: MessageBus;
 	serviceCtx: NodeServiceContext;
 	/** Path the upgrade handler matches. Defaults to '/ws'. */
@@ -120,6 +123,7 @@ export function createWsServer(opts: CreateWsServerOptions): WsServer {
 	const logChannel = opts.logChannel ?? createLogChannel();
 
 	const wss = new WebSocketServer({ noServer: true });
+	const loginSockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 	const clients = new Set<WsClient>();
 	// roster[channel] = clients subscribed to that channel — O(1) fan-out.
 	const roster: Record<ChannelName, Set<WsClient>> = {
@@ -187,7 +191,17 @@ export function createWsServer(opts: CreateWsServerOptions): WsServer {
 		}
 		// Origin gate first — if a request is not from a trusted origin we don't
 		// even tell it auth is required, just terminate.
-		if (!checkOrigin(req)) {
+		const login = url.split("?")[0] === `${path}/login`;
+		const origin = URL.parse(req.headers.origin ?? "");
+		if (
+			!checkOrigin(req) ||
+			(login &&
+				!allowedOrigins.length &&
+				!desktopToken &&
+				(!origin ||
+					!["http:", "https:"].includes(origin.protocol) ||
+					origin.host !== req.headers.host))
+		) {
 			log.warn(logText("log.ws.originRejected"), { origin: req.headers.origin });
 			try {
 				socket.destroy();
@@ -205,6 +219,15 @@ export function createWsServer(opts: CreateWsServerOptions): WsServer {
 		if (!checkAuth(req)) {
 			log.warn(logText("log.ws.authRejected"));
 			rejectUnauthorized(socket);
+			return;
+		}
+		if (login) {
+			const lookup = opts.loginSource;
+			if (!lookup) {
+				rejectUnauthorized(socket);
+				return;
+			}
+			loginSockets.handleUpgrade(req, socket, head, (ws) => handleLoginConnection(ws, lookup));
 			return;
 		}
 		wss.handleUpgrade(req, socket, head, (socket) => {
@@ -464,6 +487,8 @@ export function createWsServer(opts: CreateWsServerOptions): WsServer {
 		if (watchdogHandle) clearInterval(watchdogHandle);
 		opts.httpServer.off("upgrade", onUpgrade);
 		wiring.dispose();
+		for (const ws of loginSockets.clients) ws.close(1001, "server shutting down");
+		loginSockets.close();
 		for (const client of [...clients]) {
 			try {
 				client.socket.close(1001, "server shutting down");
@@ -483,7 +508,7 @@ export function createWsServer(opts: CreateWsServerOptions): WsServer {
 
 	const terminate = (): number => {
 		let dropped = 0;
-		for (const socket of wss.clients) {
+		for (const socket of [...wss.clients, ...loginSockets.clients]) {
 			socket.terminate();
 			dropped += 1;
 		}

@@ -100,8 +100,10 @@ async function world(opts: { cookies?: string; token?: string; healthCheckMs?: n
 			await pass();
 		},
 	};
-	wire.auto(EP.MYSELF_INFO_URL, { code: 0, data: { mid: 42 } });
-	wire.auto(EP.USER_CARD_URL, { code: 0, data: { card: { name: "up", face: "" } } });
+	wire.auto(EP.MYSELF_INFO_URL, {
+		code: 0,
+		data: { isLogin: true, mid: 42, uname: "up", face: "" },
+	});
 
 	/** 推过 `ms`,让到点的定时器与它们排上的后续走完(不等悬着的请求)。 */
 	async function pass(ms = 0) {
@@ -134,6 +136,60 @@ async function world(opts: { cookies?: string; token?: string; healthCheckMs?: n
 
 	return { ...w, host, flow: theFlow, onAuthLost, lost, wire, pass, resumeLogin, scan };
 }
+
+describe("导航信息同时确认登录与账号", () => {
+	it("用户卡片受限时仍拿到昵称，心跳直接更新资料，每次只问一次导航接口", async () => {
+		const w = await world({ cookies: cookiesOf("current") });
+		const nav = "https://api.bilibili.com/x/web-interface/nav";
+		w.wire.auto(EP.USER_CARD_URL, { code: -352 });
+		w.wire.auto(nav, { code: 0, data: { isLogin: true, mid: 42, uname: "旧昵称", face: "" } });
+		await w.resumeLogin();
+		expect(w.flow.account()).toEqual({ name: "旧昵称" });
+		w.wire.auto(nav, { code: 0, data: { isLogin: true, mid: 42, uname: "新昵称", face: "" } });
+		await w.flow.healthCheckNow();
+		expect(w.flow.account()).toEqual({ name: "新昵称" });
+		expect(w.wire.count(nav)).toBe(2);
+		expect(w.wire.count(EP.USER_CARD_URL)).toBe(0);
+		expect(w.wire.count("https://api.bilibili.com/x/member/web/account")).toBe(0);
+	});
+
+	it("导航临时受限时保留已确认的账号，不追加资料请求，失效后清空", async () => {
+		const w = await world({ cookies: cookiesOf("current") });
+		await w.resumeLogin();
+		w.wire.auto(EP.MYSELF_INFO_URL, { code: -352 });
+		await w.flow.healthCheckNow();
+		expect(w.flow.authState().status).toBe("logged-in");
+		expect(w.flow.account()).toEqual({ name: "up" });
+		expect(w.wire.count(EP.MYSELF_INFO_URL)).toBe(2);
+		expect(w.wire.count(EP.USER_CARD_URL)).toBe(0);
+		w.wire.auto(EP.MYSELF_INFO_URL, { code: -101, data: { isLogin: false } });
+		await w.flow.healthCheckNow();
+		expect(w.flow.authState().status).toBe("expired");
+		expect(w.flow.account()).toBeNull();
+	});
+
+	it.each([{ mid: 42 }, { isLogin: true, mid: 0 }, null])(
+		"缺少可靠登录凭据时保留确认中 %j",
+		async (data) => {
+			const w = await world({ cookies: cookiesOf("current") });
+			w.wire.auto(EP.MYSELF_INFO_URL, { code: 0, data });
+			await w.resumeLogin();
+			expect(w.flow.authState().status).toBe("confirming");
+			expect(w.flow.account()).toBeNull();
+		},
+	);
+
+	it("导航接口明确回未登录时，即使有旧资料也不当成登录成功", async () => {
+		const w = await world({ cookies: cookiesOf("guest") });
+		w.wire.auto(EP.MYSELF_INFO_URL, {
+			code: 0,
+			data: { isLogin: false, mid: 42, uname: "旧昵称" },
+		});
+		await w.resumeLogin();
+		expect(w.flow.authState().status).toBe("expired");
+		expect(w.flow.account()).toBeNull();
+	});
+});
 
 describe("① 扫码登上之后续期要起来", () => {
 	it("开机没登录 → 扫码登上:标成已载入;不立刻探(cookie 刚发下来),满一小时触发一次续期检查", async () => {
@@ -302,7 +358,7 @@ describe("④ 恢复备份换罐之后也是一段新登录", () => {
 		expect(w.flow.authState().status).not.toBe("expired");
 		expect(w.lost).not.toHaveBeenCalled();
 
-		await w.wire.answer(EP.MYSELF_INFO_URL, { code: 0, data: { mid: 7 } });
+		await w.wire.answer(EP.MYSELF_INFO_URL, { code: 0, data: { isLogin: true, mid: 7 } });
 		await resumed;
 
 		expect(w.flow.authState().status).toBe("logged-in");

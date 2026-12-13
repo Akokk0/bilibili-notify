@@ -1891,6 +1891,7 @@ describe("读自己的设置", () => {
 });
 
 const EXTENSION_CONTEXT_MEMBERS = {
+	beginBrowserLogin: "function",
 	createCookieSession: "function",
 	timezone: "function",
 	onTimezoneChanged: "function",

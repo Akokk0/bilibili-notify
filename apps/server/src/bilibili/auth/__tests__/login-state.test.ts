@@ -2,7 +2,7 @@ import type { AuthState } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
 import { authStateFromLoginState, type BiliAccount, type BiliLoginState } from "../login-state.js";
 
-const ACCOUNT: BiliAccount = { name: "n", avatarUrl: "https://i0.hdslb.com/a.jpg" };
+const ACCOUNT: BiliAccount = { uid: 42, name: "n", avatarUrl: "https://i0.hdslb.com/a.jpg" };
 const QR = "data:image/png;base64,AAAA";
 const EXPIRES = "2026-10-11T00:03:00.000Z";
 const SINCE = "2026-10-11T00:00:00.000Z";

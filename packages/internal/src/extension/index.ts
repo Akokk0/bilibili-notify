@@ -35,6 +35,32 @@ import type {
 } from "../source";
 import type { ExtensionView } from "./wire";
 
+/** 由来源提供官网的固定地址、资源域名和页面标记，不接收脚本或浏览器端点。 */
+export interface BrowserLoginOptions {
+	readonly url: string;
+	readonly resourceDomains: readonly string[];
+	readonly qrSelector: string;
+	readonly verificationSelector?: string;
+	/** Only these exact HTTPS origins may supply a child verification frame. */
+	readonly verificationOrigins?: readonly string[];
+	readonly openSelector?: string;
+	readonly sms?: {
+		/** 扫码后官网要求补填绑定手机号时，指定可编辑的手机号输入框。 */
+		readonly phone?: string;
+		readonly input: string;
+		readonly send: string;
+		readonly submit: string;
+		readonly error?: string;
+	};
+	readonly successSelector: string;
+	/** 交互扫码时若列表非空，宿主忽略 successSelector，等出码后本站新增或更新任一指定 Cookie 再触发核验。 */
+	readonly sessionCookieNames?: readonly string[];
+	/** 从出码起计，默认 60 秒，最长 180 秒。 */
+	readonly qrLifetimeMs?: number;
+	readonly errorPaths?: readonly string[];
+	readonly errorCodeParam?: string;
+}
+
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /**
@@ -128,7 +154,7 @@ type PostCardAttachment = Extract<NonNullable<Post["attachment"]>, { kind: "card
 export type ExtensionPostReport = Simplify<
 	Pick<CorePostReport, "postId" | "url"> & {
 		post: Simplify<
-			Pick<Post, "publishedAt" | "label" | "text" | "topic" | "stats"> & {
+			Pick<Post, "publishedAt" | "label" | "title" | "text" | "topic" | "stats"> & {
 				/** 出卡优先用这里的创作者;缺的格由订阅资料补。 */
 				creator?: SubscriptionCreator;
 				/** 正文片段;给了就要与 `text` 对得上。 */
@@ -349,6 +375,17 @@ export interface ExtensionI18n {
  * 更难 debug(面板写着「已停用」,定时器还在跑)。
  */
 export interface ExtensionContext extends IntegrationContext {
+	/** API 1/10。带 request 时宿主独占展示二维码与验证区。completion 的会话由来源核验后存入 secrets。 */
+	beginBrowserLogin(
+		options: BrowserLoginOptions,
+		signal: AbortSignal,
+		request?: import("../source").BrowserLoginRequest,
+	): Promise<
+		Result<{
+			qr: { dataUrl: string; expiresAt: string };
+			completion: Promise<Result<{ cookieSnapshot: string }>>;
+		}>
+	>;
 	/** 独立的内存登录会话。快照包含凭据，只经 secrets 显式保存；坏快照抛 TypeError。 */
 	createCookieSession(snapshot?: string): {
 		header(url: string): string;

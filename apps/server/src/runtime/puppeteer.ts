@@ -82,6 +82,41 @@ export function resolveChromePath(
 	return null;
 }
 
+/** 登录只能使用本机独立的临时配置目录，不把账号交给可能由第三方托管的出图端点。 */
+export function loginBrowserLauncher(explicit: string | undefined) {
+	const path = resolveChromePath(explicit);
+	if (!path) return;
+	const linux = process.platform === "linux";
+	const wrapper = "/usr/local/bin/bn-login-chromium";
+	const virtualDisplay = linux && path === "/usr/bin/chromium" && existsSync(wrapper);
+	const headless = linux && !virtualDisplay && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+	const desktop = !headless && !virtualDisplay;
+	return async () => {
+		const browser = await puppeteer.launch({
+			executablePath: virtualDisplay ? wrapper : path,
+			headless,
+			pipe: true,
+			timeout: 15000,
+			// Keep popups blocked. No portable profile, shared renderer or external debugger.
+			ignoreDefaultArgs: ["--disable-popup-blocking", ...(desktop ? ["about:blank"] : [])],
+			waitForInitialPage: !desktop,
+			args: ["--disable-dev-shm-usage", desktop ? "--no-startup-window" : "--start-minimized"],
+			defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 1 },
+		});
+		if (!desktop) return browser;
+		// --start-minimized alone doesn't prevent newPage() from bringing a tab to the front.
+		return {
+			newPage: () =>
+				browser.newPage({
+					type: "window",
+					background: true,
+					windowBounds: { windowState: "minimized" },
+				}),
+			close: () => browser.close(),
+		};
+	};
+}
+
 /** wrapPage 实际消费的页面最小面 —— 真 puppeteer Page 结构性满足,单测注入假实现。 */
 interface PageHandle {
 	setContent(html: string, options?: SetContentOptions): Promise<void>;

@@ -51,7 +51,11 @@ const accountSchema = z.object({
 	avatar: z.string().regex(IMAGE_REF_PATTERN).optional(),
 });
 
-export function extensionSourceAuth(provider: SourceAuth, stopped: () => boolean): SourceAuth {
+export function extensionSourceAuth(
+	provider: SourceAuth,
+	stopped: () => boolean,
+	revision: number,
+): SourceAuth {
 	for (const member of ["state", "beginLogin", "logout", "onChange"] as const) {
 		if (typeof provider[member] !== "function") throw new Error(`source auth requires ${member}()`);
 	}
@@ -81,9 +85,17 @@ export function extensionSourceAuth(provider: SourceAuth, stopped: () => boolean
 		return failed();
 	};
 	const submitVerification = provider.submitVerification?.bind(provider);
+	const web = revision >= 10 ? provider.browserLogin : undefined;
+	const url = web && typeof web.origin === "string" ? URL.parse(web.origin) : null;
+	const browserLogin =
+		url?.protocol === "https:" && url.origin === web?.origin && !url.port
+			? { origin: url.origin, preferred: web.preferred === true }
+			: undefined;
 	return {
 		state,
-		beginLogin: () => action(() => provider.beginLogin()),
+		...(browserLogin ? { browserLogin } : {}),
+		beginLogin: (request) =>
+			action(() => (browserLogin ? provider.beginLogin(request ?? "http") : provider.beginLogin())),
 		logout: () => action(() => provider.logout()),
 		...(submitVerification
 			? {

@@ -1,4 +1,4 @@
-import type { AuthState } from "@bilibili-notify/internal";
+import type { AuthState, ImageRef } from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n.js";
 
 /** 二维码登录失败的原因键(`failed` 状态里带的那几种)。 */
@@ -33,12 +33,15 @@ export const LOGIN_FAILURE_MESSAGES: Record<LoginFailureKey, string> = {
 };
 
 /**
- * 登录着的账号里我们用得到的那几格(从用户卡片的回应里收出来;B 站的原字段名只留在收的那一处)。
+ * 登录着的账号里我们用得到的那几格(从导航信息里收出来;B 站的原字段名只留在收的那一处)。
  * `avatarUrl` 可能是空串:没有头像地址就不抓头像。
  */
 export interface BiliAccount {
+	uid: number;
 	name: string;
 	avatarUrl: string;
+	/** 最近一次成功入库的头像，换图期间可能与当前地址不同。 */
+	avatar?: { url: string; ref: ImageRef };
 }
 
 /**

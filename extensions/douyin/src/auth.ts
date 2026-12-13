@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
 	type AuthState,
+	type BrowserLoginRequest,
 	type Disposable,
 	type ExtensionContext,
+	type Failure,
 	fail,
 	type ImageRef,
 	ok,
@@ -15,6 +17,8 @@ import { passport, smsFields } from "./passport";
 import { cookieValue, dict, str, trusted, WEB } from "./web";
 
 const cookieKey = "login.cookies";
+// Until the login is accepted, a failed cancellation cleanup must leave no resumable session.
+const pendingPrefix = "pending:";
 type Attempt = {
 	controller: AbortController;
 	session: ReturnType<typeof passport>;
@@ -83,12 +87,12 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		pending = result.catch(() => {});
 		return result;
 	}
-	function failure(a: Attempt, message: string) {
+	function failure(a: Attempt, message: string, reason?: Failure) {
 		if (valid(a)) {
 			end();
 			publish({ status: "error", message });
 		}
-		return fail("unavailable", message);
+		return fail(reason?.code ?? "unavailable", message, { upstreamCode: reason?.upstreamCode });
 	}
 	function later(a: Attempt, delay: number) {
 		if (!valid(a)) return;
@@ -218,36 +222,43 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		}
 		await confirmAccount(a, 0);
 	}
-	async function confirmAccount(a: Attempt, retries: number) {
-		if (!valid(a)) return;
+	async function confirmAccount(a: Attempt, retries: number, interactive = false): Promise<Result> {
+		if (!valid(a)) return fail("conflict", t("expired"));
 		const verified = await a.session.account(signal(a));
-		if (!valid(a)) return;
+		if (!valid(a)) return fail("conflict", t("expired"));
 		if (!verified.ok) {
 			if (verified.code === "unavailable" && retries < 2) {
 				publish({ status: "confirming", message: t("accountChecking") });
 				a.timer = ctx.setTimeout(() => confirmAccount(a, retries + 1), 3000 * (retries + 1));
-				return;
+				return ok();
 			}
-			failure(a, verified.code === "unauthorized" ? verified.message : t("accountFailed"));
-			return;
+			return failure(
+				a,
+				verified.code === "unauthorized" ? verified.message : t("accountFailed"),
+				verified,
+			);
 		}
-		const stored = await enqueue(async () =>
-			valid(a)
-				? ctx.secrets.set(cookieKey, a.session.jar.snapshot())
-				: fail("conflict", t("expired")),
-		);
-		if (!valid(a)) return;
-		if (!stored.ok) {
-			failure(a, t("saveFailed"));
-			return;
-		}
+		const stored = await enqueue(async () => {
+			if (!valid(a)) return fail("conflict", t("expired"));
+			const snapshot = a.session.jar.snapshot();
+			return ctx.secrets.set(cookieKey, interactive ? pendingPrefix + snapshot : snapshot);
+		});
+		if (!valid(a)) return fail("conflict", t("expired"));
+		if (!stored.ok) return failure(a, t("saveFailed"), stored);
 		cookies = a.session.jar;
 		accountName = verified.name;
 		identity.abort();
 		identity = new AbortController();
 		end();
+		const from = identity.signal;
 		publish({ status: "logged-in", loggedInAt: new Date().toISOString() });
+		if (interactive) {
+			const committed = await persistCookies(from);
+			if (!currentSession(from)) return fail("conflict", t("expired"));
+			if (!committed.ok) ctx.logger.warn(t("saveFailed"), { code: committed.code });
+		}
 		await loadAvatar(verified.avatarUrl);
+		return ok();
 	}
 	function accepted(obj: Record<string, unknown>, hasValidationTicket = false) {
 		if (obj.message === "error") return false;
@@ -255,7 +266,85 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		if (codes.length) return codes.every((code) => code === 0 || code === "0");
 		return obj.message === "success" || (obj.message === undefined && hasValidationTicket);
 	}
-	async function beginLogin() {
+	async function loginInBrowser(a: Attempt, request: BrowserLoginRequest): Promise<Result> {
+		let cleanup: Promise<Result> | undefined;
+		const cancel = () => {
+			if (active === a) cleanup = logout();
+		};
+		if (request.signal.aborted) {
+			cancel();
+			await cleanup;
+			return fail("conflict", t("expired"));
+		}
+		request.signal.addEventListener("abort", cancel, { once: true });
+		let interrupted = "browser";
+		try {
+			const started = await ctx.beginBrowserLogin(
+				{
+					url: `${WEB}/`,
+					resourceDomains: [
+						"douyin.com",
+						"douyincdn.com",
+						"bytetos.com",
+						"douyinstatic.com",
+						"byteimg.com",
+						"bytedance.com",
+						"snssdk.com",
+						"bytegoofy.com",
+						"bytescm.com",
+						"yhgfb-cn-static.com",
+						"privacy.zijieapi.com",
+						"bytednsdoc.com",
+					],
+					verificationOrigins: [
+						"https://rmc.bytedance.com",
+						"https://verify.snssdk.com",
+						"https://lf-rc1.yhgfb-cn-static.com",
+						"https://lf-rc2.yhgfb-cn-static.com",
+						"https://lf-zt.douyin.com",
+					],
+					verificationSelector:
+						'iframe[src^="https://rmc.bytedance.com/"],iframe[src^="https://verify.snssdk.com/"],#captcha_container',
+					openSelector:
+						'#douyin-header-menuCt button ::-p-text(登录),[data-e2e="login-button"],[data-e2e="login-btn"],::-p-aria(登录)',
+					qrSelector:
+						'#douyin_login_comp_scan_code_qrcode :is(img,canvas),[id*="login" i] img[alt*="二维码"],[class*="qrcode" i] :is(img,canvas),[class*="qr-code" i] :is(img,canvas),[data-e2e*="login"] img[src^="data:image/"],[role="dialog"] canvas',
+					qrLifetimeMs: 180000,
+					sessionCookieNames: ["sessionid", "sessionid_ss"],
+					successSelector:
+						'[data-e2e="user-info"] img,[data-e2e="user-info-avatar"],a[href^="/user/self"] img',
+					sms: {
+						input:
+							'input[placeholder*="验证码"]:not([disabled]),input[autocomplete="one-time-code"]',
+						send: "::-p-text(获取验证码),::-p-text(重新发送),::-p-text(发送验证码)",
+						submit: "::-p-aria(确认),::-p-aria(提交),::-p-aria(下一步),::-p-aria(验证)",
+						error: "::-p-text(验证码错误),::-p-text(验证码不正确),::-p-text(验证码已过期)",
+					},
+				},
+				signal(a),
+				request,
+			);
+			if (started.ok) interrupted = "verificationInterrupted";
+			const done = started.ok ? await started.completion : started;
+			if (!valid(a)) return fail("conflict", t("expired"));
+			if (!done.ok) {
+				if (done.code === "timeout") return failure(a, t("expired"), done);
+				if (started.ok && done.code === "invalid") return failure(a, t("redirect"), done);
+				return failure(a, t(interrupted), done);
+			}
+			a.session = passport(ctx, ctx.createCookieSession(done.cookieSnapshot));
+			publish({ status: "confirming", message: t("accountChecking") });
+			return await confirmAccount(a, 2, true);
+		} catch {
+			return failure(a, t(interrupted));
+		} finally {
+			request.signal.removeEventListener("abort", cancel);
+			await cleanup;
+		}
+	}
+	async function beginLogin(method?: BrowserLoginRequest | "http") {
+		const request = method === "http" ? undefined : method;
+		if (request?.signal.aborted) return fail("conflict", t("expired"));
 		replace();
 		const token = epoch;
 		// A previous user's credentials must not travel with the new QR or later appear after a restart.
@@ -275,6 +364,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 			token: "",
 		};
 		active = a;
+		if (request) return loginInBrowser(a, request);
 		const prepared = await a.session.prepare(signal(a));
 		if (!valid(a)) return fail("conflict", t("expired"));
 		if (!prepared.ok) return failure(a, prepared.message);
@@ -307,7 +397,12 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 	async function logout() {
 		replace();
 		const token = epoch;
-		const r = await enqueue(() => ctx.secrets.delete(cookieKey));
+		const r = await enqueue(async () => {
+			const removed = await ctx.secrets.delete(cookieKey);
+			if (!removed.ok && removed.code === "unavailable" && token === epoch && !ctx.signal.aborted)
+				return ctx.secrets.delete(cookieKey);
+			return removed;
+		});
 		if (epoch === token && !ctx.signal.aborted)
 			publish(r.ok ? state : { status: "error", message: t("saveFailed") });
 		if (!r.ok) return r;
@@ -416,7 +511,9 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		return state.status === "logged-in" ? persistCookies(from) : ok();
 	}
 	const saved = ctx.secrets.get<string>(cookieKey);
-	if (saved) {
+	if (typeof saved === "string" && saved.startsWith(pendingPrefix)) {
+		void logout();
+	} else if (saved) {
 		try {
 			cookies = ctx.createCookieSession(saved);
 			state = { status: "confirming", message: t("checking") };
@@ -430,6 +527,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		listeners.clear();
 	});
 	const auth: SourceAuth = {
+		browserLogin: { origin: WEB },
 		beginLogin,
 		logout,
 		submitVerification,

@@ -148,13 +148,16 @@ export interface SourceAccount {
 	avatar?: ImageRef;
 }
 
-/**
- * 要登录才用得了的来源交的登录口(ADR-0021 决策 45)。只有扫码这一种登录办法;等第一个有两种登录办法的来源
- * 再加 `methods` 与 `beginLogin` 的参数。没有「刷新」:续期是来源自己的事。
- */
+/** 仅由发起官网扫码的面板连接创建，原样传给 ctx.beginBrowserLogin。 */
+export interface BrowserLoginRequest {
+	readonly signal: AbortSignal;
+}
+
+/** 来源登录。无参沿用原有方式，"http" 只取普通二维码，官网扫码在发起者的连接内完成。 */
 export interface SourceAuth {
-	/** 发起一次扫码登录。成功后二维码在 `state()` 里;已有一次在进行时重新开始、换一张新码。 */
-	beginLogin(): Promise<Result>;
+	/** 普通扫码出码后返回。带面板请求时等到账号核验结束才返回，二维码不进入共享状态。 */
+	beginLogin(request?: BrowserLoginRequest | "http"): Promise<Result>;
+	readonly browserLogin?: { readonly origin: string; readonly preferred?: boolean };
 	/** Answer only the current SMS challenge. A replaced attempt must never accept its old answer. */
 	submitVerification?(attemptId: string, code: string): Promise<Result>;
 	/** 忘掉登录。没登录时也能调。不碰主密钥。 */

@@ -338,7 +338,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 	const lifetime = new AbortController();
 	const auth =
 		apiRevision >= 1 && opts.def.auth
-			? extensionSourceAuth(opts.def.auth, () => stopped)
+			? extensionSourceAuth(opts.def.auth, () => stopped, apiRevision)
 			: undefined;
 	/** 这个来源自己的一条串行队:上报按到达顺序一条条处理。 */
 	const queue = createSerialQueue();
@@ -514,6 +514,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 			publishedAt: utcIsoOf(reported.publishedAt),
 			text: text.trim() === "" ? "" : text,
 		};
+		if (reported.title !== undefined) post.title = reported.title;
 		if (reported.label !== undefined) post.label = reported.label;
 		if (reported.topic !== undefined) post.topic = reported.topic;
 		if (reported.attachment) {

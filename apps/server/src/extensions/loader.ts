@@ -222,6 +222,7 @@ export interface LoadExtensionsOptions {
 	/** 图库「集成在途」那一家的写口(`AppRuntime.transitImages`):递给每个拓展的 ctx,`ctx.fetchImage` / `ctx.storeImage` 经它。 */
 	transitImages: CreateExtensionContextOptions["transitImages"];
 	createImageFetcher?: CreateExtensionContextOptions["createImageFetcher"];
+	launchLoginBrowser?: CreateExtensionContextOptions["launchLoginBrowser"];
 	/** 问题表的写口(`AppRuntime.problems`):递给每个拓展的 ctx,报的人是拓展 id。 */
 	problems: CreateExtensionContextOptions["problems"];
 	mounts: ExtensionMounts;
@@ -730,6 +731,7 @@ export async function loadExtensions(opts: LoadExtensionsOptions): Promise<Loade
 			setTimeout: (fn, ms) => host.setTimeout(fn, ms),
 		});
 		const created = createExtensionContext({
+			launchLoginBrowser: opts.launchLoginBrowser,
 			createImageFetcher: opts.createImageFetcher,
 			timezoneReader: opts.timezoneReader,
 			id,

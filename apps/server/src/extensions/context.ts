@@ -45,6 +45,7 @@ import type { PipelineRuntime } from "../runtime/pipeline.js";
 import { errorMessageOf } from "../util/error-message.js";
 import { catchThenableRejection, isThenable } from "../util/is-thenable.js";
 import { createKeyedCoalescer } from "../util/keyed-coalescer.js";
+import { createBrowserLogin, type LaunchLoginBrowser } from "./browser-login.js";
 import { createCookieSession } from "./cookie-session.js";
 import { createExtensionSource } from "./extension-source.js";
 import { type ExtensionLocales, localizeManifest, runtimeDictOf } from "./locales.js";
@@ -193,6 +194,7 @@ export interface ExtensionRuntime {
 }
 
 export interface CreateExtensionContextOptions {
+	launchLoginBrowser?: LaunchLoginBrowser;
 	createImageFetcher?: CreateIntegrationContextOptions["createImageFetcher"];
 	timezoneReader: CreateIntegrationContextOptions["timezoneReader"];
 	id: string;
@@ -839,7 +841,13 @@ export function createExtensionContext(opts: CreateExtensionContextOptions): Ext
 		},
 	};
 
+	const beginLogin = createBrowserLogin(opts.launchLoginBrowser, integration.ctx);
 	const ctx: ExtensionContext = {
+		async beginBrowserLogin(options, signal, request) {
+			if (!opts.manifest.contributes.subscription)
+				return fail("unsupported", t("sources.auth.unsupported"));
+			return beginLogin(options, signal, request);
+		},
 		createCookieSession(snapshot) {
 			integration.ctx.signal.throwIfAborted();
 			return createCookieSession(snapshot, integration.ctx.redact, integration.ctx.signal);

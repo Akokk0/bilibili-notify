@@ -48,11 +48,8 @@ it("B 站账号头像使用宿主允许的地址范围", async () => {
 	const port = (imageServer.address() as AddressInfo).port;
 	vi.spyOn(Api.prototype, "fetchMyselfInfo").mockResolvedValue({
 		code: 0,
-		data: { mid: 42 },
-	} as never);
-	vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-		ok({ data: { card: { name: "Tester", face: `http://127.0.0.1:${port}/avatar` } } }) as never,
-	);
+		data: { mid: 42, uname: "Tester", face: `http://127.0.0.1:${port}/avatar` },
+	});
 	const w = world();
 	const images = createImageStore({ dir: join(dataDir, "avatar-images") });
 	const auth = await openAuthSystem({
@@ -72,6 +69,151 @@ it("B 站账号头像使用宿主允许的地址范围", async () => {
 		imageServer.closeAllConnections();
 		await new Promise<void>((resolve) => imageServer.close(() => resolve()));
 	}
+});
+
+describe("登录账号资料跨重启恢复", () => {
+	const info = { code: 0, data: { mid: 42, uname: "Tester", face: "https://i0.hdslb.com/a.jpg" } };
+	const partial = { code: 0, data: { mid: 42 } };
+
+	function setup() {
+		vi.mocked(LoginFlow.prototype.reportAccountInfo).mockRestore();
+		vi.mocked(LoginFlow.prototype.reportLoggedOut).mockRestore();
+		const nav = vi.spyOn(Api.prototype, "fetchMyselfInfo").mockResolvedValue(info);
+		const fetchImage = vi.fn();
+		async function boot(dir = "avatars") {
+			const w = world();
+			await w.seed({ cookies: C0 });
+			const images = createImageStore({ dir: join(dataDir, dir) });
+			const writer = images.register({ name: "account", listRefs: async () => [] });
+			fetchImage.mockImplementation(() => writer.put(png(10, 10, 1)));
+			const system = await startAuthSystem({
+				serviceCtx: w.host.serviceCtx,
+				integrationStore: w.store,
+				accountImages: writer,
+				createImageFetcher: () => ({ fetchImage, storeImage: writer.put }),
+			});
+			const settle = async () => {
+				for (const task of w.host.tracked) await task;
+			};
+			await settle();
+			return {
+				auth: system.auth,
+				healthCheckNow: system.healthCheckNow,
+				state: system.context.ctx.state,
+				settle,
+				store: w.store,
+				async close() {
+					await settle();
+					await system.dispose();
+					await w.store.close();
+					await images.close();
+				},
+			};
+		}
+		return { nav, fetchImage, boot };
+	}
+
+	it("启动遇到风控时先等确认，同一 UID 恢复后不重下已有头像，退出后彻底忘掉", async () => {
+		const { nav, fetchImage, boot } = setup();
+		const before = await boot();
+		const account = before.auth.account();
+		expect(account).toEqual({ name: "Tester", avatar: expect.any(String) });
+		await before.close();
+
+		nav.mockResolvedValueOnce({ code: -352 }).mockResolvedValue(partial);
+		const after = await boot();
+		try {
+			expect(after.auth.state().status).toBe("confirming");
+			expect(after.auth.account()).toBeNull();
+			await after.healthCheckNow();
+			expect(after.auth.account()).toEqual(account);
+			expect(fetchImage).toHaveBeenCalledTimes(1);
+			await after.auth.logout();
+			expect(after.auth.account()).toBeNull();
+		} finally {
+			await after.close();
+		}
+		const again = await boot();
+		expect(again.auth.account()).toBeNull();
+		await again.close();
+	});
+
+	it("核对 UID 后恢复旧版资料并按当前格式保存", async () => {
+		const { nav, boot } = setup();
+		const before = await boot();
+		try {
+			expect((await before.state.set("auth.account", { mid: 42, name: "旧资料" })).ok).toBe(true);
+		} finally {
+			await before.close();
+		}
+		nav.mockResolvedValue(partial);
+		const after = await boot();
+		try {
+			expect(after.auth.account()?.name).toBe("旧资料");
+			expect(after.state.get("auth.account")).toEqual({ uid: 42, name: "旧资料" });
+		} finally {
+			await after.close();
+		}
+	});
+
+	it("资料写盘失败不影响登录或昵称，下次心跳重试，未变化时不重复写", async () => {
+		const { nav, boot } = setup();
+		const w = await boot();
+		try {
+			const save = vi.spyOn(w.state, "set").mockResolvedValueOnce(fail("unavailable", "disk full"));
+			nav.mockResolvedValue({ code: 0, data: { mid: 42, uname: "新昵称" } });
+			await w.healthCheckNow();
+			await w.settle();
+			expect(w.auth.state().status).toBe("logged-in");
+			expect(w.auth.account()?.name).toBe("新昵称");
+			await w.healthCheckNow();
+			await w.settle();
+			await w.healthCheckNow();
+			expect(save).toHaveBeenCalledTimes(2);
+		} finally {
+			await w.close();
+		}
+		nav.mockResolvedValue(partial);
+		const after = await boot();
+		expect(after.auth.account()?.name).toBe("新昵称");
+		await after.close();
+	});
+
+	it("头像文件已被清理时，用本次导航提供的地址重新抓图", async () => {
+		const { nav, fetchImage, boot } = setup();
+		const before = await boot();
+		const account = before.auth.account();
+		await before.close();
+		nav.mockResolvedValue({ code: 0, data: { mid: 42, face: info.data.face } });
+		const after = await boot("empty-avatars");
+		try {
+			expect(fetchImage).toHaveBeenCalledTimes(2);
+			expect(after.auth.account()).toEqual(account);
+		} finally {
+			await after.close();
+		}
+	});
+
+	it("恢复备份换登录后若暂时受限，不展示旧账号。新 UID 缺资料也不串号", async () => {
+		const { nav, boot } = setup();
+		const before = await boot();
+		try {
+			expect(before.auth.account()?.name).toBe("Tester");
+			nav.mockResolvedValueOnce({ code: -352 }).mockResolvedValue({ code: 0, data: { mid: 99 } });
+			expect((await before.store.restoreSecrets("bilibili", { "http.cookies": C1 })).ok).toBe(true);
+			expect(before.auth.account()).toBeNull();
+			expect(before.auth.state().status).toBe("confirming");
+			await before.healthCheckNow();
+			expect(before.auth.state().status).toBe("logged-in");
+			expect(before.auth.account()).toBeNull();
+		} finally {
+			await before.close();
+		}
+		nav.mockResolvedValue(partial);
+		const again = await boot();
+		expect(again.auth.account()).toBeNull();
+		await again.close();
+	});
 });
 
 describe("停与存储把手", () => {
@@ -261,9 +403,6 @@ describe("恢复备份之后与登出", () => {
 				code: 0,
 				data: { mid: 42, uname: "n", face: "" },
 			});
-			vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-				ok({ data: { card: { name: "n", face: "" } } }) as never,
-			);
 			const auth = await startAuthSystem({
 				transitImages: inertTransitImages,
 				serviceCtx: w.host.serviceCtx,
@@ -305,9 +444,6 @@ describe("恢复备份之后与登出", () => {
 			code: 0,
 			data: { mid: 42, uname: "n", face: "" },
 		});
-		vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-			ok({ data: { card: { name: "n", face: "" } } }) as never,
-		);
 		const auth = await startAuthSystem({
 			transitImages: inertTransitImages,
 			serviceCtx: w.host.serviceCtx,
@@ -333,19 +469,16 @@ describe("恢复备份之后与登出", () => {
 
 	// 验红:把 `login-flow.ts` 的 `accountFromCardResponse` 里「非 0 码」与「缺名字」两道检查都去掉(把 `data` 原样当账号收),
 	// 这条红(账号不是 null)。只去掉其中一道不红 —— 另一道会替它挡住(见 `login-flow.test.ts` 里各道检查单独的用例)。
-	it("开机时卡片接口回了形状不对的数据:登录系统照常起来,已登录、账号是 null、不抛", async () => {
+	it("开机确认登录时未返回昵称，登录系统照常起来，账号暂缺", async () => {
 		const w = world();
 		await w.seed({ cookies: C0, token: "T0" });
 		vi.spyOn(Api.prototype, "checkIfTokenNeedRefresh").mockResolvedValue();
-		// 这个文件的 beforeEach 把探活换成了空操作;这一条要真的走一遍收卡片那一段。
+		// 这个文件的 beforeEach 把探活换成了空操作;这一条要真的走一遍获取账号资料那一段。
 		vi.mocked(LoginFlow.prototype.reportAccountInfo).mockRestore();
 		vi.spyOn(Api.prototype, "fetchMyselfInfo").mockResolvedValue({
 			code: 0,
-			data: { mid: 42, uname: "n", face: "" },
+			data: { mid: 42, uname: "", face: "" },
 		});
-		vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-			fail("rate_limited", "风控", { upstreamCode: -352 }) as never,
-		);
 
 		const auth = await startAuthSystem({
 			transitImages: inertTransitImages,
@@ -410,9 +543,6 @@ describe("恢复备份之后与登出", () => {
 			code: 0,
 			data: { mid: 42, uname: "n", face: "" },
 		});
-		vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-			ok({ data: { card: { name: "n", face: "" } } }) as never,
-		);
 		const auth = await startAuthSystem({
 			transitImages: inertTransitImages,
 			serviceCtx: w.host.serviceCtx,

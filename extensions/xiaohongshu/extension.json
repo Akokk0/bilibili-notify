@@ -1,0 +1,71 @@
+{
+	"id": "xiaohongshu",
+	"name": "小红书",
+	"description": "订阅博主的图文和视频笔记，解析群聊中的小红书笔记链接。",
+	"contributes": {
+		"subscription": {
+			"label": "小红书",
+			"creatorNoun": "博主",
+			"postNoun": "笔记",
+			"externalIdNoun": "博主 ID",
+			"displayIdNoun": "小红书号",
+			"postTemplates": {
+				"post": "{name}发布了一篇小红书笔记",
+				"postVideo": "{name}发布了一篇视频笔记"
+			},
+			"color": "#fb7299",
+			"icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHBhdGggZmlsbD0iI2ZiNzI5OSIgZD0iTTggOWg0OGE2IDYgMCAwIDEgNiA2djM0YTYgNiAwIDAgMS02IDZIOGE2IDYgMCAwIDEtNi02VjE1YTYgNiAwIDAgMSA2LTZaIE0xMSAyNUg4TDYgMzhoM1ptNS01aC00djE5aC0ydjRoNHEyIDAgMi0yWm00IDVoLTNsMiAxM2gzWm0xMC01aC00bC00IDEwaDVsLTQgN2g4di0zaC0zbDUtMTBoLTRsLTEgM2gtMVptMSAxOC05IDJ2NGw5LTJabTEwLTE1aC05djRoM3YxMmgtNHY0aDExdi00aC0zVjI3aDJabTktM2gtNHYzaC00djRoNHY0aC00djRoNHY5aDR2LTloNXY0aC0zdjRoNHEzIDAgMy0zdi02cTAtMy0zLTNoLTF2LTVxMC0zLTMtM2gtMlptMCA3aDJ2NGgtMlptNy02YTIgMiAwIDEgMCAwIDQgMiAyIDAgMSAwIDAtNFoiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjwvc3ZnPg==",
+			"searchAccepts": ["id", "link", "name"],
+			"supportedFeatures": ["post"],
+			"externalIdRegex": "[0-9a-f]{24}"
+		},
+		"linkResolver": {
+			"patterns": [
+				{
+					"host": "www.xiaohongshu.com",
+					"pathPrefix": "/explore/"
+				},
+				{
+					"host": "www.xiaohongshu.com",
+					"pathPrefix": "/discovery/item/"
+				},
+				{
+					"host": "www.xiaohongshu.com",
+					"pathPrefix": "/user/profile/"
+				},
+				{
+					"host": "xiaohongshu.com",
+					"pathPrefix": "/explore/"
+				},
+				{
+					"host": "xiaohongshu.com",
+					"pathPrefix": "/discovery/item/"
+				},
+				{
+					"host": "xiaohongshu.com",
+					"pathPrefix": "/user/profile/"
+				},
+				{
+					"host": "xhslink.com",
+					"pathPrefix": "/"
+				},
+				{
+					"host": "www.xhslink.com",
+					"pathPrefix": "/"
+				},
+				{
+					"host": "xhslink.cn",
+					"pathPrefix": "/"
+				},
+				{
+					"host": "www.xhslink.cn",
+					"pathPrefix": "/"
+				}
+			]
+		}
+	},
+	"version": "0.1.0-alpha.1",
+	"apiVersion": 1,
+	"apiRevision": 10,
+	"icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path fill=\"currentColor\" d=\"M8 9h48a6 6 0 0 1 6 6v34a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V15a6 6 0 0 1 6-6Z M11 25H8L6 38h3Zm5-5h-4v19h-2v4h4q2 0 2-2Zm4 5h-3l2 13h3Zm10-5h-4l-4 10h5l-4 7h8v-3h-3l5-10h-4l-1 3h-1Zm1 18-9 2v4l9-2Zm10-15h-9v4h3v12h-4v4h11v-4h-3V27h2Zm9-3h-4v3h-4v4h4v4h-4v4h4v9h4v-9h5v4h-3v4h4q3 0 3-3v-6q0-3-3-3h-1v-5q0-3-3-3h-2Zm0 7h2v4h-2Zm7-6a2 2 0 1 0 0 4 2 2 0 1 0 0-4Z\" fill-rule=\"evenodd\"/></svg>"
+}

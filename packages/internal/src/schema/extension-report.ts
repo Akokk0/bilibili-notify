@@ -59,7 +59,7 @@ function truncatingText(max: number) {
 }
 
 const PostTextSchema = truncatingText(SUBSCRIPTION_REPORT_TEXT_MAX);
-const VideoTitleSchema = truncatingText(SUBSCRIPTION_REPORT_TITLE_MAX);
+const PostTitleSchema = truncatingText(SUBSCRIPTION_REPORT_TITLE_MAX);
 const LongTextSchema = z.string().max(SUBSCRIPTION_REPORT_TEXT_MAX);
 const NarrativeTextSchema = z.string().max(SUBSCRIPTION_REPORT_TITLE_MAX);
 
@@ -117,7 +117,7 @@ const ExtensionRichTextSegmentSchema = z.discriminatedUnion("kind", [
 
 const PostVideoSchema = z.strictObject({
 	cover: ImageRefSchema.optional(),
-	title: VideoTitleSchema.optional(),
+	title: PostTitleSchema.optional(),
 	description: LongTextSchema.optional(),
 	durationSec: z.number().nonnegative().optional(),
 	views: CountSchema.optional(),
@@ -135,6 +135,7 @@ const PostSchema = z.strictObject({
 	publishedAt: TimeSchema,
 	label: NarrativeTextSchema.optional(),
 	text: PostTextSchema,
+	title: PostTitleSchema.optional(),
 	richText: list(ExtensionRichTextSegmentSchema).optional(),
 	images: list(ImageRefSchema, { max: SUBSCRIPTION_POST_IMAGES_MAX }).optional(),
 	topic: TopicSchema.optional(),

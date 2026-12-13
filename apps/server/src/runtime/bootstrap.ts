@@ -524,8 +524,7 @@ export function createAppRuntime(
 		listRefs: () => subscriptionStateStore.listImageRefs(),
 	});
 	// 账号头像是图库的一家引用方:名单从来源登记表现读(每个在册来源登录着的账号的头像),不点名哪个来源 ——
-	// 以后别的来源交了 `auth.account()` 自动进名单。登录这套在登记表之外抓、存(`accountImages`),重启后重抓;
-	// 重启到重抓成功之间名单为空,靠新图 24 小时的宽限期不被清。
+	// 各来源自行抓取或恢复账号头像，确认账号并提供 auth.account() 后，引用就会进入清扫保留名单。
 	const accountImages = imageStore.register({
 		name: IMAGE_REFERRERS.accounts,
 		listRefs: async () =>

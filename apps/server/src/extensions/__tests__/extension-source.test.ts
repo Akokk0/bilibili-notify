@@ -33,6 +33,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { createLinkPreviewer } from "../../link-preview/link-previewer.js";
 import { createLinkResolverRegistry } from "../../link-preview/registry.js";
+import { postText } from "../../posts/post-text.js";
 import { readSourceHealth } from "../../runtime/status-command.js";
 import { subscriptionIdentityLabelOf } from "../../subscriptions/platform-label.js";
 import { createSourceRegistry } from "../../subscriptions/registry.js";
@@ -378,6 +379,29 @@ describe("createExtensionSource:成员与描述符", () => {
 		expect(impl.calls).toEqual(["start", "search:猫", "stop"]);
 	});
 
+	it("仅修订 10 可声明官网扫码，公开固定来源并把发起者会话交给登录口", async () => {
+		const beginLogin = vi.fn(async () => ({ ok: true as const }));
+		const browserLogin = { origin: "https://login.example.com", preferred: true, junk: "private" };
+		const auth = {
+			browserLogin,
+			beginLogin,
+			logout: async () => ({ ok: true as const }),
+			state: () => ({ status: "logged-out" as const }),
+			onChange: () => ({ dispose() {} }),
+		};
+		const request = { signal: new AbortController().signal };
+		const made = await make({ auth }, { apiRevision: 10 });
+		expect(made.source.auth?.browserLogin).toEqual({
+			origin: browserLogin.origin,
+			preferred: true,
+		});
+		await made.source.auth?.beginLogin(request);
+		expect(beginLogin).toHaveBeenCalledWith(request);
+		await made.source.auth?.beginLogin();
+		expect(beginLogin).toHaveBeenLastCalledWith("http");
+		const old = await make({ auth }, { apiRevision: 9 });
+		expect(old.source.auth?.browserLogin).toBeUndefined();
+	});
 	it("订阅源可提供扫码账号，只公开当前验证操作，停用后不能继续验码", async () => {
 		const submitVerification = vi.fn(async () => ({ ok: true as const }));
 		const made = await make(
@@ -747,6 +771,19 @@ describe("createExtensionSource:作品上报", () => {
 		]);
 	});
 
+	it("图文标题单独交给出图器，过滤可同时命中标题和正文", async () => {
+		const made = await make({}, { apiRevision: 10 });
+		made.ext().reportPost("u1", {
+			postId: "p1",
+			url: "https://example.org/p1",
+			post: { publishedAt: T_ISO, title: "周末出游", text: "正文", images: [REF] },
+		});
+		await made.idle();
+		const post = made.core.posts[0]?.[1].post;
+		expect(post).toMatchObject({ title: "周末出游", text: "正文", images: [{ ref: REF }] });
+		if (post) expect(postText(post, "plain")).toBe("正文\n周末出游");
+	});
+
 	it("把来源返回的发布信息与附卡交给出图器，封面使用图库引用", async () => {
 		const made = await make({}, { apiRevision: 5 });
 		const extra = {
@@ -915,13 +952,13 @@ describe("createExtensionSource:作品上报", () => {
 		made.ext().reportPost("u1", {
 			postId: "p1",
 			url: "https://douyin.invalid/p1",
-			post: { publishedAt: T_ISO, text: "x", title: "不开放的格" },
+			post: { publishedAt: T_ISO, text: "x", subtitle: "不开放的格" },
 		} as unknown as ExtensionPostReport);
 		await made.idle();
 		expect(made.core.posts).toEqual([]);
 		expect(made.discrepancies).toHaveLength(1);
 		expect(made.discrepancies[0]?.outcome).toBe("rejected");
-		expect(made.discrepancies[0]?.reasons.join("")).toContain("post.title");
+		expect(made.discrepancies[0]?.reasons.join("")).toContain("post.subtitle");
 	});
 
 	it("认识的选填格坏了:只丢那一格,其余照收,出入表记一条 dropped", async () => {

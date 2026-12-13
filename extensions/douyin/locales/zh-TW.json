@@ -13,6 +13,8 @@
 	"auth.scanned": "請在手機上確認，正在等候抖音回應。",
 	"auth.saveFailed": "無法儲存帳號變更，請檢查本機儲存空間。",
 	"auth.requesting": "正在向抖音取得 QR Code。",
+	"auth.browser": "抖音官網掃碼未完成。請檢查 BN 的瀏覽器設定，或稍後再試。",
+	"auth.verificationInterrupted": "抖音官網驗證中斷了。請重新掃碼。若已要求簡訊，請稍後再試。",
 	"auth.qrFailed": "抖音未傳回可用的 QR Code，請稍後再試。",
 	"auth.wrongCode": "驗證碼無效，請確認後再試一次。",
 	"auth.accountChecking": "手機已確認，正在重新取得抖音帳號資訊。",
@@ -59,5 +61,5 @@
 	},
 	"api.private": "這位創作者的抖音帳號是私人帳號。",
 	"auth.prepareFailed": "無法初始化抖音登入工作階段，請稍後再試。",
-	"marketplace.notes": "抖音直播間即時連線新增觀眾進房事件回報，支援按特別關注名單推送進房提醒。"
+	"marketplace.notes": "新增抖音官網掃碼，可直接在 BN 面板內完成點擊、拖曳和簡訊驗證，預設仍使用一般掃碼。"
 }

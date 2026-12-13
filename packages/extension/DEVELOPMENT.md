@@ -13,7 +13,11 @@
 | 3 | 作品收藏数 |
 | 4 | 适配器单次发送测试 `options.singleAttempt`、纯文本群接收测试码 `groupTestReply: "token"` |
 | 5 | 作品卡头说明 `post.label`、主话题 `post.topic`、图文附卡 `post.attachment`、直播热度 `heatScore` 与贵宾人数 `vipViewers` |
-| 6 | 来源自带的开播、直播中、下播文字模板 |
+| 6 | 来源自带的作品和直播文字模板 |
+| 7 | 直播间弹幕与礼物汇总 |
+| 8 | 链接预览按需准备卡片图片 |
+| 9 | 观众进入直播间 |
+| 10 | 作品独立标题 `post.title` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -62,6 +66,22 @@ vp dlx @bilibili-notify/bn@alpha dev
 - 图形验证使用 `{ kind: "external", url }`。仅接受平台提供的官方 HTTPS 地址，拓展校验来源和跳转，等待用户在官方页面完成后继续向上游确认。
 
 登录凭据按拓展隔离保存在 `ctx.secrets`。启动时读取并重新确认，退出时清除。验证码、上游票据与待扫会话只留内存；只把可公开的字段放进状态、账号、错误和日志。账号切换时中止旧账号的业务请求，使先发出的响应无法覆盖新状态。
+
+### 用官网二维码登录（API 1 修订 10）
+
+为 `SourceAuth` 提供 `browserLogin: { origin: "https://www.example.com", preferred: true }` 后，面板会展示两种扫码方式。`preferred` 可省略，默认选中普通扫码。只使用可信的固定 HTTPS 官网地址。不要接受订阅、群聊或面板输入作为登录网址、选择器或域名。
+
+- 普通扫码调用 `beginLogin("http")`，直接获取二维码，沿用 `awaiting-scan` 和 `confirming` 状态。未声明 `browserLogin` 的来源仍用无参入口。
+- 官网扫码调用 `beginLogin(request)`。将收到的请求对象原样传给 `ctx.beginBrowserLogin(options, signal, request)`。它仅供这一次调用使用。宿主把二维码和验证画面直接发给原连接，拓展只发布 `confirming` 等公开状态。等待 `completion` 并核验账号，进入 `logged-in` 后再返回成功。响应 `request.signal` 的取消事件，丢弃已结束尝试的结果。
+- 官网扫码可用 `openSelector` 指定打开登录框的按钮，`qrSelector` 指向可见的二维码图片或画布。`verificationSelector` 只选需要用户操作的区域。对跨源子页面，在 `verificationOrigins` 中列出精确 HTTPS 来源，最多 5 个，域名也需列在 `resourceDomains` 中。主页面只能同源导航。
+- 官网扫码后的短信验证可用 `sms` 指定验证码输入框 `input`、发码按钮 `send`、确认按钮 `submit` 和可选的错误标记 `error`。官网要求补填绑定手机号时，可用 `phone` 指定可编辑的号码输入框。面板只在用户点发送时提交号码。手机号和验证码都不经拓展、共享状态或日志。
+- 短信控件只在登录主页面或来源列入 `verificationOrigins` 的可见验证子页面中生效。同页弹窗用 CSS 选择器 `verificationSelector` 标出验证区域，宿主只操作区域内的控件。页面重载后旧操作失效，宿主不会自动重发短信。
+- 官网扫码默认等 `successSelector` 指定的元素可见后再核验账号。如果官网只在登录后签发特定 Cookie，可用 `sessionCookieNames` 声明这些名称。列表非空时，宿主会等出码后本站新增或更新其中任意一项，忽略页面标记。即使头像提前出现或页面尚未刷新，核验时机也由会话决定。最终登录结果仍由来源的账号接口确认。
+
+- `url` 是登录页。`resourceDomains` 列出官网和静态资源根域名（最多 12 个，含各自的子域名）。页面导航限于登录页同源。`successSelector` 指向仅登录后出现的可见元素。`qrLifetimeMs` 从出码起计，默认 60 秒，上限 180 秒。
+- `errorPaths` 可列出同源的安全检查页路径。如果给了 `errorCodeParam`，宿主只取该参数里的数字错误码。平台拒绝时应提示原因并暂停，不要自动在另一条登录路径上重试。
+- 仅展示官网二维码、无需交互时仍可调用两参数的 `ctx.beginBrowserLogin(options, signal)`，此时 `qrSelector` 必须指向可见的 PNG 数据图片，出码后只把 `qr` 交给 `awaiting-scan`。两种调用都需等待 `completion`，成功时用 `ctx.createCookieSession(result.cookieSnapshot)` 恢复仅属于登录站点的内存会话，核验账号后再保存。不要把快照、凭据或登录页面写入日志或公开状态。
+- 每个拓展同时只能等待一次扫码。重新登录、退出、来源停止时中止传入的信号。宿主在取消、超时、完成或拓展停用时回收独立浏览器，未配置本机 Chromium 时返回 `not_configured`。不会使用卡片渲染的远程端点。
 
 ## 包与入口
 
@@ -114,6 +134,8 @@ export function activate(ctx: ExtensionContext): void {
 声明 `apiRevision: 7` 及 `liveEnd` 后可调用 `reportLiveInteraction(externalId, report)`。弹幕使用 `{ kind: "viewerChat", viewer: { id, name }, text }`，清单须同时声明 `liveStart` 和 `viewerChat`。礼物使用 `{ kind: "gift", count }`，只累计到当前场次，`count` 是本次新增件数。声明 `apiRevision: 9`、`liveStart`、`liveEnd` 和 `viewerEnter` 后可上报观众进场 `{ kind: "viewerEnter", viewer: { id, name } }`。来源负责确认房间归属及消息去重。
 
 当来源可以降级继续工作时，例如实时连接暂不可用但轮询仍在运行，契约修订 7 的来源上下文可在 `reportProblem` 上报中传入 `warning: true`。带 `externalId` 的警示显示在订阅卡底部。私聊仍由 `notify` 控制。
+
+作品上报和群聊链接预览从修订 10 起可用 `post.title` 单独传图文标题，`post.text` 只放正文。过滤与点评会读取标题。视频标题仍放在 `post.video.title`。
 
 作品上报和群聊链接预览可用 `post.stats.saves` 传收藏数。平台未给出数值时省略，明确为零时传 `0`。使用此字段的拓展要求 `apiRevision: 3`。
 
