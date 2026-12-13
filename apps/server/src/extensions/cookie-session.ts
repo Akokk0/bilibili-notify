@@ -25,9 +25,14 @@ const cookie = z.strictObject({
 	hostOnly: z.boolean().optional(),
 	sameSite: z.string().optional(),
 });
-const snapshotSchema = z.strictObject({
-	cookies: z.array(cookie.refine((c) => c.hostOnly || !isCookiePublicSuffix(c.domain))),
-});
+const sessionCookie = cookie.refine((c) => c.hostOnly || !isCookiePublicSuffix(c.domain));
+const snapshotSchema = z.strictObject({ cookies: z.array(sessionCookie) });
+
+// Browser-provided entries can be checked individually. Stored snapshots and
+// snapshots supplied by an extension still have to pass the entire schema.
+export function isSessionCookie(value: unknown): boolean {
+	return sessionCookie.safeParse(value).success;
+}
 
 function httpUrl(input: string) {
 	const url = URL.parse(input);

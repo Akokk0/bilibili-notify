@@ -843,10 +843,10 @@ export function createExtensionContext(opts: CreateExtensionContextOptions): Ext
 
 	const beginLogin = createBrowserLogin(opts.launchLoginBrowser, integration.ctx);
 	const ctx: ExtensionContext = {
-		async beginBrowserLogin(options, signal) {
+		async beginBrowserLogin(options, signal, request) {
 			if (!opts.manifest.contributes.subscription)
 				return fail("unsupported", t("sources.auth.unsupported"));
-			return beginLogin(options, signal);
+			return beginLogin(options, signal, request);
 		},
 		createCookieSession(snapshot) {
 			integration.ctx.signal.throwIfAborted();

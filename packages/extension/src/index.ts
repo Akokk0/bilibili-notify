@@ -39,6 +39,7 @@
  */
 export type {
 	AuthState,
+	BrowserLoginRequest,
 	CapabilitySupport,
 	Connection,
 	ConnectionCandidate,

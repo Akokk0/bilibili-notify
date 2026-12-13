@@ -162,6 +162,7 @@
 	"log.extension.stopNotifyFailed": "拓展停止通知執行失敗",
 	"log.extension.callbackFailed": "拓展回呼執行失敗",
 	"log.extension.revokeFailed": "拓展登記撤銷失敗，繼續撤銷其餘登記",
+	"log.extension.browserLoginFailed": "拓展官網掃碼未完成",
 	"log.extension.registrationFailed": "拓展登記失敗",
 	"log.host.stopping": "收到結束要求，開始關閉服務",
 	"log.host.closeFailed": "服務關閉失敗，仍以原定結束代碼結束",

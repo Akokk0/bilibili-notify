@@ -470,6 +470,7 @@ const SOURCE_DESCRIPTOR_MEMBERS = {
 	liveTemplates: ["P35"],
 } as const satisfies Record<keyof SourceDescriptor, readonly RowId[]>;
 const SOURCE_AUTH_MEMBERS = {
+	browserLogin: ["P16"],
 	submitVerification: ["P16"],
 	beginLogin: ["P16"],
 	logout: ["P16"],

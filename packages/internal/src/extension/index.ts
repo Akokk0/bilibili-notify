@@ -40,7 +40,21 @@ export interface BrowserLoginOptions {
 	readonly url: string;
 	readonly resourceDomains: readonly string[];
 	readonly qrSelector: string;
+	readonly verificationSelector?: string;
+	/** Only these exact HTTPS origins may supply a child verification frame. */
+	readonly verificationOrigins?: readonly string[];
+	readonly openSelector?: string;
+	readonly sms?: {
+		/** 扫码后官网要求补填绑定手机号时，指定可编辑的手机号输入框。 */
+		readonly phone?: string;
+		readonly input: string;
+		readonly send: string;
+		readonly submit: string;
+		readonly error?: string;
+	};
 	readonly successSelector: string;
+	/** 交互扫码时若列表非空，宿主忽略 successSelector，等出码后本站新增或更新任一指定 Cookie 再触发核验。 */
+	readonly sessionCookieNames?: readonly string[];
 	/** 从出码起计，默认 60 秒，最长 180 秒。 */
 	readonly qrLifetimeMs?: number;
 	readonly errorPaths?: readonly string[];
@@ -361,10 +375,11 @@ export interface ExtensionI18n {
  * 更难 debug(面板写着「已停用」,定时器还在跑)。
  */
 export interface ExtensionContext extends IntegrationContext {
-	/** API 1/10。只有 qr 可以交给面板。completion 的会话交 createCookieSession，先向平台核验，再存 secrets。 */
+	/** API 1/10。带 request 时宿主独占展示二维码与验证区。completion 的会话由来源核验后存入 secrets。 */
 	beginBrowserLogin(
 		options: BrowserLoginOptions,
 		signal: AbortSignal,
+		request?: import("../source").BrowserLoginRequest,
 	): Promise<
 		Result<{
 			qr: { dataUrl: string; expiresAt: string };

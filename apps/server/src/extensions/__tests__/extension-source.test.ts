@@ -379,6 +379,29 @@ describe("createExtensionSource:成员与描述符", () => {
 		expect(impl.calls).toEqual(["start", "search:猫", "stop"]);
 	});
 
+	it("仅修订 10 可声明官网扫码，公开固定来源并把发起者会话交给登录口", async () => {
+		const beginLogin = vi.fn(async () => ({ ok: true as const }));
+		const browserLogin = { origin: "https://login.example.com", preferred: true, junk: "private" };
+		const auth = {
+			browserLogin,
+			beginLogin,
+			logout: async () => ({ ok: true as const }),
+			state: () => ({ status: "logged-out" as const }),
+			onChange: () => ({ dispose() {} }),
+		};
+		const request = { signal: new AbortController().signal };
+		const made = await make({ auth }, { apiRevision: 10 });
+		expect(made.source.auth?.browserLogin).toEqual({
+			origin: browserLogin.origin,
+			preferred: true,
+		});
+		await made.source.auth?.beginLogin(request);
+		expect(beginLogin).toHaveBeenCalledWith(request);
+		await made.source.auth?.beginLogin();
+		expect(beginLogin).toHaveBeenLastCalledWith("http");
+		const old = await make({ auth }, { apiRevision: 9 });
+		expect(old.source.auth?.browserLogin).toBeUndefined();
+	});
 	it("订阅源可提供扫码账号，只公开当前验证操作，停用后不能继续验码", async () => {
 		const submitVerification = vi.fn(async () => ({ ok: true as const }));
 		const made = await make(

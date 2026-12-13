@@ -36,6 +36,7 @@ export type {
 	ExtensionViewTextSegment,
 } from "@bilibili-notify/internal/extension/wire";
 export { normalizeMarketplaceSourceUrl } from "@bilibili-notify/internal/marketplace";
+export type { LoginPanelEvent, LoginPanelInput } from "./browser-login";
 export * from "./builtin-sources";
 export * from "./card-skin";
 export * from "./devtools";

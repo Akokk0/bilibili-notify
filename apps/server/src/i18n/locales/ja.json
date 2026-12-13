@@ -162,6 +162,7 @@
 	"log.extension.stopNotifyFailed": "拡張機能の停止通知に失敗しました",
 	"log.extension.callbackFailed": "拡張機能のコールバックに失敗しました",
 	"log.extension.revokeFailed": "拡張機能の登録解除に失敗しました。残りの登録解除を続行します",
+	"log.extension.browserLoginFailed": "拡張機能の公式サイトでの QR コードログインが完了しませんでした",
 	"log.extension.registrationFailed": "拡張機能の登録に失敗しました",
 	"log.host.stopping": "終了要求を受信しました。サービスを停止します",
 	"log.host.closeFailed": "サービスの終了処理に失敗しました。予定の終了コードで終了します",
