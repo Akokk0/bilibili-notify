@@ -109,44 +109,39 @@ export function createAccount(ctx: ExtensionContext) {
 			return ctx.secrets.set(SECRET, snapshot);
 		});
 	}
-	async function verify(web: WebSession, s: AbortSignal, expected?: string) {
+	async function verify(web: WebSession, s: AbortSignal, expected?: string): Promise<Result> {
 		const me = await request(web, { op: "v2/user/me" }, s);
-		if (s.aborted) return;
-		if (!me.ok) {
-			if (expected && me.code === "unauthorized")
-				publish({ status: "expired", message: me.message });
-			else {
-				error(me.code === "unauthorized" ? ctx.i18n.t("auth.failed") : me.message);
-				if (expected && !s.aborted) {
-					const delay = me.code === "rate_limited" ? cooldownMs() || 60000 : 60000;
-					timer = ctx.setTimeout(() => verify(web, s, expected), Math.min(delay, 2_147_483_647));
-				}
+		if (s.aborted) return cancelled();
+		function rejected(reason: Failure) {
+			if (reason.code === "unauthorized") {
+				const message = ctx.i18n.t(expected ? "auth.expired" : "auth.failed");
+				publish({ status: expected ? "expired" : "error", message });
+				return fail(reason.code, message, { upstreamCode: reason.upstreamCode });
 			}
-			return;
+			error(reason.message);
+			if (expected && !s.aborted) {
+				const delay = cooldownMs() || 60000;
+				timer = ctx.setTimeout(() => verify(web, s, expected), Math.min(delay, 2_147_483_647));
+			}
+			return reason;
 		}
+		if (!me.ok) return rejected(me);
 		const uid = id(me.data.user_id),
 			name = str(me.data.nickname);
-		if (me.data.guest === true || !webSessionId(web)) {
-			publish({
-				status: expected ? "expired" : "error",
-				message: ctx.i18n.t(expected ? "auth.expired" : "auth.failed"),
-			});
-			return;
-		}
-		if (!uid || !name) {
-			error(ctx.i18n.t("request.unavailable"));
-			if (expected && !s.aborted) timer = ctx.setTimeout(() => verify(web, s, expected), 60000);
-			return;
-		}
+		if (me.data.guest === true || !webSessionId(web))
+			return rejected(fail("unauthorized", ctx.i18n.t("auth.failed")));
+		if (!uid || !name) return rejected(unavailable());
 		if (expected && expected !== uid) {
-			error(ctx.i18n.t("auth.changed"));
-			return;
+			const message = ctx.i18n.t("auth.changed");
+			error(message);
+			return fail("conflict", message);
 		}
 		const saved = await saveSession(web, uid, s);
-		if (s.aborted) return;
+		if (s.aborted) return cancelled();
 		if (!saved.ok) {
-			error(ctx.i18n.t("auth.storage"));
-			return;
+			const message = ctx.i18n.t("auth.storage");
+			error(message);
+			return fail(saved.code, message);
 		}
 		const current: Session = { web, uid, name };
 		session = current;
@@ -156,6 +151,7 @@ export function createAccount(ctx: ExtensionContext) {
 			current.avatar = avatar;
 			publish(state);
 		}
+		return s.aborted ? cancelled() : ok();
 	}
 	function restore() {
 		const saved = ctx.secrets.get(SECRET);
@@ -260,38 +256,29 @@ export function createAccount(ctx: ExtensionContext) {
 		if (!owner) publish({ status: "awaiting-scan", qr: started.qr });
 		const finished = started.completion
 			.then(async (result) => {
-				if (s.aborted) return;
-				if (!result.ok) {
-					await browserFailure(result, s, true);
-					return;
-				}
+				if (s.aborted) return cancelled();
+				if (!result.ok) return browserFailure(result, s, true);
 				if (!owner && !(Date.now() < Date.parse(started.qr.expiresAt))) {
-					error(ctx.i18n.t("auth.qrExpired"));
-					return;
+					const message = ctx.i18n.t("auth.qrExpired");
+					error(message);
+					return fail("timeout", message);
 				}
 				const web = restoreSession(ctx, result.cookieSnapshot);
 				if (!webSessionId(web)) {
-					error(ctx.i18n.t("auth.failed"));
-					return;
+					const message = ctx.i18n.t("auth.failed");
+					error(message);
+					return fail("unauthorized", message);
 				}
 				publish({ status: "confirming", message: ctx.i18n.t("auth.checking") });
-				await verify(web, s);
+				return verify(web, s);
 			})
 			.catch(() => {
-				if (!s.aborted) error(ctx.i18n.t("request.unavailable"));
+				if (s.aborted) return cancelled();
+				const reason = unavailable();
+				error(reason.message);
+				return reason;
 			});
-		if (owner) {
-			await finished;
-			if (s.aborted) return cancelled();
-			if (state.status !== "logged-in")
-				return fail(
-					"unavailable",
-					state.status === "error" || state.status === "expired"
-						? state.message
-						: ctx.i18n.t("auth.browser"),
-				);
-		}
-		return ok();
+		return owner ? finished : ok();
 	}
 	async function interactive(s: AbortSignal, owner: BrowserLoginRequest) {
 		let cleanup: Promise<Result> | undefined;

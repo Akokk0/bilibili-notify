@@ -259,6 +259,7 @@ describe("source account", () => {
 	});
 	it.each([
 		["invalid", "auth.redirect"],
+		["rate_limited", "auth.verificationInterrupted"],
 		["timeout", "auth.expired"],
 		["unavailable", "auth.verificationInterrupted"],
 	] as const)(
@@ -270,7 +271,7 @@ describe("source account", () => {
 				completion: Promise.resolve({ ok: false, code, message: "private failure details" }),
 			}));
 			const result = await f.auth.beginLogin({ signal: new AbortController().signal });
-			expect(result).toMatchObject({ ok: false, message });
+			expect(result).toMatchObject({ ok: false, code, message });
 			expect(f.auth.state()).toEqual({ status: "error", message });
 			expect(f.secrets.size).toBe(0);
 		},
@@ -317,7 +318,10 @@ describe("source account", () => {
 				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
 			};
 		});
-		expect((await f.auth.beginLogin({ signal: attempt.signal })).ok).toBe(false);
+		expect(await f.auth.beginLogin({ signal: attempt.signal })).toMatchObject({
+			ok: false,
+			code: "unauthorized",
+		});
 		expect(f.auth.state().status).toBe("error");
 		expect(f.secrets.size).toBe(0);
 		const pending = f.auth.beginLogin({ signal: attempt.signal });

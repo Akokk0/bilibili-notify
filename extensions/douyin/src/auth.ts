@@ -4,6 +4,7 @@ import {
 	type BrowserLoginRequest,
 	type Disposable,
 	type ExtensionContext,
+	type Failure,
 	fail,
 	type ImageRef,
 	ok,
@@ -84,12 +85,12 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		pending = result.catch(() => {});
 		return result;
 	}
-	function failure(a: Attempt, message: string) {
+	function failure(a: Attempt, message: string, reason?: Failure) {
 		if (valid(a)) {
 			end();
 			publish({ status: "error", message });
 		}
-		return fail("unavailable", message);
+		return fail(reason?.code ?? "unavailable", message, { upstreamCode: reason?.upstreamCode });
 	}
 	function later(a: Attempt, delay: number) {
 		if (!valid(a)) return;
@@ -219,29 +220,29 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		}
 		await confirmAccount(a, 0);
 	}
-	async function confirmAccount(a: Attempt, retries: number) {
-		if (!valid(a)) return;
+	async function confirmAccount(a: Attempt, retries: number): Promise<Result> {
+		if (!valid(a)) return fail("conflict", t("expired"));
 		const verified = await a.session.account(signal(a));
-		if (!valid(a)) return;
+		if (!valid(a)) return fail("conflict", t("expired"));
 		if (!verified.ok) {
 			if (verified.code === "unavailable" && retries < 2) {
 				publish({ status: "confirming", message: t("accountChecking") });
 				a.timer = ctx.setTimeout(() => confirmAccount(a, retries + 1), 3000 * (retries + 1));
-				return;
+				return ok();
 			}
-			failure(a, verified.code === "unauthorized" ? verified.message : t("accountFailed"));
-			return;
+			return failure(
+				a,
+				verified.code === "unauthorized" ? verified.message : t("accountFailed"),
+				verified,
+			);
 		}
 		const stored = await enqueue(async () =>
 			valid(a)
 				? ctx.secrets.set(cookieKey, a.session.jar.snapshot())
 				: fail("conflict", t("expired")),
 		);
-		if (!valid(a)) return;
-		if (!stored.ok) {
-			failure(a, t("saveFailed"));
-			return;
-		}
+		if (!valid(a)) return fail("conflict", t("expired"));
+		if (!stored.ok) return failure(a, t("saveFailed"), stored);
 		cookies = a.session.jar;
 		accountName = verified.name;
 		identity.abort();
@@ -249,6 +250,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		end();
 		publish({ status: "logged-in", loggedInAt: new Date().toISOString() });
 		await loadAvatar(verified.avatarUrl);
+		return ok();
 	}
 	function accepted(obj: Record<string, unknown>, hasValidationTicket = false) {
 		if (obj.message === "error") return false;
@@ -318,16 +320,13 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 			const done = started.ok ? await started.completion : started;
 			if (!valid(a)) return fail("conflict", t("expired"));
 			if (!done.ok) {
-				if (done.code === "timeout") return failure(a, t("expired"));
-				if (started.ok && done.code === "invalid") return failure(a, t("redirect"));
-				return failure(a, t(interrupted));
+				if (done.code === "timeout") return failure(a, t("expired"), done);
+				if (started.ok && done.code === "invalid") return failure(a, t("redirect"), done);
+				return failure(a, t(interrupted), done);
 			}
 			a.session = passport(ctx, ctx.createCookieSession(done.cookieSnapshot));
 			publish({ status: "confirming", message: t("accountChecking") });
-			await confirmAccount(a, 2);
-			return state.status === "logged-in"
-				? ok()
-				: fail("unavailable", state.status === "error" ? state.message : t("expired"));
+			return await confirmAccount(a, 2);
 		} catch {
 			return failure(a, t(interrupted));
 		} finally {

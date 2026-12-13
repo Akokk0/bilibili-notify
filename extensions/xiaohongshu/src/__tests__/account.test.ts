@@ -480,3 +480,19 @@ it.each([true, false])(
 		app.dispose();
 	},
 );
+
+it.each(["timeout", "rate_limited"] as const)(
+	"preserves %s on browser completion without exposing upstream details",
+	async (code) => {
+		const app = host(login, undefined, undefined, undefined, async () =>
+			ok({
+				qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
+				completion: Promise.resolve(fail(code, "private failure details")),
+			}),
+		);
+		const result = await app.auth.beginLogin({ signal: new AbortController().signal });
+		expect(result).toMatchObject({ ok: false, code });
+		expect(JSON.stringify(result)).not.toContain("private failure details");
+		app.dispose();
+	},
+);
