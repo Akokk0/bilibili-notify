@@ -15,7 +15,7 @@
 			},
 			"color": "#fb7299",
 			"icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHBhdGggZmlsbD0iI2ZiNzI5OSIgZD0iTTggOWg0OGE2IDYgMCAwIDEgNiA2djM0YTYgNiAwIDAgMS02IDZIOGE2IDYgMCAwIDEtNi02VjE1YTYgNiAwIDAgMSA2LTZaIE0xMSAyNUg4TDYgMzhoM1ptNS01aC00djE5aC0ydjRoNHEyIDAgMi0yWm00IDVoLTNsMiAxM2gzWm0xMC01aC00bC00IDEwaDVsLTQgN2g4di0zaC0zbDUtMTBoLTRsLTEgM2gtMVptMSAxOC05IDJ2NGw5LTJabTEwLTE1aC05djRoM3YxMmgtNHY0aDExdi00aC0zVjI3aDJabTktM2gtNHYzaC00djRoNHY0aC00djRoNHY5aDR2LTloNXY0aC0zdjRoNHEzIDAgMy0zdi02cTAtMy0zLTNoLTF2LTVxMC0zLTMtM2gtMlptMCA3aDJ2NGgtMlptNy02YTIgMiAwIDEgMCAwIDQgMiAyIDAgMSAwIDAtNFoiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjwvc3ZnPg==",
-			"searchAccepts": ["id", "link"],
+			"searchAccepts": ["id", "link", "name"],
 			"supportedFeatures": ["post"],
 			"externalIdRegex": "[0-9a-f]{24}"
 		},

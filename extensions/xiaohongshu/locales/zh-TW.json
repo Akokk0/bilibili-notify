@@ -14,7 +14,7 @@
 	"request.cancelled": "小紅書請求已取消。",
 	"request.limited": "小紅書暫時限制了請求，請稍後再試。",
 	"link.invalid": "請使用小紅書筆記的完整連結或分享短連結。",
-	"profile.input": "請貼上個人頁分享連結，或輸入網址末尾的 24 位創作者 ID。",
+	"profile.input": "請輸入暱稱、小紅書號、個人頁分享連結或 24 位創作者 ID。",
 	"feed.incomplete": "筆記列表不完整，保留上次進度，稍後重試。",
 	"note.incomplete": "無法核對筆記詳情，請確認筆記仍可存取。",
 	"$manifest": {

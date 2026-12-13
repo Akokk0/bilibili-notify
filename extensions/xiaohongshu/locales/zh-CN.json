@@ -14,7 +14,7 @@
 	"request.cancelled": "小红书请求已取消。",
 	"request.limited": "小红书暂时限制了请求，请稍后再试。",
 	"link.invalid": "请使用小红书笔记的完整链接或分享短链。",
-	"profile.input": "请粘贴博主主页分享链接，或输入主页网址末尾的 24 位博主 ID。",
+	"profile.input": "请输入昵称、小红书号、主页分享链接或 24 位博主 ID。",
 	"feed.incomplete": "笔记列表不完整，保留上次进度，稍后重试。",
 	"note.incomplete": "无法核对笔记详情，请确认笔记仍可访问。",
 	"$manifest": {

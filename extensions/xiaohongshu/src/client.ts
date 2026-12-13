@@ -77,6 +77,7 @@ type Command =
 	| { op: "v1/login/qrcode/status"; query: { qr_id: string; code: string } }
 	| { op: "v2/user/me" }
 	| { op: "v1/user/otherinfo"; query: { target_user_id: string } }
+	| { op: "v1/search/usersearch"; keyword: string }
 	| { op: "v1/user_posted"; query: Record<string, string> }
 	| { op: "v1/feed"; body: Row };
 export type ReadData = Result<{ data: Row }>;
@@ -124,7 +125,20 @@ export function createClient(ctx: ExtensionContext) {
 			const key = exchange
 				? { client_public_key_base64: exchange.clientPublicKeyBase64 }
 				: undefined;
-			const body = cmd.op === "v1/login/activate" ? key : "body" in cmd ? cmd.body : undefined;
+			let body: Row | undefined;
+			if (cmd.op === "v1/login/activate") body = key;
+			else if (cmd.op === "v1/search/usersearch") {
+				body = {
+					search_user_request: {
+						keyword: cmd.keyword,
+						search_id: signer.getSearchId(),
+						page: 1,
+						page_size: 15,
+						biz_type: "web_search_user",
+						request_id: signer.getSearchRequestId(),
+					},
+				};
+			} else if ("body" in cmd) body = cmd.body;
 			const params = "query" in cmd ? { ...cmd.query, ...key } : undefined;
 			const method = body ? "POST" : "GET";
 			const url = buildUrl(API + route, params);
@@ -171,10 +185,13 @@ export function createClient(ctx: ExtensionContext) {
 			}
 			if (res.status === 401 || code === -100)
 				return fail("unauthorized", ctx.i18n.t("auth.expired"));
+			// 用户搜索也会以 1000 表示成功，其他接口仍要求 0。
+			const searchSuccess =
+				cmd.op === "v1/search/usersearch" && code === 1000 && value.success === true;
 			if (
 				!res.isSuccess ||
 				value.success === false ||
-				code !== 0 ||
+				(code !== 0 && !searchSuccess) ||
 				!value.data ||
 				typeof value.data !== "object" ||
 				Array.isArray(value.data)
@@ -182,6 +199,8 @@ export function createClient(ctx: ExtensionContext) {
 				return unavailable();
 			for (const line of res.headers.getSetCookie()) cookies.ingest(url, line);
 			const data = row(value.data);
+			if (cmd.op === "v1/search/usersearch" && row(data.result).success === false)
+				return unavailable();
 			if (exchange) {
 				const encrypted = extractEncryptedSsk(value);
 				if (encrypted) signing.setWebSsk({ "xhs-pc-web": exchange.acceptEncryptedSsk(encrypted) });

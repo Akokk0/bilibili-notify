@@ -14,7 +14,7 @@
 	"request.cancelled": "Xiaohongshu request cancelled.",
 	"request.limited": "Xiaohongshu temporarily limited requests. Try again later.",
 	"link.invalid": "Use a Xiaohongshu note URL or a shared short link.",
-	"profile.input": "Paste a profile link or enter the 24-character ID at the end of the profile URL.",
+	"profile.input": "Enter a nickname, RedNote ID, profile link or 24-character user ID.",
 	"feed.incomplete": "The note list was incomplete. The next check will resume from the previous position.",
 	"note.incomplete": "Could not verify the note. Check that it is still accessible.",
 	"$manifest": {
