@@ -13,6 +13,8 @@
 	"auth.scanned": "請在手機上確認，正在等候抖音回應。",
 	"auth.saveFailed": "無法儲存帳號變更，請檢查本機儲存空間。",
 	"auth.requesting": "正在向抖音取得 QR Code。",
+	"auth.browser": "抖音官網掃碼未完成。請檢查 BN 的瀏覽器設定，或稍後再試。",
+	"auth.verificationInterrupted": "抖音官網驗證中斷了。請重新掃碼。若已要求簡訊，請稍後再試。",
 	"auth.qrFailed": "抖音未傳回可用的 QR Code，請稍後再試。",
 	"auth.wrongCode": "驗證碼無效，請確認後再試一次。",
 	"auth.accountChecking": "手機已確認，正在重新取得抖音帳號資訊。",

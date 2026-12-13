@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
 	type AuthState,
+	type BrowserLoginRequest,
 	type Disposable,
 	type ExtensionContext,
 	fail,
@@ -255,7 +256,88 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		if (codes.length) return codes.every((code) => code === 0 || code === "0");
 		return obj.message === "success" || (obj.message === undefined && hasValidationTicket);
 	}
-	async function beginLogin() {
+	async function loginInBrowser(a: Attempt, request: BrowserLoginRequest): Promise<Result> {
+		const cancel = () => {
+			if (active !== a) return;
+			end();
+			void enqueue(() => ctx.secrets.delete(cookieKey));
+			publish({ status: "logged-out" });
+		};
+		if (request.signal.aborted) {
+			cancel();
+			return fail("conflict", t("expired"));
+		}
+		request.signal.addEventListener("abort", cancel, { once: true });
+		let interrupted = "browser";
+		try {
+			const started = await ctx.beginBrowserLogin(
+				{
+					url: `${WEB}/`,
+					resourceDomains: [
+						"douyin.com",
+						"douyincdn.com",
+						"bytetos.com",
+						"douyinstatic.com",
+						"byteimg.com",
+						"bytedance.com",
+						"snssdk.com",
+						"bytegoofy.com",
+						"bytescm.com",
+						"yhgfb-cn-static.com",
+						"privacy.zijieapi.com",
+						"bytednsdoc.com",
+					],
+					verificationOrigins: [
+						"https://rmc.bytedance.com",
+						"https://verify.snssdk.com",
+						"https://lf-rc1.yhgfb-cn-static.com",
+						"https://lf-rc2.yhgfb-cn-static.com",
+						"https://lf-zt.douyin.com",
+					],
+					verificationSelector:
+						'iframe[src^="https://rmc.bytedance.com/"],iframe[src^="https://verify.snssdk.com/"],#captcha_container',
+					openSelector:
+						'#douyin-header-menuCt button ::-p-text(登录),[data-e2e="login-button"],[data-e2e="login-btn"],::-p-aria(登录)',
+					qrSelector:
+						'#douyin_login_comp_scan_code_qrcode :is(img,canvas),[id*="login" i] img[alt*="二维码"],[class*="qrcode" i] :is(img,canvas),[class*="qr-code" i] :is(img,canvas),[data-e2e*="login"] img[src^="data:image/"],[role="dialog"] canvas',
+					qrLifetimeMs: 180000,
+					sessionCookieNames: ["sessionid", "sessionid_ss"],
+					successSelector:
+						'[data-e2e="user-info"] img,[data-e2e="user-info-avatar"],a[href^="/user/self"] img',
+					sms: {
+						input:
+							'input[placeholder*="验证码"]:not([disabled]),input[autocomplete="one-time-code"]',
+						send: "::-p-text(获取验证码),::-p-text(重新发送),::-p-text(发送验证码)",
+						submit: "::-p-aria(确认),::-p-aria(提交),::-p-aria(下一步),::-p-aria(验证)",
+						error: "::-p-text(验证码错误),::-p-text(验证码不正确),::-p-text(验证码已过期)",
+					},
+				},
+				signal(a),
+				request,
+			);
+			if (started.ok) interrupted = "verificationInterrupted";
+			const done = started.ok ? await started.completion : started;
+			if (!valid(a)) return fail("conflict", t("expired"));
+			if (!done.ok) {
+				if (done.code === "timeout") return failure(a, t("expired"));
+				if (started.ok && done.code === "invalid") return failure(a, t("redirect"));
+				return failure(a, t(interrupted));
+			}
+			a.session = passport(ctx, ctx.createCookieSession(done.cookieSnapshot));
+			publish({ status: "confirming", message: t("accountChecking") });
+			await confirmAccount(a, 2);
+			return state.status === "logged-in"
+				? ok()
+				: fail("unavailable", state.status === "error" ? state.message : t("expired"));
+		} catch {
+			return failure(a, t(interrupted));
+		} finally {
+			request.signal.removeEventListener("abort", cancel);
+		}
+	}
+	async function beginLogin(method?: BrowserLoginRequest | "http") {
+		const request = method === "http" ? undefined : method;
+		if (request?.signal.aborted) return fail("conflict", t("expired"));
 		replace();
 		const token = epoch;
 		// A previous user's credentials must not travel with the new QR or later appear after a restart.
@@ -275,6 +357,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 			token: "",
 		};
 		active = a;
+		if (request) return loginInBrowser(a, request);
 		const prepared = await a.session.prepare(signal(a));
 		if (!valid(a)) return fail("conflict", t("expired"));
 		if (!prepared.ok) return failure(a, prepared.message);
@@ -430,6 +513,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		listeners.clear();
 	});
 	const auth: SourceAuth = {
+		browserLogin: { origin: WEB },
 		beginLogin,
 		logout,
 		submitVerification,

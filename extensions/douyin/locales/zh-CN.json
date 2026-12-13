@@ -13,6 +13,8 @@
 	"auth.scanned": "请在手机上确认，正在等待抖音。",
 	"auth.saveFailed": "无法保存账号更改，请检查本机存储。",
 	"auth.requesting": "正在向抖音获取二维码。",
+	"auth.browser": "抖音官网扫码未完成。请检查 BN 的浏览器配置，或稍后再试。",
+	"auth.verificationInterrupted": "抖音官网验证中断了。请重新扫码。若已请求短信，请稍后再试。",
 	"auth.qrFailed": "抖音没有返回可用的二维码，请稍后重试。",
 	"auth.wrongCode": "验证码无效，请核对后重试。",
 	"auth.accountChecking": "手机已确认，正在重新获取抖音账号信息。",
