@@ -9,6 +9,67 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 });
+it("面板官网扫码等待同一个连接完成，核验前不共享二维码", async () => {
+	const attempt = { signal: new AbortController().signal };
+	let captured: unknown;
+	const app = host(login, undefined, undefined, undefined, async (_, __, owner) => {
+		captured = owner;
+		const jar = app.ctx.createCookieSession();
+		for (const cookie of ["a1=browser-fixture", "web_session=session-fixture"])
+			jar.ingest(
+				"https://www.xiaohongshu.com/",
+				cookie + "; Domain=xiaohongshu.com; Path=/; Secure",
+			);
+		return ok({
+			qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
+			completion: Promise.resolve(ok({ cookieSnapshot: jar.snapshot() })),
+		});
+	});
+	const states: string[] = [];
+	app.auth.onChange(() => states.push(JSON.stringify(app.auth.state())));
+	expect(await app.auth.beginLogin(attempt)).toEqual(ok());
+	expect(captured).toBe(attempt);
+	expect(app.auth.account?.()?.name).toBe("阿青");
+	expect(states.join("")).not.toContain("private");
+	expect(app.auth.browserLogin?.preferred).toBe(true);
+	app.dispose();
+});
+it("仅为发起官网扫码的面板声明短信验证，验证中断后不保存会话", async () => {
+	const attempt = { signal: new AbortController().signal };
+	const open = vi.fn<ExtensionContext["beginBrowserLogin"]>(async () =>
+		fail("indeterminate", "cancelled"),
+	);
+	const app = host(login, undefined, undefined, undefined, open);
+	try {
+		await app.auth.beginLogin(attempt);
+		const [options, , initiator] = open.mock.calls[0];
+		expect(initiator).toBe(attempt);
+		expect(options.sms).toMatchObject({
+			phone: expect.any(String),
+			input: expect.any(String),
+			send: expect.any(String),
+			submit: expect.any(String),
+			error: expect.any(String),
+		});
+		expect(options.verificationOrigins).toEqual(["https://www.xiaohongshu.com"]);
+		expect(app.secrets.size).toBe(0);
+		expect(app.fetch).not.toHaveBeenCalled();
+		await app.auth.beginLogin();
+		expect(open.mock.calls[1]?.[0].sms).toBeUndefined();
+	} finally {
+		app.dispose();
+	}
+});
+it("普通扫码只走 HTTP，指定官网时不悄悄改用 HTTP", async () => {
+	const open = vi.fn(async () => fail("not_configured", "unavailable"));
+	const app = host(login, undefined, undefined, undefined, open);
+	expect((await app.auth.beginLogin({ signal: new AbortController().signal })).ok).toBe(false);
+	expect(app.fetch).not.toHaveBeenCalled();
+	expect(await app.auth.beginLogin("http")).toEqual(ok());
+	expect(open).toHaveBeenCalledTimes(1);
+	expect(app.auth.state().status).toBe("awaiting-scan");
+	app.dispose();
+});
 it("uses the official QR, verifies the browser account over HTTP, then restores without a browser", async () => {
 	let confirm!: (result: Result<{ cookieSnapshot: string }>) => void;
 	const completion = new Promise<Result<{ cookieSnapshot: string }>>((resolve) => {

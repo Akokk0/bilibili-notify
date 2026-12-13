@@ -1,5 +1,6 @@
 import {
 	type AuthState,
+	type BrowserLoginRequest,
 	type Disposable,
 	type ExtensionContext,
 	type Failure,
@@ -25,6 +26,34 @@ import {
 } from "./client";
 
 const SECRET = "login.session";
+// 官网的普通手机号登录和二维码并排。只有安全验证弹窗里的输入框才属于扫码后的二次验证。
+const challenge =
+	":is(#captcha_container, #captcha-container, .captcha-container, .verify-container, .r-captcha-modal, .captcha-modal, .fe-captcha-app:has(.captcha-modal__header, .sms-code-get-text))";
+// 验证层可能只有子元素占位，容器本身没有可用的截图区域。按钮也需单独限定范围。
+const inChallenge = (...selectors: string[]) =>
+	selectors.map((selector) => `${challenge} ${selector}`).join(", ");
+const smsVerification = {
+	verificationOrigins: ["https://www.xiaohongshu.com"],
+	sms: {
+		phone: `${challenge} input:is([placeholder*="手机号"], [autocomplete="tel"]):not([readonly])`,
+		input: `${challenge} input:is([placeholder*="验证码"], [autocomplete="one-time-code"])`,
+		send: inChallenge(
+			".sms-code-get-text",
+			".resend-box > .text-default",
+			"::-p-text(获取验证码)",
+			"::-p-text(重新发送)",
+			"::-p-text(发送验证码)",
+		),
+		submit: inChallenge(
+			".btn.btn-block:not(.btn-disabled)",
+			"::-p-aria(确认)",
+			"::-p-aria(提交)",
+			"::-p-aria(验证)",
+			"::-p-aria(下一步)",
+		),
+		error: inChallenge(".error-box span", "[role=alert]"),
+	},
+};
 type Session = { web: WebSession; uid: string; name: string; avatar?: ImageRef };
 export function createAccount(ctx: ExtensionContext) {
 	const { request, cancelled, unavailable, cooldown, pause } = createClient(ctx);
@@ -184,32 +213,37 @@ export function createAccount(ctx: ExtensionContext) {
 		error(reason.message);
 		return reason;
 	}
-	async function loginInBrowser(s: AbortSignal) {
+	async function loginInBrowser(s: AbortSignal, owner?: BrowserLoginRequest) {
 		const started = await ctx.beginBrowserLogin(
 			{
 				url: "https://www.xiaohongshu.com/explore",
 				resourceDomains: ["xiaohongshu.com", "xhscdn.com"],
 				qrSelector: ".login-container img.qrcode-img",
 				successSelector: ".main-container .user .link-wrapper .channel",
-				errorPaths: ["/website-login/error", "/website-login/captcha"],
+				verificationSelector: `${challenge}, iframe[src*="/captcha/"]`,
+				...(owner && smsVerification),
+				errorPaths: owner
+					? ["/website-login/error"]
+					: ["/website-login/error", "/website-login/captcha"],
 				errorCodeParam: "error_code",
 			},
 			s,
+			owner,
 		);
 		if (s.aborted) return cancelled();
 		if (!started.ok) {
-			if (started.code === "not_configured") return;
+			if (!owner && started.code === "not_configured") return;
 			return browserFailure(started, s);
 		}
-		publish({ status: "awaiting-scan", qr: started.qr });
-		void started.completion
+		if (!owner) publish({ status: "awaiting-scan", qr: started.qr });
+		const finished = started.completion
 			.then(async (result) => {
 				if (s.aborted) return;
 				if (!result.ok) {
 					await browserFailure(result, s, true);
 					return;
 				}
-				if (!(Date.now() < Date.parse(started.qr.expiresAt))) {
+				if (!owner && !(Date.now() < Date.parse(started.qr.expiresAt))) {
 					error(ctx.i18n.t("auth.qrExpired"));
 					return;
 				}
@@ -224,10 +258,42 @@ export function createAccount(ctx: ExtensionContext) {
 			.catch(() => {
 				if (!s.aborted) error(ctx.i18n.t("request.unavailable"));
 			});
+		if (owner) {
+			await finished;
+			if (s.aborted) return cancelled();
+			if (state.status !== "logged-in")
+				return fail(
+					"unavailable",
+					state.status === "error" || state.status === "expired"
+						? state.message
+						: ctx.i18n.t("auth.browser"),
+				);
+		}
 		return ok();
+	}
+	async function interactive(s: AbortSignal, owner: BrowserLoginRequest) {
+		const cancel = () => {
+			if (s.aborted || session) return;
+			replace();
+			void write(() => ctx.secrets.delete(SECRET));
+			publish({ status: "logged-out" });
+		};
+		owner.signal.addEventListener("abort", cancel, { once: true });
+		try {
+			const result = await loginInBrowser(s, owner);
+			return result ?? unavailable();
+		} catch {
+			if (s.aborted) return cancelled();
+			const result = fail("unavailable", ctx.i18n.t("auth.browser"));
+			error(result.message);
+			return result;
+		} finally {
+			owner.signal.removeEventListener("abort", cancel);
+		}
 	}
 
 	const auth: SourceAuth = {
+		browserLogin: { origin: "https://www.xiaohongshu.com", preferred: true },
 		state: () => state,
 		account: () =>
 			session ? { name: session.name, ...(session.avatar && { avatar: session.avatar }) } : null,
@@ -239,8 +305,13 @@ export function createAccount(ctx: ExtensionContext) {
 				},
 			};
 		},
-		async beginLogin() {
-			if (life.signal.aborted || ctx.signal.aborted) return cancelled();
+		async beginLogin(method) {
+			if (
+				life.signal.aborted ||
+				ctx.signal.aborted ||
+				(method && method !== "http" && method.signal.aborted)
+			)
+				return cancelled();
 			const s = replace();
 			publish({ status: "confirming", message: ctx.i18n.t("auth.preparing") });
 			const limited = cooldown();
@@ -248,8 +319,11 @@ export function createAccount(ctx: ExtensionContext) {
 				error(limited.message);
 				return limited;
 			}
-			const started = await loginInBrowser(s);
-			if (started) return started;
+			if (method !== "http") {
+				if (method) return interactive(s, method);
+				const started = await loginInBrowser(s);
+				if (started) return started;
+			}
 			const web = newSession(ctx);
 			const activated = await request(web, { op: "v1/login/activate" }, s);
 			if (s.aborted) return cancelled();
