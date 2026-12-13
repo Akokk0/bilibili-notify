@@ -92,6 +92,9 @@ export function createClient(ctx: ExtensionContext) {
 
 	const unavailable = () => fail("unavailable", ctx.i18n.t("request.unavailable"));
 	const cancelled = () => fail("indeterminate", ctx.i18n.t("request.cancelled"));
+	function cooldownMs() {
+		return Math.max(0, retryAt - Date.now());
+	}
 	function cooldown() {
 		return retryAt > Date.now() ? fail("rate_limited", ctx.i18n.t(reason)) : undefined;
 	}
@@ -104,7 +107,8 @@ export function createClient(ctx: ExtensionContext) {
 		const limit = /^\d+$/.test(after) ? now + Number(after) * 1000 : Date.parse(after);
 		retryAt = Math.max(retryAt, now + 60000, Number.isFinite(limit) ? limit : 0);
 		reason = key;
-		await ctx.state.set("requests.cooldown", { until: retryAt, reason });
+		const saved = await ctx.state.set("requests.cooldown", { until: retryAt, reason });
+		if (!saved.ok) ctx.logger.warn(ctx.i18n.t("auth.storage"), { code: saved.code });
 		return fail("rate_limited", ctx.i18n.t(reason), { upstreamCode });
 	}
 	async function request(
@@ -214,6 +218,6 @@ export function createClient(ctx: ExtensionContext) {
 			return signal.aborted ? cancelled() : unavailable();
 		}
 	}
-	return { request, cancelled, unavailable, cooldown, pause };
+	return { request, cancelled, unavailable, cooldown, cooldownMs, pause };
 }
 export type Query = (cmd: Command, signal: AbortSignal) => Promise<ReadData>;

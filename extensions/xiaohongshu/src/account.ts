@@ -56,7 +56,7 @@ const smsVerification = {
 };
 type Session = { web: WebSession; uid: string; name: string; avatar?: ImageRef };
 export function createAccount(ctx: ExtensionContext) {
-	const { request, cancelled, unavailable, cooldown, pause } = createClient(ctx);
+	const { request, cancelled, unavailable, cooldown, cooldownMs, pause } = createClient(ctx);
 	let state: AuthState = { status: "logged-out" };
 	const listeners = new Set<() => void>();
 	let session: Session | undefined;
@@ -94,8 +94,10 @@ export function createAccount(ctx: ExtensionContext) {
 			if (me.code === "unauthorized") publish({ status: "expired", message: me.message });
 			else {
 				error(me.message);
-				if (expected && me.code !== "rate_limited")
-					timer = ctx.setTimeout(() => verify(web, s, expected), 60000);
+				if (expected && !s.aborted) {
+					const delay = me.code === "rate_limited" ? cooldownMs() || 60000 : 60000;
+					timer = ctx.setTimeout(() => verify(web, s, expected), Math.min(delay, 2_147_483_647));
+				}
 			}
 			return;
 		}
@@ -312,13 +314,13 @@ export function createAccount(ctx: ExtensionContext) {
 				(method && method !== "http" && method.signal.aborted)
 			)
 				return cancelled();
-			const s = replace();
-			publish({ status: "confirming", message: ctx.i18n.t("auth.preparing") });
 			const limited = cooldown();
 			if (limited) {
-				error(limited.message);
+				if (!session) error(limited.message);
 				return limited;
 			}
+			const s = replace();
+			publish({ status: "confirming", message: ctx.i18n.t("auth.preparing") });
 			if (method !== "http") {
 				if (method) return interactive(s, method);
 				const started = await loginInBrowser(s);

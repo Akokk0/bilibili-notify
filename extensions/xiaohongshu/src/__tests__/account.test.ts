@@ -1,7 +1,7 @@
 import { type ExtensionContext, fail, ok, type Result } from "@bilibili-notify/extension";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { type Handler, host } from "./host";
-import { login, owner, ref, success } from "./login";
+import { login, owner, ref, signIn, success } from "./login";
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -359,4 +359,21 @@ it("explains an IP restriction before QR creation without leaking identifiers or
 	expect(app.auth.state()).toMatchObject({ message: expect.stringMatching(/IP.*300012/) });
 	expect(app.secrets.size).toBe(0);
 	app.dispose();
+});
+
+it("resumes the saved account after a restart during Retry-After, without polling early", async () => {
+	const app = host((url, options) =>
+		url.pathname.endsWith("/otherinfo")
+			? { status: 429, headers: { "retry-after": "90" } }
+			: login(url, options),
+	);
+	await signIn(app);
+	await app.source.searchCreators("b".repeat(24), new AbortController().signal);
+	app.dispose();
+	const next = host(login, app.secrets, undefined, app.state);
+	await vi.advanceTimersByTimeAsync(89999);
+	expect(next.fetch).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(next.auth.state().status).toBe("logged-in");
+	next.dispose();
 });
