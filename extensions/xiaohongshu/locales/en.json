@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "Scan with Xiaohongshu to follow creators by ID or profile link and preview note links in group chats. Additional verification may be required.",
+	"marketplace.notes": "Follow Xiaohongshu photo and video posts. Sign in by QR code, find creators by name or RedNote ID and preview shared links in chats.",
 	"auth.required": "Sign in to Xiaohongshu first.",
 	"auth.preparing": "Getting the Xiaohongshu login QR code.",
 	"auth.qr": "Could not get a valid QR code. Try again later.",

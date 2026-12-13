@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "用小紅書 App 掃碼後，透過創作者 ID 或個人頁分享連結訂閱新筆記，也可在群組中預覽筆記連結。網頁版可能要求額外驗證。",
+	"marketplace.notes": "新增小紅書圖文和影片筆記訂閱。掃碼登入後可依暱稱或小紅書號搜尋創作者，也可在群組中預覽筆記連結。",
 	"auth.required": "請先登入小紅書帳號。",
 	"auth.preparing": "正在取得小紅書登入 QR Code。",
 	"auth.qr": "未取得有效的登入 QR Code，請稍後再試。",
