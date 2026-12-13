@@ -31,10 +31,10 @@ export interface UserInfoResponse {
 
 export interface MyselfResponse {
 	code: number;
-	data: {
+	data?: {
 		mid: number;
-		uname: string;
-		face: string;
+		uname?: string;
+		face?: string;
 	};
 }
 

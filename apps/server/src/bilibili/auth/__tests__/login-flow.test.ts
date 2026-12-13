@@ -59,6 +59,8 @@ function makeFakeApi() {
 	return fake;
 }
 
+const profile = (uname = "n", face = "", mid = 42) => ({ code: 0, data: { mid, uname, face } });
+
 type FakeApi = ReturnType<typeof makeFakeApi>;
 
 const qrOk = (url = "https://qr", qrcodeKey = "k") => ok({ data: { url, qrcode_key: qrcodeKey } });
@@ -160,8 +162,7 @@ describe("LoginFlow.reportAccountInfo()", () => {
 	});
 
 	it("code === 0 transitions to LOGGED_IN and notifies onChange once", async () => {
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42", name: "n" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		const changes = vi.fn();
 		h.flow.onChange(changes);
 
@@ -175,7 +176,6 @@ describe("LoginFlow.reportAccountInfo()", () => {
 	it("code === -101 transitions to NOT_LOGIN and reports 登录失效 only when previously LOGGED_IN", async () => {
 		// First, get into LOGGED_IN
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		const baselineEvents = h.edges.length;
 		const changes = vi.fn();
@@ -202,7 +202,6 @@ describe("LoginFlow.reportAccountInfo()", () => {
 	it("登录恢复 fires once per NOT_LOGIN → LOGGED_IN recovery, never on a clean start", async () => {
 		// Cold start straight to LOGGED_IN — nothing was ever parked, so no 登录恢复.
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		h.edges.length = 0;
 		expect(eventsOfKind(h.edges, "restored")).toHaveLength(0);
@@ -215,13 +214,11 @@ describe("LoginFlow.reportAccountInfo()", () => {
 
 		// Recover → fires 登录恢复 exactly once.
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		expect(eventsOfKind(h.edges, "restored")).toHaveLength(1);
 
 		// And does NOT fire again on subsequent identical successes.
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		expect(eventsOfKind(h.edges, "restored")).toHaveLength(1);
 	});
@@ -286,7 +283,6 @@ describe("LoginFlow.beginLogin()", () => {
 			data: { code: 0, refresh_token: "rt-xyz" },
 		});
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 
 		await h.flow.beginLogin(async (url) => `data:image/png;base64,${url}`);
 
@@ -330,7 +326,7 @@ describe("LoginFlow.beginLogin()", () => {
 
 	it("LOGIN_QR → LOGGING_QR (waitScan/waitConfirm) preserves the QR data field", async () => {
 		// Regression: prior implementation dropped `data` on the LOGGING_QR
-		// transition, so the dashboard's QR card flickered to "二维码加载中"
+		// transition, so the dashboard's QR info flickered to "二维码加载中"
 		// the moment polling reported 86101/86090.
 		const h = makeFlow();
 		h.api.fetchLoginQrCode.mockResolvedValueOnce(qrOk());
@@ -360,7 +356,6 @@ describe("LoginFlow.beginLogin() — 轮询登记进 track", () => {
 			data: { code: 0, refresh_token: "rt" },
 		});
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { mid: "42" } } }));
 	}
 
 	it("扫码成功那一拍:cookie 落盘之后它才落定", async () => {
@@ -496,7 +491,6 @@ describe("LoginFlow.beginLogin() — 扫码期间的存盘闸", () => {
 			data: { code: 0, refresh_token: "rt" },
 		});
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { mid: "42" } } }));
 		const commit = deferred<Result>();
 		h.api.commitLogin.mockReturnValueOnce(commit.promise);
 		await h.flow.beginLogin(async () => "data:url");
@@ -539,7 +533,6 @@ describe("LoginFlow.beginLogin() — 扫码期间的存盘闸", () => {
 			data: { code: 0, refresh_token: "rt" },
 		});
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { mid: "42" } } }));
 		h.api.commitLogin.mockResolvedValueOnce(fail("unavailable", "disk full"));
 		await h.flow.beginLogin(async () => "data:url");
 
@@ -587,7 +580,6 @@ describe("LoginFlow — 冷启动即登录过期,重新登录后必须报告登�
 
 		// 主人扫码重新登录成功。
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 
 		// 动态轮询在自己撞上 -101 时就已经停了 cron,并明写「待登录恢复重启」。
@@ -639,7 +631,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 	it("心跳探活在途时会话被判死 → 迟到的 code 0 不得触发 登录恢复", async () => {
 		const h = makeFlow({ healthCheckMs: 30 * 60_000 });
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		h.edges.length = 0;
 		expect(rawOf(h.flow).status).toBe("logged-in");
@@ -663,23 +654,19 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 		expect(rawOf(h.flow).status).toBe("logged-out");
 	});
 
-	it("取用户卡片在途时会话被判死 → 不得报回 LOGGED_IN", async () => {
-		// `reportAccountInfo` 在探活成功与 `reportLoggedIn` 之间还夹着一次
-		// `fetchUserCard` 网络往返,那是第二个同样宽的窗口。
+	it("取账号资料在途时会话被判死 → 不得报回 LOGGED_IN", async () => {
 		const h = makeFlow();
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		h.edges.length = 0;
 
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		const card = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(card.promise);
+		const info = deferred<unknown>();
+		h.api.fetchMyselfInfo.mockReturnValueOnce(info.promise);
 		const pending = h.flow.reportAccountInfo();
 		await flush();
 
 		await h.flow.handleAuthLost();
-		card.resolve(ok({ data: { card: { mid: "42" } } }));
+		info.resolve(profile());
 		await pending;
 
 		expect(rawOf(h.flow).status).toBe("logged-out");
@@ -691,7 +678,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 		// 已清、内存 jar 已清,快照却被一次迟到的探活推回「已登录」。
 		const h = makeFlow({ healthCheckMs: 30 * 60_000 });
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 
 		const probe = deferred<{ code: number; data: { mid: number } }>();
@@ -716,7 +702,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 	it("迟到的探活返回风控码 → 不得把已被摘掉的心跳重新挂上", async () => {
 		const h = makeFlow({ healthCheckMs: 30 * 60_000 });
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		expect(liveTimers(h)).toHaveLength(1);
 
@@ -738,7 +723,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 	it("迟到的探活抛网络异常 → 同样不得复活心跳", async () => {
 		const h = makeFlow({ healthCheckMs: 30 * 60_000 });
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 
 		const probe = deferred<{ code: number; data: { mid: number } }>();
@@ -756,7 +740,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 	it("主人手动退出后,迟到的 -101 不得把「已退出」改写成「登录已失效」", async () => {
 		const h = makeFlow();
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 
 		const probe = deferred<{ code: number; data: { mid: number } }>();
@@ -779,7 +762,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 	it("登出与探活无交叠时,一切照旧 —— 守卫不得误伤正常恢复", async () => {
 		const h = makeFlow();
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		h.edges.length = 0;
 
@@ -788,7 +770,6 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 
 		// 登出**先**落定,之后才发起的探活是问新状态的,必须照常放行。
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 
 		expect(rawOf(h.flow).status).toBe("logged-in");
@@ -803,8 +784,7 @@ describe("LoginFlow — 会话已死时,在途探活的迟到成功不得把它�
 describe("LoginFlow.healthCheckNow()", () => {
 	it("登录着:立刻查一次,-101 就翻成未登录并发 登录失效", async () => {
 		const h = makeFlow();
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42", name: "n" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		await h.flow.reportAccountInfo();
 		h.api.fetchMyselfInfo.mockClear();
 
@@ -912,7 +892,6 @@ describe("LoginFlow — 两个边事件今天的确切语义", () => {
 
 	async function logIn(h: Harness): Promise<void> {
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 		await h.flow.reportAccountInfo();
 		h.edges.length = 0;
 		expect(rawOf(h.flow).status).toBe("logged-in");
@@ -929,9 +908,7 @@ describe("LoginFlow — 两个边事件今天的确切语义", () => {
 		expect(rawOf(h.flow).status).toBe("failed");
 
 		// LOGIN_FAILED 不在心跳的跳过名单里:到点照查。
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		// 失败回来的这一帧没带账号:心跳成功后补取一次卡片(3a-29 S3)。
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42", name: "n" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		await liveHeartbeat(h)?.handle.fire();
 		await flush();
 
@@ -971,8 +948,6 @@ describe("LoginFlow — 两个边事件今天的确切语义", () => {
 
 /** 对外的状态与账号(3a-29 提交 ③):`onChange` 的去重、头像这条后台线。 */
 describe("LoginFlow — onChange(对外状态与账号)", () => {
-	const cardOf = (face: string) => ({ card: { mid: "42", name: "n", face } });
-
 	/** 此刻对外读到的(状态,账号),每次 onChange 记一份。 */
 	function watch(h: Harness) {
 		const seen: Array<{ status: string; name?: string; avatar?: string }> = [];
@@ -984,8 +959,7 @@ describe("LoginFlow — onChange(对外状态与账号)", () => {
 	}
 
 	async function logIn(h: Harness, face = "https://i0.hdslb.com/a.jpg") {
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: cardOf(face) }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile("n", face));
 		await h.flow.reportAccountInfo();
 		await Promise.all(h.scFake.tracked);
 	}
@@ -1013,8 +987,7 @@ describe("LoginFlow — onChange(对外状态与账号)", () => {
 			code: 0,
 			data: { code: 0, refresh_token: "rt" },
 		});
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: cardOf("https://i0.hdslb.com/a.jpg") }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile("n", "https://i0.hdslb.com/a.jpg"));
 		await h.flow.beginLogin(async () => "data:url");
 		const seen = watch(h);
 
@@ -1070,7 +1043,7 @@ describe("LoginFlow — onChange(对外状态与账号)", () => {
 		expect(h.flow.account()).toBeNull();
 	});
 
-	it("loggedInAt 在同一段登录里不随卡片补到而变", async () => {
+	it("loggedInAt 在同一段登录里不随资料补到而变", async () => {
 		const h = makeFlow();
 		h.api.fetchLoginQrCode.mockResolvedValueOnce(qrOk());
 		h.api.fetchLoginStatus.mockResolvedValueOnce({
@@ -1079,14 +1052,13 @@ describe("LoginFlow — onChange(对外状态与账号)", () => {
 		});
 		const probe = deferred<{ code: number; data: { mid: number } }>();
 		h.api.fetchMyselfInfo.mockReturnValueOnce(probe.promise);
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: cardOf("https://i0.hdslb.com/a.jpg") }));
 		await h.flow.beginLogin(async () => "data:url");
 		const polling = h.scFake.intervals[0]?.handle.fire();
 		await flush();
 		const first = h.flow.authState();
-		expect(first.status).toBe("logged-in"); // 卡片还没取到的那一小段
+		expect(first.status).toBe("logged-in"); // 资料还没取到的那一小段
 		await new Promise((r) => setTimeout(r, 5));
-		probe.resolve({ code: 0, data: { mid: 42 } });
+		probe.resolve(profile());
 		await polling;
 		await Promise.all(h.scFake.tracked);
 
@@ -1097,17 +1069,15 @@ describe("LoginFlow — onChange(对外状态与账号)", () => {
 
 describe("LoginFlow — 账号头像这条后台线", () => {
 	const HEALTH_MS = 60_000;
-	const cardOf = (face: string) => ({ card: { mid: "42", name: "n", face } });
 	const A = "https://i0.hdslb.com/a.jpg";
 	const B = "https://i0.hdslb.com/b.jpg";
 
 	async function logIn(h: Harness, face = A) {
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: cardOf(face) }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile("n", face));
 		await h.flow.reportAccountInfo();
 	}
 
-	it("取到卡片后抓一次:account().avatar 有值;网址没变不重抓", async () => {
+	it("取到资料后抓一次:account().avatar 有值;网址没变不重抓", async () => {
 		const fetchAvatar = vi.fn(async (_url: string): Promise<string | undefined> => "ref-a");
 		const h = makeFlow({ healthCheckMs: HEALTH_MS, fetchAvatar });
 
@@ -1223,7 +1193,7 @@ describe("LoginFlow — 账号头像这条后台线", () => {
 		expect(h.flow.account()).toEqual({ name: "n", avatar: "ref-a" });
 	});
 
-	it("重启后(新的实例,内存清空)取到卡片就重抓一次", async () => {
+	it("没有持久缓存时，新实例拿到资料后重新抓头像", async () => {
 		const fetchAvatar = vi.fn(async (_url: string): Promise<string | undefined> => "ref-a");
 		const before = makeFlow({ fetchAvatar });
 		await logIn(before);
@@ -1237,68 +1207,49 @@ describe("LoginFlow — 账号头像这条后台线", () => {
 	});
 });
 
-/**
- * M1:B 站的用户卡片回应是外部数据。形状不对(非 0 码带别的 data、`code 0` 缺格、data 是 null)时按「卡片没取到」走:
- * 状态照常是已登录、报告登录恢复、心跳照挂、`account()` 是 `null`(方案 §3.2:没取到就是 null)、什么都不抛。
- */
-describe("LoginFlow — 卡片回应形状不对(M1)", () => {
+describe("LoginFlow — 导航信息中的资料不完整", () => {
 	const HEALTH_MS = 60_000;
-	const BAD: Array<[string, unknown]> = [
-		["风控失败结果", failureFromBili(-352, "风控")],
-		["失败结果里带着风控说明", failureFromBili(-352, "风控说明")],
-		["成功但 data 是空对象(缺 card)", ok({ data: {} })],
-		["成功但 data 是 null", ok({ data: null })],
-		["成功但 card 缺名字", ok({ data: { card: { face: "https://i0.hdslb.com/a.jpg" } } })],
-		["回应不成形", fail("unavailable", "B 站的回应不是预期的形状")],
-	];
 
 	function liveHeartbeat(h: Harness) {
 		return h.scFake.intervals.filter((i) => i.ms === HEALTH_MS && !i.handle.disposed).at(-1);
 	}
 
-	it.each(BAD)("%s:不抛,已登录,报告登录恢复,心跳照挂,account() 是 null", async (_name, bad) => {
+	it.each([undefined, null, "", "   ", 123])(
+		"已确认 UID 但昵称无效 (%s)，照常恢复登录和心跳",
+		async (uname) => {
+			const h = makeFlow({ healthCheckMs: HEALTH_MS });
+			h.flow.reportLoggedOut("notLogin");
+			h.api.fetchMyselfInfo.mockResolvedValueOnce({
+				code: 0,
+				data: { mid: 42, uname, face: "voucher_x" },
+			});
+			await expect(h.flow.reportAccountInfo()).resolves.toBeUndefined();
+			expect(h.flow.authState().status).toBe("logged-in");
+			expect(h.flow.account()).toBeNull();
+			expect(eventsOfKind(h.edges, "restored")).toHaveLength(1);
+			expect(liveHeartbeat(h)).toBeDefined();
+			expect(h.api.fetchUserCard).not.toHaveBeenCalled();
+			expect(JSON.stringify(vi.mocked(h.scFake.logger.warn).mock.calls)).not.toContain("voucher_x");
+		},
+	);
+
+	it("风控只记录上游码，未确认登录前不报登录成功", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
-		h.flow.reportLoggedOut("notLogin"); // 从已登出状态重新登上:会产生登录恢复
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(bad);
-
-		await expect(h.flow.reportAccountInfo()).resolves.toBeUndefined();
-
-		expect(rawOf(h.flow).status).toBe("logged-in");
-		expect(h.flow.authState().status).toBe("logged-in");
-		expect(h.flow.account()).toBeNull();
-		expect(eventsOfKind(h.edges, "restored")).toHaveLength(1);
-		expect(liveHeartbeat(h)).toBeDefined();
-		// 只记上游的码,不把整个回应(可能带 voucher)写进日志。
-		expect(JSON.stringify(vi.mocked(h.scFake.logger.warn).mock.calls)).not.toContain("voucher_x");
-	});
-
-	it("非 0 码的 warn 带上游的码", async () => {
-		const h = makeFlow();
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, "风控"));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: -352, data: { v_voucher: "voucher_x" } });
 		await h.flow.reportAccountInfo();
-		expect(h.scFake.logger.warn).toHaveBeenCalledWith("用户卡片获取未成功", {
+		expect(h.flow.authState().status).toBe("confirming");
+		expect(liveHeartbeat(h)).toBeDefined();
+		expect(h.scFake.logger.warn).toHaveBeenCalledWith(expect.any(String), {
 			upstreamCode: -352,
-			code: "rate_limited",
-			message: "风控",
+			stage: "status",
 		});
-	});
-
-	it("个人信息里没有用户 id:同样当卡片没取到,不抛", async () => {
-		const h = makeFlow();
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: {} });
-		await expect(h.flow.reportAccountInfo()).resolves.toBeUndefined();
-		expect(rawOf(h.flow).status).toBe("logged-in");
-		expect(h.flow.account()).toBeNull();
-		expect(h.api.fetchUserCard).not.toHaveBeenCalled();
+		expect(JSON.stringify(vi.mocked(h.scFake.logger.warn).mock.calls)).not.toContain("voucher_x");
 	});
 
 	it("有名字没头像地址:有账号、没头像,不抓头像", async () => {
 		const fetchAvatar = vi.fn(async () => "ref");
 		const h = makeFlow({ fetchAvatar });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { name: "n" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		await h.flow.reportAccountInfo();
 		await Promise.all(h.scFake.tracked);
 		expect(h.flow.account()).toEqual({ name: "n" });
@@ -1311,8 +1262,7 @@ describe("LoginFlow — 卡片回应形状不对(M1)", () => {
 			throw new Error("listener boom");
 		});
 		h.flow.reportLoggedOut("notLogin");
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 
 		await expect(h.flow.reportAccountInfo()).resolves.toBeUndefined();
 
@@ -1330,8 +1280,7 @@ describe("LoginFlow — 卡片回应形状不对(M1)", () => {
 		vi.spyOn(h.flow, "account").mockImplementation(() => {
 			throw new Error("account boom");
 		});
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 
 		await expect(h.flow.reportAccountInfo()).resolves.toBeUndefined();
 
@@ -1345,43 +1294,43 @@ describe("LoginFlow — 卡片回应形状不对(M1)", () => {
 	});
 });
 
-/** S3:已登录而账号缺着时,心跳成功顺手补取一次卡片(每次心跳至多一次,取不到不影响登录状态)。 */
+/** S3:已登录而账号缺着时,心跳成功顺手补取一次资料(每次心跳至多一次,取不到不影响登录状态)。 */
 describe("LoginFlow — 心跳补取账号(S3)", () => {
 	const HEALTH_MS = 60_000;
 
-	it("账号缺着:每次心跳成功补取一次;取到了之后就不再取", async () => {
+	it("资料缺失时等下次心跳，后续仅返回 UID 仍保留已取到的昵称", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, "")); // 登录那次取不到
 		await h.flow.reportAccountInfo();
 		expect(h.flow.account()).toBeNull();
 		const beat = () =>
 			h.scFake.intervals.filter((i) => i.ms === HEALTH_MS && !i.handle.disposed).at(-1);
 
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, "")); // 心跳补取也失败:只试一次
+		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: -352 });
 		await beat()?.handle.fire();
 		await flush();
-		expect(h.api.fetchUserCard).toHaveBeenCalledTimes(2);
+		expect(h.api.fetchMyselfInfo).toHaveBeenCalledTimes(2);
 		expect(h.flow.account()).toBeNull();
 		expect(rawOf(h.flow).status).toBe("logged-in");
 
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		await beat()?.handle.fire();
 		await flush();
 		expect(h.flow.account()).toEqual({ name: "n" });
 
 		await beat()?.handle.fire();
 		await flush();
-		expect(h.api.fetchUserCard).toHaveBeenCalledTimes(3); // 有账号了,不再取
+		expect(h.api.fetchMyselfInfo).toHaveBeenCalledTimes(4);
+		expect(h.flow.account()).toEqual({ name: "n" });
+		expect(h.api.fetchUserCard).not.toHaveBeenCalled();
 	});
 
 	it("补取的途中登出:结果丢掉", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, ""));
 		await h.flow.reportAccountInfo();
 		const slow = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(slow.promise);
+		h.api.fetchMyselfInfo.mockReturnValueOnce(slow.promise);
 		const beating = h.scFake.intervals
 			.filter((i) => i.ms === HEALTH_MS && !i.handle.disposed)
 			.at(-1)
@@ -1389,7 +1338,7 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 		await flush();
 
 		h.flow.reportLoggedOut("notLogin");
-		slow.resolve(ok({ data: { card: { name: "n", face: "" } } }));
+		slow.resolve(profile());
 		// 心跳定时器的回调是 `() => void this.runHealthCheck()`,`fire()` 的返回等不到补取的续延 ——
 		// 不多等几轮的话断言在续延之前就跑了(3a-29 复审 A3 的假绿)。
 		await beating;
@@ -1404,10 +1353,9 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 	it("补取的途中登出又登回:旧会话的结果丢掉,账号仍缺着", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, ""));
 		await h.flow.reportAccountInfo();
 		const slow = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(slow.promise);
+		h.api.fetchMyselfInfo.mockReturnValueOnce(slow.promise);
 		const beating = h.scFake.intervals
 			.filter((i) => i.ms === HEALTH_MS && !i.handle.disposed)
 			.at(-1)
@@ -1415,10 +1363,9 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 		await flush();
 
 		h.flow.reportLoggedOut("notLogin");
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, ""));
 		await h.flow.reportAccountInfo(); // 登回来了,账号还缺着
 		expect(rawOf(h.flow).status).toBe("logged-in");
-		slow.resolve(ok({ data: { card: { name: "n", face: "" } } }));
+		slow.resolve(profile());
 		await beating;
 		await flush();
 
@@ -1426,14 +1373,13 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 		expect(h.flow.account()).toBeNull();
 	});
 
-	// 3a-29 复审 A1:补取卡片的途中主人发起了重扫,回来的结果不得把等待扫码的二维码盖成已登录。
+	// 3a-29 复审 A1:补取资料的途中主人发起了重扫,回来的结果不得把等待扫码的二维码盖成已登录。
 	it("补取的途中主人发起重扫:结果丢掉,状态停在等待扫码、二维码还在", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
 		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, ""));
 		await h.flow.reportAccountInfo();
 		const slow = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(slow.promise);
+		h.api.fetchMyselfInfo.mockReturnValueOnce(slow.promise);
 		const beating = h.scFake.intervals
 			.filter((i) => i.ms === HEALTH_MS && !i.handle.disposed)
 			.at(-1)
@@ -1443,7 +1389,7 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 		h.api.fetchLoginQrCode.mockResolvedValueOnce(qrOk("https://qr/x", "x"));
 		await h.flow.beginLogin(async () => "data:x");
 		expect(h.flow.authState()).toMatchObject({ status: "awaiting-scan" });
-		slow.resolve(ok({ data: { card: { name: "n", face: "" } } }));
+		slow.resolve(profile());
 		await beating;
 		await flush();
 
@@ -1457,8 +1403,7 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 	// 同款窗口在探活那一步:探活在途时主人发起重扫,回来的 code 0 不得盖掉二维码。
 	it("探活的途中主人发起重扫:回来的成功丢掉,不补取、状态停在等待扫码", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		await h.flow.reportAccountInfo();
 		const probe = deferred<unknown>();
 		h.api.fetchMyselfInfo.mockReturnValueOnce(probe.promise);
@@ -1478,7 +1423,7 @@ describe("LoginFlow — 心跳补取账号(S3)", () => {
 			status: "awaiting-scan",
 			qr: { dataUrl: "data:x" },
 		});
-		expect(h.api.fetchUserCard).toHaveBeenCalledTimes(1);
+		expect(h.api.fetchUserCard).not.toHaveBeenCalled();
 	});
 });
 
@@ -1530,8 +1475,7 @@ describe("LoginFlow — 扫码会话互不覆盖(S1)", () => {
 		const qrFetch = deferred<unknown>();
 		h.api.fetchLoginQrCode.mockReturnValueOnce(qrFetch.promise);
 		const beginning = h.flow.beginLogin(async () => "data:new");
-		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValue(profile());
 
 		slow.resolve({ code: 0, data: { code: 0, refresh_token: "rt" } });
 		await tick;
@@ -1702,8 +1646,7 @@ describe("LoginFlow — 扫码会话互不覆盖(S1)", () => {
 
 	it("没有交叠时一切照旧:同一次扫码里 未扫 → 已扫 → 确认成功", async () => {
 		const h = makeFlow();
-		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValue(profile());
 		await begin(h, "q");
 
 		h.api.fetchLoginStatus.mockResolvedValueOnce({ data: { code: 86101 } });
@@ -1721,7 +1664,7 @@ describe("LoginFlow — 扫码会话互不覆盖(S1)", () => {
 });
 
 describe("LoginFlow — 扫码成功后取账号的途中又发起重扫", () => {
-	it("取卡片在途时主人又发起一次:状态停在等待扫码、二维码还在、账号没写进去", async () => {
+	it("取资料在途时主人又发起一次:状态停在等待扫码、二维码还在、账号没写进去", async () => {
 		const h = makeFlow();
 		const begin = (tag: string) => {
 			h.api.fetchLoginQrCode.mockResolvedValueOnce(qrOk(`https://qr/${tag}`, tag));
@@ -1729,16 +1672,15 @@ describe("LoginFlow — 扫码成功后取账号的途中又发起重扫", () =>
 		};
 		await begin("old");
 		h.api.fetchLoginStatus.mockResolvedValueOnce({ data: { code: 0, refresh_token: "rt" } });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		const card = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(card.promise);
+		const info = deferred<unknown>();
+		h.api.fetchMyselfInfo.mockReturnValueOnce(info.promise);
 		const tick = h.scFake.intervals[0]?.handle.fire();
 		await flush();
-		expect(rawOf(h.flow).status).toBe("logged-in"); // 卡片还在途
+		expect(rawOf(h.flow).status).toBe("logged-in"); // 资料还在途
 
 		await begin("new");
 		expect(h.flow.authState()).toMatchObject({ status: "awaiting-scan" });
-		card.resolve(ok({ data: { card: { name: "n", face: "" } } }));
+		info.resolve(profile());
 		await tick;
 		await flush();
 
@@ -1759,8 +1701,7 @@ describe("LoginFlow — 确认成功正在落盘时又发起一次(A2)", () => {
 
 	it("落盘途中发起:回 conflict、不取新码;落盘完成后是已登录,没建新的轮询", async () => {
 		const h = makeFlow();
-		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValue(profile());
 		await begin(h, "old");
 		const commit = deferred<Result>();
 		h.api.commitLogin.mockReturnValueOnce(commit.promise);
@@ -1809,8 +1750,7 @@ describe("LoginFlow — 确认成功正在落盘时又发起一次(A2)", () => {
 
 	it("落盘途中登录失效了(请求报来 -101):落盘回来同样不进已登录", async () => {
 		const h = makeFlow();
-		h.api.fetchMyselfInfo.mockResolvedValue({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValue(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValue(profile());
 		await begin(h, "old");
 		const commit = deferred<Result>();
 		h.api.commitLogin.mockReturnValueOnce(commit.promise);
@@ -1885,8 +1825,7 @@ describe("LoginFlow — 边与通知的先后、监听者抛错", () => {
 	}
 
 	async function loggedInWithAccount(h: Harness) {
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { name: "n", face: "" } } }));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile());
 		await h.flow.reportAccountInfo();
 	}
 
@@ -1899,7 +1838,6 @@ describe("LoginFlow — 边与通知的先后、监听者抛错", () => {
 
 		h.flow.reportLoggedOut("authLost");
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, ""));
 		await h.flow.reportAccountInfo();
 
 		expect(order).toEqual(["lost", "notify", "restored", "notify"]);
@@ -1926,7 +1864,6 @@ describe("LoginFlow — 边与通知的先后、监听者抛错", () => {
 		h.flow.onChange(() => order.push("notify"));
 		order.length = 0;
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, ""));
 
 		await expect(h.flow.reportAccountInfo()).resolves.toBeUndefined();
 
@@ -1944,7 +1881,6 @@ describe("LoginFlow — 边与通知的先后、监听者抛错", () => {
 describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 	const HEALTH_MS = 60_000;
 	const POLL_MS = 1000;
-	const CARD = (name: string) => ok({ data: { card: { name, face: "" } } });
 
 	const liveBeats = (h: Harness) =>
 		h.scFake.intervals.filter((i) => i.ms === HEALTH_MS && !i.handle.disposed);
@@ -1958,8 +1894,7 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 
 	/** 摆成已登录、带账号、心跳挂着。 */
 	async function loggedIn(h: Harness, name = "old"): Promise<void> {
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 1 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD(name));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile(name, "", 1));
 		await h.flow.reportAccountInfo();
 		h.edges.length = 0;
 		expect(rawOf(h.flow).status).toBe("logged-in");
@@ -2066,8 +2001,7 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		expect(h.flow.authState().status).toBe("logged-in");
 		expect(eventsOfKind(h.edges, "lost")).toHaveLength(0);
 
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 
@@ -2084,46 +2018,40 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		await begin(h, "new");
 		const { newProbe, tick } = await confirmScan(h);
 		expect(h.flow.account()).toBeNull(); // 新登录的账号还没取到
-		h.api.fetchUserCard.mockResolvedValue(CARD("stale"));
 
-		probe.resolve({ code: 0, data: { mid: 1 } });
+		probe.resolve(profile("stale", "", 1));
 		await beating;
 		await flush();
 
-		expect(h.api.fetchUserCard).toHaveBeenCalledTimes(1); // 只有摆成已登录那一次
+		expect(h.api.fetchMyselfInfo).toHaveBeenCalledTimes(3); // 登录、旧心跳、新登录
 		expect(h.flow.account()).toBeNull();
 		expect(rawOf(h.flow)).toMatchObject({ status: "logged-in", reason: "loginJustSucceeded" });
 
-		h.api.fetchUserCard.mockReset();
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 		expect(h.flow.account()).toEqual({ name: "new" });
 	});
 
-	it("心跳补取账号在途 → 重扫并扫码成功 → 旧的卡片才回来:不把上一段登录的账号写到新登录上", async () => {
+	it("心跳补取账号在途 → 重扫并扫码成功 → 旧的资料才回来:不把上一段登录的账号写到新登录上", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 1 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(failureFromBili(-352, "")); // 账号缺着
 		await h.flow.reportAccountInfo();
-		const staleCard = deferred<unknown>();
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 1 } });
-		h.api.fetchUserCard.mockReturnValueOnce(staleCard.promise);
+		const staleInfo = deferred<unknown>();
+		h.api.fetchMyselfInfo.mockReturnValueOnce(staleInfo.promise);
 		const beating = liveBeats(h).at(-1)?.handle.fire();
 		await flush();
-		expect(h.api.fetchUserCard).toHaveBeenCalledTimes(2); // 补取已发出
+		expect(h.api.fetchMyselfInfo).toHaveBeenCalledTimes(2); // 补取已发出
 
 		await begin(h, "new");
 		const { newProbe, tick } = await confirmScan(h);
-		staleCard.resolve(CARD("stale"));
+		staleInfo.resolve(profile("stale", "", 1));
 		await beating;
 		await flush();
 
 		expect(h.flow.account()).toBeNull();
 
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 		expect(h.flow.account()).toEqual({ name: "new" });
@@ -2144,8 +2072,7 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		expect(h.flow.authState().status).toBe("logged-in");
 		expect(liveBeats(h)).toHaveLength(0); // 被取代的那次不挂心跳,等新登录自己那次
 
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 		expect(h.flow.authState().status).toBe("logged-in");
@@ -2167,31 +2094,28 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		expect(rawOf(h.flow)).toMatchObject({ status: "logged-in", reason: "loginJustSucceeded" });
 		expect(liveBeats(h)).toHaveLength(0);
 
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 		expect(liveBeats(h)).toHaveLength(1);
 	});
 
-	it("开机确认取卡片在途 → 扫码成功 → 旧卡片才回来:不把上一段登录的账号写到新登录上", async () => {
+	it("开机确认取资料在途 → 扫码成功 → 旧资料才回来:不把上一段登录的账号写到新登录上", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 1 } });
-		const staleCard = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(staleCard.promise);
+		const staleInfo = deferred<unknown>();
+		h.api.fetchMyselfInfo.mockReturnValueOnce(staleInfo.promise);
 		const booting = h.flow.reportAccountInfo();
 		await flush();
 		await begin(h, "new");
 		const { newProbe, tick } = await confirmScan(h);
 
-		staleCard.resolve(CARD("stale"));
+		staleInfo.resolve(profile("stale", "", 1));
 		await booting;
 
 		expect(h.flow.account()).toBeNull();
 		expect(rawOf(h.flow)).toMatchObject({ status: "logged-in", reason: "loginJustSucceeded" });
 
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 		expect(h.flow.account()).toEqual({ name: "new" });
@@ -2210,8 +2134,7 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		await flush();
 
 		expect(h.flow.authState().status).toBe("logged-in");
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
-		newProbe.resolve({ code: 0, data: { mid: 2 } });
+		newProbe.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 		expect(h.flow.authState().status).toBe("logged-in");
@@ -2226,15 +2149,14 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		expect(liveBeats(h)).toHaveLength(0);
 		await begin(h, "old");
 		h.api.fetchLoginStatus.mockResolvedValueOnce({ data: { code: 0, refresh_token: "rt" } });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 2 } });
-		const card = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(card.promise);
+		const info = deferred<unknown>();
+		h.api.fetchMyselfInfo.mockReturnValueOnce(info.promise);
 		const tick = livePolls(h).at(-1)?.handle.fire();
 		await flush();
-		expect(rawOf(h.flow).status).toBe("logged-in"); // 卡片还在途
+		expect(rawOf(h.flow).status).toBe("logged-in"); // 资料还在途
 
 		await begin(h, "new");
-		card.resolve(CARD("new"));
+		info.resolve(profile("new", "", 2));
 		await tick;
 		await Promise.all(h.scFake.tracked);
 
@@ -2246,8 +2168,7 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 
 		await h.scFake.timeouts.at(-1)?.handle.fire(); // 新码 3 分钟到了
 		expect(h.flow.authState().status).toBe("error");
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 2 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(CARD("new"));
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile("new", "", 2));
 		await liveBeats(h).at(-1)?.handle.fire();
 		await flush();
 
@@ -2255,16 +2176,15 @@ describe("LoginFlow — 检查在途时扫码(3a-30 复审 A1 / A2)", () => {
 		expect(h.flow.account()).toEqual({ name: "new" });
 	});
 
-	it("开机确认取卡片在途 → 发起扫码:那份成功丢掉但心跳挂上", async () => {
+	it("开机确认取资料在途 → 发起扫码:那份成功丢掉但心跳挂上", async () => {
 		const h = makeFlow({ healthCheckMs: HEALTH_MS });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 1 } });
-		const card = deferred<unknown>();
-		h.api.fetchUserCard.mockReturnValueOnce(card.promise);
+		const info = deferred<unknown>();
+		h.api.fetchMyselfInfo.mockReturnValueOnce(info.promise);
 		const booting = h.flow.reportAccountInfo();
 		await flush();
 
 		await begin(h, "new");
-		card.resolve(CARD("old"));
+		info.resolve(profile("old", "", 1));
 		await booting;
 
 		expect(h.flow.authState()).toMatchObject({ status: "awaiting-scan" });
@@ -2279,7 +2199,6 @@ describe("LoginFlow — 心跳停着(间隔 <= 0)时,登录的各条路都不会
 	const MS = 30 * 60_000;
 	const logged = (h: Harness) => {
 		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(ok({ data: { card: { mid: "42" } } }));
 	};
 
 	it("起步是 0:探活成功 / 风控码 / 抛网络异常这三个出口都不挂定时器", async () => {
@@ -2322,10 +2241,7 @@ afterEach(() => {
 describe("B站账号诊断", () => {
 	it("个人信息请求失败只记一次四语平实日志，保留Error/cause并保持登录", async () => {
 		const h = makeFlow({ healthCheckMs: 1000 });
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(
-			ok({ data: { card: { name: "private account name", face: "" } } }),
-		);
+		h.api.fetchMyselfInfo.mockResolvedValueOnce(profile("private account name"));
 		await h.flow.reportAccountInfo();
 		const error = new Error("raw account request failed", { cause: new Error("network") });
 		let count = 0;

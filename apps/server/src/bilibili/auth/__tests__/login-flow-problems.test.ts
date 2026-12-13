@@ -29,7 +29,6 @@ type LoginQrResult = Awaited<ReturnType<Api["fetchLoginQrCode"]>>;
 function makeHarness() {
 	const api = {
 		fetchMyselfInfo: vi.fn(),
-		fetchUserCard: vi.fn(async () => ok({ data: { card: { name: "n", face: "" } } })),
 		fetchLoginQrCode: vi.fn(
 			async (): Promise<LoginQrResult> =>
 				ok({ data: { url: "https://example.com/qr", qrcode_key: "key" } }),
@@ -84,7 +83,7 @@ const codesOf = (h: Harness) => h.table.list().map((p) => p.code);
 
 /** 摆成已登录(走真的开机探活)。 */
 async function loggedIn(h: Harness): Promise<void> {
-	h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
+	h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42, uname: "n", face: "" } });
 	await h.flow.reportAccountInfo();
 	expect(h.flow.authState().status).toBe("logged-in");
 }
@@ -220,7 +219,10 @@ describe("有会话可丢时,照旧是登录失效", () => {
 		await loggedIn(h);
 		await h.flow.handleAuthLost();
 		// 登录成功
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
+		h.api.fetchMyselfInfo.mockResolvedValueOnce({
+			code: 0,
+			data: { mid: 42, uname: "n", face: "" },
+		});
 		await h.flow.reportAccountInfo();
 		expect(h.flow.authState().status).toBe("logged-in");
 

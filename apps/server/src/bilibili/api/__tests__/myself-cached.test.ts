@@ -13,7 +13,7 @@ async function makeApi() {
 	const mockClient = {
 		get: async (url: string) => {
 			if (url.startsWith(MYSELF_INFO_URL)) myselfCalls++;
-			return { code: 0, data: { mid: 1, uname: "me", face: "f" } };
+			return { code: 0, data: { isLogin: true, mid: 1, uname: "me", face: "f" } };
 		},
 	};
 	const inject = () => {

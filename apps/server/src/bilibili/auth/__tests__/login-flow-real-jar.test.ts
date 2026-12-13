@@ -30,10 +30,10 @@ async function scanWorld() {
 	const status = vi
 		.spyOn(w.api, "fetchLoginStatus")
 		.mockResolvedValue({ code: 0, data: { code: 86101 } } as never);
-	vi.spyOn(w.api, "fetchMyselfInfo").mockResolvedValue({ code: 0, data: { mid: 42 } } as never);
-	vi.spyOn(w.api, "fetchUserCard").mockResolvedValue(
-		ok({ data: { card: { mid: "42" } } }) as never,
-	);
+	vi.spyOn(w.api, "fetchMyselfInfo").mockResolvedValue({
+		code: 0,
+		data: { mid: 42, uname: "n", face: "" },
+	});
 
 	/** 下一次轮询回「扫码成功」:登录回应的 Set-Cookie 先进罐子,再带着令牌回来。 */
 	const scanSucceeds = () =>

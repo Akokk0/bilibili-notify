@@ -48,11 +48,8 @@ it("B 站账号头像使用宿主允许的地址范围", async () => {
 	const port = (imageServer.address() as AddressInfo).port;
 	vi.spyOn(Api.prototype, "fetchMyselfInfo").mockResolvedValue({
 		code: 0,
-		data: { mid: 42 },
-	} as never);
-	vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-		ok({ data: { card: { name: "Tester", face: `http://127.0.0.1:${port}/avatar` } } }) as never,
-	);
+		data: { mid: 42, uname: "Tester", face: `http://127.0.0.1:${port}/avatar` },
+	});
 	const w = world();
 	const images = createImageStore({ dir: join(dataDir, "avatar-images") });
 	const auth = await openAuthSystem({
@@ -261,9 +258,6 @@ describe("恢复备份之后与登出", () => {
 				code: 0,
 				data: { mid: 42, uname: "n", face: "" },
 			});
-			vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-				ok({ data: { card: { name: "n", face: "" } } }) as never,
-			);
 			const auth = await startAuthSystem({
 				transitImages: inertTransitImages,
 				serviceCtx: w.host.serviceCtx,
@@ -305,9 +299,6 @@ describe("恢复备份之后与登出", () => {
 			code: 0,
 			data: { mid: 42, uname: "n", face: "" },
 		});
-		vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-			ok({ data: { card: { name: "n", face: "" } } }) as never,
-		);
 		const auth = await startAuthSystem({
 			transitImages: inertTransitImages,
 			serviceCtx: w.host.serviceCtx,
@@ -333,19 +324,16 @@ describe("恢复备份之后与登出", () => {
 
 	// 验红:把 `login-flow.ts` 的 `accountFromCardResponse` 里「非 0 码」与「缺名字」两道检查都去掉(把 `data` 原样当账号收),
 	// 这条红(账号不是 null)。只去掉其中一道不红 —— 另一道会替它挡住(见 `login-flow.test.ts` 里各道检查单独的用例)。
-	it("开机时卡片接口回了形状不对的数据:登录系统照常起来,已登录、账号是 null、不抛", async () => {
+	it("开机确认登录时未返回昵称，登录系统照常起来，账号暂缺", async () => {
 		const w = world();
 		await w.seed({ cookies: C0, token: "T0" });
 		vi.spyOn(Api.prototype, "checkIfTokenNeedRefresh").mockResolvedValue();
-		// 这个文件的 beforeEach 把探活换成了空操作;这一条要真的走一遍收卡片那一段。
+		// 这个文件的 beforeEach 把探活换成了空操作;这一条要真的走一遍获取账号资料那一段。
 		vi.mocked(LoginFlow.prototype.reportAccountInfo).mockRestore();
 		vi.spyOn(Api.prototype, "fetchMyselfInfo").mockResolvedValue({
 			code: 0,
-			data: { mid: 42, uname: "n", face: "" },
+			data: { mid: 42, uname: "", face: "" },
 		});
-		vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-			fail("rate_limited", "风控", { upstreamCode: -352 }) as never,
-		);
 
 		const auth = await startAuthSystem({
 			transitImages: inertTransitImages,
@@ -410,9 +398,6 @@ describe("恢复备份之后与登出", () => {
 			code: 0,
 			data: { mid: 42, uname: "n", face: "" },
 		});
-		vi.spyOn(Api.prototype, "fetchUserCard").mockResolvedValue(
-			ok({ data: { card: { name: "n", face: "" } } }) as never,
-		);
 		const auth = await startAuthSystem({
 			transitImages: inertTransitImages,
 			serviceCtx: w.host.serviceCtx,

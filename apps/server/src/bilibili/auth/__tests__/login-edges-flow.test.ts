@@ -32,7 +32,6 @@ function makeServiceContext() {
 function makeApi() {
 	const api = {
 		fetchMyselfInfo: vi.fn(),
-		fetchUserCard: vi.fn(),
 		fetchLoginQrCode: vi.fn(),
 		fetchLoginStatus: vi.fn(),
 		getCookiesJson: vi.fn(() => '[{"key":"SESSDATA","value":"x"}]'),
@@ -64,10 +63,7 @@ function harness() {
 	);
 
 	async function signIn(): Promise<void> {
-		api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		api.fetchUserCard.mockResolvedValueOnce(
-			ok({ data: { card: { mid: "42", name: "n", face: "" } } }),
-		);
+		api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42, uname: "n", face: "" } });
 		await flow.reportAccountInfo();
 	}
 
@@ -159,10 +155,10 @@ describe("watchLoginEdges 观察 LoginFlow 的登录边", () => {
 		h.api.fetchMyselfInfo.mockRejectedValueOnce(new Error("network down"));
 		await h.flow.reportAccountInfo();
 
-		h.api.fetchMyselfInfo.mockResolvedValueOnce({ code: 0, data: { mid: 42 } });
-		h.api.fetchUserCard.mockResolvedValueOnce(
-			ok({ data: { card: { mid: "42", name: "n", face: "" } } }),
-		);
+		h.api.fetchMyselfInfo.mockResolvedValueOnce({
+			code: 0,
+			data: { mid: 42, uname: "n", face: "" },
+		});
 		await h.flow.healthCheckNow();
 
 		expect(h.watchEvents).toEqual([RESTORED]);
