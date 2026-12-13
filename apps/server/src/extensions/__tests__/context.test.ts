@@ -160,6 +160,17 @@ const loginRequest = {
 const chromium = resolveChromePath(undefined);
 const fixtureCode =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+function launchFixtureBrowser() {
+	return puppeteer.launch({
+		executablePath: chromium ?? undefined,
+		headless: true,
+		pipe: true,
+		args: [
+			"--host-resolver-rules=MAP * ~NOTFOUND",
+			...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
+		],
+	});
+}
 function loginFixture(
 	html = `<img class="code" width="128" height="128" src="${fixtureCode}">`,
 	launch?: CreateExtensionContextOptions["launchLoginBrowser"],
@@ -167,17 +178,7 @@ function loginFixture(
 ) {
 	let page: Page;
 	const start = async () => {
-		const browser = launch
-			? await launch()
-			: await puppeteer.launch({
-					executablePath: chromium ?? undefined,
-					headless: true,
-					pipe: true,
-					args: [
-						"--host-resolver-rules=MAP * ~NOTFOUND",
-						...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
-					],
-				});
+		const browser = await (launch ?? launchFixtureBrowser)();
 		return {
 			async newPage() {
 				page = await browser.newPage();
@@ -214,50 +215,56 @@ function loginFixture(
 	return { ...runtime, page: () => page };
 }
 
-describe("拓展 ctx", () => {
-	it.skipIf(!chromium)(
-		"官网扫码时某个访客 Cookie 名称不兼容，仍能用有效的会话完成登录",
-		async () => {
-			const h = loginFixture();
-			const panel = createLoginPanel("https://login.example.com", h.ctx.signal, () => {});
-			try {
-				const started = await h.ctx.beginBrowserLogin(
-					{ ...loginRequest, sessionCookieNames: ["sid"], qrLifetimeMs: 4000 },
-					h.ctx.signal,
-					panel.request,
-				);
-				if (!started.ok) throw Error(started.code);
-				const page = h.page();
-				// Chromium accepts some names that do not fit BN's HTTP cookie format.
-				expect(
-					await page.evaluate(
-						`document.cookie="visit:counter=fixture-ignored; Secure; Path=/"; document.cookie.includes('visit:counter=')`,
-					),
-				).toBe(true);
-				await page.browserContext().setCookie({
-					name: "sid",
-					value: "fixture-confirmed",
-					httpOnly: true,
-					secure: true,
-					domain: ".example.com",
-					path: "/",
-				});
-				const result = await started.completion;
-				if (!result.ok) throw Error(result.code);
-				expect(
-					h.ctx.createCookieSession(result.cookieSnapshot).header("https://login.example.com/"),
-				).toBe("sid=fixture-confirmed");
-				expect(result.cookieSnapshot).not.toContain("fixture-ignored");
-				expect(h.host.lines.join(" ")).not.toMatch(
-					/fixture-ignored|fixture-confirmed|visit:counter/,
-				);
-			} finally {
-				await h.runtime.dispose();
-			}
-		},
-		12000,
-	);
+describe.skipIf(!chromium)("拓展 ctx · 官网扫码会话导入", () => {
+	let h: ReturnType<typeof loginFixture>;
 
+	// CI 首次启动 Chromium 单独计时，登录仍受用例超时和二维码有效期约束。
+	beforeEach(async () => {
+		const browser = await launchFixtureBrowser();
+		h = loginFixture(undefined, async () => browser);
+		return async () => {
+			if (browser.connected) await browser.close();
+		};
+	}, 30000);
+
+	it("官网扫码时某个访客 Cookie 名称不兼容，仍能用有效的会话完成登录", async () => {
+		const panel = createLoginPanel("https://login.example.com", h.ctx.signal, () => {});
+		try {
+			const started = await h.ctx.beginBrowserLogin(
+				{ ...loginRequest, sessionCookieNames: ["sid"], qrLifetimeMs: 4000 },
+				h.ctx.signal,
+				panel.request,
+			);
+			if (!started.ok) throw Error(started.code);
+			const page = h.page();
+			// Chromium accepts some names that do not fit BN's HTTP cookie format.
+			expect(
+				await page.evaluate(
+					`document.cookie="visit:counter=fixture-ignored; Secure; Path=/"; document.cookie.includes('visit:counter=')`,
+				),
+			).toBe(true);
+			await page.browserContext().setCookie({
+				name: "sid",
+				value: "fixture-confirmed",
+				httpOnly: true,
+				secure: true,
+				domain: ".example.com",
+				path: "/",
+			});
+			const result = await started.completion;
+			if (!result.ok) throw Error(result.code);
+			expect(
+				h.ctx.createCookieSession(result.cookieSnapshot).header("https://login.example.com/"),
+			).toBe("sid=fixture-confirmed");
+			expect(result.cookieSnapshot).not.toContain("fixture-ignored");
+			expect(h.host.lines.join(" ")).not.toMatch(/fixture-ignored|fixture-confirmed|visit:counter/);
+		} finally {
+			await h.runtime.dispose();
+		}
+	}, 12000);
+});
+
+describe("拓展 ctx", () => {
 	it.skipIf(!chromium).each([
 		["缺失", "welcome"],
 		["比会话先显示", "signed-in"],
