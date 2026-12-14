@@ -10,7 +10,10 @@ import type { ActiveSkinResponse } from "@bilibili-notify/contract";
 import { useSkinStore } from "../store/skin";
 import { api } from "./api";
 
-export async function syncActiveSkinToStore(): Promise<void> {
+/** A root loading on startup can be replaced or superseded while its GET is in flight. */
+export async function syncActiveSkinToStore(canApply?: () => boolean): Promise<boolean> {
 	const res = await api.get<ActiveSkinResponse>("/api/dashboard/skins/active");
+	if (canApply && !canApply()) return false;
 	useSkinStore.getState().setActive(res.active);
+	return true;
 }

@@ -1139,6 +1139,8 @@
 	"service.skins.schema.text.17": "(可为空对象)",
 	"service.skins.schema.text.18": "{value0}.effects.glassShine.color: 不是合法颜色值",
 	"service.skins.schema.text.19": "{value0}.effects.bokeh.colors: 必须是 1~{value1} 个合法颜色",
+	"service.skins.schema.motionKind": "{field}.kind 只能选 {kinds}",
+	"service.skins.schema.motionColor": "{field}.color 需要有效的颜色值",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 不认识的字段,已忽略",
 	"service.skins.schema.text.21": "{value0}.{value1}: 不认识的字段,已忽略",
 	"service.skins.schema.text.22": "schemaVersion 必须是 {value0}(不认识的版本,可能需要升级本体)",

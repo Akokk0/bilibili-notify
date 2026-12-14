@@ -157,9 +157,10 @@ describe("buildSkinAiSystemPrompt", () => {
 		expect(p).not.toContain("原文件名");
 	});
 
-	it("动效预设两道菜都点名;已移除的动效与贴纸不许再教给内嵌 AI", () => {
+	it("动效预设都点名;已移除的动效与贴纸不许再教给内嵌 AI", () => {
 		const p = buildSkinAiSystemPrompt(ASSETS);
-		for (const k of ["glassShine", "bokeh"]) expect(p).toContain(k);
+		for (const k of ["glassShine", "bokeh", "shards", "flight", "burst", "durationMs"])
+			expect(p).toContain(k);
 		for (const gone of ["backgroundFlow", "particles", "decorations"]) {
 			expect(p).not.toContain(gone);
 		}

@@ -24,6 +24,7 @@ import { Picker } from "../../components/forms";
 import { ManageResourcesButton } from "../../components/library/manage-resources-button";
 import { ResourceImportDialog } from "../../components/library/resource-import-dialog";
 import { useResourceImport } from "../../components/library/use-resource-import";
+import { useSkinMotion } from "../../components/skin-motion";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
@@ -315,6 +316,7 @@ function SkinManagement() {
 }
 
 function SkinSelection() {
+	const play = useSkinMotion();
 	const tx = useT(),
 		qc = useQueryClient();
 	const [error, setError] = useState<string | null>(null);
@@ -328,10 +330,11 @@ function SkinSelection() {
 		// 深浅槽各自设置;id:null = 该槽回默认装。
 		mutationFn: (req: { id: string | null; theme: "light" | "dark" }) =>
 			api.put<{ ok: boolean }>("/api/dashboard/skins/active", req),
-		onSuccess: async () => {
+		onSuccess: async (result, { id, theme }) => {
 			setError(null);
 			await syncActiveSkinToStore();
 			useSkinStore.getState().setPreview(null);
+			if (result.ok && id) play({ event: "success", id, theme });
 			refresh();
 		},
 		onError: (e) => setError(String((e as Error).message)),

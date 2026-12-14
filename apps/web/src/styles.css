@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@bilibili-notify/ui/theme.css";
+@import "./skin-motion.css";
 
 /* tokens / 玻璃面(.bn-glass*)/ 基础动效(pulse/spin/fade-in)/ bn-no-scrollbar 已随
    纯展示件搬进 @bilibili-notify/ui 的 src/theme.css。下方只剩 web 专属:灵动岛的

@@ -1443,6 +1443,8 @@
 	"service.skins.schema.text.17": " (an empty object is allowed)",
 	"service.skins.schema.text.18": "{value0}.effects.glassShine.color: invalid color value",
 	"service.skins.schema.text.19": "{value0}.effects.bokeh.colors: must contain 1–{value1} valid colors",
+	"service.skins.schema.motionKind": "Choose {kinds} for {field}.kind.",
+	"service.skins.schema.motionColor": "Enter a valid color for {field}.color.",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: unknown field; ignored",
 	"service.skins.schema.text.21": "{value0}.{value1}: unknown field; ignored",
 	"service.skins.schema.text.22": "schemaVersion must be {value0}. This version is not recognized; an application update may be required.",

@@ -7,8 +7,10 @@
  */
 
 import type { ActiveSkinResponse, SkinManifest } from "@bilibili-notify/contract";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { api } from "../../services/api";
+import { useDraftStore } from "../../store/draft";
 import { useSessionStore } from "../../store/session";
 import { useSkinStore } from "../../store/skin";
 import { useThemeStore } from "../../store/theme";
@@ -299,7 +301,158 @@ describe("SkinRoot / 自带字体", () => {
 	});
 });
 
+function delayActiveResponse() {
+	let complete: (value: ActiveSkinResponse) => void = () => {
+		throw new Error("request not started");
+	};
+	vi.mocked(api.get).mockReturnValueOnce(
+		new Promise<ActiveSkinResponse>((resolve) => {
+			complete = resolve;
+		}),
+	);
+	return complete;
+}
+
 describe("SkinRoot / 动效预设层", () => {
+	it("ignores an old startup response after the panel reopens with a different skin", async () => {
+		const stale = makeSkin({ light: { effects: { startup: { kind: "sweep" } } } }, "stale");
+		const active = makeSkin({ light: { effects: { startup: { kind: "flight" } } } }, "active");
+		const complete = delayActiveResponse();
+		renderRoots().unmount();
+		H.activeResponse = { active: slotsOf(active) };
+		const { container } = renderRoots();
+		const scene = () => container.querySelector<HTMLElement>('[data-skin-motion="startup"]');
+		await waitFor(() => expect(scene()?.dataset.kind).toBe("flight"));
+		await act(async () => complete({ active: slotsOf(stale) }));
+		expect(useSkinStore.getState().active.light?.id).toBe("active");
+		expect(scene()?.dataset.kind).toBe("flight");
+	});
+
+	it("keeps a newer selection if it takes effect during startup", async () => {
+		const complete = delayActiveResponse();
+		const { container } = renderRoots();
+		const newer = makeSkin({ light: { effects: { startup: { kind: "sweep" } } } }, "newer");
+		act(() => useSkinStore.getState().setActive(slotsOf(newer)));
+		await act(async () => complete({ active: { light: null, dark: null } }));
+		expect(useSkinStore.getState().active.light?.id).toBe("newer");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+	});
+
+	it("still applies the skin but skips a late startup once the user has begun working", async () => {
+		const skin = makeSkin({
+			light: { effects: { startup: { kind: "sweep" } }, colors: { accent: "#77bbff" } },
+		});
+		const complete = delayActiveResponse();
+		const { container, getByText } = renderRoots();
+		fireEvent.pointerDown(getByText("ok"));
+		await act(async () => complete({ active: slotsOf(skin) }));
+		expect(rootVar("--color-bn-pink")).toBe("#77bbff");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+	});
+
+	it("celebrates a completed settings save once, never a pending or failed save", async () => {
+		H.activeResponse = {
+			active: slotsOf(makeSkin({ light: { effects: { success: { kind: "check" } } } })),
+		};
+		const { container } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		const scene = () => container.querySelector<HTMLElement>('[data-skin-motion="success"]');
+		const draft = useDraftStore.getState();
+		try {
+			act(() => draft.setUiState("saving"));
+			expect(scene()).toBeNull();
+			act(() => draft.setUiState("error"));
+			expect(scene()).toBeNull();
+			act(() => draft.setUiState("saving"));
+			act(() => draft.setUiState("saved"));
+			expect(scene()?.dataset.kind).toBe("check");
+			fireEvent.keyDown(document, { key: "Escape" });
+			act(() => draft.setUiState("saved"));
+			expect(scene()).toBeNull();
+		} finally {
+			act(() => draft.unregister());
+		}
+	});
+
+	it("plays startup after the first authenticated load only, and dismisses it on interaction", async () => {
+		const skin = makeSkin({
+			light: { effects: { startup: { kind: "flight", durationMs: 800 } } },
+			dark: { effects: { startup: { kind: "sweep" } } },
+		});
+		H.activeResponse = { active: slotsOf(skin) };
+		useSessionStore.setState({ authRequired: true, authed: false });
+		const { container } = renderRoots();
+		const startup = () => container.querySelector<HTMLElement>('[data-skin-motion="startup"]');
+		expect(startup()).toBeNull();
+		act(() => useSessionStore.getState().markAuthed());
+		await waitFor(() => expect(startup()?.dataset.kind).toBe("flight"));
+		expect(startup()?.style.animationDuration).toBe("800ms");
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(startup()).toBeNull();
+		act(() => useThemeStore.getState().setPreference("dark"));
+		act(() => useSkinStore.getState().setPreview(skin));
+		act(() => useSkinStore.getState().setPreview(null));
+		expect(startup()).toBeNull();
+	});
+
+	it("suppresses click and startup motion for reduced motion", async () => {
+		H.activeResponse = {
+			active: slotsOf(
+				makeSkin({
+					light: {
+						effects: {
+							startup: { kind: "flight" },
+							click: { kind: "ripple" },
+						},
+					},
+				}),
+			),
+		};
+		vi.stubGlobal("matchMedia", (q: string) => ({
+			matches: q.includes("prefers-reduced-motion"),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		const { container, getByText } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		fireEvent.click(getByText("ok"), { detail: 1, clientX: 22 });
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+	});
+
+	it("renders bounded pointer feedback at the click location and cleans it up without animation events", async () => {
+		H.activeResponse = {
+			active: slotsOf(
+				makeSkin({
+					light: {
+						effects: {
+							click: { kind: "shards", color: "#00bbaa", durationMs: 200 },
+						},
+					},
+				}),
+			),
+		};
+		const { getByText, container } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		const clicks = () => container.querySelectorAll<HTMLElement>('[data-skin-motion="click"]');
+		const target = getByText("ok");
+		fireEvent.click(target, { detail: 0 });
+		expect(clicks()).toHaveLength(0);
+		vi.useFakeTimers();
+		try {
+			for (let i = 0; i < 6; i++)
+				fireEvent.click(target, { detail: 1, clientX: 40 + i, clientY: 28 });
+			expect(clicks()).toHaveLength(4);
+			expect(clicks()[3].style.left).toBe("45px");
+			expect(clicks()[3].style.top).toBe("28px");
+			expect(clicks()[3].dataset.kind).toBe("shards");
+			expect(clicks()[3].closest("[aria-hidden=true]")?.className).toContain("pointer-events-none");
+			act(() => vi.advanceTimersByTime(300));
+			expect(clicks()).toHaveLength(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("bokeh → 渲染穿透点击的效果层;effects CSS 拼进 style 标签", async () => {
 		H.activeResponse = {
 			active: slotsOf(

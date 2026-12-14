@@ -2,12 +2,15 @@ import {
 	SKIN_CSS_HOOK_NOTES,
 	SKIN_CSS_HOOKS,
 	SKIN_LIMITS,
+	SKIN_MOTION,
 	type SkinAiEditResponse,
 	type SkinDefaultResponse,
 	type SkinEffects,
 	type SkinManifest,
 	type SkinManifestUpdateResponse,
 	type SkinMode,
+	type SkinMotionKey,
+	type SkinMotionSpec,
 	skinAssetKind,
 	splitSkinAssets,
 } from "@bilibili-notify/contract";
@@ -22,6 +25,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { Picker, TSelect } from "../../components/forms";
+import { useSkinMotion } from "../../components/skin-motion";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
@@ -89,6 +93,7 @@ export function SkinEditor(props: {
 }) {
 	const { id, manifest, assets, assetNames, onClose } = props;
 	const t = useT();
+	const play = useSkinMotion();
 	const qc = useQueryClient();
 	const [draft, setDraft] = useState<SkinManifest>(manifest);
 	/**
@@ -158,7 +163,7 @@ export function SkinEditor(props: {
 		// 要发的东西必须走 variables(react-query 回调时序下闭包靠不住)。
 		mutationFn: (m: SkinManifest) =>
 			api.put<SkinManifestUpdateResponse>(`/api/dashboard/skins/${id}/manifest`, m),
-		onSuccess: (_res, m) => {
+		onSuccess: (result, m) => {
 			const st = useSkinStore.getState();
 			// 正被哪个槽启用就同步哪个槽的 manifest,编辑保存立即生效
 			if (st.active.light?.id === id || st.active.dark?.id === id) {
@@ -169,7 +174,9 @@ export function SkinEditor(props: {
 			}
 			void qc.invalidateQueries({ queryKey: ["dashboard", "skins"] });
 			setFeedback(null);
+			if (st.editing && st.preview?.id === id) st.setPreview(null);
 			onClose();
+			if (result.ok) play({ event: "success", id });
 		},
 		// 校验没过时 `message` 只是一句概括,逐条意见在 `issues` —— 一起给主人。
 		onError: (e) => setFeedback({ tone: "err", text: errorTextOf(e) }),
@@ -761,6 +768,12 @@ export function SkinEditor(props: {
 							setEffects({ bokeh: colors.length > 0 ? { colors } : undefined });
 						}}
 					/>
+					<MotionFields
+						effects={effects}
+						defaults={dm.effects}
+						isDef={isDef}
+						onChange={setEffects}
+					/>
 					<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skinUi.SkinEditor.64")}</p>
 				</Fold>
 
@@ -1074,6 +1087,84 @@ function SyncModeDialog(props: {
 				</Btn>
 			</div>
 		</ModalShell>
+	);
+}
+
+function MotionFields({
+	effects,
+	defaults,
+	isDef,
+	onChange,
+}: {
+	effects: SkinEffects;
+	defaults?: SkinEffects;
+	isDef: (cur: string | number | undefined, def: string | number | undefined) => boolean;
+	onChange: (patch: Partial<SkinEffects>) => void;
+}) {
+	const t = useT();
+	const play = useSkinMotion();
+	return (
+		<>
+			{(Object.keys(SKIN_MOTION) as SkinMotionKey[]).map((key) => {
+				const spec = SKIN_MOTION[key];
+				const value = effects[key];
+				const label = t(`skins.motion.${key}`);
+				const change = (next?: SkinMotionSpec) => onChange({ [key]: next && cleanSection(next) });
+				return (
+					<fieldset
+						key={key}
+						aria-label={label}
+						className="min-w-0 space-y-2 border-t border-bn-border-subtle pt-2"
+					>
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="w-20 text-bn-sm text-bn-text-secondary">{label}</span>
+							<Picker<SkinMotionSpec["kind"] | "off">
+								value={value?.kind ?? "off"}
+								options={[
+									{ value: "off", label: t("skins.motion.off") },
+									...spec.kinds.map((kind) => ({ value: kind, label: t(`skins.motion.${kind}`) })),
+								]}
+								onChange={(kind) => {
+									if (kind !== (value?.kind ?? "off"))
+										change(kind === "off" ? undefined : { ...value, kind });
+								}}
+							/>
+							{value && key !== "click" && (
+								<Btn
+									size="sm"
+									variant="outline"
+									onClick={() => play({ event: "preview", target: key })}
+								>
+									{t("skins.motion.preview")}
+								</Btn>
+							)}
+						</div>
+						{value && (
+							<>
+								<ColorField
+									label={t("skins.motion.color", { label })}
+									value={value.color}
+									isDefault={isDef(value.color, defaults?.[key]?.color)}
+									onChange={(color) => change({ ...value, color })}
+								/>
+								<RangeField
+									label={t("skins.motion.duration", { label })}
+									min={spec.min}
+									max={spec.max}
+									step={1}
+									unit="ms"
+									value={value.durationMs}
+									fallback={spec.durationMs}
+									isDefault={isDef(value.durationMs, defaults?.[key]?.durationMs)}
+									onChange={(durationMs) => change({ ...value, durationMs })}
+								/>
+							</>
+						)}
+					</fieldset>
+				);
+			})}
+			<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skins.motion.hint")}</p>
+		</>
 	);
 }
 

@@ -1431,6 +1431,8 @@
 	"service.skins.schema.text.17": "（可為空物件）",
 	"service.skins.schema.text.18": "{value0}.effects.glassShine.color: 無效的顏色值",
 	"service.skins.schema.text.19": "{value0}.effects.bokeh.colors: 必須提供 1～{value1} 個有效顏色",
+	"service.skins.schema.motionKind": "{field}.kind 只能選擇 {kinds}",
+	"service.skins.schema.motionColor": "{field}.color 需要有效的顏色值",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 無法辨識的欄位，已忽略",
 	"service.skins.schema.text.21": "{value0}.{value1}: 無法辨識的欄位，已忽略",
 	"service.skins.schema.text.22": "schemaVersion 必須是 {value0}；此版本無法辨識，可能需要更新主程式。",

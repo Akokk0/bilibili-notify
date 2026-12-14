@@ -1431,6 +1431,8 @@
 	"service.skins.schema.text.17": "（空のオブジェクトも可）",
 	"service.skins.schema.text.18": "{value0}.effects.glassShine.color: 無効な色の値です",
 	"service.skins.schema.text.19": "{value0}.effects.bokeh.colors: 有効な色を1～{value1}個指定してください",
+	"service.skins.schema.motionKind": "{field}.kind は {kinds} から選んでください。",
+	"service.skins.schema.motionColor": "{field}.color に有効な色を指定してください。",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 不明なフィールドのため無視しました",
 	"service.skins.schema.text.21": "{value0}.{value1}: 不明なフィールドのため無視しました",
 	"service.skins.schema.text.22": "schemaVersionは{value0}で指定してください。未対応のバージョンのため、アプリの更新が必要な場合があります。",

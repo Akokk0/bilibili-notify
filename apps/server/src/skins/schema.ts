@@ -13,6 +13,7 @@ import {
 	SKIN_LIMITS as L,
 	SKIN_COLOR_FUNCTIONS,
 	SKIN_COLOR_TOKEN_MAP,
+	SKIN_MOTION,
 	SKIN_SCHEMA_VERSION,
 	SKIN_TEXT_SLOTS,
 	type SkinEffects,
@@ -427,10 +428,37 @@ const MODE_READERS: ModeReaders = {
 			}
 		}
 
+		for (const [key, spec] of Object.entries(SKIN_MOTION)) {
+			const item = takeRecord(fx, key, `${path}.effects`, errors);
+			if (!item) continue;
+			const field = `${path}.effects.${key}`;
+			const kind = spec.kinds.find((value) => value === item.kind);
+			if (!kind) {
+				errors.push(
+					serverText("service.skins.schema.motionKind", { field, kinds: spec.kinds.join(" / ") }),
+				);
+			}
+			const durationMs = takeNumber(item, "durationMs", spec.min, spec.max, field, "ms", errors);
+			const color = typeof item.color === "string" ? item.color.trim() : undefined;
+			if (item.color !== undefined && (!color || !isColor(color))) {
+				errors.push(serverText("service.skins.schema.motionColor", { field }));
+			}
+			for (const name of Object.keys(item)) {
+				if (!["kind", "durationMs", "color"].includes(name)) {
+					warnings.push(
+						serverText("service.skins.schema.text.21", { value0: field, value1: name }),
+					);
+				}
+			}
+			if (kind)
+				Object.assign(out, {
+					[key]: { kind, ...(color && { color }), ...(durationMs && { durationMs }) },
+				});
+		}
 		for (const key of Object.keys(fx)) {
 			// backgroundFlow(卡顿)与 particles(主人砍掉)均已移除:存量皮肤里的它们
 			// 走这里的未知字段告警 + 忽略,优雅降级。
-			if (!["glassShine", "bokeh"].includes(key)) {
+			if (!Object.hasOwn(SKIN_MOTION, key) && !["glassShine", "bokeh"].includes(key)) {
 				warnings.push(serverText("service.skins.schema.text.20", { value0: path, value1: key }));
 			}
 		}

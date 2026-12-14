@@ -664,6 +664,32 @@ describe("parseSkinManifest / effects(动效预设)", () => {
 		return { schemaVersion: 1, name: "t", modes: { light: { effects } } };
 	}
 
+	it("rejects an unrelated preset, unsafe color and excessive duration at the matching paths", () => {
+		const result = parseSkinManifest(
+			withEffects({
+				click: { kind: "flight" },
+				startup: { kind: "flight", durationMs: 1001 },
+				success: { kind: "check", color: "url(https://example.org)" },
+			}),
+		);
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		const issues = result.issues?.map((issue) => issue.message).join();
+		for (const key of ["click.kind", "startup.durationMs", "success.color"]) {
+			expect(issues).toContain(`modes.light.effects.${key}`);
+		}
+	});
+
+	it("drops unexpected motion fields without passing any handler through", () => {
+		const result = parseSkinManifest(
+			withEffects({ click: { kind: "shards", onClick: "alert(1)" } }),
+		);
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.skin.modes.light?.effects).toEqual({ click: { kind: "shards" } });
+		expect(result.warnings[0]).toContain("effects.click.onClick");
+	});
+
 	it("两道全开的合法 effects → 原样收下", () => {
 		const r = parseSkinManifest(
 			withEffects({

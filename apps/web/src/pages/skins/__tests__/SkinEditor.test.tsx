@@ -15,6 +15,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { SkinRoot } from "../../../components/skin-root";
 import { i18n } from "../../../i18n";
 import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
 import { useThemeStore } from "../../../store/theme";
@@ -143,6 +144,49 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SkinEditor", () => {
+	it("edits motion per mode, replays the actual draft and saves only enabled presets", async () => {
+		const manifest = makeManifest();
+		manifest.modes.dark = { effects: { click: { kind: "ripple" } } };
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const { container } = render(
+			<QueryClientProvider client={qc}>
+				<SkinRoot>
+					<SkinEditor id="s1" manifest={manifest} assets={[]} assetNames={{}} onClose={() => {}} />
+				</SkinRoot>
+			</QueryClientProvider>,
+		);
+		fireEvent.click(screen.getByText("动效"));
+		const select = (group: string, name: string) =>
+			fireEvent.click(
+				within(screen.getByRole("group", { name: group })).getByRole("button", { name }),
+			);
+		select("点击光效", "碎光");
+		fireEvent.change(screen.getByLabelText("点击光效颜色"), { target: { value: "#319cff" } });
+		fireEvent.change(screen.getByLabelText("点击光效时长"), { target: { value: "220" } });
+		select("启动转场", "纸飞机");
+		select("完成动画", "绽放");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+		select("启动转场", "预览");
+		expect(container.querySelector('[data-skin-motion="startup"]')?.getAttribute("data-kind")).toBe(
+			"flight",
+		);
+		select("完成动画", "预览");
+		expect(container.querySelector('[data-skin-motion="success"]')?.getAttribute("data-kind")).toBe(
+			"burst",
+		);
+		select("完成动画", "关闭");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+		expect(H.putCalls).toHaveLength(0);
+		fireEvent.click(screen.getByText("保存"));
+		await waitFor(() => expect(H.putCalls).toHaveLength(1));
+		const saved = H.putCalls[0].body as SkinManifest;
+		expect(saved.modes.light?.effects).toEqual({
+			click: { kind: "shards", color: "#319cff", durationMs: 220 },
+			startup: { kind: "flight" },
+		});
+		expect(saved.modes.dark).toEqual({ effects: { click: { kind: "ripple" } } });
+	});
+
 	it("semantic color labels translate while edited accent and success colors stay in their original fields", () => {
 		renderEditor();
 		fireEvent.click(screen.getByText("语义颜色"));

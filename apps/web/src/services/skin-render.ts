@@ -1,4 +1,4 @@
-import type { SkinManifest } from "@bilibili-notify/contract";
+import type { SkinEffects, SkinManifest } from "@bilibili-notify/contract";
 import { effectiveSkin, type SkinState } from "../store/skin";
 import type { ResolvedTheme } from "../store/theme";
 import {
@@ -18,11 +18,13 @@ import {
 
 type Selection = Pick<SkinState, "active" | "preview" | "killSwitch">;
 
-interface DashboardSkin {
+export interface DashboardSkin {
 	vars: SkinVars;
 	css: string;
 	lockedTheme: ResolvedTheme | null;
-	bokeh: string[] | undefined;
+	id: string;
+	theme: ResolvedTheme;
+	effects: SkinEffects | undefined;
 }
 
 /** Only previews can override the user's theme. An editor pin can disappear when deleting one mode. */
@@ -57,7 +59,9 @@ export function composeDashboardSkin(s: Selection, resolved: ResolvedTheme): Das
 			.filter(Boolean)
 			.join("\n"),
 		lockedTheme: locked ? theme : null,
-		bokeh: mode.effects?.bokeh?.colors,
+		id: skin.id,
+		theme,
+		effects: mode.effects,
 	};
 }
 
