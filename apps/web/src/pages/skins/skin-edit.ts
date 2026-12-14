@@ -444,6 +444,7 @@ const SYNC_KIND = {
 	radius: "layout",
 	// 左栏宽度是个纯数字,窄屏那条栏根本不用它。
 	railWidth: "layout",
+	statValueFirst: "layout",
 	// 玻璃只过模糊两档,底色与描边分明暗。
 	glass: { only: ["blur", "strongBlur"] },
 	// 聊天段同理:只过壁纸,背景色留着。

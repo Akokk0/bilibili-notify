@@ -2517,6 +2517,7 @@
 	"skinUi.SkinEditor.46": "ピルの角丸",
 	"skinUi.SkinEditor.47": "既定；{value0}～{value1} px",
 	"skinUi.SkinEditor.48": "サイドバー幅",
+	"skins.statValueFirst": "統計カードで数値を上に表示",
 	"skinUi.SkinEditor.49": "カードの影",
 	"skinUi.SkinEditor.50": "例：0 10px 30px rgba(57,197,187,0.25)",
 	"skinUi.SkinEditor.51": "浮いた要素の影",

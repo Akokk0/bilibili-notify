@@ -897,6 +897,19 @@ describe("SkinEditor", () => {
 		expect(H.postCalls).toEqual([]);
 	});
 
+	it("数字卡可预览数值优先，也能还原标签优先", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("圆角 · 阴影 · 版式"));
+		const toggle = screen.getByLabelText("数字卡优先显示数值");
+		const current = () => useSkinStore.getState().preview?.manifest.modes.light?.statValueFirst;
+		expect(current()).toBeUndefined();
+		fireEvent.click(toggle);
+		await waitFor(() => expect(current()).toBe(true));
+		fireEvent.click(toggle);
+		await waitFor(() => expect(current()).toBeUndefined());
+		expect(H.putCalls).toEqual([]);
+	});
+
 	it("layout section labels translate without resetting corner, sidebar or shadow edits", async () => {
 		renderEditor();
 		fireEvent.click(screen.getByText("圆角 · 阴影 · 版式"));

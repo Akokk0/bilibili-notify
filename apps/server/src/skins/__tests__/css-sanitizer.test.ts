@@ -136,6 +136,8 @@ describe("选择器白名单", () => {
 
 	it("新挂点可与旧挂点组合，仍拒收外链和宿主定位", () => {
 		const rules = [
+			'[data-bn="stat-card"] [data-bn="stat-label"]',
+			'[data-bn="stat-card"] [data-bn="stat-value"] [data-bn="stat-unit"]',
 			'[data-bn="header"] [data-bn="header-title"]',
 			'[data-bn="tab-active"] [data-bn="nav-indicator"]',
 			'[data-bn="subscription-card"] [data-bn="subscription-cover"]',

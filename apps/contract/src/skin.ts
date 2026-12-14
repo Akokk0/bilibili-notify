@@ -345,6 +345,8 @@ export interface SkinMode {
 	 * 只在 xl(1280) 以上生效 —— 窄屏那条栏会变成顶部横向 chip 条,宽度没有意义。
 	 */
 	railWidth?: number;
+	/** 概览与统计页的数字卡先显示数值，再显示标签。省略时沿用标签在上的布局。 */
+	statValueFirst?: boolean;
 	/** 卡片/悬浮两档阴影 —— 有色 glow 即霓虹感。 */
 	shadows?: { card?: string; elev?: string };
 	/**

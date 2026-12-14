@@ -359,6 +359,10 @@ body {
 	border: 1px solid var(--bn-glass-border, transparent);
 }
 
+.bn-glass:where([data-bn~="stat-card"]) {
+	background: var(--bn-stat-bg);
+}
+
 .bn-glass-strong {
 	background: var(--bn-glass-strong-bg);
 	backdrop-filter: blur(var(--bn-glass-strong-blur));

@@ -467,6 +467,18 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 		expect(res.skin.modes.light?.fonts?.body).toEqual(["PingFang SC", "Segoe UI", "sans-serif"]);
 	});
 
+	it("数字卡的数值优先按明暗分别保留，不把字符串当成开关", () => {
+		const modes = { light: { statValueFirst: true }, dark: { statValueFirst: false } };
+		const result = parseSkinManifest({ ...minimal(), modes });
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.skin.modes).toEqual(modes);
+		expect(result.warnings).toEqual([]);
+		expect(
+			parseSkinManifest({ ...minimal(), modes: { light: { statValueFirst: "false" } } }).ok,
+		).toBe(false);
+	});
+
 	it("radius card 0~32 / pill 0~999 → ok;越界 → 拒绝", () => {
 		const ok = parseSkinManifest({
 			schemaVersion: 1,

@@ -2570,6 +2570,7 @@
 	"skinUi.SkinEditor.46": "Pill corner radius",
 	"skinUi.SkinEditor.47": "Default; {value0}–{value1} px",
 	"skinUi.SkinEditor.48": "Sidebar width",
+	"skins.statValueFirst": "Show values above labels on stat cards",
 	"skinUi.SkinEditor.49": "Card shadow",
 	"skinUi.SkinEditor.50": "e.g. 0 10px 30px rgba(57,197,187,0.25)",
 	"skinUi.SkinEditor.51": "Floating shadow",

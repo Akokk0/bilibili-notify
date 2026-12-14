@@ -27,6 +27,16 @@ const assetUrl = (name: string) =>
 	`/api/dashboard/skins/abc/assets/${name.slice("assets/".length)}`;
 
 describe("composeSkinVars", () => {
+	it("只在启用数字优先时调整数值行，默认顺序不变", () => {
+		expect(
+			composeSkinVars({ statValueFirst: true }, assetUrl, "light")["--bn-stat-value-order"],
+		).toBe("-1");
+		expect(
+			composeSkinVars({ statValueFirst: false }, assetUrl, "dark")["--bn-stat-value-order"],
+		).toBeUndefined();
+		expect(composeSkinVars({}, assetUrl, "light")["--bn-stat-value-order"]).toBeUndefined();
+	});
+
 	it("colors 语义键映射到内部 --bn-* 变量", () => {
 		const vars = composeSkinVars(
 			{ colors: { accent: "#123456", textPrimary: "#111111", dangerSoft: "#fee" } },

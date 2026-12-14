@@ -70,7 +70,7 @@ const inputCls =
 /**
  * 值是**对象**的那些段 —— `patchSection` 只对它们成立。
  *
- * `railWidth`(数字)与 `css`(字符串)整个替换就行,没有「合并几个键」这回事;
+ * `railWidth`、`statValueFirst`、`css` 这些标量整个替换就行,没有「合并几个键」这回事;
  * 靠类型把它们挡在外面,而不是靠调用方记得。
  */
 type ObjectSection = {
@@ -685,6 +685,14 @@ export function SkinEditor(props: {
 						isDefault={isDef(mode.railWidth, dm.railWidth)}
 						onChange={(v) => setSection("railWidth", v)}
 					/>
+					<FieldRow label={t("skins.statValueFirst")}>
+						<Toggle
+							ariaLabel={t("skins.statValueFirst")}
+							value={mode.statValueFirst ?? false}
+							onChange={(checked) => setSection("statValueFirst", checked || undefined)}
+							size="sm"
+						/>
+					</FieldRow>
 					<TextField
 						label={t("skinUi.SkinEditor.49")}
 						mono

@@ -26,6 +26,7 @@ import {
 import { ConfirmDialog, ModalShell } from "../dialog";
 import { DockPanel, DockPill } from "../dock";
 import { ArrayEditor } from "../form-controls";
+import { GlassPanel, GlassStatCard } from "../glass";
 import { SectionNav } from "../section-nav";
 import { TabBarShell, TabButton } from "../tab-bar";
 
@@ -36,6 +37,30 @@ function hooksOf(el: Element | null): string[] {
 }
 
 describe("skin css hooks", () => {
+	it("数字卡单独开放卡面、标签、数值行和单位，趋势不跟着换位", () => {
+		const { container } = render(
+			<>
+				<GlassPanel title="工作节选">正文</GlassPanel>
+				<GlassStatCard
+					label="今日推送"
+					value={23}
+					suffix="次"
+					color="var(--color-bn-blue)"
+					pulse
+					footer={<span>较昨日</span>}
+				/>
+			</>,
+		);
+		const card = container.querySelector('[data-bn~="stat-card"]');
+		expect(card).toBe(screen.getByText("今日推送").closest(".bn-glass"));
+		expect(container.querySelectorAll('[data-bn~="stat-card"]')).toHaveLength(1);
+		expect(card?.querySelector('[data-bn~="stat-label"]')?.textContent).toBe("今日推送");
+		const value = card?.querySelector('[data-bn~="stat-value"]');
+		expect(value?.textContent).toBe("23次");
+		expect(value?.querySelector('[data-bn~="stat-unit"]')?.textContent).toBe("次");
+		expect(card?.contains(screen.getByText("较昨日"))).toBe(true);
+		expect(value?.contains(screen.getByText("较昨日"))).toBe(false);
+	});
 	/**
 	 * 危险档**额外挂 `btn-danger`** —— 加挂,不是改挂。
 	 *

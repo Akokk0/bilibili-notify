@@ -1434,6 +1434,7 @@
 	"service.skins.schema.motionKind": "{field}.kind は {kinds} から選んでください。",
 	"service.skins.schema.motionColor": "{field}.color に有効な色を指定してください。",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 不明なフィールドのため無視しました",
+	"service.skins.schema.statValueFirst": "{value0}.statValueFirst: 真偽値を指定してください",
 	"service.skins.schema.text.21": "{value0}.{value1}: 不明なフィールドのため無視しました",
 	"service.skins.schema.text.22": "schemaVersionは{value0}で指定してください。未対応のバージョンのため、アプリの更新が必要な場合があります。",
 	"service.skins.schema.text.23": "nameは文字列で指定してください。",

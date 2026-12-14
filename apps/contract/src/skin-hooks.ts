@@ -117,6 +117,18 @@ function createSkinHookNotes(text: PackageTranslator) {
 		get "confirm-actions"() {
 			return text("contract.skin.confirmActions");
 		},
+		get "stat-card"() {
+			return text("contract.skin.statCard");
+		},
+		get "stat-label"() {
+			return text("contract.skin.statLabel");
+		},
+		get "stat-value"() {
+			return text("contract.skin.statValue");
+		},
+		get "stat-unit"() {
+			return text("contract.skin.statUnit");
+		},
 	};
 }
 

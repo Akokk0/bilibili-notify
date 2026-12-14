@@ -373,6 +373,10 @@ const MODE_READERS: ModeReaders = {
 	railWidth(raw, path, errors) {
 		return takeNumber(raw, "railWidth", L.railWidth.min, L.railWidth.max, path, "(px)", errors);
 	},
+	statValueFirst(raw, path, errors) {
+		if (typeof raw.statValueFirst === "boolean") return raw.statValueFirst;
+		errors.push(serverText("service.skins.schema.statValueFirst", { value0: path }));
+	},
 	shadows(raw, path, errors) {
 		const shadows = takeRecord(raw, "shadows", path, errors);
 		if (!shadows) return;

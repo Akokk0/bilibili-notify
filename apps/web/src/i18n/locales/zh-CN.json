@@ -1856,6 +1856,7 @@
 	"skinUi.SkinEditor.46": "胶囊圆角",
 	"skinUi.SkinEditor.47": "默认;{value0}~{value1} px",
 	"skinUi.SkinEditor.48": "左栏宽度",
+	"skins.statValueFirst": "数字卡优先显示数值",
 	"skinUi.SkinEditor.49": "卡片阴影",
 	"skinUi.SkinEditor.50": "如 0 10px 30px rgba(57,197,187,0.25)",
 	"skinUi.SkinEditor.51": "悬浮阴影",

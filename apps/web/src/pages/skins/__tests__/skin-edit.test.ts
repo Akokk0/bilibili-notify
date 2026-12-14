@@ -232,6 +232,7 @@ describe("syncModeTo:把一套的调整套到另一套", () => {
 					glass: { background: "rgba(255, 255, 255, 0.7)", blur: 18, strongBlur: 24 },
 					radius: { card: 20 },
 					railWidth: 280,
+					statValueFirst: true,
 					fonts: { body: ["霞鹜文楷"] },
 					shadows: { card: "0 1px 2px rgba(0,0,0,0.04)" },
 					css: '[data-bn="btn"]{opacity:0.9}',
@@ -272,6 +273,7 @@ describe("syncModeTo:把一套的调整套到另一套", () => {
 		// 之后两套模式在这一个数上永远对不上,而 `all` 那档(整份克隆)是对的,
 		// 于是主人更难发现是哪儿在作怪。
 		expect(d?.railWidth).toBe(280);
+		expect(d?.statValueFirst).toBe(true);
 		expect(d?.fonts).toEqual({ body: ["霞鹜文楷"] });
 		expect(d?.glass?.blur).toBe(18);
 		expect(d?.glass?.strongBlur).toBe(24);
