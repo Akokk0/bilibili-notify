@@ -215,3 +215,63 @@ describe("实时预览 — 会员卡的档来自入参", () => {
 		expect(membershipTierUnavailable("live", undefined)).toBeUndefined();
 	});
 });
+
+it("来源示例保留标题和零值，精简模式按实际字段收起空位", async () => {
+	const args = {
+		store,
+		skinId: "default",
+		kind: "post" as const,
+		scene: "pics",
+		manifest: DEFAULT_CARD_SKIN,
+		membershipTier: undefined,
+		creator: { creatorName: "示例甲" },
+	};
+	const full = await renderSkinPreviewHtml({ ...args, sample: "full" });
+	if (!full.ok) throw new Error(full.message);
+	expect(full.html).toContain("示例甲");
+	expect(full.html).toContain("<h1");
+	expect(full.html).toContain('data-cell="save-count"');
+	const sparse = await renderSkinPreviewHtml({ ...args, sample: "sparse" });
+	if (!sparse.ok) throw new Error(sparse.message);
+	expect(sparse.html).not.toContain('data-cell="save-count"');
+	expect(sparse.html).not.toContain('data-cell="share-count"');
+	expect(sparse.html).toMatch(/data-cell="comment-count"[^>]*width:50%/);
+	expect(sparse.html).toContain("</svg><span>0</span>");
+});
+
+it("不同来源直播预览分清热度和观看人数，锁定的图文只保留可公开信息", async () => {
+	const args = {
+		store,
+		skinId: "default",
+		manifest: DEFAULT_CARD_SKIN,
+		membershipTier: undefined,
+		creator: { creatorName: "示例乙" },
+	};
+	const full = await renderSkinPreviewHtml({
+		...args,
+		kind: "live",
+		scene: "streaming",
+		sample: "full",
+	});
+	const sparse = await renderSkinPreviewHtml({
+		...args,
+		kind: "live",
+		scene: "streaming",
+		sample: "sparse",
+	});
+	const locked = await renderSkinPreviewHtml({
+		...args,
+		kind: "post",
+		scene: "pics",
+		sample: "locked",
+	});
+	if (!full.ok || !sparse.ok || !locked.ok) throw new Error("preview failed");
+	expect(full.html).toContain("直播热度");
+	expect(full.html).toContain("贵宾人数：682");
+	expect(sparse.html).not.toContain('data-cell="category"');
+	expect(sparse.html).toContain('data-cell="followers"');
+	expect(sparse.html).toContain("示例乙");
+	expect(locked.html).toContain("解锁后可查看完整内容");
+	expect(locked.html).not.toContain('data-cell="images"');
+	expect(locked.html).not.toContain('data-cell="like-count"');
+});

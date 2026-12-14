@@ -46,7 +46,12 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { buildCardCssAiSystem, prepareCardCssAi, runCardCssAiRound } from "../card-skins/ai-css.js";
 import { MAX_CARD_SKIN_TOTAL_BYTES, openCardSkinPackage } from "../card-skins/package.js";
-import { membershipTierUnavailable, renderSkinPreviewHtml } from "../card-skins/preview-html.js";
+import {
+	membershipTierUnavailable,
+	renderSkinPreviewHtml,
+	SkinPreviewBodySchema,
+	type skinPreviewCreator,
+} from "../card-skins/preview-html.js";
 import { CardSkinPackageError, type CardSkinStore } from "../card-skins/store.js";
 import type { ConfigStore } from "../config/store.js";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
@@ -63,13 +68,6 @@ import { uploadBodyLimit } from "./upload-limit.js";
  * 实体化进堆,而镜像里 old-space 只有 512MB)。真正的 zip-bomb 两道闸在 package.ts。
  */
 const MAX_CARD_SKIN_ZIP_BYTES = MAX_CARD_SKIN_TOTAL_BYTES;
-
-/** 预览请求体。`manifest` 不在这儿校形 —— 它要过的是装包门那一整套,比 zod 这层严得多。 */
-const PreviewBodySchema = z.object({
-	kind: CardKindSchema,
-	scene: z.string().max(40).optional(),
-	manifest: z.unknown(),
-});
 
 /** 「请女仆帮忙写」的请求体。草稿同预览那条,形状交给装包门去判。 */
 const AiCssBodySchema = z.object({
@@ -104,6 +102,7 @@ export function createCardsSkinsRoute(deps: {
 	commentary?: () => Pick<CommentaryGenerator, "generateRaw"> | null;
 	/** 会员卡示例用的那一档(最低一档),**热读**:来源登记表是后挂的,每次现取。 */
 	membershipTier: () => MembershipTier | undefined;
+	previewCreator?: (key: string) => ReturnType<typeof skinPreviewCreator>;
 }): Hono {
 	const { store, config } = deps;
 	const app = new Hono();
@@ -313,7 +312,7 @@ export function createCardsSkinsRoute(deps: {
 		if (!CardSkinIdSchema.safeParse(id).success) return badId(c);
 		// 资产(图 / 字体)仍住在**已存盘**那套皮肤的目录里 —— 草稿只带清单,引用的是名字。
 		if (!store.has(id)) return notFound(c);
-		const parsed = PreviewBodySchema.safeParse(await c.req.json().catch(() => null));
+		const parsed = SkinPreviewBodySchema.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) {
 			return respondFailure(
 				c,
@@ -341,6 +340,10 @@ export function createCardsSkinsRoute(deps: {
 			kind,
 			scene,
 			manifest: raw,
+			sample: parsed.data.sample,
+			creator: parsed.data.sourceKey
+				? await deps.previewCreator?.(parsed.data.sourceKey)
+				: undefined,
 			membershipTier,
 			// 这条回的 HTML 是塞进编辑器的 iframe 看的 —— 卡外那片默认白底不该在。
 			// 截图那条(`POST /api/cards/skins/:id/screenshot`)不开,见 `transparentPage` 的说明。

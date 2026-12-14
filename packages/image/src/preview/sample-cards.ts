@@ -40,6 +40,9 @@ type SampleProps<K extends CardKind> = CardPropsByKind[K];
 
 export const SAMPLE_AVATAR_REF = `${"0".repeat(63)}1.png`;
 export interface SampleCardOptions {
+	/** 仅使用本地构造的数据，样例不代表来源实际提供了哪些字段。 */
+	sample?: "standard" | "full" | "sparse" | "locked";
+	creator?: { creatorName: string; creatorAvatarUrl?: string };
 	/** 上会员卡示例用的那一档(取自在册来源声明的会员体系);画 `membership` 卡时必给,没给就抛。 */
 	membershipTier?: MembershipTier;
 	/** 作品卡片正文最大行数：`0` = 不限制，正整数 = 自定义上限，缺省 = 出厂默认。 */
@@ -100,7 +103,7 @@ function createSamples() {
 		},
 	};
 
-	function liveSample(scene: string): LiveCardView {
+	function liveSample(scene: string, { sample, creator }: SampleCardOptions): LiveCardView {
 		return {
 			creatorName: MASTER.name,
 			creatorAvatarUrl: MASTER.face,
@@ -118,6 +121,18 @@ function createSamples() {
 			followers: "",
 			followersDelta: "",
 			...LIVE_SCENES[scene],
+			...creator,
+			...(sample === "sparse"
+				? { category: "", currentViewers: "", totalViewers: "", likes: "", followers: "0" }
+				: {}),
+			...(sample === "full"
+				? {
+						currentViewers: "",
+						totalViewers: "",
+						heatScore: formatCount(276000),
+						vipViewers: "682",
+					}
+				: {}),
 		};
 	}
 
@@ -316,11 +331,30 @@ function createSamples() {
 	};
 
 	function dynamicSample(scene: string, options: SampleCardOptions): SampleProps<"post"> {
+		const post = { ...(DYNAMIC_SCENES[scene] ?? SAMPLE_TEXT_POST) };
+		if (options.sample === "full") {
+			if (scene === "pics") post.title = packageText("image.preview.noteTitle");
+			post.stats = { ...post.stats, saves: 0 };
+		} else if (options.sample === "sparse") {
+			post.stats = { comments: 0, likes: 32 };
+			delete post.topic;
+			delete post.attachment;
+		}
+		const view: Post =
+			options.sample === "locked"
+				? {
+						creator: post.creator,
+						publishedAt: post.publishedAt,
+						text: "",
+						locked: {
+							title: packageText("image.preview.lockTitle"),
+							hint: packageText("image.preview.lockHint"),
+						},
+					}
+				: post;
+		const node = nodeFromPost(view, { ...FMT, postMaxLines: options.postMaxLines });
 		return {
-			node: nodeFromPost(DYNAMIC_SCENES[scene] ?? SAMPLE_TEXT_POST, {
-				...FMT,
-				...(options.postMaxLines === undefined ? {} : { postMaxLines: options.postMaxLines }),
-			}),
+			node: options.creator ? { ...node, ...options.creator, creatorIsPremium: false } : node,
 		};
 	}
 

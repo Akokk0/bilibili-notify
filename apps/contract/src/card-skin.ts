@@ -113,6 +113,8 @@ export interface CardSkinSaveResponse {
  * 原样 —— 两边各走各的,作者就会看着一个能用的预览、存出一套被清洗器削过的皮肤。
  */
 export interface CardSkinPreviewRequest {
+	sourceKey?: string;
+	sample?: "standard" | "full" | "sparse" | "locked";
 	kind: CardKind;
 	/** 场景 id(`CARD_PREVIEW_SCENES`);缺省 / 不认识 = 该卡种的第一个。 */
 	scene?: string;

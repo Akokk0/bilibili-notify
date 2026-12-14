@@ -12,14 +12,26 @@ import { t as serverText } from "../i18n/index.js";
  * `warnings` 一起回,作者边编边看得见。
  */
 
-import { cardOfManifest, renderCardWithSkin, sampleCard } from "@bilibili-notify/image";
+import {
+	cardOfManifest,
+	renderCardWithSkin,
+	type SampleCardOptions,
+	sampleCard,
+} from "@bilibili-notify/image";
 import {
 	type CardKind,
+	CardKindSchema,
 	type Failure,
 	fail,
+	isLoggedIn,
 	type MembershipTier,
 	resolvePreviewScene,
+	SourceKeySchema,
 } from "@bilibili-notify/internal";
+import { z } from "zod";
+import { accountViews } from "../accounts/accounts.js";
+import { imageRefDataUrl } from "../images/image-data-url.js";
+import type { RouteDeps } from "../routes/types.js";
 import { prefetchCardSkinAssets } from "./asset-url.js";
 import { checkCardSkinPackage } from "./package.js";
 import type { CardSkinStore } from "./store.js";
@@ -38,6 +50,38 @@ export function membershipTierUnavailable(
 	return fail("unavailable", serverText("service.card-skins.preview-html.text.1"));
 }
 
+export const SkinPreviewBodySchema = z.object({
+	kind: CardKindSchema,
+	scene: z.string().max(40).optional(),
+	manifest: z.unknown(),
+	sourceKey: SourceKeySchema.optional(),
+	sample: z.enum(["standard", "full", "sparse", "locked"]).optional(),
+});
+
+export function previewAccount(deps: RouteDeps, key: string | undefined) {
+	const accounts = accountViews(
+		deps.runtime.sourceRegistry.list(),
+		deps.store.getGlobals().accounts?.order,
+	);
+	const entry = key ? accounts.find((a) => a.sourceKey === key) : accounts[0];
+	return entry && isLoggedIn(entry.state) ? entry.account : undefined;
+}
+
+/** 只读取选定来源的缓存资料，绝不拿另一来源的用户占位。 */
+export async function skinPreviewCreator(deps: RouteDeps, key: string) {
+	const source = deps.runtime.sourceRegistry.get(key);
+	if (!source) return undefined;
+	const account = previewAccount(deps, key);
+	const avatar =
+		account?.avatar && (await imageRefDataUrl(deps.runtime.imageStore)(account.avatar));
+	return {
+		creatorName:
+			account?.name ||
+			serverText("cards.sample.sourceCreator", { source: source.descriptor.label }),
+		...(avatar ? { creatorAvatarUrl: avatar } : {}),
+	};
+}
+
 export type SkinPreviewHtmlResult = Result<{
 	html: string;
 	width: number;
@@ -53,6 +97,8 @@ export async function renderSkinPreviewHtml(args: {
 	kind: CardKind;
 	scene?: string;
 	manifest: unknown;
+	sample?: SampleCardOptions["sample"];
+	creator?: SampleCardOptions["creator"];
 	/**
 	 * 会员卡示例用哪一档(调用方从会员档位读口取,今天 = 最低一档)。必写的键:漏传编译不过。
 	 * `undefined` = 没有任何来源声明档位,画会员卡会抛(其余卡种不看它)。
@@ -85,7 +131,11 @@ export async function renderSkinPreviewHtml(args: {
 	// 掺进去就成了「同一套皮肤在不同人眼里不一样」,作者照着调反而调歪。
 	// 契约里视频 / 图廊那两组字段与动态类型跟着 `node` 走(ADR-0019 决策 68),示例的 props
 	// 就是全部 —— 不再另递原始动态。
-	const sample = await sampleCard(kind, picked.id, { membershipTier: args.membershipTier });
+	const sample = await sampleCard(kind, picked.id, {
+		membershipTier: args.membershipTier,
+		creator: args.creator,
+		sample: args.sample,
+	});
 	const html = await renderCardWithSkin(kind, sample.props as never, manifest, {
 		skinId,
 		get title() {

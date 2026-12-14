@@ -1,4 +1,7 @@
 {
+	"image.preview.noteTitle": "Weekend photos · The last train along the coast",
+	"image.preview.lockTitle": "Exclusive post",
+	"image.preview.lockHint": "Unlock to view the full post",
 	"internal.card-skin.needsV3": "Make a v3 copy before editing groups or styles.",
 	"internal.card-skin.invalidGroup": "Use existing blocks only once. Even groups need non-overlapping blocks in one row, left to right, with the same row span.",
 	"image.live.lastHeatScore": "Last live popularity: {value}",

@@ -50,7 +50,6 @@ import {
 	CARD_KIND_NAMES,
 	CARD_SKIN_LIMITS,
 	type CardKind,
-	CardKindSchema,
 	CardSkinIdSchema,
 	type CardSkinKnobOverrides,
 	CardSkinKnobOverridesSchema,
@@ -60,7 +59,6 @@ import {
 	effectiveCardSkinKnobs,
 	fail,
 	type ImageRef,
-	isLoggedIn,
 	issuesFromZod,
 	type NotificationPayload,
 	ok,
@@ -76,9 +74,14 @@ import {
 } from "@bilibili-notify/internal";
 import { Hono } from "hono";
 import { z } from "zod";
-import { accountViews } from "../accounts/accounts.js";
 import { prefetchCardSkinAssets, readCardSkinAssetDataUrl } from "../card-skins/asset-url.js";
-import { membershipTierUnavailable, renderSkinPreviewHtml } from "../card-skins/preview-html.js";
+import {
+	membershipTierUnavailable,
+	previewAccount,
+	renderSkinPreviewHtml,
+	SkinPreviewBodySchema,
+	skinPreviewCreator,
+} from "../card-skins/preview-html.js";
 import type { CardSkinStore } from "../card-skins/store.js";
 import type { ChromeSource } from "../config/persist.js";
 import { t } from "../i18n/index.js";
@@ -238,16 +241,6 @@ function noChromeHint(): string {
 	return t("cards.renderer.notConfigured");
 }
 
-/**
- * 「最终效果」的请求体。`manifest` 不在这儿校形 —— 它要过的是装包门那一整套。
- * 皮肤 id 在路径里(`/skins/:id/screenshot`,ADR-0036),不在体里。
- */
-const SkinShotRequestSchema = z.object({
-	kind: CardKindSchema,
-	scene: z.string().max(40).optional(),
-	manifest: z.unknown(),
-});
-
 export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	const app = new Hono();
 	const log = opts.deps.runtime.serviceCtx.logger;
@@ -309,14 +302,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 
 	/** 与顶栏共用账号顺序;挑了订阅时只认该来源,不借其他来源的账号。 */
 	function previewAccountOf(sourceKey: string | undefined): SourceAccount | undefined {
-		const accounts = accountViews(
-			opts.deps.runtime.sourceRegistry.list(),
-			opts.deps.store.getGlobals().accounts?.order,
-		);
-		const current = sourceKey
-			? accounts.find((account) => account.sourceKey === sourceKey)
-			: accounts[0];
-		return current && isLoggedIn(current.state) ? current.account : undefined;
+		return previewAccount(opts.deps, sourceKey);
 	}
 
 	/** 收取消息的创作者:缓存头像优先,缺图或没挑订阅时保留内置占位。 */
@@ -886,7 +872,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		if (!CardSkinIdSchema.safeParse(skinId).success) {
 			return respondFailure(c, fail("invalid", t("cards.skinShot.badId")));
 		}
-		const parsed = SkinShotRequestSchema.safeParse(await c.req.json().catch(() => null));
+		const parsed = SkinPreviewBodySchema.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) {
 			return respondFailure(
 				c,
@@ -910,6 +896,10 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 			kind,
 			scene,
 			manifest,
+			sample: parsed.data.sample,
+			creator: parsed.data.sourceKey
+				? await skinPreviewCreator(opts.deps, parsed.data.sourceKey)
+				: undefined,
 			membershipTier,
 		});
 		// 草稿没过装包门是请求本身的毛病:400,逐条意见进 `issues`。
@@ -1049,21 +1039,8 @@ async function buildPreviewSpec(
 		};
 	}
 	if (sourceKey) {
-		const { props } = await sampleCard("post", "pics", { postMaxLines });
-		const { node } = props;
-		return {
-			kind,
-			props: {
-				node: {
-					...node,
-					...creator,
-					creatorIsPremium: false,
-					stats:
-						node.stats && sourceKey === "douyin" ? { ...node.stats, saves: "201" } : node.stats,
-				},
-			},
-			title: t("cards.sample.titlePost"),
-		};
+		const { props } = await sampleCard("post", "pics", { postMaxLines, creator, sample: "full" });
+		return { kind, props, title: t("cards.sample.titlePost") };
 	}
 	const props = buildDynamicPreviewProps(postMaxLines);
 	return {
