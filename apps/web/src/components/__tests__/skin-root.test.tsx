@@ -151,6 +151,37 @@ describe("SkinRoot", () => {
 		await waitFor(() => expect(rootVar("--color-bn-pink")).toBe("#111111"));
 	});
 
+	it("关闭皮肤时也能试穿，撤销后主题、注入样式和光斑一起恢复默认", async () => {
+		window.history.replaceState({}, "", "/?skin=off");
+		H.activeResponse = { active: slotsOf(makeSkin({ light: { colors: { accent: "#999999" } } })) };
+		const { container } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		useSkinStore.getState().setPreview(
+			makeSkin(
+				{
+					dark: {
+						colors: { accent: "#1267ab" },
+						fonts: { asset: "assets/heading.woff2" },
+						chat: { wallpaper: { image: "assets/chat.png", blur: 3 } },
+						effects: { bokeh: { colors: ["#2277aa"] } },
+					},
+				},
+				"try-on",
+			),
+		);
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+		expect(rootVar("--color-bn-pink")).toBe("#1267ab");
+		const css = document.getElementById("bn-skin-css")?.textContent;
+		expect(css).toContain("/try-on/assets/heading.woff2");
+		expect(css).toContain("/try-on/assets/chat.png");
+		expect(container.querySelector("[data-skin-bokeh]")).toBeTruthy();
+		useSkinStore.getState().setPreview(null);
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+		expect(rootVar("--color-bn-pink")).toBe("");
+		expect(document.getElementById("bn-skin-css")).toBeNull();
+		expect(container.querySelector("[data-skin-effects]")).toBeNull();
+	});
+
 	it("试穿纯 dark 皮肤 + 用户 light → 锁到 dark 看效果(lockedTheme=dark)", async () => {
 		renderRoots();
 		useSkinStore.getState().setPreview(makeSkin({ dark: { colors: { accent: "#bbb222" } } }, "p1"));
@@ -182,6 +213,25 @@ describe("SkinRoot", () => {
 		// 编哪套就按哪套的主题渲染整页,否则浅色皮肤画在暗色底上,看到的仍不是成品。
 		expect(document.documentElement.dataset.theme).toBe("light");
 		expect(useSkinStore.getState().lockedTheme).toBe("light");
+	});
+
+	it("卸载皮肤根时释放预览锁和样式，保留其他模块写入的属性", async () => {
+		const { unmount } = renderRoots();
+		const root = document.documentElement;
+		root.style.setProperty("--other-module", "10px");
+		useSkinStore.getState().setPreview(
+			makeSkin({
+				dark: { colors: { accent: "#215ada" }, css: '[data-bn="btn"]{color:#215ada}' },
+			}),
+		);
+		await waitFor(() => expect(rootVar("--color-bn-pink")).toBe("#215ada"));
+		expect(document.getElementById("bn-skin-css")).not.toBeNull();
+		expect(useSkinStore.getState().lockedTheme).toBe("dark");
+		unmount();
+		expect(rootVar("--color-bn-pink")).toBe("");
+		expect(document.getElementById("bn-skin-css")).toBeNull();
+		expect(useSkinStore.getState().lockedTheme).toBeNull();
+		expect(rootVar("--other-module")).toBe("10px");
 	});
 
 	it("双套皮肤占两槽:主题跟随用户,两模式各取所配", async () => {

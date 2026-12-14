@@ -1,0 +1,74 @@
+import type { SkinManifest } from "@bilibili-notify/contract";
+import { effectiveSkin, type SkinState } from "../store/skin";
+import type { ResolvedTheme } from "../store/theme";
+import {
+	applySkinCss,
+	applySkinVars,
+	clearSkinCss,
+	clearSkinVars,
+	composeChatWallpaperCss,
+	composeEffectsCss,
+	composeFontFaceCss,
+	composeSkinCss,
+	composeSkinVars,
+	composeWallpaperCss,
+	resolveSkinMode,
+	type SkinVars,
+} from "./skin";
+
+type Selection = Pick<SkinState, "active" | "preview" | "killSwitch">;
+
+interface DashboardSkin {
+	vars: SkinVars;
+	css: string;
+	lockedTheme: ResolvedTheme | null;
+	bokeh: string[] | undefined;
+}
+
+/** Only previews can override the user's theme. An editor pin can disappear when deleting one mode. */
+function selectedMode(
+	manifest: SkinManifest,
+	resolved: ResolvedTheme,
+	preview: Selection["preview"],
+) {
+	if (!preview) return { mode: manifest.modes[resolved] ?? {}, theme: resolved, locked: false };
+	const pinned = preview.mode;
+	const mode = pinned && manifest.modes[pinned];
+	if (pinned && mode) return { mode, theme: pinned, locked: true };
+	return resolveSkinMode(manifest, resolved);
+}
+
+/** Resolve once so the document and the React effects layer always use the same mode and assets. */
+export function composeDashboardSkin(s: Selection, resolved: ResolvedTheme): DashboardSkin | null {
+	const skin = effectiveSkin(s, resolved);
+	if (!skin) return null;
+	const { mode, theme, locked } = selectedMode(skin.manifest, resolved, s.preview);
+	const assetUrl = (name: string) =>
+		`/api/dashboard/skins/${skin.id}/assets/${name.slice("assets/".length)}`;
+	return {
+		vars: composeSkinVars(mode, assetUrl, theme),
+		css: [
+			composeSkinCss(skin.manifest, theme),
+			composeWallpaperCss(mode, assetUrl, theme),
+			composeChatWallpaperCss(mode, assetUrl, theme),
+			composeFontFaceCss(mode, assetUrl),
+			composeEffectsCss(mode),
+		]
+			.filter(Boolean)
+			.join("\n"),
+		lockedTheme: locked ? theme : null,
+		bokeh: mode.effects?.bokeh?.colors,
+	};
+}
+
+/** Patch only the values owned by this skin. Never clear all styles between editor keystrokes. */
+export function applyDashboardSkin(skin: DashboardSkin | null): void {
+	const root = document.documentElement;
+	if (!skin) {
+		clearSkinVars(root);
+		clearSkinCss();
+		return;
+	}
+	applySkinVars(root, skin.vars);
+	applySkinCss(skin.css);
+}

@@ -484,6 +484,38 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 });
 
 describe("parseSkinManifest / 未知字段告警(向前兼容)", () => {
+	it("v1 各段并存时都保留，仅对未知段告警", () => {
+		const fields = {
+			colors: { accent: "#149bbc" },
+			page: { background: "#fff" },
+			wallpaper: { image: "assets/sky.png" },
+			chat: { background: "#aabbcc" },
+			glass: { blur: 12, strongBlur: 16 },
+			fonts: { body: ["Lato"] },
+			radius: { card: 12 },
+			railWidth: 220,
+			shadows: { card: "0 1px 3px #aaa" },
+			effects: { glassShine: {} },
+		};
+		const result = parseSkinManifest({
+			...minimal(),
+			modes: {
+				light: {
+					...fields,
+					css: '[data-bn="btn"]{color:#fff}',
+					extra: "ignore",
+				},
+			},
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.warnings).toEqual([expect.stringContaining("extra")]);
+		expect(result.skin.modes.light).toEqual({
+			...fields,
+			css: expect.stringContaining('[data-bn="btn"]'),
+		});
+	});
+
 	it("manifest 顶层与 mode 顶层的未知键 → 忽略 + 告警,不拒绝", () => {
 		const r = parseSkinManifest({
 			schemaVersion: 1,

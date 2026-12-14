@@ -420,24 +420,16 @@ export function missingModeOf(manifest: SkinManifest): "light" | "dark" | null {
 /** 套用范围:整套原样过去,还是只过「不分明暗」的那半。 */
 export type SyncScope = "all" | "layout";
 
-/** 「只套版式」这一档里,一个字段的归属。 */
-type SyncKind =
-	/** 整段过去(源没配就把目标那段也删掉 —— 套用是替换)。 */
-	| "layout"
-	/** 一概不过 —— 分明暗的那半。 */
-	| "themed"
-	/** 段里只过点名的这几个子字段,其余留目标那套自己的。 */
-	| { readonly only: readonly string[] };
+/** 每个模式字段必须声明如何同步。部分同步时，子字段也要属于该段。 */
+type ModeSync = {
+	[K in keyof SkinMode]-?:
+		| "layout"
+		| "themed"
+		| (NonNullable<SkinMode[K]> extends object
+				? { readonly only: readonly (keyof NonNullable<SkinMode[K]>)[] }
+				: never);
+};
 
-/**
- * 每个 mode 字段各归哪一类。
- *
- * `satisfies Record<keyof SkinMode, SyncKind>` 就是这张表存在的**全部理由**:
- * SkinMode 加一个字段,这里编译期立刻红。从前这份分类是手抄在 syncModeTo 里的三段
- * 代码,于是 railWidth 落地(76d379f)时 schema、编辑器、注入层都接上了,唯独这里
- * 漏掉 —— 而漏的症状极静:「只套版式」之后两套模式在那一个数上永远对不上,`all`
- * 那档(整份克隆)却是对的,更难看出是哪儿在作怪。
- */
 const SYNC_KIND = {
 	// 分明暗的那半。把浅色的文字色盖到深色上,字就变成深色系,在深底上直接看不见。
 	colors: "themed",
@@ -456,7 +448,9 @@ const SYNC_KIND = {
 	glass: { only: ["blur", "strongBlur"] },
 	// 聊天段同理:只过壁纸,背景色留着。
 	chat: { only: ["wallpaper"] },
-} satisfies Record<keyof SkinMode, SyncKind>;
+} as const satisfies ModeSync;
+
+const SYNC_KEYS = Object.keys(SYNC_KIND) as (keyof SkinMode)[];
 
 /**
  * 把一套模式的调整套到另一套上。**单向**,源那套一个字不动。
@@ -488,7 +482,8 @@ export function syncModeTo(
 	}
 
 	const next: SkinMode = { ...dst };
-	for (const [key, kind] of Object.entries(SYNC_KIND) as Array<[keyof SkinMode, SyncKind]>) {
+	for (const key of SYNC_KEYS) {
+		const kind = SYNC_KIND[key];
 		if (kind === "themed") continue;
 		if (kind === "layout") {
 			copyField(next, src, key);

@@ -61,19 +61,6 @@ function isBackground(v: string): boolean {
 // ---- mode 解析 ------------------------------------------------------------
 
 const KNOWN_COLOR_KEYS = new Set(Object.keys(SKIN_COLOR_TOKEN_MAP));
-const KNOWN_MODE_KEYS = new Set([
-	"colors",
-	"page",
-	"wallpaper",
-	"chat",
-	"glass",
-	"fonts",
-	"radius",
-	"railWidth",
-	"shadows",
-	"css",
-	"effects",
-]);
 const MAX_BOKEH_COLORS = L.maxBokehColors;
 /** 阴影语法:与渐变同一把安全尺(数字/px/颜色函数/逗号),再叠 FORBIDDEN 黑名单。 */
 const SHADOW_RE = /^[a-z0-9#%.,()\s/-]{1,200}$/i;
@@ -238,16 +225,21 @@ function parseWallpaper(
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function parseMode(
-	raw: Record<string, unknown>,
-	path: string,
-	errors: string[],
-	warnings: string[],
-): SkinMode {
-	const mode: SkinMode = {};
+// Every declared mode field must have a reader. The same keys decide which
+// unknown fields deserve a compatibility warning, including retired sections.
+type ModeReaders = {
+	[K in keyof SkinMode]-?: (
+		raw: Record<string, unknown>,
+		path: string,
+		errors: string[],
+		warnings: string[],
+	) => SkinMode[K];
+};
 
-	const rawColors = takeRecord(raw, "colors", path, errors);
-	if (rawColors) {
+const MODE_READERS: ModeReaders = {
+	colors(raw, path, errors, warnings) {
+		const rawColors = takeRecord(raw, "colors", path, errors);
+		if (!rawColors) return;
 		const colors: Record<string, string> = {};
 		for (const [key, value] of Object.entries(rawColors)) {
 			if (!KNOWN_COLOR_KEYS.has(key)) {
@@ -260,25 +252,23 @@ function parseMode(
 			}
 			colors[key] = value.trim();
 		}
-		if (Object.keys(colors).length > 0) mode.colors = colors as SkinMode["colors"];
-	}
-
-	const page = takeRecord(raw, "page", path, errors);
-	if (page?.background !== undefined) {
+		return Object.keys(colors).length > 0 ? colors : undefined;
+	},
+	page(raw, path, errors) {
+		const page = takeRecord(raw, "page", path, errors);
+		if (page?.background === undefined) return;
 		if (typeof page.background !== "string" || !isBackground(page.background)) {
 			errors.push(serverText("service.skins.schema.text.10", { value0: path }));
-		} else {
-			mode.page = { background: page.background.trim() };
+			return;
 		}
-	}
-
-	if (raw.wallpaper !== undefined) {
-		const wp = parseWallpaper(raw.wallpaper, `${path}.wallpaper`, errors);
-		if (wp) mode.wallpaper = wp;
-	}
-
-	const chat = takeRecord(raw, "chat", path, errors);
-	if (chat) {
+		return { background: page.background.trim() };
+	},
+	wallpaper(raw, path, errors) {
+		return parseWallpaper(raw.wallpaper, `${path}.wallpaper`, errors);
+	},
+	chat(raw, path, errors) {
+		const chat = takeRecord(raw, "chat", path, errors);
+		if (!chat) return;
 		// chat 段只管背景:强调色派生自 colors.accent、玻璃件直用 glass 段,
 		// 不另设一套参数。老包里的 accent/accentSecondary 静默忽略。
 		const out: NonNullable<SkinMode["chat"]> = {};
@@ -293,11 +283,11 @@ function parseMode(
 			const wp = parseWallpaper(chat.wallpaper, `${path}.chat.wallpaper`, errors);
 			if (wp) out.wallpaper = wp;
 		}
-		if (Object.keys(out).length > 0) mode.chat = out;
-	}
-
-	const glass = takeRecord(raw, "glass", path, errors);
-	if (glass) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	glass(raw, path, errors) {
+		const glass = takeRecord(raw, "glass", path, errors);
+		if (!glass) return;
 		const out: NonNullable<SkinMode["glass"]> = {};
 		for (const key of ["background", "border", "strongBackground", "strongBorder"] as const) {
 			const v = glass[key];
@@ -320,11 +310,11 @@ function parseMode(
 			);
 			if (v !== undefined) out[key] = v;
 		}
-		if (Object.keys(out).length > 0) mode.glass = out;
-	}
-
-	const fonts = takeRecord(raw, "fonts", path, errors);
-	if (fonts) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	fonts(raw, path, errors, warnings) {
+		const fonts = takeRecord(raw, "fonts", path, errors);
+		if (!fonts) return;
 		const out: NonNullable<SkinMode["fonts"]> = {};
 		if (fonts.asset !== undefined) {
 			if (typeof fonts.asset !== "string" || skinAssetKind(fonts.asset) !== "font") {
@@ -363,11 +353,11 @@ function parseMode(
 			}
 		}
 		// 两栏各自成立:只传了字体文件、或只写了字体栈,都算数。全空 = 与没写同构。
-		if (Object.keys(out).length > 0) mode.fonts = out;
-	}
-
-	const radius = takeRecord(raw, "radius", path, errors);
-	if (radius) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	radius(raw, path, errors) {
+		const radius = takeRecord(raw, "radius", path, errors);
+		if (!radius) return;
 		const out: NonNullable<SkinMode["radius"]> = {};
 		// 与 glass 段同形,只是两档圆角各有各的范围 —— 范围跟着键一起走在表里。
 		for (const [key, range] of [
@@ -377,26 +367,14 @@ function parseMode(
 			const v = takeNumber(radius, key, range.min, range.max, `${path}.radius`, "(px)", errors);
 			if (v !== undefined) out[key] = v;
 		}
-		if (Object.keys(out).length > 0) mode.radius = out;
-	}
-
-	// 栏宽是个裸数字,不像 radius 那样成组 —— 只有这一个布局量,不为它造一层对象。
-	const railWidth = takeNumber(
-		raw,
-		"railWidth",
-		L.railWidth.min,
-		L.railWidth.max,
-		path,
-		"(px)",
-		errors,
-	);
-	if (railWidth !== undefined) mode.railWidth = railWidth;
-
-	// decorations(贴纸装饰层)已下线(主人真机验收后砍掉):存量皮肤里的它
-	// 走 KNOWN_MODE_KEYS 的未知字段告警 + 忽略,优雅降级。
-
-	const shadows = takeRecord(raw, "shadows", path, errors);
-	if (shadows) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	railWidth(raw, path, errors) {
+		return takeNumber(raw, "railWidth", L.railWidth.min, L.railWidth.max, path, "(px)", errors);
+	},
+	shadows(raw, path, errors) {
+		const shadows = takeRecord(raw, "shadows", path, errors);
+		if (!shadows) return;
 		const out: NonNullable<SkinMode["shadows"]> = {};
 		for (const key of ["card", "elev"] as const) {
 			const v = shadows[key];
@@ -407,19 +385,14 @@ function parseMode(
 				out[key] = v.trim();
 			}
 		}
-		if (Object.keys(out).length > 0) mode.shadows = out;
-	}
-
-	// banner(首页 hero 横幅)已下线(主人拍板不要这个入口):存量皮肤里的它
-	// 走下方 KNOWN_MODE_KEYS 的未知字段告警 + 忽略,优雅降级。
-
-	if (raw.css !== undefined) {
-		const css = parseCssField(raw.css, `${path}.css`, errors, warnings);
-		if (css !== undefined) mode.css = css;
-	}
-
-	const fx = takeRecord(raw, "effects", path, errors);
-	if (fx) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	css(raw, path, errors, warnings) {
+		return parseCssField(raw.css, `${path}.css`, errors, warnings);
+	},
+	effects(raw, path, errors, warnings) {
+		const fx = takeRecord(raw, "effects", path, errors);
+		if (!fx) return;
 		const out: SkinEffects = {};
 
 		const g = takeRecord(
@@ -461,14 +434,29 @@ function parseMode(
 				warnings.push(serverText("service.skins.schema.text.20", { value0: path, value1: key }));
 			}
 		}
-		if (Object.keys(out).length > 0) mode.effects = out;
-	}
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+};
 
+const MODE_KEYS = Object.keys(MODE_READERS) as (keyof SkinMode)[];
+
+function parseMode(
+	raw: Record<string, unknown>,
+	path: string,
+	errors: string[],
+	warnings: string[],
+): SkinMode {
+	const mode: SkinMode = {};
+
+	for (const key of MODE_KEYS) {
+		if (raw[key] === undefined) continue;
+		const value = MODE_READERS[key](raw, path, errors, warnings);
+		if (value !== undefined) Object.assign(mode, { [key]: value });
+	}
 	for (const key of Object.keys(raw)) {
-		if (!KNOWN_MODE_KEYS.has(key))
+		if (!Object.hasOwn(MODE_READERS, key))
 			warnings.push(serverText("service.skins.schema.text.21", { value0: path, value1: key }));
 	}
-
 	return mode;
 }
 
