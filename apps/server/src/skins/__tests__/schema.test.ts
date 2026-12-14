@@ -379,7 +379,7 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 
 	it("fonts.asset 引用包内字体文件 → ok;非字体后缀 / 路径穿越 → 拒绝", () => {
 		// 字体与壁纸同构:字段里只存包内名字,拼 URL 是注入层的事。所以这把尺
-		// 与 WALLPAPER_IMAGE_RE 同一个形状 —— 一级 assets/ 目录 + 后缀白名单。
+		// 与壁纸使用同一份资产规则 —— 一级 assets/ 目录 + 后缀白名单。
 		const ok = parseSkinManifest({
 			schemaVersion: 1,
 			name: "t",
@@ -392,6 +392,7 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 			"assets/../../etc/passwd",
 			"assets/evil.svg",
 			"font.woff2",
+			"assets/a..b.woff2",
 			"assets/sub/dir/f.woff2",
 		]) {
 			const res = parseSkinManifest({

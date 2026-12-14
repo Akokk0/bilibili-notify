@@ -3,7 +3,11 @@
  * hex 解析、字体栈文本互转、补缺失模式套。
  */
 
-import { SKIN_COLOR_TOKEN_MAP, type SkinManifest } from "@bilibili-notify/contract";
+import {
+	SKIN_COLOR_TOKEN_MAP,
+	type SkinManifest,
+	splitSkinAssets,
+} from "@bilibili-notify/contract";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	addMissingMode,
@@ -14,7 +18,6 @@ import {
 	missingModeOf,
 	setManifestText,
 	setModeSection,
-	splitSkinAssets,
 	syncModeTo,
 	textToFonts,
 	toHex6,
@@ -192,6 +195,21 @@ describe("splitSkinAssets", () => {
 		expect(splitSkinAssets(["assets/wenkai.woff2", "assets/font-looking.png"])).toEqual({
 			images: ["assets/font-looking.png"],
 			fonts: ["assets/wenkai.woff2"],
+		});
+	});
+
+	it("不把包外路径、无效文件名和不支持的格式列为可选素材", () => {
+		expect(
+			splitSkinAssets([
+				"logo.jpg",
+				"assets/a..b.woff2",
+				"assets/a.svg",
+				"assets/sub/name.png",
+				"assets/sunset.JPEG",
+			]),
+		).toEqual({
+			images: ["assets/sunset.JPEG"],
+			fonts: [],
 		});
 	});
 

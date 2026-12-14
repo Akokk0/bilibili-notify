@@ -15,7 +15,7 @@ import { fail, ok, type Result } from "@bilibili-notify/internal";
 import { CREATE_SKIN_LABEL } from "../ai/tool-label-texts.js";
 import { runSkinAiCreate } from "./ai-create.js";
 import type { SkinAiGenerator } from "./ai-edit.js";
-import { referencedImages } from "./package.js";
+import { referencedImages } from "./assets.js";
 import type { SkinStore } from "./store.js";
 
 /**

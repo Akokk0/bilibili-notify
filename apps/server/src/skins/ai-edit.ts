@@ -19,9 +19,10 @@ import {
 	SKIN_RADIUS_NOTES,
 	SKIN_STATE_NOTES,
 	type SkinManifest,
+	splitSkinAssets,
 } from "@bilibili-notify/contract";
-import { referencedAssets } from "./package.js";
-import { parseSkinManifest, SKIN_FONT_FILE_RE, WALLPAPER_IMAGE_RE } from "./schema.js";
+import { checkSkinAssets } from "./assets.js";
+import { parseSkinManifest } from "./schema.js";
 
 /** 单次调用里 AI 生成器的最小面;pipeline.commentary 的 generateRaw 即是。 */
 export interface SkinAiGenerator {
@@ -77,8 +78,7 @@ export function buildSkinAiSystemPrompt(
 	// 包里有图 = 主人指定的,不是备选。
 	// 图与字体**必须分开讲**:listAssets 给的是一份全集,混在同一句「必须用上、
 	// 写进 wallpaper.image」里,设计师就会拿 woff2 去当壁纸 —— 产物必被拒收。
-	const images = assets.filter((a) => WALLPAPER_IMAGE_RE.test(a));
-	const fonts = assets.filter((a) => SKIN_FONT_FILE_RE.test(a));
+	const { images, fonts } = splitSkinAssets(assets);
 	const listOf = (items: string[]): string =>
 		items.map((a) => (names[a] ? `- ${a} —— 原文件名「${names[a]}」` : `- ${a}`)).join("\n");
 	// 只在真有原名时才加这句 —— 一行只有一个字符串的时候,消歧是纯噪音。
@@ -159,7 +159,7 @@ function tryParse(
 	}
 	const parsed = parseSkinManifest(json);
 	if (!parsed.ok) return parsed;
-	const missing = [...referencedAssets(parsed.skin)].filter((name) => !assets.has(name));
+	const { missing } = checkSkinAssets(parsed.skin, assets);
 	if (missing.length > 0) {
 		return invalid(missing.map((m) => serverText("service.skins.ai-edit.text.2", { value0: m })));
 	}

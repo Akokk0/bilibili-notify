@@ -111,7 +111,7 @@ describe("buildSkinAiSystemPrompt", () => {
 	it("字体资产与图片资产分开讲 —— 别把 woff2 当壁纸引用", () => {
 		// listAssets 是一份全集(图 + 字体),混在同一句「必须用上、写进
 		// wallpaper.image」里,设计师就会拿 woff2 去当壁纸 —— 产物必被
-		// WALLPAPER_IMAGE_RE 拒收,白烧一趟两分半的生成。
+		// 壁纸名称校验拒收,白烧一趟两分半的生成。
 		const p = buildSkinAiSystemPrompt([...ASSETS, "assets/font-a1b2c3d4.woff2"]);
 		const wallpaperLine = p.split("\n").find((l) => l.includes("包内图片")) ?? "";
 		expect(wallpaperLine).not.toContain("woff2");

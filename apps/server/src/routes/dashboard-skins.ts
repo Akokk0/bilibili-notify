@@ -19,7 +19,8 @@ import { FONT_EXT_TO_MIME, fontExtOf } from "../runtime/font-mime.js";
 import { EXT_TO_MIME, MIME_TO_EXT } from "../runtime/image-mime.js";
 import { runSkinAiEdit, type SkinAiGenerator } from "../skins/ai-edit.js";
 import { ASSET_NAMES_FILE } from "../skins/asset-names.js";
-import { MAX_FONT_BYTES, openSkinPackage, referencedAssets } from "../skins/package.js";
+import { checkSkinAssets } from "../skins/assets.js";
+import { MAX_FONT_BYTES, openSkinPackage } from "../skins/package.js";
 import { parseSkinManifest } from "../skins/schema.js";
 import { type SkinStore, SkinStoreError } from "../skins/store.js";
 import { failureOfChecks } from "../util/failure-text.js";
@@ -295,7 +296,7 @@ export function createDashboardSkinsRoute(deps: {
 	);
 
 	// 编辑器保存:就地更新 manifest(资产不动)。校验与 zip 上传同权威:
-	// parseSkinManifest + 「引用的图/字体必须在包里」同一把尺(referencedAssets)。
+	// parseSkinManifest + 「引用的图/字体必须在包里」同一把尺(checkSkinAssets)。
 	app.put("/:id/manifest", async (c) => {
 		const id = c.req.param("id");
 		if (!(await skinStore.get(id))) return skinNotFound(c);
@@ -312,8 +313,7 @@ export function createDashboardSkinsRoute(deps: {
 				),
 			);
 
-		const assets = new Set(await skinStore.listAssets(id));
-		const missing = [...referencedAssets(parsed.skin)].filter((name) => !assets.has(name));
+		const { missing } = checkSkinAssets(parsed.skin, await skinStore.listAssets(id));
 		if (missing.length > 0) {
 			return respondFailure(
 				c,

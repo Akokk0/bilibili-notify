@@ -1,3 +1,4 @@
+export * from "./skin-assets";
 export * from "./skin-hooks";
 /**
  * 皮肤包 wire 契约 —— `skin.json` 的形状(schemaVersion 1)与语义字段清单。
@@ -104,22 +105,6 @@ export type SkinWallpaperFit = "cover" | "contain" | "tile";
  * 的字体来源不同,撞名的话谁先声明谁说了算,而那正是最难查的一类。
  */
 export const SKIN_FONT_FAMILY = "bn-skin-font";
-
-/**
- * 字体后缀 → CSS `@font-face` 的 `format()` 提示。
- *
- * 写上它浏览器才能在**下载之前**判断认不认这份字体 —— 一款完整中文字库有八九兆,
- * 拉完才发现格式不支持是实打实的浪费。注意 ttf / otf 的 format 名与后缀**不同名**
- * (`truetype` / `opentype`),照抄后缀等于没写。
- *
- * 住在契约里是因为服务端(收什么后缀)与 web(拼 @font-face)得认同一份清单。
- */
-export const SKIN_FONT_FORMATS: Record<string, string> = {
-	woff2: "woff2",
-	woff: "woff",
-	ttf: "truetype",
-	otf: "opentype",
-};
 
 /**
  * 皮肤里能写的颜色函数,**两端共用这一份名单**。

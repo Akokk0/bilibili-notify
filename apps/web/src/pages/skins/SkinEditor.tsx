@@ -8,6 +8,8 @@ import {
 	type SkinManifest,
 	type SkinManifestUpdateResponse,
 	type SkinMode,
+	skinAssetKind,
+	splitSkinAssets,
 } from "@bilibili-notify/contract";
 import {
 	Btn,
@@ -36,7 +38,6 @@ import {
 	type SyncScope,
 	setManifestText,
 	setModeSection,
-	splitSkinAssets,
 	syncModeTo,
 	textToFonts,
 	toHex6,
@@ -272,7 +273,7 @@ export function SkinEditor(props: {
 			setAssetList((prev) => (prev.includes(res.name) ? prev : [...prev, res.name]));
 			// 服务端也记了一份(过了清洗),下次打开抽屉以那份为准;这里是乐观回填。
 			setNameMap((prev) => ({ ...prev, [res.name]: file.name }));
-			const isFont = splitSkinAssets([res.name]).fonts.length > 0;
+			const isFont = skinAssetKind(res.name) === "font";
 			if (isFont) {
 				// 字体栈原样留着:自带字体排在它前面,拉不下来时还有家族名兜底。
 				updateSection("fonts", (prev) => ({ ...(prev ?? {}), asset: res.name }));

@@ -18,6 +18,7 @@ import {
 	type SkinEffects,
 	type SkinManifest,
 	type SkinMode,
+	skinAssetKind,
 } from "@bilibili-notify/contract";
 import { z } from "zod";
 import { sanitizeSkinCss } from "./css-sanitizer.js";
@@ -77,29 +78,7 @@ const MAX_BOKEH_COLORS = L.maxBokehColors;
 /** 阴影语法:与渐变同一把安全尺(数字/px/颜色函数/逗号),再叠 FORBIDDEN 黑名单。 */
 const SHADOW_RE = /^[a-z0-9#%.,()\s/-]{1,200}$/i;
 
-/** 只认包内 assets 一级目录下的图片文件;路径穿越连正则都进不来。zip 层复用同一把尺。 */
-export const WALLPAPER_IMAGE_RE = /^assets\/[A-Za-z0-9._-]+\.(webp|jpe?g|png)$/i;
-
-/**
- * 包内字体文件。与 {@link WALLPAPER_IMAGE_RE} 同一个形状 —— 一级 `assets/` 目录 +
- * 后缀白名单,`/` 与 `..` 连正则都进不来。zip 层、store 层复用同一把尺。
- *
- * 四种后缀跟卡片字体图廊收的一致(见 `runtime/font-assets.ts`):同一款字在两处
- * 传得进传不进,不该看是给卡片还是给皮肤。
- */
-export const SKIN_FONT_FILE_RE = /^assets\/[A-Za-z0-9._-]+\.(woff2|woff|ttf|otf)$/i;
-
-/**
- * 这个名字能不能作为包内资产落盘 / 回读。图与字体的并集,外加 `..` 那道兜底。
- *
- * 存在的理由是**三道闸别各写各的**:`save()` 写盘、`listAssets()` 列清单、
- * `assetPath()` 回读,漏掉哪一道的症状都不一样却同样难查 —— 字体只在写盘那道
- * 被滤掉,就是「装上去不报错、字就是不生效,导出的包还少一个文件」。
- */
-export function isSkinAssetName(name: string): boolean {
-	if (name.includes("..")) return false;
-	return WALLPAPER_IMAGE_RE.test(name) || SKIN_FONT_FILE_RE.test(name);
-}
+export { isSkinAssetName } from "@bilibili-notify/contract";
 
 const WALLPAPER_FITS = new Set(["cover", "contain", "tile"]);
 const POSITION_RE = /^[a-z0-9%\s]{1,40}$/i;
@@ -216,11 +195,7 @@ function parseWallpaper(
 	}
 	const out: NonNullable<SkinMode["wallpaper"]> = {};
 	if (wp.image !== undefined) {
-		if (
-			typeof wp.image !== "string" ||
-			wp.image.includes("..") ||
-			!WALLPAPER_IMAGE_RE.test(wp.image)
-		) {
+		if (typeof wp.image !== "string" || skinAssetKind(wp.image) !== "image") {
 			errors.push(serverText("service.skins.schema.text.5", { value0: path }));
 		} else {
 			out.image = wp.image;
@@ -352,7 +327,7 @@ function parseMode(
 	if (fonts) {
 		const out: NonNullable<SkinMode["fonts"]> = {};
 		if (fonts.asset !== undefined) {
-			if (typeof fonts.asset !== "string" || !SKIN_FONT_FILE_RE.test(fonts.asset)) {
+			if (typeof fonts.asset !== "string" || skinAssetKind(fonts.asset) !== "font") {
 				errors.push(serverText("service.skins.schema.text.13", { value0: path }));
 			} else {
 				out.asset = fonts.asset;
