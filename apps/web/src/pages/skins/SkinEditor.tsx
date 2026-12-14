@@ -1,9 +1,13 @@
 import {
+	SKIN_CONTROL_KEYS,
+	SKIN_CONTROL_RANGES,
 	SKIN_CSS_HOOK_NOTES,
 	SKIN_CSS_HOOKS,
+	SKIN_EASINGS,
 	SKIN_LIMITS,
 	SKIN_MOTION,
 	type SkinAiEditResponse,
+	type SkinControlKey,
 	type SkinDefaultResponse,
 	type SkinEffects,
 	type SkinManifest,
@@ -93,6 +97,20 @@ export function SkinEditor(props: {
 }) {
 	const { id, manifest, assets, assetNames, onClose } = props;
 	const t = useT();
+	const controlLabels = {
+		titleWeight: t("skins.controls.titleWeight"),
+		titleSpacing: t("skins.controls.titleSpacing"),
+		descriptionLineHeight: t("skins.controls.descriptionLineHeight"),
+		pressScale: t("skins.controls.pressScale"),
+		pressMs: t("skins.controls.pressMs"),
+		popupMs: t("skins.controls.popupMs"),
+	} as const satisfies Record<SkinControlKey, string>;
+	const radiusLabels = {
+		button: t("skins.controls.button"),
+		input: t("skins.controls.input"),
+		popup: t("skins.controls.popup"),
+	} as const;
+
 	const play = useSkinMotion();
 	const qc = useQueryClient();
 	const [draft, setDraft] = useState<SkinManifest>(manifest);
@@ -341,6 +359,8 @@ export function SkinEditor(props: {
 	/** 透明度滑杆的兜底色相 = 默认装当前模式的玻璃色相。 */
 	const glassBaseRgb = modeKey === "dark" ? "30, 41, 59" : "255, 255, 255";
 	const colors = mode.colors ?? {};
+	const overlayAlpha = colors.overlay === "transparent" ? 0 : colorAlphaOf(colors.overlay);
+	const overlayDefault = modeKey === "dark" ? 0.62 : 0.35;
 	const chat = mode.chat ?? {};
 	const chatWp = chat.wallpaper ?? {};
 	const radius = mode.radius ?? {};
@@ -623,6 +643,26 @@ export function SkinEditor(props: {
 							))}
 						</div>
 					))}
+					<RangeField
+						label={t("skins.controls.overlayAlpha")}
+						min={0}
+						max={1}
+						step={0.01}
+						fallback={overlayDefault}
+						value={overlayAlpha ?? undefined}
+						clearable={false}
+						disabled={Boolean(colors.overlay) && overlayAlpha === null}
+						isDefault={isDef(colors.overlay, dm.colors?.overlay)}
+						onChange={(v) =>
+							patchSection("colors", {
+								overlay: withColorAlpha(
+									colors.overlay,
+									v ?? overlayDefault,
+									modeKey === "dark" ? "2, 6, 23" : "0, 0, 0",
+								),
+							})
+						}
+					/>
 				</Fold>
 
 				<Fold title={t("skinUi.SkinEditor.39")}>
@@ -648,6 +688,43 @@ export function SkinEditor(props: {
 						isDef={isDef}
 						onChange={(next) => setChat({ wallpaper: next })}
 					/>
+				</Fold>
+
+				<Fold title={t("skins.controls.title")}>
+					{(["button", "input", "popup"] as const).map((key) => (
+						<NumberField
+							key={key}
+							label={radiusLabels[key]}
+							value={radius[key]}
+							isDefault={isDef(radius[key], dm.radius?.[key])}
+							placeholder={t("skinUi.SkinEditor.47", {
+								value0: SKIN_LIMITS.radiusControl.min,
+								value1: SKIN_LIMITS.radiusControl.max,
+							})}
+							{...SKIN_LIMITS.radiusControl}
+							onChange={(v) => patchSection("radius", { [key]: v })}
+						/>
+					))}
+					{SKIN_CONTROL_KEYS.map((key) => (
+						<RangeField
+							key={key}
+							label={controlLabels[key]}
+							{...SKIN_CONTROL_RANGES[key]}
+							value={mode.controls?.[key]}
+							isDefault={isDef(mode.controls?.[key], dm.controls?.[key])}
+							onChange={(v) => patchSection("controls", { [key]: v })}
+						/>
+					))}
+					<FieldRow label={t("skins.controls.easing")}>
+						<Picker<"" | (typeof SKIN_EASINGS)[number]>
+							value={mode.controls?.easing ?? ""}
+							options={[
+								{ value: "", label: t("skins.controls.inherit") },
+								...SKIN_EASINGS.map((value) => ({ value, label: value })),
+							]}
+							onChange={(value) => patchSection("controls", { easing: value || undefined })}
+						/>
+					</FieldRow>
 				</Fold>
 
 				<Fold title={t("skinUi.SkinEditor.44")}>
@@ -1110,13 +1187,24 @@ function MotionFields({
 	onChange: (patch: Partial<SkinEffects>) => void;
 }) {
 	const t = useT();
+	const labels = {
+		click: t("skins.motion.click"),
+		startup: t("skins.motion.startup"),
+		success: t("skins.motion.success"),
+		ripple: t("skins.motion.ripple"),
+		shards: t("skins.motion.shards"),
+		sweep: t("skins.motion.sweep"),
+		flight: t("skins.motion.flight"),
+		check: t("skins.motion.check"),
+		burst: t("skins.motion.burst"),
+	};
 	const play = useSkinMotion();
 	return (
 		<>
 			{(Object.keys(SKIN_MOTION) as SkinMotionKey[]).map((key) => {
 				const spec = SKIN_MOTION[key];
 				const value = effects[key];
-				const label = t(`skins.motion.${key}`);
+				const label = labels[key];
 				const change = (next?: SkinMotionSpec) => onChange({ [key]: next && cleanSection(next) });
 				return (
 					<fieldset
@@ -1130,7 +1218,7 @@ function MotionFields({
 								value={value?.kind ?? "off"}
 								options={[
 									{ value: "off", label: t("skins.motion.off") },
-									...spec.kinds.map((kind) => ({ value: kind, label: t(`skins.motion.${kind}`) })),
+									...spec.kinds.map((kind) => ({ value: kind, label: labels[kind] })),
 								]}
 								onChange={(kind) => {
 									if (kind !== (value?.kind ?? "off"))

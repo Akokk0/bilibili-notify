@@ -37,6 +37,8 @@ export const SKIN_COLOR_TOKEN_MAP = {
 	listRowBorder: "--color-bn-list-row-border",
 	codeBg: "--color-bn-code-bg",
 	overlay: "--color-bn-overlay",
+	sliderTrack: "--bn-slider-track",
+	sliderThumb: "--bn-slider-thumb",
 	/**
 	 * 压在饱和实底 / 渐变上的前景色(主按钮的字、徽章数字、hero 图标)。底是
 	 * accent / danger / success 这些**皮肤改得动**的色,所以字也必须能改 ——
@@ -77,6 +79,8 @@ export const SKIN_LIMITS = {
 	radiusCard: { min: 0, max: 32 },
 	/** 胶囊圆角(px);999 就是两端画圆。 */
 	radiusPill: { min: 0, max: 999 },
+	/** 独立控件圆角。缺省时继续使用由卡片圆角派生的档位。 */
+	radiusControl: { min: 0, max: 24 },
 	/**
 	 * `SectionNav` 五页左栏的宽度(px)。默认装 220。
 	 *
@@ -93,6 +97,22 @@ export const SKIN_LIMITS = {
 	/** 自定义 CSS 上限,**按 UTF-8 字节算**(不是 UTF-16 单元数)。 */
 	maxCssBytes: 64 * 1024,
 } as const;
+
+/** Shared by the validator, the editor and the skin authoring instructions. */
+export const SKIN_CONTROL_RANGES = {
+	titleWeight: { min: 400, max: 900, step: 50, unit: "", fallback: 700 },
+	titleSpacing: { min: -0.05, max: 0.12, step: 0.005, unit: "em", fallback: 0 },
+	descriptionLineHeight: { min: 1.2, max: 2, step: 0.025, unit: "", fallback: 1.375 },
+	pressScale: { min: 0.9, max: 1, step: 0.005, unit: "", fallback: 0.97 },
+	pressMs: { min: 0, max: 400, step: 1, unit: "ms", fallback: 150 },
+	popupMs: { min: 0, max: 600, step: 1, unit: "ms", fallback: 300 },
+} as const;
+export type SkinControlKey = keyof typeof SKIN_CONTROL_RANGES;
+export const SKIN_CONTROL_KEYS = Object.keys(SKIN_CONTROL_RANGES) as readonly SkinControlKey[];
+export const SKIN_EASINGS = ["linear", "ease", "ease-out", "ease-in-out"] as const;
+export type SkinControls = Partial<Record<SkinControlKey, number>> & {
+	easing?: (typeof SKIN_EASINGS)[number];
+};
 
 export type SkinWallpaperFit = "cover" | "contain" | "tile";
 
@@ -338,7 +358,11 @@ export interface SkinMode {
 		card?: number;
 		/** 胶囊圆角 px,0~999。 */
 		pill?: number;
+		button?: number;
+		input?: number;
+		popup?: number;
 	};
+	controls?: SkinControls;
 	/**
 	 * `SectionNav` 五页左栏的宽度 px,160~320。
 	 *

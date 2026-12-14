@@ -27,6 +27,15 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
 
 分区与历史列表使用 `list`、`list-header`、`list-row`。展开推送明细或补发栏时，行追加 `list-row-active`；消息明细挂 `list-detail`。订阅卡的批量选中、来源暂停和订阅停用独立追加 `subscription-selected`、`subscription-paused`、`subscription-disabled`。
 
+### 皮肤控件参数
+
+每套明暗模式可单独指定，字段省略时沿用组件样式。编辑器的「只套版式」会复制圆角、排版与动效，颜色留在各自模式。
+
+- `radius.button`、`radius.input`、`radius.popup` 分别控制按钮和段选项、输入框和弹层的圆角，单位为 px，范围为 0 到 24。图标按钮保留自身形状。
+- `controls.titleWeight`、`titleSpacing`、`descriptionLineHeight` 分别控制标题字重、字距（em）和说明行高。`pressScale` 控制按下时的缩放，`pressMs`、`popupMs` 控制按压和弹层入场时长（毫秒）。数值范围见 `SKIN_CONTROL_RANGES`，缓动曲线 `easing` 见 `SKIN_EASINGS`。减少动态效果时跳过这些动效覆盖。
+- `colors.sliderTrack`、`colors.sliderThumb` 让宿主绘制滑杆。强制颜色模式保留原生控件。遮罩不透明度存入 `colors.overlay` 的 alpha 通道。
+- 宿主先应用控件参数，再应用包内 CSS。皮肤 CSS 仍按公开挂点和属性白名单校验。
+
 ### atoms
 
 | 组件 | 干什么 / 长什么样 |
@@ -133,7 +142,7 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
   - **叠放层级走分层表**。`theme.css` 里一张 `--z-bn-*` 定死谁盖谁(raised 10 卡内抬升 → local 20 局部弹层 → nav 30 页面导航 → header 35 吸顶栏 → scrim 40 整页遮罩 → dock 45 devtools 底边 dock → overlay 50 → menu 60 → toast-base 80 → island 100 → notify 200 → modal 300 → preview 500),写 `z-bn-modal` 而不是 `z-300`。收编前这 12 档散在十来个文件里,加一层浮层只能翻别处的 className 猜个不撞的数字 —— `header.tsx` 与 `draft-island.tsx` 的注释里各存了半张手写对照表就是这么来的。z-index 没有 Tailwind theme namespace,那一族和 shadow 一样手写 `@utility`。`color-token-conformance.test.ts` 拦裸数字,并钉住用到的每个 `z-bn-*` 在表里真有定义。
   - **开关不许挂 `btn`,走 `switch` / `switch-on` / `switch-dot`**。挂 `btn` 的后果是皮肤给按钮写的实底盖掉轨道背景,开着的粉轨道和关着的灰轨道变成同一个色 —— 一屏设置里读不出哪些是开的。给它自己的词、并把「开」单分一档之后这个死法就不成立了:皮肤要重画轨道得在两档里分别写。轨道的**宽高留在行内**(行内压过一切 author 样式,皮肤掰不坏尺寸),底色则**必须走 class** —— 写在 `style` 里的话 `switch-on` 那一档只剩描边加影可写,等于摆设。滑块单独挂 `switch-dot`:只掰直轨道的话,方轨道里滚着个圆球。
 - **文字挑档按名字语义,别按当下看到的深浅**:`text-primary`(标题/人名)> `text-secondary`(正文、说明、区块标签)> `text-tertiary`(UID、时间戳、协议行、图标字形)> `text-disabled`(禁用/轨道底),四档在亮暗两套里**同向**。亮色默认装曾从设计稿原样抄来一份**反的**(secondary #999 比 tertiary #666 还淡),于是同一个 className 在亮色下是最淡一档、在暗色和每一套皮肤里都是较重一档,`hover:text-bn-text-secondary` 这种「悬停变亮」的写法当场变淡。`apps/web/src/__tests__/theme-conformance.test.ts` 现在按对比度拦单调性、档距(≥1.25×)与 AA 底线。
-- **`data-bn` 皮肤挂点是公开 API**:皮肤自定义 CSS 只能瞄准 `SKIN_CSS_HOOK_MAP`(contract skin.ts)里的挂点。映射到 `[data-bn~=…]` 的 hook 由组件真实背着属性(Btn=`btn`/`btn-primary`、Input 外框=`input`、Avatar 根=`avatar`、ModalShell 卡=`modal`、TabBarShell 与 SectionNav 双形态=`nav`、web 顶栏=`header`),`packages/ui/src/__tests__/skin-hooks.test.tsx` 拦挂点脱落。重构组件**不许丢属性**;换真实选择器改映射表,hook 名只增不改。
+- **`data-bn` 皮肤挂点是公开 API**:皮肤自定义 CSS 只能瞄准 `SKIN_CSS_HOOK_MAP`(contract skin-hooks.ts)里的挂点。映射到 `[data-bn~=…]` 的 hook 由组件真实背着属性(Btn=`btn`/`btn-primary`、Input 外框=`input`、Avatar 根=`avatar`、ModalShell 卡=`modal`、TabBarShell 与 SectionNav 双形态=`nav`、web 顶栏=`header`),`packages/ui/src/__tests__/skin-hooks.test.tsx` 拦挂点脱落。重构组件**不许丢属性**;换真实选择器改映射表,hook 名只增不改。
 
 - **页级卡片容器一律玻璃底**:直接坐在页面背景上的卡片/容器,必须用玻璃件(`GlassPanel`/`GlassBox`/`GlassStatCard`)或裸 `.bn-glass` 类,**禁止**写实底(`bg-bn-surface`、`bg-white`)或「只有边框全透明」的容器——皮肤壁纸一开就穿帮。实底(`bg-bn-surface` 系)只许出现在玻璃容器**内部**的行/芯片上。自绘染色渐变要**叠**在玻璃底上(`background: <渐变>, var(--bn-glass-bg)`),别让渐变「渐到」玻璃底。
 - **默认装玻璃卡无描边(卡片风)**:`.bn-glass`/`.bn-glass-strong` 的描边位默认透明(`var(--bn-glass-border, transparent)`),立体感靠阴影——玻璃件(`GlassPanel`/`GlassBox`/`GlassStatCard`)自带 `shadow-bn-card`,裸用 `.bn-glass` 类要自配 `shadow-bn-card`/`shadow-bn-elev`。别在默认装给玻璃卡手画边框;阴影写工具类不写进 `.bn-glass`(无层 CSS 会压死 utilities 层的阴影梯度,如 SubscriptionCard 的 hover 加深)。描边变量只由皮肤注入——皮肤 `glass.border`/`strongBorder` 是刻意描边风格(如霓虹边)的口子,这条路保留。

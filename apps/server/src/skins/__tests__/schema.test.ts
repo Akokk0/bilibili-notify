@@ -467,6 +467,51 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 		expect(res.skin.modes.light?.fonts?.body).toEqual(["PingFang SC", "Segoe UI", "sans-serif"]);
 	});
 
+	it("控件样式按模式保留，零时长和零圆角有效，旧包不会写入缺省值", () => {
+		const modes = {
+			light: {
+				controls: {
+					titleWeight: 800,
+					titleSpacing: -0.02,
+					descriptionLineHeight: 1.65,
+					pressScale: 0.95,
+					pressMs: 0,
+					popupMs: 333,
+					easing: "ease-out",
+				},
+				radius: { button: 0, input: 8, popup: 14 },
+				colors: { sliderThumb: "#72daff", sliderTrack: "#eaf4ff", overlay: "rgba(0,0,0,0.42)" },
+			},
+			dark: {},
+		};
+		const parsed = parseSkinManifest({ ...minimal(), modes });
+		expect(parsed.ok && parsed.skin.modes).toEqual(modes);
+		expect(parsed.ok && parsed.warnings).toEqual([]);
+	});
+	it.each([
+		{ controls: { pressScale: 0 } },
+		{ controls: { pressMs: -1 } },
+		{ controls: { popupMs: 10000 } },
+		{ controls: { titleSpacing: "1em" } },
+		{ controls: { titleWeight: 0 } },
+		{ controls: { descriptionLineHeight: 12 } },
+		{ controls: { easing: "ease;position:fixed" } },
+		{ colors: { sliderThumb: "url(https://example.org/)" } },
+		{ radius: { button: -1 } },
+		{ radius: { popup: 999 } },
+		{ radius: { input: 200 } },
+	])("拒绝越界或未许可的控件值 %j", (light) => {
+		expect(parseSkinManifest({ ...minimal(), modes: { light } }).ok).toBe(false);
+	});
+	it("忽略并指出未知的控件键", () => {
+		const result = parseSkinManifest({
+			...minimal(),
+			modes: { light: { controls: { pressMs: 167, extra: 42 } } },
+		});
+		expect(result.ok && result.skin.modes.light?.controls).toEqual({ pressMs: 167 });
+		expect(result.ok && result.warnings.join(" ")).toContain("extra");
+	});
+
 	it("数字卡的数值优先按明暗分别保留，不把字符串当成开关", () => {
 		const modes = { light: { statValueFirst: true }, dark: { statValueFirst: false } };
 		const result = parseSkinManifest({ ...minimal(), modes });

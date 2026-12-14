@@ -1143,6 +1143,7 @@
 	"service.skins.schema.motionColor": "{field}.color 需要有效的颜色值",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 不认识的字段,已忽略",
 	"service.skins.schema.statValueFirst": "{value0}.statValueFirst: 必须是布尔值",
+	"service.skins.schema.easing": "{value0}.easing 必须选用 {value1}",
 	"service.skins.schema.text.21": "{value0}.{value1}: 不认识的字段,已忽略",
 	"service.skins.schema.text.22": "schemaVersion 必须是 {value0}(不认识的版本,可能需要升级本体)",
 	"service.skins.schema.text.23": "name 必须是字符串",

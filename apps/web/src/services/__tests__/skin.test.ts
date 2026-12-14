@@ -27,6 +27,42 @@ const assetUrl = (name: string) =>
 	`/api/dashboard/skins/abc/assets/${name.slice("assets/".length)}`;
 
 describe("composeSkinVars", () => {
+	it("控件只注入显式指定的变量，长度和时间带单位", () => {
+		expect(
+			composeSkinVars(
+				{
+					radius: { button: 0, input: 8, popup: 12 },
+					colors: { sliderTrack: "#dfedff", sliderThumb: "#3bcff8" },
+					controls: {
+						titleWeight: 750,
+						titleSpacing: -0.02,
+						descriptionLineHeight: 1.6,
+						pressScale: 0.95,
+						pressMs: 0,
+						popupMs: 333,
+						easing: "ease-out",
+					},
+				},
+				assetUrl,
+				"light",
+			),
+		).toMatchObject({
+			"--bn-radius-button": "0px",
+			"--bn-radius-input": "8px",
+			"--bn-radius-popup": "12px",
+			"--bn-slider-track": "#dfedff",
+			"--bn-slider-thumb": "#3bcff8",
+			"--bn-title-weight": "750",
+			"--bn-title-spacing": "-0.02em",
+			"--bn-description-leading": "1.6",
+			"--bn-press-scale": "0.95",
+			"--bn-press-duration": "0ms",
+			"--bn-popup-duration": "333ms",
+			"--bn-control-easing": "ease-out",
+		});
+		expect(composeSkinVars({}, assetUrl, "light")).toEqual({});
+	});
+
 	it("只在启用数字优先时调整数值行，默认顺序不变", () => {
 		expect(
 			composeSkinVars({ statValueFirst: true }, assetUrl, "light")["--bn-stat-value-order"],

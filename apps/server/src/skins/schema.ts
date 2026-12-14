@@ -13,9 +13,13 @@ import {
 	SKIN_LIMITS as L,
 	SKIN_COLOR_FUNCTIONS,
 	SKIN_COLOR_TOKEN_MAP,
+	SKIN_CONTROL_KEYS,
+	SKIN_CONTROL_RANGES,
+	SKIN_EASINGS,
 	SKIN_MOTION,
 	SKIN_SCHEMA_VERSION,
 	SKIN_TEXT_SLOTS,
+	type SkinControls,
 	type SkinEffects,
 	type SkinManifest,
 	type SkinMode,
@@ -364,11 +368,42 @@ const MODE_READERS: ModeReaders = {
 		for (const [key, range] of [
 			["card", L.radiusCard],
 			["pill", L.radiusPill],
+			["button", L.radiusControl],
+			["input", L.radiusControl],
+			["popup", L.radiusControl],
 		] as const) {
 			const v = takeNumber(radius, key, range.min, range.max, `${path}.radius`, "(px)", errors);
 			if (v !== undefined) out[key] = v;
 		}
 		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	controls(raw, path, errors, warnings) {
+		const values = takeRecord(raw, "controls", path, errors);
+		if (!values) return;
+		const out: SkinControls = {};
+		const base = `${path}.controls`;
+		for (const key of SKIN_CONTROL_KEYS) {
+			const { min, max, unit } = SKIN_CONTROL_RANGES[key];
+			const value = takeNumber(values, key, min, max, base, unit, errors);
+			if (value !== undefined) out[key] = value;
+		}
+		if (values.easing !== undefined) {
+			const easing = SKIN_EASINGS.find((name) => name === values.easing);
+			if (easing) out.easing = easing;
+			else
+				errors.push(
+					serverText("service.skins.schema.easing", {
+						value0: base,
+						value1: SKIN_EASINGS.join(" / "),
+					}),
+				);
+		}
+		for (const key of Object.keys(values)) {
+			if (key !== "easing" && !Object.hasOwn(SKIN_CONTROL_RANGES, key)) {
+				warnings.push(serverText("service.skins.schema.text.21", { value0: base, value1: key }));
+			}
+		}
+		return Object.keys(out).length ? out : undefined;
 	},
 	railWidth(raw, path, errors) {
 		return takeNumber(raw, "railWidth", L.railWidth.min, L.railWidth.max, path, "(px)", errors);

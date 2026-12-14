@@ -897,6 +897,53 @@ describe("SkinEditor", () => {
 		expect(H.postCalls).toEqual([]);
 	});
 
+	it("控件参数只改试穿，允许零值、单项清除和恢复系统缓动", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("控件 · 排版与动效"));
+		const current = () => useSkinStore.getState().preview?.manifest.modes.light;
+		const change = (label: string, value: string) =>
+			fireEvent.change(screen.getByLabelText(label), { target: { value } });
+		change("按钮圆角", "0");
+		change("按钮按压比例", "0.95");
+		change("弹层时长", "0");
+		fireEvent.click(screen.getByText("ease-out"));
+		await waitFor(() =>
+			expect(current()?.controls).toEqual({ pressScale: 0.95, popupMs: 0, easing: "ease-out" }),
+		);
+		expect(current()?.radius?.button).toBe(0);
+		change("按钮圆角", "");
+		fireEvent.click(screen.getByText("跟随组件"));
+		await waitFor(() => expect(current()?.controls).toEqual({ pressScale: 0.95, popupMs: 0 }));
+		expect(current()?.radius?.button).toBeUndefined();
+		expect(H.putCalls).toEqual([]);
+	});
+
+	it("滑块颜色与遮罩透明度可单独预览，调透明度保留已有遮罩颜色", async () => {
+		renderEditor({
+			manifest: {
+				schemaVersion: 1,
+				name: "预览",
+				modes: { light: { colors: { overlay: "#123456" } } },
+			},
+		});
+		fireEvent.click(screen.getByText("语义颜色"));
+		for (const [label, value] of [
+			["滑块轨道", "#fedcba"],
+			["滑块手柄", "#aaaabb"],
+			["遮罩不透明度", "0.45"],
+		] as const) {
+			fireEvent.change(screen.getByLabelText(label), { target: { value } });
+		}
+		await waitFor(() =>
+			expect(useSkinStore.getState().preview?.manifest.modes.light?.colors).toMatchObject({
+				sliderTrack: "#fedcba",
+				sliderThumb: "#aaaabb",
+				overlay: "rgba(18, 52, 86, 0.45)",
+			}),
+		);
+		expect(H.putCalls).toEqual([]);
+	});
+
 	it("数字卡可预览数值优先，也能还原标签优先", async () => {
 		renderEditor();
 		fireEvent.click(screen.getByText("圆角 · 阴影 · 版式"));

@@ -33,6 +33,13 @@ function makeManifest(): SkinManifest {
 }
 
 describe("colorAlphaOf / withColorAlpha(玻璃片透明度滑杆的解析层)", () => {
+	it("遮罩的三位和四位短色值和长色值等价，更换不透明度时保留颜色", () => {
+		expect(toHex6("#12a8")).toBe("#1122aa");
+		expect(colorAlphaOf("#12a")).toBe(1);
+		expect(colorAlphaOf("#12a8")).toBeCloseTo(0x88 / 255);
+		expect(withColorAlpha("#12A8", 0.35, "0, 0, 0")).toBe("rgba(17, 34, 170, 0.35)");
+	});
+
 	it("colorAlphaOf:rgba/rgb/hex6/hex8 都解析;认不出与缺省 → null", () => {
 		expect(colorAlphaOf("rgba(255, 255, 255, 0.5)")).toBe(0.5);
 		expect(colorAlphaOf("rgb(10, 20, 30)")).toBe(1);
@@ -233,6 +240,7 @@ describe("syncModeTo:把一套的调整套到另一套", () => {
 					radius: { card: 20 },
 					railWidth: 280,
 					statValueFirst: true,
+					controls: { pressScale: 0.95 },
 					fonts: { body: ["霞鹜文楷"] },
 					shadows: { card: "0 1px 2px rgba(0,0,0,0.04)" },
 					css: '[data-bn="btn"]{opacity:0.9}',
@@ -274,6 +282,7 @@ describe("syncModeTo:把一套的调整套到另一套", () => {
 		// 于是主人更难发现是哪儿在作怪。
 		expect(d?.railWidth).toBe(280);
 		expect(d?.statValueFirst).toBe(true);
+		expect(d?.controls?.pressScale).toBe(0.95);
 		expect(d?.fonts).toEqual({ body: ["霞鹜文楷"] });
 		expect(d?.glass?.blur).toBe(18);
 		expect(d?.glass?.strongBlur).toBe(24);

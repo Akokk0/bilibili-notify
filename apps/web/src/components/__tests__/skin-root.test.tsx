@@ -217,6 +217,34 @@ describe("SkinRoot", () => {
 		expect(useSkinStore.getState().lockedTheme).toBe("light");
 	});
 
+	it("控件试穿有独立轨道与按压规则，切到旧皮肤不残留，动效遵守减少动态效果", async () => {
+		renderRoots();
+		const css = () => document.getElementById("bn-skin-css")?.textContent ?? "";
+		useSkinStore.getState().setPreview(
+			makeSkin({
+				light: {
+					controls: { pressScale: 0.95, popupMs: 333 },
+					radius: { button: 8 },
+					colors: { sliderThumb: "#aaa" },
+					css: '[data-bn="btn"]{border-radius:2px}',
+				},
+			}),
+		);
+		await waitFor(() => expect(rootVar("--bn-press-scale")).toBe("0.95"));
+		expect(css()).toContain("::-webkit-slider-thumb");
+		expect(css()).toContain("::-moz-range-thumb");
+		expect(css()).toContain("prefers-reduced-motion: no-preference");
+		expect(css()).toContain("var(--bn-popup-duration)");
+		expect(css()).toContain("var(--bn-radius-button)");
+		expect(css().indexOf("var(--bn-radius-button)")).toBeLessThan(
+			css().indexOf("border-radius:2px"),
+		);
+		useSkinStore.getState().setPreview(makeSkin({ light: { colors: { accent: "#123456" } } }));
+		await waitFor(() => expect(rootVar("--bn-press-scale")).toBe(""));
+		expect(css()).not.toContain("slider-thumb");
+		expect(rootVar("--bn-slider-thumb")).toBe("");
+	});
+
 	it("卸载皮肤根时释放预览锁和样式，保留其他模块写入的属性", async () => {
 		const { unmount } = renderRoots();
 		const root = document.documentElement;

@@ -604,7 +604,19 @@ describe("PUT /:id/manifest(编辑器保存)", () => {
 		const zip = (data: Uint8Array | ArrayBuffer) =>
 			new File([Buffer.from(new Uint8Array(data))], "skin.zip", { type: "application/zip" });
 		const { id } = (await (await upload(app, zip(bytes))).json()) as { id: string };
-		const edited = { ...manifest, name: "Sky II" };
+		const edited = {
+			...manifest,
+			name: "Sky II",
+			modes: {
+				...manifest.modes,
+				light: {
+					...manifest.modes.light,
+					colors: { sliderThumb: "#12a", sliderTrack: "#ccddff", overlay: "#12a8" },
+					controls: { titleSpacing: 0.02, pressMs: 0, easing: "ease-out" },
+					radius: { button: 0, input: 6, popup: 12 },
+				},
+			},
+		};
 		expect((await putManifest(id, edited)).status).toBe(200);
 		expect(
 			(

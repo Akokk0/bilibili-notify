@@ -204,6 +204,18 @@ export const COLOR_GROUPS: ReadonlyArray<{
 					return i18n.t("skinUi.skin-edit.24");
 				},
 			},
+			{
+				key: "sliderTrack",
+				get label() {
+					return i18n.t("skins.controls.sliderTrack");
+				},
+			},
+			{
+				key: "sliderThumb",
+				get label() {
+					return i18n.t("skins.controls.sliderThumb");
+				},
+			},
 			// 主强调色 / 状态色的实底上压着的字。调深了强调色就该跟着调它,
 			// 否则主按钮上的字会整片消失。
 			{
@@ -295,17 +307,17 @@ export const COLOR_GROUPS: ReadonlyArray<{
 	},
 ];
 
-/** #rgb / #rrggbb / #rrggbbaa → #rrggbb(原生取色器只认 6 位);其他写法 → null。 */
-export function toHex6(value: string): string | null {
+/** 原生取色器和透明度滑杆共用解析，短色值的每位要重复一次，包括 alpha。 */
+function parseHex(value: string) {
 	const t = value.trim().toLowerCase();
-	if (/^#[0-9a-f]{3}$/.test(t)) {
-		return `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}`;
-	}
-	if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(t)) return t.slice(0, 7);
-	return null;
+	const hex = /^#[0-9a-f]{3,4}$/.test(t) ? t.replace(/[0-9a-f]/g, "$&$&") : t;
+	return /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(hex);
 }
 
-const HEX_ALPHA_RE = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i;
+export function toHex6(value: string): string | null {
+	const h = parseHex(value);
+	return h ? `#${h[1]}` : null;
+}
 
 /**
  * 服务端放行的函数色,一个不少 —— 名单直接读契约那份,不再手抄。
@@ -354,13 +366,13 @@ function splitColorBody(body: string): { coords: string; alpha: number | null; c
 
 /**
  * 颜色的 alpha 通道 ——「玻璃片透明度」滑杆(与推送卡片/AI 聊天那对同名同义)
- * 的读端。支持 #rrggbb(aa) 与 {@link COLOR_FN_RE} 那几个函数色的两套语法;
+ * 的读端。支持 #rgb(a)、#rrggbb(aa) 与 {@link COLOR_FN_RE} 那几个函数色的两套语法;
  * 别的写法(如 color-mix)认不出 → null。
  */
 export function colorAlphaOf(color: string | undefined): number | null {
 	if (!color) return null;
 	const t = color.trim();
-	const h = HEX_ALPHA_RE.exec(t);
+	const h = parseHex(t);
 	if (h) return h[2] !== undefined ? Number.parseInt(h[2], 16) / 255 : 1;
 	const fn = COLOR_FN_RE.exec(t);
 	if (fn) return splitColorBody(fn[2] ?? "").alpha;
@@ -378,7 +390,7 @@ export function withColorAlpha(
 ): string {
 	const a = Math.round(alpha * 100) / 100;
 	const t = color?.trim() ?? "";
-	const h = HEX_ALPHA_RE.exec(t);
+	const h = parseHex(t);
 	if (h) {
 		const n = Number.parseInt(h[1] ?? "0", 16);
 		return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
@@ -445,6 +457,7 @@ const SYNC_KIND = {
 	// 左栏宽度是个纯数字,窄屏那条栏根本不用它。
 	railWidth: "layout",
 	statValueFirst: "layout",
+	controls: "layout",
 	// 玻璃只过模糊两档,底色与描边分明暗。
 	glass: { only: ["blur", "strongBlur"] },
 	// 聊天段同理:只过壁纸,背景色留着。

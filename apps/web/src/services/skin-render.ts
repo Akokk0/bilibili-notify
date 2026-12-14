@@ -15,6 +15,7 @@ import {
 	resolveSkinMode,
 	type SkinVars,
 } from "./skin";
+import { composeControlCss } from "./skin-controls";
 
 type Selection = Pick<SkinState, "active" | "preview" | "killSwitch">;
 
@@ -50,6 +51,7 @@ export function composeDashboardSkin(s: Selection, resolved: ResolvedTheme): Das
 	return {
 		vars: composeSkinVars(mode, assetUrl, theme),
 		css: [
+			composeControlCss(mode),
 			composeSkinCss(skin.manifest, theme),
 			composeWallpaperCss(mode, assetUrl, theme),
 			composeChatWallpaperCss(mode, assetUrl, theme),
