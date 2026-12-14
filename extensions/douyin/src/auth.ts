@@ -294,7 +294,8 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 						"yhgfb-cn-static.com",
 						"privacy.zijieapi.com",
 						"verify.zijieapi.com",
-						"bytednsdoc.com",
+						// 部分网络会先显示“Please wait...”，加载官网脚本后才进入登录页。
+						"lf-waf-js.byted-static.com",
 					],
 					verificationOrigins: [
 						"https://rmc.bytedance.com",
