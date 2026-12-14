@@ -19,6 +19,7 @@ import { t as serverText } from "../i18n/index.js";
 import type { CardSkinSummary } from "@bilibili-notify/contract";
 import {
 	CARD_SKIN_LIMITS,
+	CARD_SKIN_SCHEMA_VERSION,
 	type CardKind,
 	type CardSkinManifest,
 	DEFAULT_CARD_SKIN,
@@ -223,12 +224,13 @@ export class CardSkinStore {
 	 * `checkCardSkinPackage`,只有复制没过。源清单本来就是洗过的,这一趟是幂等的;
 	 * 它挡的是「将来有人往这儿塞一个没洗过的清单」。
 	 */
-	async duplicate(id: string, name?: string): Promise<{ id: string }> {
+	async duplicate(id: string, name?: string, upgrade = false): Promise<{ id: string }> {
 		const source = this.get(id);
 		if (!source) throw new Error(serverText("service.card-skins.store.text.2", { value0: id }));
 		const asked = name?.trim();
 		const manifest: CardSkinManifest = {
 			...source,
+			schemaVersion: upgrade ? CARD_SKIN_SCHEMA_VERSION : source.schemaVersion,
 			name: (asked === undefined || asked === ""
 				? serverText("service.card-skins.store.text.3", { value0: source.name })
 				: asked

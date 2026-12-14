@@ -853,3 +853,18 @@ describe("跨块的 svg id 重名", () => {
 		expect(r.warnings.filter((w) => w.includes("「g」")).length).toBe(1);
 	});
 });
+
+it("v3 样式只能写挂点允许的属性，v2 不接受新键", () => {
+	const m = { schemaVersion: 3, dataVersion: 2, name: "Test", cards: {} };
+	const styles = { all: { author: { color: "#abcdef" } } };
+	expect(checkCardSkinPackage({ ...m, styles }, new Set()).ok).toBe(true);
+	expect(checkCardSkinPackage({ ...m, schemaVersion: 2, styles }, new Set()).ok).toBe(false);
+	for (const author of [
+		{ color: "#000000}body{display:none" },
+		{ radius: 5 },
+		{ gridColumn: "1" },
+		{ size: 800 },
+	]) {
+		expect(checkCardSkinPackage({ ...m, styles: { all: { author } } }, new Set()).ok).toBe(false);
+	}
+});

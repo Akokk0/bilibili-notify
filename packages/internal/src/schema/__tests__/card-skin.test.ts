@@ -29,6 +29,7 @@ import {
 	type CardSkinKnob,
 	CardSkinKnobValueSchema,
 	type CardSkinManifest,
+	CardSkinManifestSchema,
 	cardSkinKnobCss,
 	cardSkinKnobDeclarations,
 	cardSkinKnobVar,
@@ -113,8 +114,9 @@ describe("parseCardSkin", () => {
 		]);
 	});
 
-	it("格式版本现在是 2(㉔e 抬版),数据契约版本同样", () => {
-		expect(CARD_SKIN_SCHEMA_VERSION).toBe(2);
+	it("组合使用 v3，数据契约仍为 2，旧版清单仍按 v2 读取", () => {
+		expect(CARD_SKIN_SCHEMA_VERSION).toBe(3);
+		expect(CardSkinManifestSchema.parse(minimal({ schemaVersion: 2 })).schemaVersion).toBe(2);
 		expect(CARD_DATA_VERSION).toBe(2);
 	});
 

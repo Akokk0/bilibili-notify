@@ -20,6 +20,60 @@ import { PACKAGE_DICTS, type PackageTranslator, packageText } from "./texts/inde
  */
 export const MAX_FONT_ASSET_BYTES = 20 * 1024 * 1024;
 
+// 语义挂点由宿主解析到内置块。样式包只能指定这些名字与属性，不能更改外层网格。
+const typography = ["color", "size", "weight"] as const;
+export const CARD_STYLE_PROPERTIES = {
+	frame: ["background"],
+	glass: ["background", "radius", "shadow"],
+	avatar: ["radius", "diameter"],
+	author: typography,
+	time: typography,
+	title: typography,
+	body: typography,
+	media: ["radius"],
+	tag: [...typography, "background", "radius"],
+	metrics: typography,
+	metricIcon: ["color"],
+	divider: ["background"],
+	quote: ["background", "radius"],
+} as const;
+export type CardStyleHook = keyof typeof CARD_STYLE_PROPERTIES;
+export type CardStyleProperty = (typeof CARD_STYLE_PROPERTIES)[CardStyleHook][number];
+export const CARD_STYLE_HOOKS = Object.keys(CARD_STYLE_PROPERTIES) as CardStyleHook[];
+
+/** 第一项是块名，第二项是块里的挂点。正文标题沿用既有的富文本节点。 */
+export const CARD_STYLE_PARTS: Record<string, Record<string, CardStyleHook>> = {
+	creatorAvatar: { image: "avatar" },
+	creatorName: { text: "author" },
+	time: { text: "time" },
+	title: { text: "title" },
+	description: { text: "body" },
+	videoTitle: { text: "title" },
+	text: { body: "body", heading: "title" },
+	videoDescription: { text: "body" },
+	cover: { image: "media" },
+	images: { image: "media" },
+	videoCover: { image: "media" },
+	status: { pill: "tag" },
+	videoDuration: { pill: "tag" },
+	topic: { text: "tag" },
+	category: { text: "tag" },
+	divider: { line: "divider" },
+	repost: { bubble: "quote" },
+	...Object.fromEntries(
+		["shareCount", "commentCount", "likeCount", "saveCount"].map((id) => [
+			id,
+			{ text: "metrics", icon: "metricIcon" },
+		]),
+	),
+	...Object.fromEntries(
+		["currentViewers", "totalViewers", "likes", "followers", "videoStats"].map((id) => [
+			id,
+			{ text: "metrics" },
+		]),
+	),
+};
+
 /** Reusable library images share this upload limit in the server and dashboard. */
 export const MAX_CARD_BG_BYTES = 5 * 1024 * 1024;
 

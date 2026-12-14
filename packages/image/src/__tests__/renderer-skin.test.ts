@@ -116,8 +116,12 @@ function liveCard(renderer: ImageRenderer, cardSkin?: string): Promise<Buffer> {
 	});
 }
 
-async function postWithStats(cardSkin: string, stats: NonNullable<Post["stats"]>) {
-	const h = makeHarness({ resolveCardSkin: () => structuredClone(DEFAULT_CARD_SKIN) });
+async function postWithStats(
+	cardSkin: string,
+	stats: NonNullable<Post["stats"]>,
+	manifest = DEFAULT_CARD_SKIN,
+) {
+	const h = makeHarness({ resolveCardSkin: () => structuredClone(manifest) });
 	await h.renderer.generatePostCard(
 		{ creator: { name: "创作者" }, publishedAt: "2026-11-23T02:38:42Z", text: "图文", stats },
 		{ cardSkin },
@@ -145,8 +149,20 @@ it.each([
 	}
 });
 
+it("复制出厂皮肤后，只有评论和点赞时仍然各占一半，零值保留", async () => {
+	const doc = await postWithStats("copy", { comments: 0, likes: 32 });
+	const cells = Array.from(doc.querySelectorAll<HTMLElement>('[data-cell$="-count"]'));
+	expect(cells.map((cell) => [cell.textContent, cell.style.width])).toEqual([
+		["0", "50%"],
+		["32", "50%"],
+	]);
+});
+
 it("自定义皮肤按清单摆放三项互动数", async () => {
-	const doc = await postWithStats("custom", { shares: 0, comments: 0, likes: 0 });
+	const fixed = structuredClone(DEFAULT_CARD_SKIN);
+	fixed.schemaVersion = 2;
+	if (fixed.cards.post) delete fixed.cards.post.groups;
+	const doc = await postWithStats("custom", { shares: 0, comments: 0, likes: 0 }, fixed);
 	const columns = ["share-count", "comment-count", "like-count"].map(
 		(key) => doc.querySelector<HTMLElement>(`[data-cell="${key}"]`)?.style.gridColumn,
 	);

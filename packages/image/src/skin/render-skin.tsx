@@ -25,15 +25,16 @@ import {
 	CARD_SKIN_RANKED_KINDS,
 	CARD_SKIN_SELF_HOOK,
 	CARD_SKIN_VARIABLES,
+	CARD_STYLE_PARTS,
 	type CardKind,
 	type CardSkinBlock,
 	type CardSkinCard,
 	type CardSkinKnob,
 	type CardSkinKnobOverrides,
 	type CardSkinManifest,
+	type CardStyleHook,
 	cardSkinKnobDeclarations,
 	DEFAULT_CARD_SKIN,
-	DEFAULT_CARD_SKIN_ID,
 	DIVIDER_TYPE,
 	rowMapOf,
 } from "@bilibili-notify/internal";
@@ -73,8 +74,7 @@ const BLOCK_TABLES: Record<CardKind, Record<string, BlockRenderer<never>>> = {
 
 export interface SkinRenderOptions<K extends CardKind = CardKind> {
 	kind: K;
-	/** 皮肤库返回清单的副本，按所选皮肤的 ID 识别出厂版式。 */
-	skinId?: string;
+	styles?: CardSkinManifest["styles"];
 	/** 该卡种的皮肤条目(已由 server 清洗 / 校验过)。 */
 	card: CardSkinCard;
 	/** 与模板同一份 props。 */
@@ -306,10 +306,10 @@ interface PlacedBlock {
  */
 const CELL_LAYOUT = "min-width:0;display:grid;place-self:stretch;place-items:inherit";
 
-function cellStyle(block: CardSkinBlock, row: number): string {
+function cellStyle(block: CardSkinBlock, row: number, fit?: string): string {
 	const { column, span, rowSpan, z } = block.grid;
 	const layer = z ? `;z-index:${z}` : "";
-	return `grid-row:${row} / span ${rowSpan ?? 1};grid-column:${column} / span ${span};${CELL_LAYOUT}${layer}`;
+	return `grid-row:${row} / span ${rowSpan ?? 1};${fit ?? `grid-column:${column} / span ${span}`};${CELL_LAYOUT}${layer}`;
 }
 
 /**
@@ -411,7 +411,6 @@ function wrapCell(id: string, style: string, inner: VNode): VNode {
  */
 interface SkinAssemblyState {
 	kind: CardKind;
-	fitPostStats: boolean;
 	/** 这张卡的版式。**只有这一份** —— 出图端没有形态,每一层拿的都是它。 */
 	card: CardSkinCard;
 	resolveAsset?: (name: string) => string | undefined;
@@ -421,7 +420,29 @@ interface SkinAssemblyState {
 	rank?: number;
 }
 
-const POST_STAT_BLOCKS = new Set(["shareCount", "commentCount", "likeCount", "saveCount"]);
+/** 按整组占用范围分配宽度，过滤数据后只给本层仍然可见的成员分格。 */
+function evenCells(card: CardSkinCard, placed: PlacedBlock[]) {
+	const cells = new Map<string, string>();
+	if (!card.groups?.length) return cells;
+	const grids = new Map(card.blocks.map((b) => [b.id, b.grid]));
+	const visible = new Set(placed.map((b) => b.block.id));
+	for (const group of card.groups) {
+		if (group.layout !== "even") continue;
+		const first = grids.get(group.members[0]),
+			last = grids.get(group.members[group.members.length - 1]);
+		if (!first || !last) continue;
+		const end = last.column + last.span;
+		const range = first.column + " / " + (end === CARD_SKIN_LIMITS.columns + 1 ? "-1" : end);
+		const members = group.members.filter((id) => visible.has(id));
+		for (const [index, id] of members.entries()) {
+			cells.set(
+				id,
+				`grid-column:${range};width:${100 / members.length}%;margin-inline-start:${(index * 100) / members.length}%`,
+			);
+		}
+	}
+	return cells;
+}
 
 /**
  * 按皮肤把一张卡的块铺成网格的孩子(**不含外框**)。外层由 `renderSkinnedCard` 套外框,
@@ -493,9 +514,7 @@ function placeBlocks(ctx: SkinAssemblyState, props: unknown): VNode[] {
 	// 决定叠放的缺省档,而那一档的约定就是「跟数组先后走」(见 schema 里 `z` 那段);验收门
 	// A 也照这个序跟模板逐块比。
 	const placed = kept.filter((item) => !dropped.has(item));
-	const stats = ctx.fitPostStats
-		? placed.filter(({ block }) => block.kind === "builtin" && POST_STAT_BLOCKS.has(block.builtin))
-		: [];
+	const even = evenCells(card, placed);
 	// ④ 压行:把剩下的块占到的行重编成 1..n,免得被收起的块留下吃 gap 的空行。算法住
 	// `@bilibili-notify/internal`,画布与这里共用同一份(见 `rowMapOf` 的注释)。
 	const rowMap = rowMapOf(placed.map((item) => item.block.grid));
@@ -512,12 +531,7 @@ function placeBlocks(ctx: SkinAssemblyState, props: unknown): VNode[] {
 		const vars = assetVarsStyle(item.block.assets, ctx.resolveAsset);
 		const inner = `min-width:0${sizedHeight(kind, item.block)}${vars ? `;${vars}` : ""}`;
 		const row = rowMap.get(item.block.grid.row) ?? 1;
-		const index = stats.indexOf(item);
-		// 出厂卡外侧两列有固定宽度。统计格以整行作参照，宽度和起点都用整行的百分比。
-		const style =
-			index < 0
-				? cellStyle(item.block, row)
-				: `grid-row:${row} / span 1;grid-column:1 / -1;${CELL_LAYOUT};width:${100 / stats.length}%;margin-inline-start:${(index * 100) / stats.length}%`;
+		const style = cellStyle(item.block, row, even.get(id));
 		return wrapCell(id, style, wrapBlock(item, cls, inner, ctx.rank));
 	});
 }
@@ -538,11 +552,6 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 	const { props } = o;
 	const ctx: SkinAssemblyState = {
 		kind,
-		fitPostStats:
-			kind === "post" &&
-			(o.skinId === undefined
-				? card === DEFAULT_CARD_SKIN.cards.post
-				: o.skinId === DEFAULT_CARD_SKIN_ID),
 		card,
 		resolveAsset: o.resolveAsset,
 		used: new Set(),
@@ -562,6 +571,7 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 		}
 	}
 
+	if (o.styles && (kind === "post" || kind === "live")) parts.push(hookCss(o.styles, kind, card));
 	const extra: FrameExtra = {
 		frame:
 			frameVariables(props) +
@@ -621,7 +631,7 @@ export async function renderCardWithSkin<K extends CardKind>(
 	const card = cardOfManifest(manifest, kind);
 	const { vnode, css } = renderSkinnedCard({
 		kind,
-		skinId: manifest.cards[kind] ? options.skinId : DEFAULT_CARD_SKIN_ID,
+		styles: manifest.styles,
 		card,
 		props,
 		resolveAsset: options.resolveAsset,
@@ -689,4 +699,42 @@ export function skinAssetRefs(card: CardSkinCard, fonts?: readonly CardSkinFont[
 	}
 	for (const f of fonts ?? []) names.add(f.asset.slice(ASSET_PREFIX.length));
 	return [...names];
+}
+
+/** 受控属性最后写入。仅目标内层接收样式，外层 data-cell 的占位和定位始终由布局计算。 */
+function hookCss(
+	styles: NonNullable<CardSkinManifest["styles"]>,
+	kind: "live" | "post",
+	card: CardSkinCard,
+) {
+	const rules: string[] = [];
+	function emit(hook: CardStyleHook, selector: string) {
+		const v = { ...styles.all?.[hook], ...styles[kind]?.[hook] };
+		const values: string[] = [];
+		if (v.color) values.push("color:" + v.color);
+		if (v.background) values.push("background:" + v.background);
+		if (v.size !== undefined) values.push("font-size:" + v.size + "px");
+		if (v.weight !== undefined) values.push("font-weight:" + v.weight);
+		if (v.diameter !== undefined)
+			values.push(
+				"width:" + v.diameter + "px",
+				"height:" + v.diameter + "px",
+				"max-width:100%",
+				"aspect-ratio:1",
+			);
+		if (v.radius !== undefined) values.push("border-radius:" + v.radius + "px");
+		if (v.shadow !== undefined)
+			values.push("box-shadow:" + (v.shadow ? "0 4px 16px #16294724" : "none"));
+		if (values.length) rules.push(selector + "{" + values.join(";") + "}");
+	}
+	emit("frame", '[data-bn~="frame"]');
+	emit("glass", '[data-bn~="glass"]');
+	for (const block of card.blocks) {
+		if (block.kind !== "builtin") continue;
+		for (const [part, hook] of Object.entries(CARD_STYLE_PARTS[block.builtin] ?? {})) {
+			const target = part === "heading" ? '[data-bn~="body"] > h1' : `[data-bn~="${part}"]`;
+			emit(hook, `.${blockClass(block.id)} ${target}`);
+		}
+	}
+	return rules.join("\n");
 }

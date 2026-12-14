@@ -213,7 +213,7 @@ export function createCardsSkinsRoute(deps: {
 		if (name !== undefined && typeof name !== "string") {
 			return respondFailure(c, fail("invalid", serverText("service.routes.cards-skins.text.7")));
 		}
-		const res: CardSkinDuplicateResponse = await store.duplicate(id, name);
+		const res: CardSkinDuplicateResponse = await store.duplicate(id, name, body?.upgrade === true);
 		// 拧好的设置跟着走(2026-09-14 主人拍板):旋钮覆盖按皮肤 id 存,副本是新 id,不抄
 		// 一份的话「复制一份再改」会先把人拧好的配色清零。没拧过就什么都不写 —— 空覆盖是
 		// 残渣,且「键在不在」正是面板判「动没动过」的依据。

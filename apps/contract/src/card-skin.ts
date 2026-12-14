@@ -89,6 +89,7 @@ export interface CardSkinInstallResponse {
 /** POST /api/cards/skins/:id/duplicate —— 名字缺省「<原名> 副本」。 */
 export interface CardSkinDuplicateRequest {
 	name?: string;
+	upgrade?: boolean;
 }
 
 /** POST /api/cards/skins/:id/duplicate 的回值。 */

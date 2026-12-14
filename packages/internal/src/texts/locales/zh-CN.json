@@ -1,4 +1,6 @@
 {
+	"internal.card-skin.needsV3": "请先将皮肤复制为新版，再编辑组合和样式。",
+	"internal.card-skin.invalidGroup": "组合成员必须存在且不能重复。均分时各块须同排、等高、从左至右且不重叠。",
 	"image.live.lastHeatScore": "下播前热度：{value}",
 	"image.live.lastVipViewers": "下播前贵宾人数：{value}",
 	"image.live.heatScore": "直播热度：{value}",

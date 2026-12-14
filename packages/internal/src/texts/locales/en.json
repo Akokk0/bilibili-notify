@@ -1,4 +1,6 @@
 {
+	"internal.card-skin.needsV3": "Make a v3 copy before editing groups or styles.",
+	"internal.card-skin.invalidGroup": "Use existing blocks only once. Even groups need non-overlapping blocks in one row, left to right, with the same row span.",
 	"image.live.lastHeatScore": "Last live popularity: {value}",
 	"image.live.lastVipViewers": "Last VIP viewer count: {value}",
 	"image.live.heatScore": "Live popularity: {value}",

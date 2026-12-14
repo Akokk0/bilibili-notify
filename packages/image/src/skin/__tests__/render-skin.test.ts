@@ -794,3 +794,30 @@ describe("皮肤渲染器 — 块的层次", () => {
 		expect(at(doc, "b")).not.toContain("z-index");
 	});
 });
+
+it("挂点按属性继承，卡种覆盖只改作者名，分组缺数据收起", async () => {
+	const grid = { row: 1, column: 1, span: 4 };
+	const card = liveCard(
+		[
+			builtin("name", "creatorName", grid),
+			builtin("optional", "likes", { ...grid, column: 5 }),
+			builtin("clock", "time", { ...grid, column: 9 }),
+		],
+		{ groups: [{ members: ["name", "optional", "clock"], layout: "even" }] },
+	);
+	const { css, doc } = await render(card, {
+		styles: {
+			all: { author: { color: "#223344", size: 19 } },
+			live: { author: { color: "#778899" } },
+		},
+	});
+	const sheet = doc.createElement("style");
+	sheet.textContent = css;
+	doc.head.append(sheet);
+	const style = (selector: string) =>
+		doc.defaultView?.getComputedStyle(doc.querySelector(selector) as Element);
+	expect(style('[data-block="creatorName"] span')?.color).toBe("rgb(119, 136, 153)");
+	expect(style('[data-block="creatorName"] span')?.fontSize).toBe("19px");
+	expect(style('[data-block="time"] span')?.color).not.toBe("rgb(119, 136, 153)");
+	expect(doc.querySelector<HTMLElement>('[data-cell="clock"]')?.style.width).toBe("50%");
+});

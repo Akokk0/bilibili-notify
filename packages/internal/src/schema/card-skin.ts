@@ -23,7 +23,8 @@ import { packageText } from "../texts";
  * 2 = 1.0:卡种键、字段路径、块名与挂点名改用同一套词(ADR-0023 决策 3 的 2026-10-06 🔗),退役的 `variables` /
  * `variablesByKind` 删掉。版本 1(0.x 与 1.0 开发期做的包)一律拒收,不写转换 —— 提示见 {@link oldCardSkinMessage}。
  */
-export const CARD_SKIN_SCHEMA_VERSION = 2;
+// v3 增加显式组合。已安装的 v2 保留原版本，原样保存和导出。
+export const CARD_SKIN_SCHEMA_VERSION = 3;
 
 /** 老版本(格式版本比当前小)的包被拒收时给的话。装包、编辑器保存、预览、AI 写 CSS 走的是同一道门(`parseCardSkin`)。 */
 export const oldCardSkinMessage = () => packageText("internal.schema.card-skin.1");
@@ -48,6 +49,8 @@ import {
 	CARD_SKIN_KNOB_UNITS,
 	CARD_SKIN_LIMITS,
 	type CARD_SKIN_VARIABLES,
+	CARD_STYLE_HOOKS,
+	CARD_STYLE_PROPERTIES,
 	cardSkinBytes,
 	DIVIDER_TYPE,
 } from "../card-skin";
@@ -528,6 +531,13 @@ const CardSkinBleedSchema = z
 	.strict();
 export type CardSkinBleed = z.infer<typeof CardSkinBleedSchema>;
 
+const GroupSchema = z
+	.object({
+		members: z.array(z.string().regex(BLOCK_ID_RE)).min(2).max(CARD_SKIN_LIMITS.maxBlocks),
+		layout: z.enum(["fixed", "even"]),
+	})
+	.strict();
+
 const CardSkinCardShapeSchema = z
 	.object({
 		width: z.number().int().min(CARD_SKIN_LIMITS.width.min).max(CARD_SKIN_LIMITS.width.max),
@@ -564,6 +574,10 @@ const CardSkinCardShapeSchema = z
 		css: cssField,
 		/** 这张卡外框的资产变量(注在 frame 上)。 */
 		assets: AssetVarsSchema.optional(),
+		groups: z
+			.array(GroupSchema)
+			.max(Math.floor(CARD_SKIN_LIMITS.maxBlocks / 2))
+			.optional(),
 		blocks: z.array(CardSkinBlockSchema).max(CARD_SKIN_LIMITS.maxBlocks, {
 			error: () =>
 				packageText("internal.schema.card-skin.24", { value0: CARD_SKIN_LIMITS.maxBlocks }),
@@ -608,9 +622,35 @@ export const CardSkinFontSchema = z
 	.strict();
 export type CardSkinFont = z.infer<typeof CardSkinFontSchema>;
 
+const styleColor = z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/);
+const styleSheet = z
+	.partialRecord(
+		z.enum(CARD_STYLE_HOOKS),
+		z
+			.object({
+				color: styleColor.optional(),
+				background: styleColor.optional(),
+				size: z.number().int().min(8).max(72).optional(),
+				weight: z.literal([400, 500, 600, 700, 800]).optional(),
+				radius: z.number().int().min(0).max(100).optional(),
+				diameter: z.number().int().min(16).max(160).optional(),
+				shadow: z.boolean().optional(),
+			})
+			.strict(),
+	)
+	.superRefine((sheet, ctx) => {
+		for (const hook of CARD_STYLE_HOOKS) {
+			const allowed: readonly string[] = CARD_STYLE_PROPERTIES[hook];
+			for (const key of Object.keys(sheet[hook] ?? {})) {
+				if (!allowed.includes(key))
+					ctx.addIssue({ code: "unrecognized_keys", keys: [key], path: [hook] });
+			}
+		}
+	});
+
 export const CardSkinManifestSchema = z
 	.object({
-		schemaVersion: z.literal(CARD_SKIN_SCHEMA_VERSION, {
+		schemaVersion: z.literal([2, CARD_SKIN_SCHEMA_VERSION], {
 			error: () =>
 				packageText("internal.schema.card-skin.26", { value0: CARD_SKIN_SCHEMA_VERSION }),
 		}),
@@ -635,8 +675,59 @@ export const CardSkinManifestSchema = z
 			})
 			.optional(),
 		cards: z.partialRecord(CardKindSchema, CardSkinCardSchema),
+		styles: z
+			.object({
+				all: styleSheet.optional(),
+				live: styleSheet.optional(),
+				post: styleSheet.optional(),
+			})
+			.strict()
+			.optional(),
 	})
-	.strict();
+	.strict()
+	.superRefine((m, ctx) => {
+		if (m.schemaVersion === 2 && m.styles)
+			ctx.addIssue({
+				code: "custom",
+				path: ["styles"],
+				message: packageText("internal.card-skin.needsV3"),
+			});
+		for (const kind of CARD_KINDS) {
+			const card = m.cards[kind];
+			if (!card?.groups) continue;
+			const path = ["cards", kind, "groups"];
+			if (m.schemaVersion === 2) {
+				ctx.addIssue({ code: "custom", path, message: packageText("internal.card-skin.needsV3") });
+				continue;
+			}
+			const byId = new Map(card.blocks.map((b) => [b.id, b.grid]));
+			const grouped = new Set<string>();
+			for (const [i, group] of card.groups.entries()) {
+				const first = byId.get(group.members[0]);
+				let right = 0;
+				for (const id of group.members) {
+					const grid = byId.get(id);
+					if (
+						!grid ||
+						grouped.has(id) ||
+						(group.layout === "even" &&
+							(grid.row !== first?.row ||
+								(grid.rowSpan ?? 1) !== (first.rowSpan ?? 1) ||
+								grid.column <= right))
+					) {
+						ctx.addIssue({
+							code: "custom",
+							path: [...path, i],
+							message: packageText("internal.card-skin.invalidGroup"),
+						});
+						break;
+					}
+					grouped.add(id);
+					right = grid.column + grid.span - 1;
+				}
+			}
+		}
+	});
 export type CardSkinManifest = z.infer<typeof CardSkinManifestSchema>;
 
 export type ParseCardSkinResult = Result<{ manifest: CardSkinManifest }>;
@@ -648,7 +739,7 @@ export type ParseCardSkinResult = Result<{ manifest: CardSkinManifest }>;
 function versionRejection(raw: unknown): string[] | undefined {
 	const version = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
 	if (typeof version !== "number" || !Number.isInteger(version)) return undefined;
-	if (version < CARD_SKIN_SCHEMA_VERSION) return [oldCardSkinMessage()];
+	if (version < 2) return [oldCardSkinMessage()];
 	if (version > CARD_SKIN_SCHEMA_VERSION) return [newerCardSkinMessage()];
 	return undefined;
 }
@@ -1099,6 +1190,9 @@ export const DEFAULT_CARD_SKIN: CardSkinManifest = {
 			width: 600,
 			// 16 + 52(头像)+ 12(间距)
 			columns: avatarColumns(80),
+			groups: [
+				{ layout: "even", members: ["share-count", "comment-count", "like-count", "save-count"] },
+			],
 			css: `${FRAME_BG_USER}${FRAME_PAD}${GLASS_DYNAMIC}`,
 			blocks: [
 				at(

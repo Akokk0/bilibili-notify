@@ -533,9 +533,11 @@ export function adoptCard(
 	source: Card,
 ): CardSkinManifest {
 	if (manifest.cards[kind]) return manifest;
+	const copy = structuredClone(source);
+	if (manifest.schemaVersion === 2) delete copy.groups;
 	return {
 		...manifest,
-		cards: { ...manifest.cards, [kind]: structuredClone(source) },
+		cards: { ...manifest.cards, [kind]: copy },
 	};
 }
 

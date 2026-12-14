@@ -1,4 +1,6 @@
 {
+	"internal.card-skin.needsV3": "請先將外觀複製為新版，再編輯群組及樣式。",
+	"internal.card-skin.invalidGroup": "群組成員必須存在且不能重複。均分時各區塊須同列、等高、從左至右且不重疊。",
 	"image.live.lastHeatScore": "下播前熱度：{value}",
 	"image.live.lastVipViewers": "下播前貴賓人數：{value}",
 	"image.live.heatScore": "直播熱度：{value}",

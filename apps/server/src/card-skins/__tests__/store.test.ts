@@ -519,6 +519,19 @@ describe("install", () => {
 });
 
 describe("duplicate", () => {
+	it("只升级选定的副本，v2 原件与新版的样式可以分别导出再装入", async () => {
+		const { id } = await store.install(pack());
+		const copied = await store.duplicate(id, undefined, true);
+		const copy = store.get(copied.id);
+		expect(copy?.schemaVersion).toBe(3);
+		const styles = { all: { author: { color: "#ee7755" } }, live: { author: { size: 20 } } };
+		await store.save(copied.id, { ...copy, styles });
+		for (const key of [id, copied.id]) {
+			const reinstalled = await store.install(await store.exportZip(key));
+			expect(store.get(reinstalled.id)?.schemaVersion).toBe(key === id ? 2 : 3);
+			expect(store.get(reinstalled.id)?.styles).toEqual(key === id ? undefined : styles);
+		}
+	});
 	it("复制内置那份 → 新 id、内容等于 DEFAULT_CARD_SKIN、builtin:false、名字带「副本」", async () => {
 		const { id } = await store.duplicate(DEFAULT_CARD_SKIN_ID);
 		expect(id).not.toBe(DEFAULT_CARD_SKIN_ID);

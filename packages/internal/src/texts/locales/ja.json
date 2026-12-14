@@ -1,4 +1,6 @@
 {
+	"internal.card-skin.needsV3": "グループやスタイルを編集するには v3 のコピーを作成してください。",
+	"internal.card-skin.invalidGroup": "グループには既存のブロックを一度だけ指定します。均等配置では同じ行と高さで左から右に重ならないように並べてください。",
 	"image.live.lastHeatScore": "終了前の配信人気度：{value}",
 	"image.live.lastVipViewers": "終了前のVIP視聴者数：{value}",
 	"image.live.heatScore": "配信の人気度：{value}",
