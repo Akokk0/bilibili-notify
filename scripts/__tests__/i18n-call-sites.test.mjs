@@ -603,18 +603,21 @@ function defaultUiTextNodes(source, packageNames) {
 	return accepted;
 }
 
-// The five shared catalog factories return lazy getters. Follow only their real
+// The shared skin catalog factories return lazy getters. Follow only their real
 // top-level exports, and keep checking every translator call inside those getters.
-function cardCatalogNodes(source) {
+function skinCatalogNodes(source) {
 	const result = {
 		arguments: new Set(),
 		parameters: new Map(),
 		dictionaries: new Set(),
 		dictionaryReads: new Set(),
 	};
-	if (stripExt(source.path) !== "packages/internal/src/card-skin") return result;
+	const dashboard = stripExt(source.path) === "apps/contract/src/skin-hooks";
+	if (!dashboard && stripExt(source.path) !== "packages/internal/src/card-skin") return result;
+	const textsPath = dashboard ? "@bilibili-notify/internal/texts" : "./texts/index";
+	const translatePath = dashboard ? "@bilibili-notify/internal/i18n" : "./i18n";
 	const { ast } = source;
-	const translators = namedImports(source, "./texts/index", "packageText");
+	const translators = namedImports(source, textsPath, "packageText");
 	const constants = new Map();
 	for (const statement of ast.statements) {
 		if (
@@ -633,7 +636,7 @@ function cardCatalogNodes(source) {
 	}
 	// Field labels use a third callback argument which f stores behind a getter.
 	// Prove that helper instead of assuming every arrow passed to a function is lazy.
-	const field = constants.get("f");
+	const field = !dashboard && constants.get("f");
 	const fieldArrow = field && unwrap(field.initializer);
 	if (
 		fieldArrow &&
@@ -671,13 +674,16 @@ function cardCatalogNodes(source) {
 		}
 	}
 
-	for (const [name, factoryName] of [
-		["CARD_KIND_NAMES", "createCardKindNames"],
-		["CARD_SKIN_FIELDS", "createCardSkinFields"],
-		["CARD_SKIN_FRAME_HOOKS", "createCardSkinFrameHooks"],
-		["CARD_SKIN_VARIABLES", "createCardSkinVariables"],
-		["CARD_SKIN_BUILTIN_BLOCKS", "createCardSkinBuiltinBlocks"],
-	]) {
+	const factories = dashboard
+		? [["SKIN_CSS_HOOK_NOTES", "createSkinHookNotes"]]
+		: [
+				["CARD_KIND_NAMES", "createCardKindNames"],
+				["CARD_SKIN_FIELDS", "createCardSkinFields"],
+				["CARD_SKIN_FRAME_HOOKS", "createCardSkinFrameHooks"],
+				["CARD_SKIN_VARIABLES", "createCardSkinVariables"],
+				["CARD_SKIN_BUILTIN_BLOCKS", "createCardSkinBuiltinBlocks"],
+			];
+	for (const [name, factoryName] of factories) {
 		const declaration = constants.get(name);
 		const factory = ast.statements.find(
 			(node) => ts.isFunctionDeclaration(node) && node.name?.text === factoryName,
@@ -735,7 +741,7 @@ function cardCatalogNodes(source) {
 	)
 		return result;
 	const call = unwrap(arrow.body);
-	const translateNames = namedImports(source, "./i18n", "translate");
+	const translateNames = namedImports(source, translatePath, "translate");
 	if (
 		!ts.isCallExpression(call) ||
 		!ts.isIdentifier(call.expression) ||
@@ -760,7 +766,7 @@ function cardCatalogNodes(source) {
 	const dictionary = plain.expression.expression;
 	if (
 		!ts.isIdentifier(dictionary) ||
-		!namedImports(source, "./texts/index", "PACKAGE_DICTS").has(dictionary.text) ||
+		!namedImports(source, textsPath, "PACKAGE_DICTS").has(dictionary.text) ||
 		localDeclarations(ast, dictionary.text).length !== 0
 	)
 		return result;
@@ -781,7 +787,7 @@ export function analyzeFile(source, end, sentences) {
 		findings.push({ code, line: lineOf(source, node), detail });
 	const { ast, path } = source;
 	const catalog =
-		end === ENDS.packages ? cardCatalogNodes(source) : cardCatalogNodes({ path: "", ast });
+		end === ENDS.packages ? skinCatalogNodes(source) : skinCatalogNodes({ path: "", ast });
 
 	// 1. 入口的引入:只认具名的值引入,别的形式都认不出
 	// 入口导出的名字 → 本地名的集合(同一个名字可以引入多次:`import { t as tr, t }`)
@@ -1774,6 +1780,25 @@ export const CARD_KIND_NAMES = createCardKindNames(packageText);`;
 			])
 				expect(codes(analyze(body)), body).toContain("unrecognised");
 			expect(codes(analyze(source(), "packages/internal/src/other.ts"))).toContain("unrecognised");
+		});
+
+		it("checks the dashboard hook catalog without allowing other dictionary reads", () => {
+			const file = "apps/contract/src/skin-hooks.ts";
+			const text = readFileSync(join(REPO_ROOT, file), "utf8");
+			const analyze = (body) =>
+				analyzeFile(parseSource(file, body), ENDS.packages, loadSentences(ENDS.packages));
+			const actual = analyze(text);
+			expect(actual.findings).toEqual([]);
+			expect(actual.literalCalls).toContain("contract.skin.1");
+			expect(
+				codes(analyze(text.replace('text("contract.skin.1")', 'text("contract.skin.missing")'))),
+			).toContain("unknown-key");
+			expect(
+				codes(analyze(text.replace('PACKAGE_DICTS["zh-CN"]', 'PACKAGE_DICTS["en"]'))),
+			).toContain("unrecognised");
+			expect(codes(analyze(`${text}\nexport const raw = PACKAGE_DICTS["zh-CN"].plain;`))).toContain(
+				"unrecognised",
+			);
 		});
 
 		it("audits real catalog keys and permits raw dictionaries only in the fixed-Chinese model bridge", () => {

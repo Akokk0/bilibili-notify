@@ -1,9 +1,8 @@
 import {
-	SKIN_CSS_HOOK_MAP,
 	SKIN_CSS_HOOK_NOTES,
+	SKIN_CSS_HOOKS,
 	SKIN_LIMITS,
 	type SkinAiEditResponse,
-	type SkinCssHook,
 	type SkinDefaultResponse,
 	type SkinEffects,
 	type SkinManifest,
@@ -62,9 +61,6 @@ import {
  */
 const inputCls =
 	"w-full rounded-lg border border-bn-border bg-bn-field px-2 py-1 text-bn-sm text-bn-text-primary outline-none focus:border-bn-pink";
-
-/** 挂点名单跟着契约那张表走 —— 表里加一个,这里自动多一颗。 */
-const SKIN_CSS_HOOKS = Object.keys(SKIN_CSS_HOOK_MAP) as SkinCssHook[];
 
 /**
  * 值是**对象**的那些段 —— `patchSection` 只对它们成立。

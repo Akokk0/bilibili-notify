@@ -98,6 +98,42 @@ describe("选择器白名单", () => {
 			expect(res.warnings.join()).not.toContain("token=private");
 		},
 	);
+	it("keeps the original dashboard selectors usable in version 1 skins", () => {
+		const selectors = [
+			"page",
+			"glass",
+			"glass-strong",
+			"btn",
+			"btn-primary",
+			"btn-danger",
+			"input",
+			"header",
+			"nav",
+			"avatar",
+			"modal",
+			"badge",
+			"nav-item",
+			"nav-item-active",
+			"tab",
+			"tab-active",
+			"option",
+			"option-active",
+			"note",
+			"note-danger",
+			"note-warn",
+			"note-empty",
+			"add-slot",
+			"switch",
+			"switch-on",
+			"switch-dot",
+			"chip",
+			"chip-active",
+		].map((name) => `[data-bn="${name}"]:hover`);
+		const { css, warnings } = ok(`${selectors.join(",")}{color:#123456}`);
+		expect(warnings).toEqual([]);
+		for (const selector of selectors) expect(css).toContain(selector);
+	});
+
 	it("hook 属性选择器 + 伪类/伪元素/组合器放行,产物保留 hook 形式", () => {
 		const { css, warnings } = ok(
 			`[data-bn="glass"]:hover { box-shadow: 0 0 24px rgba(251,114,153,0.5); }
