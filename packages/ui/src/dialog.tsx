@@ -91,7 +91,9 @@ export function ModalShell({
 					// 该贴着它,而不是与下面的正文等距。
 					<div className={description ? "mb-4" : "mb-3"}>
 						{title ? (
-							<div className="text-bn-md font-bold text-bn-text-primary">{title}</div>
+							<div data-bn="modal-title" className="text-bn-md font-bold text-bn-text-primary">
+								{title}
+							</div>
 						) : null}
 						{description ? (
 							<div
@@ -247,7 +249,7 @@ export function ConfirmDialog({
 			title={title}
 			description={message}
 		>
-			<div className="flex justify-end gap-2">
+			<div data-bn="confirm-actions" className="flex justify-end gap-2">
 				<Btn variant="outline" size="sm" onClick={onCancel}>
 					{cancelLabel}
 				</Btn>

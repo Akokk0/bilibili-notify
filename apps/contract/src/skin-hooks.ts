@@ -96,6 +96,27 @@ function createSkinHookNotes(text: PackageTranslator) {
 		get "chip-active"() {
 			return text("contract.skin.28");
 		},
+		get "header-title"() {
+			return text("contract.skin.headerTitle");
+		},
+		get "nav-indicator"() {
+			return text("contract.skin.navIndicator");
+		},
+		get "subscription-card"() {
+			return text("contract.skin.subscriptionCard");
+		},
+		get "subscription-cover"() {
+			return text("contract.skin.subscriptionCover");
+		},
+		get "subscription-title"() {
+			return text("contract.skin.subscriptionTitle");
+		},
+		get "modal-title"() {
+			return text("contract.skin.modalTitle");
+		},
+		get "confirm-actions"() {
+			return text("contract.skin.confirmActions");
+		},
 	};
 }
 

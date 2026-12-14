@@ -30,6 +30,15 @@
 		var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* Only the tint varies per subscription. The skin can replace the cover without !important. */
+@utility bn-subscription-cover {
+	background: linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--bn-tint) 40%, transparent),
+		color-mix(in srgb, var(--bn-tint) 20%, transparent)
+	);
+}
+
 /* 「选中的候选行/候选卡」的品牌色染底。**颜色与涂法拆开**:颜色由调用点 inline
    的 `--bn-tint` 供(平台 tint / 服务商品牌色,逐项不同),涂法留在这儿。
 

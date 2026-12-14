@@ -292,6 +292,22 @@ describe("自定义 CSS:hook 翻译与合成", () => {
 		);
 	});
 
+	it("订阅卡装饰只保护封面，保留其他组件的层叠上下文", () => {
+		const css = composeSkinCss(
+			{
+				schemaVersion: 1,
+				name: "Cover",
+				modes: { light: {} },
+				css: '[data-bn="subscription-card"] [data-bn="subscription-cover"]::before{content:"";background:var(--bn-tint)}',
+			},
+			"light",
+		);
+		expect(css).toContain('[data-bn~="subscription-card"] [data-bn~="subscription-cover"]::before');
+		expect(css).toContain('[data-bn~="subscription-cover"]{position:relative;isolation:isolate}');
+		expect(css).toContain("pointer-events:none!important;z-index:-1!important");
+		expect(css).not.toContain('[data-bn~="subscription-card"]{position:');
+	});
+
 	/**
 	 * 装饰性伪元素:**永远在内容之下、永远不吃点击**。
 	 *

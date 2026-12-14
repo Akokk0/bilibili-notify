@@ -23,7 +23,7 @@ import {
 	Toggle,
 	WarnNote,
 } from "../atoms";
-import { ModalShell } from "../dialog";
+import { ConfirmDialog, ModalShell } from "../dialog";
 import { DockPanel, DockPill } from "../dock";
 import { ArrayEditor } from "../form-controls";
 import { SectionNav } from "../section-nav";
@@ -124,6 +124,26 @@ describe("skin css hooks", () => {
 			</ModalShell>,
 		);
 		expect(hooksOf(screen.getByRole("dialog"))).toContain("modal");
+	});
+
+	it.each([false, true])("确认区区分普通确认与危险操作，danger=%s", (danger) => {
+		render(
+			<ConfirmDialog
+				title="标题"
+				message="说明"
+				onConfirm={() => {}}
+				onCancel={() => {}}
+				confirmLabel="继续"
+				cancelLabel="返回"
+				danger={danger}
+			/>,
+		);
+		expect(hooksOf(screen.getByText("标题"))).toContain("modal-title");
+		const confirm = screen.getByRole("button", { name: "继续" });
+		const actions = confirm.closest('[data-bn~="confirm-actions"]');
+		expect(actions?.contains(screen.getByRole("button", { name: "返回" }))).toBe(true);
+		expect(hooksOf(confirm)).toContain(danger ? "btn-danger" : "btn-primary");
+		expect(hooksOf(confirm)).not.toContain(danger ? "btn-primary" : "btn-danger");
 	});
 
 	it("TabBarShell 根挂 nav,且带圆角(皮肤描边不许画出直角框)", () => {

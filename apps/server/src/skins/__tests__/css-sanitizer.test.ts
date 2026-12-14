@@ -134,6 +134,27 @@ describe("选择器白名单", () => {
 		for (const selector of selectors) expect(css).toContain(selector);
 	});
 
+	it("新挂点可与旧挂点组合，仍拒收外链和宿主定位", () => {
+		const rules = [
+			'[data-bn="header"] [data-bn="header-title"]',
+			'[data-bn="tab-active"] [data-bn="nav-indicator"]',
+			'[data-bn="subscription-card"] [data-bn="subscription-cover"]',
+			'[data-bn="subscription-card"] [data-bn="subscription-title"]',
+			'[data-bn="modal"] [data-bn="modal-title"]',
+			'[data-bn="confirm-actions"] [data-bn="btn-primary"]',
+		];
+		const { css, warnings } = ok(
+			rules.map((selector) => `${selector}{color:var(--bn-tint,#136698)}`).join(""),
+		);
+		expect(warnings).toEqual([]);
+		for (const selector of rules) expect(css).toContain(selector);
+		const unsafe = ok(
+			'[data-bn="subscription-cover"]{color:blue;position:fixed;background:url(https://external.test/a.png)}',
+		);
+		expect(unsafe.css).toBe('[data-bn="subscription-cover"]{color:blue}');
+		expect(unsafe.warnings).toHaveLength(2);
+	});
+
 	it("hook 属性选择器 + 伪类/伪元素/组合器放行,产物保留 hook 形式", () => {
 		const { css, warnings } = ok(
 			`[data-bn="glass"]:hover { box-shadow: 0 0 24px rgba(251,114,153,0.5); }

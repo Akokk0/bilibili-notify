@@ -532,6 +532,7 @@ export function GlassHeader() {
 					<div className="min-w-0">
 						<div
 							title={headerTitle}
+							data-bn="header-title"
 							className="bn-header-title text-bn-lg font-bold tracking-tight text-bn-text-primary"
 						>
 							{headerTitle}
@@ -632,6 +633,7 @@ export function GlassHeader() {
 								</span>
 							) : null}
 							<span
+								data-bn={navActive ? "nav-indicator" : undefined}
 								className={`absolute inset-x-2 -bottom-px h-0.5 rounded-full transition ${
 									navActive ? "bg-bn-pink" : "bg-transparent"
 								}`}
