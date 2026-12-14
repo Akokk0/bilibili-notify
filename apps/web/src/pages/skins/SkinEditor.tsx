@@ -382,7 +382,7 @@ export function SkinEditor(props: {
 
 			<div className="space-y-1.5 border-b border-bn-border-subtle px-4 py-3">
 				<textarea
-					data-bn="input"
+					data-bn="input textarea"
 					aria-label={t("skinUi.SkinEditor.7")}
 					value={aiInstruction}
 					onChange={(e) => setAiInstruction(e.target.value)}
@@ -477,7 +477,7 @@ export function SkinEditor(props: {
 				<Fold title={t("skinUi.SkinEditor.23")} defaultOpen>
 					<FieldRow label={t("skinUi.SkinEditor.24")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.25")}
 							value={mode.page?.background ?? ""}
 							onChange={(e) =>
@@ -629,7 +629,7 @@ export function SkinEditor(props: {
 					<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skinUi.SkinEditor.40")}</p>
 					<FieldRow label={t("skinUi.SkinEditor.41")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.42")}
 							value={chat.background ?? ""}
 							onChange={(e) => setChat({ background: e.target.value || undefined })}
@@ -805,7 +805,7 @@ export function SkinEditor(props: {
 					</ul>
 					<FieldRow label={t("skinUi.SkinEditor.70")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.71")}
 							value={draft.css ?? ""}
 							onChange={(e) => setDraft(withOptional(draft, "css", e.target.value))}
@@ -818,7 +818,7 @@ export function SkinEditor(props: {
 					</FieldRow>
 					<FieldRow label={t("skinUi.SkinEditor.73")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.74")}
 							value={mode.css ?? ""}
 							onChange={(e) => setSection("css", e.target.value || undefined)}
@@ -1295,6 +1295,7 @@ function RangeField(props: {
 			<div className="flex items-center gap-2">
 				<input
 					aria-label={props.label}
+					data-bn="slider"
 					type="range"
 					min={props.min}
 					max={props.max}

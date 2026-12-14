@@ -83,6 +83,7 @@ export function Field({
 	return (
 		<div
 			data-code={code}
+			data-bn="field"
 			className={`${FIELD_ROW_CHROME} ${
 				full
 					? "flex flex-col gap-1.5"
@@ -95,9 +96,14 @@ export function Field({
 				className={`pt-1 ${full ? "flex-none" : responsive ? "flex-none @min-[30rem]:basis-50" : "flex-none basis-50"}`}
 			>
 				<div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-					<span className="text-bn-sm font-semibold text-bn-text-primary">{effectiveLabel}</span>
+					<span data-bn="field-label" className="text-bn-sm font-semibold text-bn-text-primary">
+						{effectiveLabel}
+					</span>
 					{required ? <span className="text-bn-xs text-bn-danger">*</span> : null}
-					<code className="rounded-sm bg-bn-code-bg px-1.5 py-px font-mono text-bn-2xs text-bn-text-tertiary">
+					<code
+						data-bn="field-code"
+						className="rounded-sm bg-bn-code-bg px-1.5 py-px font-mono text-bn-2xs text-bn-text-tertiary"
+					>
 						{code}
 					</code>
 					{reset ? (
@@ -109,10 +115,15 @@ export function Field({
 					) : null}
 				</div>
 				{effectiveHint ? (
-					<div className="text-bn-xs leading-snug text-bn-text-secondary">{effectiveHint}</div>
+					<div
+						data-bn="field-description"
+						className="text-bn-xs leading-snug text-bn-text-secondary"
+					>
+						{effectiveHint}
+					</div>
 				) : null}
 			</div>
-			<div className="flex min-w-0 flex-1 flex-col items-stretch gap-1.5">
+			<div data-bn="field-control" className="flex min-w-0 flex-1 flex-col items-stretch gap-1.5">
 				{children}
 				{update ? <DefaultUpdateNotice update={update} /> : null}
 			</div>

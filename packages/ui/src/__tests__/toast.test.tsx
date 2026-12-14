@@ -24,7 +24,7 @@ afterEach(cleanup);
 describe("Toast", () => {
 	it("挂 glass-strong —— 它是实底浮层,属性挂点就是为这类准备的", () => {
 		render(<Toast>已复制</Toast>);
-		expect(screen.getByRole("status").getAttribute("data-bn")).toBe("glass-strong");
+		expect(screen.getByRole("status").getAttribute("data-bn")).toBe("glass-strong toast");
 	});
 
 	it("字色恒走正文色 token,不写死白字 —— 底色能被皮肤重绘,写死的字色不能", () => {

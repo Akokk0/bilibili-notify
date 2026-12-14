@@ -158,6 +158,7 @@ export function LibraryBrowser({
 						return (
 							<div
 								key={entry.id}
+								data-bn="resource-item resource-image"
 								className={`bn-library-image-card ${order >= 0 ? "bn-library-selected" : ""}`}
 							>
 								<button
@@ -186,11 +187,14 @@ export function LibraryBrowser({
 									{order >= 0 ? <LibraryOrderBadge>{order + 1}</LibraryOrderBadge> : null}
 								</button>
 								<div className="bn-library-image-meta">
-									<span className="text-bn-xs text-bn-text-secondary">
+									<span data-bn="resource-title" className="text-bn-xs text-bn-text-secondary">
 										{t("library.imageNumber", { number: index + 1 })} ·{" "}
 										{entry.id.split(".").pop()?.toUpperCase()}
 									</span>
-									<div className="flex shrink-0 items-center gap-1">
+									<div
+										data-bn={selection ? undefined : "resource-actions"}
+										className="flex shrink-0 items-center gap-1"
+									>
 										{exportButton(entry, index)}
 										{deleteButton(entry, index)}
 									</div>
@@ -221,11 +225,17 @@ export function LibraryBrowser({
 								Aa
 							</span>
 							<span className="min-w-0 flex-1">
-								<span className="block break-words text-bn-sm font-semibold">
+								<span
+									data-bn="resource-title"
+									className="block break-words text-bn-sm font-semibold"
+								>
 									{entry.name ?? entry.id}
 								</span>
 								{entry.size !== undefined ? (
-									<span className="mt-1 block text-bn-xs text-bn-text-tertiary">
+									<span
+										data-bn="resource-description"
+										className="mt-1 block text-bn-xs text-bn-text-tertiary"
+									>
 										{t("library.fontFileMeta", { mb: (entry.size / 1024 / 1024).toFixed(1) })}
 									</span>
 								) : null}
@@ -241,7 +251,7 @@ export function LibraryBrowser({
 					return (
 						<div
 							key={entry.id}
-							data-bn={selection ? (active ? "option option-active" : "option") : undefined}
+							data-bn={`resource-item resource-font${selection ? (active ? " option option-active" : " option") : ""}`}
 							className={`bn-library-font-row ${active ? SELECTED_LANGUAGE : ""}`}
 						>
 							{selection ? (
@@ -258,7 +268,10 @@ export function LibraryBrowser({
 							) : (
 								<div className="flex min-w-0 flex-1 items-center gap-3">{description}</div>
 							)}
-							<div className="flex shrink-0 items-center gap-1">
+							<div
+								data-bn={selection ? undefined : "resource-actions"}
+								className="flex shrink-0 items-center gap-1"
+							>
 								{exportButton(entry, index)}
 								{deleteButton(entry, index)}
 							</div>
@@ -329,7 +342,7 @@ export function LibraryBrowser({
 							<p className="break-words">{errorTextOf(remove.error)}</p>
 						</ErrorNote>
 					) : null}
-					<div className="mt-4 flex justify-end gap-2">
+					<div data-bn="modal-footer" className="mt-4 flex justify-end gap-2">
 						<span ref={cancel}>
 							<Btn size="sm" variant="outline" disabled={remove.isPending} onClick={closeDelete}>
 								{remove.isError ? t("library.close") : t("library.cancel")}
@@ -378,7 +391,7 @@ function ImagePreview({ id, onClose }: { id: string; onClose: () => void }) {
 				<LibraryImage id={id} alt={t("library.previewAlt")} />
 			</div>
 			<p className="mt-3 break-all text-bn-xs text-bn-text-tertiary">{id}</p>
-			<div className="mt-4 flex justify-end">
+			<div data-bn="modal-footer" className="mt-4 flex justify-end">
 				<span ref={close}>
 					<Btn size="sm" variant="outline" onClick={onClose}>
 						{t("library.close")}

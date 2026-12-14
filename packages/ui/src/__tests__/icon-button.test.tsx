@@ -25,7 +25,7 @@ describe("IconButton", () => {
 		for (const c of ["grid", "place-items-center", "shrink-0"]) {
 			expect([c, cls.includes(c)]).toEqual([c, true]);
 		}
-		expect(btn().getAttribute("data-bn")).toBe("btn");
+		expect(btn().getAttribute("data-bn")).toBe("btn btn-icon");
 	});
 
 	/** ⠿ 那种裸字形按钮之所以不能用它,就是因为这层壳自带外观。 */
@@ -207,8 +207,8 @@ describe("scrim 档不吃按钮的皮", () => {
 				<IconButton icon={<i />} label="裸的" onClick={() => {}} />
 			</>,
 		);
-		expect(screen.getByLabelText("填充").getAttribute("data-bn")).toBe("btn");
-		expect(screen.getByLabelText("裸的").getAttribute("data-bn")).toBe("btn");
+		expect(screen.getByLabelText("填充").getAttribute("data-bn")).toBe("btn btn-icon");
+		expect(screen.getByLabelText("裸的").getAttribute("data-bn")).toBe("btn btn-icon");
 	});
 });
 

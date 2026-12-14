@@ -95,7 +95,14 @@ export function SubscriptionCard({
 		// biome-ignore lint/a11y/useSemanticElements: outer card holds inner <button>s (select / enabled toggle); nested HTML <button> is invalid, so a div + role=button is the right escape.
 		<div
 			role="button"
-			data-bn="subscription-card"
+			data-bn={[
+				"subscription-card",
+				selected && "subscription-selected",
+				paused && "subscription-paused",
+				!sub.enabled && "subscription-disabled",
+			]
+				.filter(Boolean)
+				.join(" ")}
 			tabIndex={0}
 			onClick={onClick}
 			onClickCapture={longPress.onClickCapture}

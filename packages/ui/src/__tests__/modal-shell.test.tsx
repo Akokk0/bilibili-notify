@@ -25,7 +25,7 @@ const shell = (props: Partial<Parameters<typeof ModalShell>[0]> = {}) =>
 	);
 
 /** 标题/说明所在的那层包裹 —— 下边距挂在它身上。 */
-const header = () => screen.getByTestId("body").previousElementSibling;
+const header = () => screen.getByRole("dialog").querySelector('[data-bn~="modal-header"]');
 
 describe("ModalShell 的标题槽", () => {
 	it("背景磨砂层保持静止，入场动画只作用于弹窗本体", () => {
@@ -37,6 +37,8 @@ describe("ModalShell 的标题槽", () => {
 		expect(backdrop.className.split(/\s+/)).toContain("backdrop-blur-xs");
 		expect(backdrop.parentElement).toBe(dialog.parentElement);
 		expect(dialog.className.split(/\s+/)).toContain("bn-anim-page-in");
+		expect(header()?.textContent).toBe("选择目录");
+		expect(dialog.querySelector('[data-bn~="modal-body"]')?.textContent).toBe("正文");
 	});
 	it("只有标题:15px 粗体正文色,块下 mb-3", () => {
 		shell({ title: "新建连接" });
@@ -94,6 +96,10 @@ describe("ConfirmDialog 走同一套标题槽", () => {
 		const desc = screen.getByText("改动还没保存,确定要离开吗?");
 		expect(desc.className).toContain("text-bn-base");
 		expect(desc.className).toContain("text-bn-text-secondary");
+		const body = desc.closest('[data-bn~="modal-body"]');
+		expect(body?.textContent).toBe("改动还没保存,确定要离开吗?");
+		const footer = document.querySelector('[data-bn~="confirm-actions"][data-bn~="modal-footer"]');
+		expect(footer?.contains(screen.getByRole("button", { name: "确认" }))).toBe(true);
 	});
 
 	it("省掉 title 时只剩说明,动作行不另加上边距", () => {

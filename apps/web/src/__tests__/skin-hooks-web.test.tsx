@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { TArea, TInput, TNum, TSelect } from "../components/forms";
+import { Field, TArea, TInput, TNum, TSelect } from "../components/forms";
 import { ThemeRoot } from "../components/theme-root";
 
 const apiGet = vi.hoisted(() =>
@@ -51,6 +51,20 @@ afterEach(() => {
 });
 
 describe("设置面板的输入框挂 input 挂点", () => {
+	it("field-label 只标记字段名称，保留必填标记、配置键和说明", () => {
+		const { container, getByText } = render(
+			<Field code="form.example" label="查询" hint="输入名称" required>
+				<TInput value="" onChange={() => {}} />
+			</Field>,
+		);
+		expect(container.querySelector('[data-bn~="field-label"]')?.textContent).toBe("查询");
+		const row = container.querySelector('[data-bn~="field"]');
+		expect(row?.querySelector('[data-bn~="field-description"]')?.textContent).toBe("输入名称");
+		expect(row?.querySelector('[data-bn~="field-code"]')?.textContent).toBe("form.example");
+		expect(row?.querySelector('[data-bn~="field-control"] input')).toBeTruthy();
+		for (const text of ["*", "form.example", "输入名称"]) expect(getByText(text)).toBeTruthy();
+	});
+
 	it("T 系列四件都挂上 —— 全站 87 处输入框走的是它们,不是库里的 Input 原语", () => {
 		const noop = () => {};
 		const { container } = render(
@@ -72,8 +86,10 @@ describe("设置面板的输入框挂 input 挂点", () => {
 		]) {
 			const el = container.querySelector(tag);
 			expect(`${tag} 存在`).toBe(`${el ? tag : "缺失"} 存在`);
-			expect(`${tag}=${el?.getAttribute("data-bn")}`).toBe(`${tag}=input`);
+			expect(el?.getAttribute("data-bn")?.split(" ")).toContain("input");
 		}
+		expect(container.querySelector('textarea[data-bn~="textarea"]')).toBeTruthy();
+		expect(container.querySelector('[role="combobox"][data-bn~="select"]')).toBeTruthy();
 	});
 });
 

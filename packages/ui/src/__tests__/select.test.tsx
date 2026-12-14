@@ -29,6 +29,12 @@ describe("controlled select", () => {
 		const onChange = vi.fn();
 		render(<TSelect ariaLabel="Unit" value="" onChange={onChange} options={options} />);
 		fireEvent.click(screen.getByRole("combobox"));
+		expect(screen.getByRole("combobox").getAttribute("data-bn")).toBe("input select select-open");
+		expect(
+			screen
+				.getByRole("listbox")
+				.matches('[data-bn~="popover"][data-bn~="dropdown"][data-bn~="glass-strong"]'),
+		).toBe(true);
 		fireEvent.click(screen.getByRole("option", { name: "Pixels" }));
 		expect(onChange).toHaveBeenCalledWith("px");
 	});
@@ -46,7 +52,7 @@ describe("controlled select", () => {
 		const control = screen.getByRole("combobox") as HTMLButtonElement;
 		expect(control.style.width).toBe("60px");
 		expect(control.disabled).toBe(true);
-		expect(control.getAttribute("data-bn")).toBe("input");
+		expect(control.getAttribute("data-bn")).toBe("input select");
 	});
 });
 

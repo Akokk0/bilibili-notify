@@ -97,9 +97,12 @@ export function LoginDialog({ variant }: { variant: "cold" | "overlay" }) {
 				data-bn={MODAL_HOOK}
 				className="bn-glass-strong w-full max-w-sm rounded-bn-card px-7 py-8 shadow-bn-elev"
 			>
-				<div className="mb-1 flex items-center gap-2">
+				<div data-bn="modal-header" className="mb-1 flex items-center gap-2">
 					<img alt="Bilibili Notify" src="/logo.png" className="h-9 w-auto object-contain" />
-					<div className="text-bn-lg font-bold tracking-tight text-bn-text-primary">
+					<div
+						data-bn="modal-title"
+						className="text-bn-lg font-bold tracking-tight text-bn-text-primary"
+					>
 						{tx("panelUi.components.LoginDialog.1")}
 					</div>
 				</div>
@@ -109,7 +112,7 @@ export function LoginDialog({ variant }: { variant: "cold" | "overlay" }) {
 						: tx("panelUi.components.LoginDialog.3")}
 				</div>
 
-				<div className="space-y-3">
+				<div data-bn="modal-body" className="space-y-3">
 					<Input
 						value={username}
 						onChange={setUsername}
@@ -131,7 +134,7 @@ export function LoginDialog({ variant }: { variant: "cold" | "overlay" }) {
 					</div>
 				) : null}
 
-				<div className="mt-6">
+				<div data-bn="modal-footer" className="mt-6">
 					<Btn type="submit" variant="primary" full disabled={disabled}>
 						{busy
 							? tx("panelUi.components.LoginDialog.7")

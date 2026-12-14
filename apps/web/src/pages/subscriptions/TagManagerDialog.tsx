@@ -230,7 +230,7 @@ export function TagManagerDialog({
 								: tx("subscriptionTags.deleteImpact", { count: usedBy(pendingDelete.id) ?? 0 })}
 						</p>
 						<HintNote className="mt-4">{tx("subscriptionTags.deleteHint")}</HintNote>
-						<div className="mt-5 flex justify-end gap-2">
+						<div data-bn="modal-footer" className="mt-5 flex justify-end gap-2">
 							<Btn size="sm" variant="outline" onClick={() => setPendingDelete(null)}>
 								{tx("subscriptionTags.back")}
 							</Btn>
@@ -419,7 +419,10 @@ export function TagManagerDialog({
 								{error.kind === "duplicate" ? tx("subscriptionTags.existingName") : error.message}
 							</ErrorNote>
 						) : null}
-						<div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-bn-border-subtle pt-3">
+						<div
+							data-bn="modal-footer"
+							className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-bn-border-subtle pt-3"
+						>
 							<span className="text-bn-xs text-bn-text-secondary">
 								{dirty ? tx("subscriptionTags.dirty") : tx("subscriptionTags.clean")}
 							</span>

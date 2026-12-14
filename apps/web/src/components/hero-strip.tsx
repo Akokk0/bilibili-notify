@@ -35,6 +35,7 @@ export function HeroStrip({
 }: HeroStripProps) {
 	return (
 		<div
+			data-bn="hero"
 			className={`bn-glass bn-hero-tint @container/hero relative rounded-bn-card shadow-bn-card ${compact ? "p-4" : "p-5"}`}
 		>
 			<div
@@ -54,7 +55,10 @@ export function HeroStrip({
 				<div className="min-w-0 flex-1">
 					{title != null ? (
 						<>
-							<div className="flex flex-wrap items-center gap-2 text-bn-md font-bold text-bn-text-primary">
+							<div
+								data-bn="hero-title"
+								className="flex flex-wrap items-center gap-2 text-bn-md font-bold text-bn-text-primary"
+							>
 								{title}
 							</div>
 							{subtitle != null ? (

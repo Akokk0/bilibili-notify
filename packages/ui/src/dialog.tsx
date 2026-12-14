@@ -42,6 +42,8 @@ export interface ModalShellProps {
 	description?: ReactNode;
 	/** Body className override; defaults to `"p-6"`. Pass `""` to opt out. */
 	bodyClassName?: string;
+	/** Supply the body and actions directly, e.g. a scrollable section between two fixed rows. */
+	customSections?: boolean;
 }
 
 export function ModalShell({
@@ -51,6 +53,7 @@ export function ModalShell({
 	title,
 	description,
 	bodyClassName = "p-6",
+	customSections = false,
 }: ModalShellProps) {
 	const tx = useUiText();
 
@@ -89,7 +92,7 @@ export function ModalShell({
 				{title || description ? (
 					// 有说明时整块留 mb-4、标题与说明之间只留 mt-1.5:说明是标题的下半句,
 					// 该贴着它,而不是与下面的正文等距。
-					<div className={description ? "mb-4" : "mb-3"}>
+					<div data-bn="modal-header" className={description ? "mb-4" : "mb-3"}>
 						{title ? (
 							<div data-bn="modal-title" className="text-bn-md font-bold text-bn-text-primary">
 								{title}
@@ -97,6 +100,7 @@ export function ModalShell({
 						) : null}
 						{description ? (
 							<div
+								data-bn={customSections ? "modal-body" : undefined}
 								className={`text-bn-base leading-relaxed text-bn-text-secondary ${title ? "mt-1.5" : ""}`}
 							>
 								{description}
@@ -104,7 +108,7 @@ export function ModalShell({
 						) : null}
 					</div>
 				) : null}
-				{children}
+				{customSections ? children : <div data-bn="modal-body">{children}</div>}
 			</div>
 		</div>,
 		document.body,
@@ -246,10 +250,11 @@ export function ConfirmDialog({
 			onCancel={onCancel}
 			width={340}
 			bodyClassName="p-5"
+			customSections
 			title={title}
 			description={message}
 		>
-			<div data-bn="confirm-actions" className="flex justify-end gap-2">
+			<div data-bn="confirm-actions modal-footer" className="flex justify-end gap-2">
 				<Btn variant="outline" size="sm" onClick={onCancel}>
 					{cancelLabel}
 				</Btn>

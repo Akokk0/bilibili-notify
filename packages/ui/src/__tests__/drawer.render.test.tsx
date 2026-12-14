@@ -22,6 +22,7 @@ describe("DrawerShell", () => {
 		expect(container.firstChild).toBeNull();
 		const dialog = screen.getByRole("dialog", { name: "皮肤调整" });
 		expect(dialog.textContent).toContain("抽屉内容");
+		expect(dialog.matches('[data-bn~="drawer"].bn-glass-strong')).toBe(true);
 		// 非模态:没有铺满视口的遮罩按钮(ModalShell 的「关闭弹窗」遮罩)
 		expect(screen.queryByLabelText("关闭弹窗")).toBeNull();
 	});

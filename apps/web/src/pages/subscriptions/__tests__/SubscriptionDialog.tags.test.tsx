@@ -74,6 +74,18 @@ afterEach(() => {
 describe("SubscriptionDialog · 标签一行", () => {
 	it("显示已挂的标签名(按订阅上 id 的顺序);没挂写「无标签」;不再有「分组」文本框", () => {
 		renderDialog(subWith([CHAT.id, GAME.id]));
+		const dialog = screen.getByRole("dialog");
+		const close = dialog.querySelector('[data-bn~="modal-header"] button[data-bn~="modal-close"]');
+		expect(close).toBeTruthy();
+		expect(close?.matches('[data-bn~="btn"]')).toBe(false);
+		expect(
+			dialog.querySelector('[data-bn~="modal-body"]')?.contains(screen.getByText("标签")),
+		).toBe(true);
+		expect(
+			dialog
+				.querySelector('[data-bn~="modal-footer"]')
+				?.contains(screen.getByRole("button", { name: "保存配置" })),
+		).toBe(true);
 
 		// 「标签」是行的标题;行 = 标题所在的列(`parentElement`)再往上一层。
 		const row = screen.getByText("标签").parentElement?.parentElement as HTMLElement;

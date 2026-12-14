@@ -181,7 +181,12 @@ describe("切档", () => {
 	it("选上传的那款 → 家族名留着当兜底,不清空", async () => {
 		const onChange = mount({ font: "兜底那款" }, [{ id: UPLOADED, name: "某字体.ttf" }]);
 		await openFonts();
-		fireEvent.click(await screen.findByRole("button", { name: "选择字体 某字体.ttf" }));
+		const font = await screen.findByRole("button", { name: "选择字体 某字体.ttf" });
+		const row = font.closest('[data-bn~="resource-font"][data-bn~="option"]');
+		expect(row?.matches('[data-bn~="option-active"]')).toBe(false);
+		fireEvent.click(font);
+		expect(row?.matches('[data-bn~="option-active"]')).toBe(true);
+		expect(row?.querySelector('[data-bn~="resource-actions"]')).toBeNull();
 		expect(onChange).not.toHaveBeenCalled();
 		await applyFont();
 		expect(onChange).toHaveBeenCalledWith({ font: "兜底那款", fontAsset: UPLOADED });

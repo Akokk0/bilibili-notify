@@ -19,12 +19,20 @@
 
 ## 组件清单
 
+Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、`ghost`、图标按钮分别追加 `btn-accent`、`btn-ghost`、`btn-icon`。图片上的遮罩按钮不继承普通按钮底色。
+
+段选使用 `picker` → `picker-item` / `picker-active`，原有 `chip` 词继续生效。多行输入与下拉框分别追加 `textarea`、`select`，展开时另挂 `select-open`。多选行的可见方块挂 `checkbox` / `checkbox-checked`，数值滑杆挂 `slider`。
+
+弹窗分区使用 `modal-header`、`modal-body`、`modal-footer`。使用 `customSections` 时由调用方标记自绘区域；封面关闭键用 `IconButton modalClose`，遮罩档仅挂 `modal-close`。浮层面板挂 `popover`，下拉列表另挂 `dropdown`，抽屉与瞬时提示分别挂 `drawer`、`toast`。
+
+分区与历史列表使用 `list`、`list-header`、`list-row`。展开推送明细或补发栏时，行追加 `list-row-active`；消息明细挂 `list-detail`。订阅卡的批量选中、来源暂停和订阅停用独立追加 `subscription-selected`、`subscription-paused`、`subscription-disabled`。
+
 ### atoms
 
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
 | `Avatar` | 圆头像:有 `url` 显图,没有或图裂了显首字母渐变底(图裂时 `console.warn` 使用当前语言平实说明，地址去凭据与查询参数,地址变了重试);`status` 加 LIVE 角标或呼吸点 |
-| `Btn` | 按钮,7 变体(`primary` 粉实底 / `blue` 蓝实底 / `ghost` / `outline` 中性描边 / `danger` 纯红字 / `danger-outline` 红描边 / `danger-solid` 红实底)× 3 尺寸。**`danger` 与 `danger-outline` 的区别只在那圈边**(纯红字钮夹在说明文字里认不出可点),行内小钮的底保持透明;`danger-solid` 是确认弹窗「确认销毁」那一档,分量与 `primary` 对等。**实心底档(primary/blue/danger-solid)一律挂 `btn btn-primary` 双挂点、前景走 `on-solid` token** —— 单挂 `btn` 会被皮肤刷成中性底,实底前景浮上去就隐形(爱发电按钮的车;守卫在 web 的 skin-hook-coverage 测试) |
+| `Btn` | 按钮,7 变体(`primary` 粉实底 / `blue` 蓝实底 / `ghost` / `outline` 中性描边，额外挂 `btn-secondary` / `danger` 纯红字 / `danger-outline` 红描边 / `danger-solid` 红实底)× 3 尺寸。**`danger` 与 `danger-outline` 的区别只在那圈边**(纯红字钮夹在说明文字里认不出可点),行内小钮的底保持透明;`danger-solid` 是确认弹窗「确认销毁」那一档,分量与 `primary` 对等。**实心底档(primary/blue/danger-solid)一律挂 `btn btn-primary` 双挂点、前景走 `on-solid` token** —— 单挂 `btn` 会被皮肤刷成中性底,实底前景浮上去就隐形(爱发电按钮的车;守卫在 web 的 skin-hook-coverage 测试) |
 | `Pill` | 圆角小徽章(**不可点**的 `<span>`);`subtle` = 12% 底色染色字,否则实底白字 |
 | `MonoChip` | 等宽小字的浅灰底胶囊(`<span>`,只收字符串):地址、token、遮住的密钥这种「一串要照抄的东西」装在它里面。宽度 / 截断 / 内边距走 `className`(遮住的密钥那一格是 `min-w-0 flex-1 truncate`) |
 | `SecretChip` / `SavedSecretControl` / `DraftSecretInput` / `maskedOf` | 一格密钥在面板上的样子(`secret-cell.tsx`),拓展设置页、连接表单、AI 设置页共用。`SecretChip`:装遮挡串的等宽胶囊(`MonoChip` 定好了宽度与截断)。`SavedSecretControl`:已存着 → 胶囊 +「换一份」,在换 → 输入框(`children`)+「不换了」,没存着 → 直接输入框;「在不在换」与撤回归摆放处。`DraftSecretInput`:草稿里直接带密钥格的表单用,草稿格是下发的遮挡或字符串。`maskedOf(value)`:把下发的值变成屏幕上那一串,不是遮挡的形状一律画一串点、**不自己截头尾**。遮挡的形状(`MaskedSecretShape`)是库里自己写的一份,不引 wire 契约 |
@@ -75,9 +83,9 @@
 
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
-| `GlassPanel` | 轻玻璃面板:标题/副标题/右槽/accent 渐变角光 + icon 方块。`accent` 收十六进制**或** `var(--color-bn-*)`(内部用 `color-mix()` 造透明度);**缺省 = 不传就既不画角光也不画图标块**(想要粉色得显式传 `var(--color-bn-pink)`,这样才跟皮肤换装) |
+| `GlassPanel` | 轻玻璃面板，标题挂 `panel-title`，与副标题、右槽、accent 渐变角光和 icon 方块分开。`accent` 收十六进制**或** `var(--color-bn-*)`(内部用 `color-mix()` 造透明度);**缺省 = 不传就既不画角光也不画图标块**(想要粉色得显式传 `var(--color-bn-pink)`,这样才跟皮肤换装) |
 | `GlassStatCard` | 数字大卡，卡面、标签、数值行、单位分别挂 `stat-card`、`stat-label`、`stat-value`、`stat-unit`。`--bn-stat-value-order` 为 -1 时数值在上方，呼吸点跟随标签，趋势留在底部。`color` 同 `GlassPanel.accent`,hex 与 `var()` 都收 |
-| `GlassBox` | 重玻璃分区卡(Rules/Cards/AI 页那种):icon 芯片 + badge + 右侧动作槽 + 分隔线。`mark` 是**自绘**的图标位(不套 accent 芯片 —— 桥接入卡的角光跟连接状态走、方块却印「哪一种桥」,两者不该同色);`aside` 摆在 badge 之后同一行,给不是 accent 色的东西(状态点 + 「已连接」)。`responsiveHeader` 可选启用卡内自适应:窄于 480px 时动作另起一行,标题/状态可换行;默认调用保持原有单行排列。可选 `footer` 固定贴合卡片底边 |
+| `GlassBox` | 重玻璃分区卡(Rules/Cards/AI 页那种)，标题挂 `panel-title`。icon 芯片 + badge + 右侧动作槽 + 分隔线。`mark` 是**自绘**的图标位(不套 accent 芯片 —— 桥接入卡的角光跟连接状态走、方块却印「哪一种桥」,两者不该同色);`aside` 摆在 badge 之后同一行,给不是 accent 色的东西(状态点 + 「已连接」)。`responsiveHeader` 可选启用卡内自适应:窄于 480px 时动作另起一行,标题/状态可换行;默认调用保持原有单行排列。可选 `footer` 固定贴合卡片底边 |
 | `CollapseBlock` | GlassBox 内的「开关折叠块」:关=灰、开=accent 染色并展开 children |
 | `LoadingBlock` | 等待占位:Spinner + 提示语(可选第二行小字),`role=status`。提示语已有 `…` / `...` 结尾时保留，没有时补一个省略号。`variant="card"`(默认)自带玻璃底,给直接坐在页面背景上的等待态;`variant="inset"` 去掉玻璃底,给**已经在别人卡里**的位置(否则玻璃叠玻璃)。「正在读取…」一律用它,别再裸写一行字 |
 

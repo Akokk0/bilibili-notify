@@ -62,7 +62,9 @@ export function GlassPanel({
 					) : null}
 					<div className="min-w-0 flex-1">
 						{title ? (
-							<div className="text-bn-base font-bold text-bn-text-primary">{title}</div>
+							<div data-bn="panel-title" className="text-bn-base font-bold text-bn-text-primary">
+								{title}
+							</div>
 						) : null}
 						{subtitle ? (
 							<div className="mt-0.5 text-bn-sm text-bn-text-secondary">{subtitle}</div>

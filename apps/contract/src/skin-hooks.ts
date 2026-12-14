@@ -129,6 +129,141 @@ function createSkinHookNotes(text: PackageTranslator) {
 		get "stat-unit"() {
 			return text("contract.skin.statUnit");
 		},
+		get "btn-secondary"() {
+			return text("contract.skin.btnSecondary");
+		},
+		get "panel-title"() {
+			return text("contract.skin.panelTitle");
+		},
+		get "field-label"() {
+			return text("contract.skin.fieldLabel");
+		},
+		get library() {
+			return text("contract.skin.library");
+		},
+		get hero() {
+			return text("contract.skin.hero");
+		},
+		get "hero-title"() {
+			return text("contract.skin.heroTitle");
+		},
+		get "resource-item"() {
+			return text("contract.skin.resourceItem");
+		},
+		get "resource-image"() {
+			return text("contract.skin.resourceImage");
+		},
+		get "resource-font"() {
+			return text("contract.skin.resourceFont");
+		},
+		get "resource-skin"() {
+			return text("contract.skin.resourceSkin");
+		},
+		get "resource-title"() {
+			return text("contract.skin.resourceTitle");
+		},
+		get "resource-description"() {
+			return text("contract.skin.resourceDescription");
+		},
+		get "resource-actions"() {
+			return text("contract.skin.resourceActions");
+		},
+		get "btn-accent"() {
+			return text("contract.skin.btnAccent");
+		},
+		get "btn-ghost"() {
+			return text("contract.skin.btnGhost");
+		},
+		get "btn-icon"() {
+			return text("contract.skin.btnIcon");
+		},
+		get picker() {
+			return text("contract.skin.picker");
+		},
+		get "picker-item"() {
+			return text("contract.skin.pickerItem");
+		},
+		get "picker-active"() {
+			return text("contract.skin.pickerActive");
+		},
+		get select() {
+			return text("contract.skin.select");
+		},
+		get "select-open"() {
+			return text("contract.skin.selectOpen");
+		},
+		get textarea() {
+			return text("contract.skin.textarea");
+		},
+		get checkbox() {
+			return text("contract.skin.checkbox");
+		},
+		get "checkbox-checked"() {
+			return text("contract.skin.checkboxChecked");
+		},
+		get slider() {
+			return text("contract.skin.slider");
+		},
+		get field() {
+			return text("contract.skin.field");
+		},
+		get "field-code"() {
+			return text("contract.skin.fieldCode");
+		},
+		get "field-description"() {
+			return text("contract.skin.fieldDescription");
+		},
+		get "field-control"() {
+			return text("contract.skin.fieldControl");
+		},
+		get "modal-header"() {
+			return text("contract.skin.modalHeader");
+		},
+		get "modal-body"() {
+			return text("contract.skin.modalBody");
+		},
+		get "modal-footer"() {
+			return text("contract.skin.modalFooter");
+		},
+		get "modal-close"() {
+			return text("contract.skin.modalClose");
+		},
+		get dropdown() {
+			return text("contract.skin.dropdown");
+		},
+		get popover() {
+			return text("contract.skin.popover");
+		},
+		get drawer() {
+			return text("contract.skin.drawer");
+		},
+		get toast() {
+			return text("contract.skin.toast");
+		},
+		get list() {
+			return text("contract.skin.list");
+		},
+		get "list-header"() {
+			return text("contract.skin.listHeader");
+		},
+		get "list-row"() {
+			return text("contract.skin.listRow");
+		},
+		get "list-row-active"() {
+			return text("contract.skin.listRowActive");
+		},
+		get "list-detail"() {
+			return text("contract.skin.listDetail");
+		},
+		get "subscription-selected"() {
+			return text("contract.skin.subscriptionSelected");
+		},
+		get "subscription-paused"() {
+			return text("contract.skin.subscriptionPaused");
+		},
+		get "subscription-disabled"() {
+			return text("contract.skin.subscriptionDisabled");
+		},
 	};
 }
 

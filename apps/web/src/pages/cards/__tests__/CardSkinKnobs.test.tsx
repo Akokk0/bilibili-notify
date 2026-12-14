@@ -160,6 +160,7 @@ describe("CardSkinKnobsSection", () => {
 			expect(screen.getByText(badge)).toBeTruthy();
 			const row = rowOf(container, "glass-opacity");
 			expect(within(row).getByText("玻璃白纱")).toBeTruthy();
+			expect(row.querySelector('input[data-bn~="slider"]')).toBeTruthy();
 			expect((row.querySelector('input[type="range"]') as HTMLInputElement).value).toBe("0.4");
 			expect(onChange).not.toHaveBeenCalled();
 			const button = within(row).getByRole("button", { name: reset });

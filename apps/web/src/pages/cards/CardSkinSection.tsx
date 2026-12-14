@@ -289,11 +289,15 @@ function CardSkinRow(props: {
 			// 行内的钮都按这个属性找(测试如此,以后的「跳到这套皮肤」也如此)—— 靠 class
 			// 串定位的话,一次排版调整就能把找行的代码找断。
 			data-skin={skin.id}
+			data-bn="resource-item resource-skin"
 			className="flex flex-col gap-2 rounded-bn-sm border border-bn-border-subtle bg-bn-surface-muted/60 px-3 py-2.5"
 		>
 			<div className="min-w-0">
 				<div className="flex flex-wrap items-center gap-1.5">
-					<span className="min-w-0 truncate text-bn-base font-semibold text-bn-text-primary">
+					<span
+						data-bn="resource-title"
+						className="min-w-0 truncate text-bn-base font-semibold text-bn-text-primary"
+					>
 						{skin.name}
 					</span>
 					{skin.builtin ? (
@@ -306,10 +310,15 @@ function CardSkinRow(props: {
 					) : null}
 				</div>
 				{desc ? (
-					<div className="mt-0.5 truncate text-bn-xs text-bn-text-secondary">{desc}</div>
+					<div
+						data-bn="resource-description"
+						className="mt-0.5 truncate text-bn-xs text-bn-text-secondary"
+					>
+						{desc}
+					</div>
 				) : null}
 			</div>
-			<div className="flex flex-wrap items-center gap-1.5">
+			<div data-bn="resource-actions" className="flex flex-wrap items-center gap-1.5">
 				{/* 内置那份改不了(决策 5),所以它这颗写的是「复制并编辑」:点了先派生再进编辑器。 */}
 				<Btn size="sm" variant="ghost" onClick={props.onEdit} disabled={props.busy}>
 					{skin.builtin ? tx("skinUi.CardSkinSection.25") : tx("skinUi.CardSkinSection.26")}

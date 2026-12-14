@@ -328,7 +328,7 @@ export function PopoverShell({
 			// 弹层走**强**玻璃档:`glass` 的 hook 语义是「轻玻璃卡片」,`glass-strong` 才是
 			// 「弹层、浮条、抽屉」。暗色皮肤按最佳实践把 background 调到 alpha 0.55、
 			// strongBackground 0.85,用轻档会透出底下的文字。
-			data-bn="glass-strong"
+			data-bn={role === "listbox" ? "glass-strong popover dropdown" : "glass-strong popover"}
 			data-side={anchorRef ? anchoredSide : side}
 			data-align={anchorRef ? "left" : align}
 			className={`bn-anim-popover ${anchorRef ? "flex flex-col" : `absolute ${SIDE[side]} ${ALIGN[align]}`} ${LAYER[layer]} overflow-hidden rounded-bn-card shadow-bn-elev ${SURFACE[surface]} ${VARIANT[variant]} ${className ?? ""}`}

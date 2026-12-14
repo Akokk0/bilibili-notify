@@ -132,7 +132,7 @@ export function TArea({
 			rows={rows}
 			disabled={disabled}
 			aria-label={ariaLabel}
-			data-bn={INPUT_HOOK}
+			data-bn="input textarea"
 			className={`min-w-0 w-full resize-y rounded-md border border-bn-border bg-bn-field px-2.5 py-2 text-bn-sm leading-relaxed text-bn-text-primary outline-none focus:border-bn-pink focus:ring-1 focus:ring-bn-pink/30 ${mono ? "font-mono" : ""} ${DISABLED_FIELD}`}
 		/>
 	);
@@ -381,7 +381,7 @@ export function TSelect<T extends string = string>({
 				aria-haspopup="listbox"
 				aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
 				aria-controls={open ? id : undefined}
-				data-bn={INPUT_HOOK}
+				data-bn={open ? "input select select-open" : "input select"}
 				className={`${INPUT_CHROME} ${selected?.description ? "min-h-[30px] py-1.5" : "h-[30px]"} ${width === undefined ? "min-w-40" : ""} w-full inline-flex items-center gap-2 text-left ${DISABLED_FIELD}`}
 				style={width === undefined ? undefined : { width }}
 				onBlur={blur}
@@ -574,7 +574,10 @@ export function Picker<T extends string | number | boolean>({
 	options,
 }: PickerProps<T>) {
 	return (
-		<div className="inline-flex flex-wrap gap-1 rounded-md bg-bn-surface-muted p-0.75">
+		<div
+			data-bn="picker"
+			className="inline-flex flex-wrap gap-1 rounded-md bg-bn-surface-muted p-0.75"
+		>
 			{options.map((o) => {
 				const active = value === o.value;
 				return (
@@ -586,7 +589,7 @@ export function Picker<T extends string | number | boolean>({
 						// 样式字符串。aria-pressed 让「选的是哪个」成为可查询的事实。
 						aria-pressed={active}
 						// 段选改的是值,不是动作 —— chip 家族,别挂回 btn。
-						data-bn={active ? "chip chip-active" : "chip"}
+						data-bn={active ? "chip chip-active picker-item picker-active" : "chip picker-item"}
 						className={`rounded-sm px-3 py-1 text-bn-xs font-semibold transition ${
 							active ? "bg-bn-surface-strong text-bn-pink shadow-sm" : "text-bn-text-tertiary"
 						}`}

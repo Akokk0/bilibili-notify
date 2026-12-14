@@ -69,6 +69,7 @@ function NavEditorRow({ item, shown, locked }: { item: NavItem; shown: boolean; 
 				title={locked ? tx("panelUi.components.header.1") : undefined}
 			>
 				<input
+					data-bn={shown ? "checkbox checkbox-checked" : "checkbox"}
 					type="checkbox"
 					checked={shown}
 					disabled={locked}

@@ -477,7 +477,7 @@ export function PersonaLibrary() {
 					description={t("personas.confirmHint")}
 					onCancel={() => setPendingAction(null)}
 				>
-					<div ref={modal} className="flex justify-end gap-2">
+					<div ref={modal} data-bn="modal-footer" className="flex justify-end gap-2">
 						<Btn variant="outline" onClick={() => setPendingAction(null)}>
 							{t("library.cancel")}
 						</Btn>

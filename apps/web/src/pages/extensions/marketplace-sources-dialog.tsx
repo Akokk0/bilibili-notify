@@ -189,7 +189,7 @@ export function MarketplaceSourcesDialog({
 					) : null}
 				</div>
 
-				<div className="flex justify-end pt-1">
+				<div data-bn="modal-footer" className="flex justify-end pt-1">
 					<Btn variant="outline" size="md" onClick={onClose}>
 						{tx("panelUi.pages.extensions.marketplace-sources-dialog.12")}
 					</Btn>

@@ -145,6 +145,7 @@ const PSEUDO_CLASSES = new Set([
 	"hover",
 	"focus",
 	"focus-visible",
+	"disabled",
 	"focus-within",
 	"active",
 	"first-child",

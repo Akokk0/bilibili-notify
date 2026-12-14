@@ -277,7 +277,7 @@ export function BrowserLoginDialog({
 						{web ? tx("accounts.websiteHelp") : tx("accounts.standardHelp")}
 					</p>
 				)}
-				<div className="flex flex-wrap justify-end gap-2">
+				<div data-bn="modal-footer" className="flex flex-wrap justify-end gap-2">
 					<Btn variant="outline" onClick={onCancel}>
 						{tx("accounts.cancelScan")}
 					</Btn>

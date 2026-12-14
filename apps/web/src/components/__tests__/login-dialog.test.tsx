@@ -33,6 +33,9 @@ describe("登录卡的挂点", () => {
 			const card = container.querySelector("form") as HTMLFormElement;
 			// 挂点必须落在**卡片本体**上,挂在外层覆盖层等于皮肤改的是那层黑纱。
 			expect(card.getAttribute("data-bn")).toBe("modal");
+			expect(card.querySelector('[data-bn~="modal-header"] [data-bn~="modal-title"]')).toBeTruthy();
+			expect(card.querySelectorAll('[data-bn~="modal-body"] [data-bn~="input"]')).toHaveLength(2);
+			expect(card.querySelector('[data-bn~="modal-footer"] button[type="submit"]')).toBeTruthy();
 			// 玻璃那一半走类名(`.bn-glass-strong` 也是挂点的一条路);弹窗档是 strong,
 			// 用轻档的话暗色皮肤下会透出底下的页面。
 			expect(card.className).toContain("bn-glass-strong");

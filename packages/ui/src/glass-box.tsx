@@ -79,7 +79,10 @@ export function GlassBox({
 				) : null}
 				<div className="min-w-0 flex-1">
 					<div className={`flex items-center gap-2 ${responsiveHeader ? "flex-wrap" : ""}`}>
-						<span className="text-bn-base font-bold tracking-tight text-bn-text-primary">
+						<span
+							data-bn="panel-title"
+							className="text-bn-base font-bold tracking-tight text-bn-text-primary"
+						>
 							{title}
 						</span>
 						{badge ? (

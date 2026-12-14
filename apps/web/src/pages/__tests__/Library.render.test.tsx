@@ -61,14 +61,22 @@ function mount(path: string, request?: (path: string, init?: RequestInit) => Res
 				return Response.json({
 					skins: [
 						{ id: "default", name: "默认卡片", builtin: true, updatedAt: 0 },
-						{ id: "aurora", name: "极光", builtin: false, updatedAt: 1 },
+						{ id: "aurora", name: "极光", description: "卡片说明", builtin: false, updatedAt: 1 },
 					],
 					active: "aurora",
 					fallbacks: [],
 				});
 			if (String(input) === "/api/dashboard/skins")
 				return Response.json({
-					list: [{ id: "sakura", name: "樱花夜", modes: ["light", "dark"], hasWallpaper: true }],
+					list: [
+						{
+							id: "sakura",
+							name: "樱花夜",
+							description: "界面说明",
+							modes: ["light", "dark"],
+							hasWallpaper: true,
+						},
+					],
 					active: { light: null, dark: null },
 				});
 			if (String(input) === "/api/library/fonts")
@@ -95,12 +103,38 @@ function mount(path: string, request?: (path: string, init?: RequestInit) => Res
 it("资源库接入共用页面入场动效，分类切换保留同一页面容器", async () => {
 	mount("/library?category=fonts");
 	await screen.findByText("示例字体.woff2");
-	const page = screen.getByText("资源库", { exact: true }).closest(".bn-anim-page-in");
-	expect(page).not.toBeNull();
+	const title = screen.getByText("资源库", { exact: true });
+	const page = title.closest('[data-bn~="library"]');
+	expect(title.matches('[data-bn~="hero"] [data-bn~="hero-title"]')).toBe(true);
+	expect(page?.classList.contains("bn-anim-page-in")).toBe(true);
 	expect(page?.classList.contains("motion-reduce:animate-none!")).toBe(true);
 	await userEvent.click(screen.getByRole("button", { name: "图片" }));
 	expect(screen.getByText("资源库", { exact: true }).closest(".bn-anim-page-in")).toBe(page);
 	expect(await screen.findByText("还没有图片")).toBeTruthy();
+});
+
+it("图片和字体共用资源条目挂点，操作区与预览按钮分开", async () => {
+	const id = `${"a".repeat(32)}.jpg`;
+	mount("/library?category=fonts", (path) => {
+		if (path === "/api/library/images") return Response.json({ ok: true, ids: [id] });
+		if (path === `/api/library/images/${id}`) return new Response(null, { status: 404 });
+	});
+	const font = await screen.findByText("示例字体.woff2");
+	const row = font.closest('[data-bn~="resource-item"][data-bn~="resource-font"]');
+	expect(row?.querySelector('[data-bn~="resource-title"]')).toBe(font);
+	expect(row?.querySelector('[data-bn~="resource-description"]')).toBeTruthy();
+	const remove = screen.getByRole("button", { name: "删除字体 示例字体.woff2" });
+	expect(row?.querySelector('[data-bn~="resource-actions"]')?.contains(remove)).toBe(true);
+	await userEvent.click(screen.getByRole("button", { name: "图片" }));
+	const preview = await screen.findByRole("button", { name: "预览图片 1" });
+	const card = preview.closest('[data-bn~="resource-item"][data-bn~="resource-image"]');
+	expect(card?.querySelector('[data-bn~="option"]')).toBe(preview);
+	expect(card?.querySelector('[data-bn~="resource-title"]')?.textContent).toContain("JPG");
+	const actions = card?.querySelector('[data-bn~="resource-actions"]');
+	expect(actions?.contains(preview)).toBe(false);
+	expect(actions?.contains(screen.getByRole("button", { name: "导出图片 1" }))).toBe(true);
+	await userEvent.click(preview);
+	expect(await screen.findByRole("dialog")).toBeTruthy();
 });
 
 it("字体分类链接直接展示字体，保留原有管理操作", async () => {
@@ -465,6 +499,31 @@ it("性格保存只发送资源和版本，冲突保留输入，不写普通设�
 		),
 	);
 });
+
+it.each([
+	["dashboard-skins", "樱花夜", "界面说明", "试穿"],
+	["card-skins", "极光", "卡片说明", "编辑"],
+])(
+	"%s 的条目、说明和操作分开换肤，删除仍有危险标记",
+	async (category, name, description, action) => {
+		mount(`/library?category=${category}`);
+		const title = await screen.findByText(name);
+		const row = title.closest('[data-bn~="resource-item"][data-bn~="resource-skin"]');
+		expect(row).not.toBeNull();
+		expect(row?.querySelector('[data-bn~="resource-title"]')).toBe(title);
+		expect(row?.querySelector('[data-bn~="resource-description"]')?.textContent).toBe(description);
+		const actions = row?.querySelector<HTMLElement>('[data-bn~="resource-actions"]');
+		if (!actions) throw new Error("缺少资源操作区");
+		for (const label of [action, "导出"]) {
+			const button = within(actions).getByRole("button", { name: label });
+			expect(button.matches('[data-bn~="btn"]')).toBe(true);
+			expect(button.matches('[data-bn~="btn-danger"]')).toBe(false);
+		}
+		expect(
+			within(actions).getByRole("button", { name: "删除" }).matches('[data-bn~="btn-danger"]'),
+		).toBe(true);
+	},
+);
 
 it("界面皮肤链接展示真实管理列表，选用仍由系统页负责", async () => {
 	mount("/library?category=dashboard-skins");

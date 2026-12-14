@@ -281,7 +281,10 @@ function SystemNoticeDialog({
 						{error}
 					</ErrorNote>
 				) : null}
-				<footer className="mt-5 flex flex-wrap justify-end gap-2 border-t border-bn-border-subtle pt-4 max-sm:[&_button]:min-h-9">
+				<footer
+					data-bn="modal-footer"
+					className="mt-5 flex flex-wrap justify-end gap-2 border-t border-bn-border-subtle pt-4 max-sm:[&_button]:min-h-9"
+				>
 					{confirming ? (
 						<>
 							<Btn size="sm" variant="outline" disabled={locked} onClick={installer.cancel}>
