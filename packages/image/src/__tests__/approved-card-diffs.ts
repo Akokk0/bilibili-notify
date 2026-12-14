@@ -459,5 +459,13 @@ export const APPROVED_CARD_DIFFS: CardDiffList = {
 			basis: "ADR-0057 决策 3：零依赖词云渲染与纪念卡视觉升级",
 			hash: "7930fa3faae46aa9",
 		},
+		{
+			sample: "wordcloud",
+			category: "master-approved",
+			approvedOn: "2026-12-13",
+			change: "重绘弹幕词云，分列主播与场次信息，按比例调整画布并重排统计和前三热词",
+			basis: "主人 2026-12-13 要求重绘弹幕词云，沿用 ADR-0057 决策 3 的单块与皮肤约定",
+			hash: "8c19263c464e1888",
+		},
 	],
 };

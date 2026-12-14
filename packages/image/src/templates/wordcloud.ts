@@ -11,19 +11,23 @@ export function safeJsonForScript(value: unknown): string {
 }
 
 const LIGHT_PALETTE = {
-	top: ["#5b4cdb", "#0d74ce", "#e5484d"],
-	mid: ["#3e63dd", "#12a594", "#d6409f", "#7c66dc"],
-	tail: ["#6f6e77", "#64748b", "#7e868c", "#8b8d98"],
+	top: ["#6244d9", "#1475bd", "#d84d80"],
+	mid: ["#334b86", "#158794", "#9860b4", "#4c6acb", "#36798d"],
+	tail: ["#65769b", "#7873ad", "#4a849d", "#576590", "#97739d", "#5176ac"],
 };
 
 const DARK_PALETTE = {
-	top: ["#a599ff", "#5eb1ef", "#ff8b94"],
-	mid: ["#849dff", "#53d6c4", "#f08ec5", "#b197fc"],
-	tail: ["#9ba1a6", "#94a3b8", "#a1a1aa", "#8e949f"],
+	top: ["#bdadff", "#76c6ff", "#ff95b8"],
+	mid: ["#9baeff", "#66d6d6", "#d2a3ff", "#82aaff", "#ffabce"],
+	tail: ["#93abce", "#b2a6e8", "#87bfcf", "#a7b5de", "#c8a4c8", "#95b9ec"],
 };
 
 /**
  * 词云画布的**零依赖内联脚本**—— 确定性阿基米德螺旋 + Canvas 精确包围盒碰撞布局。
+ *
+ * 字号先按本场峰值归一化，再按整场热度分配增量，同频词初始字号相同。
+ * 由中心沿椭圆螺旋近似等距取点，词框的四角均须落在椭圆内。
+ * 竖排只用于短汉字词，逐字正立绘制。拉丁字母与数字始终横排。
  *
  * 彻底移除 `wordcloud2.min.js` 与外置 `static/render.js`,无需运行时读盘,dev 与
  * 自包含 server bundle 完全一致。字体直接继承卡片皮肤设置的 `fontFamily`,色板
@@ -77,77 +81,65 @@ export function wordCloudInitScript(words: Array<[string, number]>): string {
 					: ${safeJsonForScript(LIGHT_PALETTE)};
 
 				const fontFamily = getComputedStyle(canvas).fontFamily || getComputedStyle(cardRoot).fontFamily || 'sans-serif';
-				const maxW = sorted[0][1];
-				const minW = sorted[sorted.length - 1][1];
-				const denom = Math.log1p(Math.max(1, maxW - minW));
-				const areaScale = Math.min(1, Math.max(0.55, Math.sqrt((cssWidth * cssHeight * 0.34) / sorted.length) / 24));
-				const minFont = 13;
-				const maxFont = 56;
-
-				const placed = [];
-				const pad = 4;
 				const cx = cssWidth / 2;
 				const cy = cssHeight / 2;
-				const aspect = cssWidth / cssHeight;
+				const minFont = Math.max(14, Math.min(26, Math.sqrt(cssWidth * cssHeight / sorted.length) * 0.285));
+				const maxFont = Math.max(minFont, Math.min(82, cssWidth * 0.13, cssHeight * 0.23));
+				const strengths = sorted.map(([, count]) => Math.log2(1 + count / sorted[0][1]));
+				const total = strengths.reduce((sum, value) => sum + value, 0);
+				const range = Math.min(maxFont - minFont, Math.sqrt(cssWidth * cssHeight) / total);
 
-				function overlaps(box) {
-					for (let i = 0; i < placed.length; i += 1) {
-						const p = placed[i];
-						if (box.x1 < p.x2 && box.x2 > p.x1 && box.y1 < p.y2 && box.y2 > p.y1) {
-							return true;
-						}
-					}
-					return false;
+				const points = [];
+				for (let angle = 0; angle < cy * 1.6; angle += 5 / (1 + angle * 0.65)) {
+					const radius = angle * 0.65;
+					points.push([Math.cos(angle) * radius * cx / cy, Math.sin(angle) * radius]);
 				}
 
-				function tryPlace(text, fontSize, fontWeight, color, vertical) {
-					ctx.font = fontWeight + ' ' + fontSize + 'px ' + fontFamily;
-					const textW = Math.ceil(ctx.measureText(text).width);
-					const boxW = (vertical ? fontSize * 1.15 : textW) + pad * 2;
-					const boxH = (vertical ? textW : fontSize * 1.15) + pad * 2;
+				const placed = [];
+				const { abs } = Math;
+				ctx.textAlign = 'center';
+				ctx.textBaseline = 'middle';
+				function tryPlace(text, size, weight, color, vertical) {
+					ctx.font = weight + ' ' + size + 'px ' + fontFamily;
+					let width = ctx.measureText(text).width;
+					const limit = cssWidth * 0.82;
+					if (!vertical && width > limit) {
+						size = Math.max(1, Math.floor(size * limit / width));
+						ctx.font = weight + ' ' + size + 'px ' + fontFamily;
+						width = ctx.measureText(text).width;
+					}
 
-					const maxSteps = 520;
-					for (let step = 0; step < maxSteps; step += 1) {
-						const angle = step * 0.38;
-						const radius = 2.6 * angle;
-						const px = cx + Math.cos(angle) * radius * aspect;
-						const py = cy + Math.sin(angle) * radius;
-						const x1 = px - boxW / 2;
-						const y1 = py - boxH / 2;
-						const x2 = px + boxW / 2;
-						const y2 = py + boxH / 2;
-						if (x1 < 4 || y1 < 4 || x2 > cssWidth - 4 || y2 > cssHeight - 4) continue;
-						const box = { x1, y1, x2, y2 };
-						if (overlaps(box)) continue;
+					const lines = vertical ? Array.from(text) : [text];
+					const lineHeight = size * 1.05;
+					const pad = Math.max(2.5, size * 0.095);
+					const halfW = (vertical ? Math.max(...lines.map(c => ctx.measureText(c).width)) : width) / 2 + pad;
+					const halfH = lines.length * lineHeight / 2 + pad;
+					for (const [x, y] of points) {
+						if (((abs(x) + halfW) / cx) ** 2 + ((abs(y) + halfH) / cy) ** 2 > 1) continue;
+						if (placed.some(p => abs(x - p.x) < halfW + p.halfW && abs(y - p.y) < halfH + p.halfH)) continue;
 
-						placed.push(box);
+						placed.push({x, y, halfW, halfH});
 						ctx.save();
-						ctx.translate(px, py);
-						if (vertical) ctx.rotate(-Math.PI / 2);
+						ctx.translate(cx + x, cy + y);
 						ctx.fillStyle = color;
-						ctx.textAlign = 'center';
-						ctx.textBaseline = 'middle';
-						ctx.fillText(text, 0, 0);
+						lines.forEach((line, i) => ctx.fillText(line, 0, (i - (lines.length - 1) / 2) * lineHeight));
 						ctx.restore();
 						return true;
 					}
 					return false;
 				}
 
-				for (let idx = 0; idx < sorted.length; idx += 1) {
-					const text = sorted[idx][0];
-					const weight = sorted[idx][1];
-					const norm = maxW === minW ? 0.65 : Math.log1p(weight - minW) / denom;
-					const fontSize = Math.round(minFont + (maxFont - minFont) * norm * areaScale);
-					const tier = idx < 3 ? 'top' : idx < Math.max(8, Math.floor(sorted.length * 0.35)) ? 'mid' : 'tail';
+				for (const [idx, [text]] of sorted.entries()) {
+					const size = Math.round(minFont + range * strengths[idx]);
+					const tier = idx < 3 ? 'top' : idx < Math.max(8, sorted.length * 0.25) ? 'mid' : 'tail';
 					const pool = palette[tier];
 					const color = pool[idx % pool.length];
-					const fontWeight = tier === 'top' ? 700 : tier === 'mid' ? 600 : 500;
-					const vertical = idx >= 5 && idx % 7 === 0 && text.length <= 4;
-
-					if (!tryPlace(text, fontSize, fontWeight, color, vertical) && fontSize > minFont) {
-						tryPlace(text, Math.max(minFont, Math.round(fontSize * 0.78)), fontWeight, color, false);
-					}
+					const weight = tier === 'top' ? 800 : tier === 'mid' ? 600 : 500;
+					const vertical = idx >= 5 && idx % 7 === 0 && /^\\p{Script=Han}{2,3}$/u.test(text);
+					if (tryPlace(text, size, weight, color, vertical)) continue;
+					const smaller = Math.max(14, Math.round(size * 0.75));
+					if (smaller > 14 && tryPlace(text, smaller, weight, color, false)) continue;
+					if (size > 14 || vertical) tryPlace(text, 14, weight, color, false);
 				}
 
 				window.wordcloudDone = true;

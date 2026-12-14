@@ -42,22 +42,16 @@ describe("wordCloudInitScript — 零依赖内联词云布局", () => {
 		expect(html).not.toContain("WordCloud(canvas");
 	});
 
-	it("等待字体就绪后，以画布自身的字体测量并绘制词云", async () => {
-		const html = injectWordCloudScript(
-			await renderViaDefaultSkin("wordcloud", { creatorName: "Streamer" }, { title: "Wordcloud" }),
-			wordCloudInitScript([["chat", 3]]),
-		);
-		const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+	function draw(words: Array<[string, number]>, fontsReady = Promise.resolve()) {
+		const script = wordCloudInitScript(words).match(/<script>([\s\S]*?)<\/script>/)?.[1];
 		if (!script) throw new Error("Missing wordcloud script");
-
-		let finishLoading: () => void = () => {};
-		const fontsReady = new Promise<void>((resolve) => {
-			finishLoading = resolve;
-		});
 		const ctx = {
 			font: "",
 			scale: vi.fn(),
-			measureText: vi.fn(() => ({ width: 100 })),
+			measureText: vi.fn((text: string) => ({
+				width: Array.from(text).length * Number(ctx.font.match(/(\d+)px/)?.[1]),
+			})),
+			rotate: vi.fn(),
 			save: vi.fn(),
 			translate: vi.fn(),
 			fillText: vi.fn(),
@@ -82,6 +76,36 @@ describe("wordCloudInitScript — 零依赖内联词云布局", () => {
 			window,
 		});
 
+		return { ctx, canvas, window, rendering };
+	}
+
+	it("最高频长词按可用宽度缩放保留，不能让它从词云里消失", async () => {
+		const top = "这首歌可以再唱一遍吗真的太好听了";
+		const { ctx, rendering } = draw([
+			[top, 100],
+			["安可", 5],
+		]);
+		await rendering;
+		expect(ctx.fillText.mock.calls.map(([text]) => text)).toEqual([top, "安可"]);
+	});
+
+	it("满额词云能同时读到头部热词和低频词，英文和数字保持横排", async () => {
+		const words = Array.from({ length: 100 }, (_, i): [string, number] => [`A${i}`, 100 - i]);
+		const { ctx, rendering } = draw(words);
+		await rendering;
+		const painted = ctx.fillText.mock.calls.map(([text]) => text);
+		expect(painted.slice(0, 3)).toEqual(["A0", "A1", "A2"]);
+		expect(new Set(painted).size).toBeGreaterThanOrEqual(60);
+		expect(painted.some((word) => /^A9\d$/.test(word))).toBe(true);
+		expect(ctx.rotate).not.toHaveBeenCalled();
+	});
+
+	it("等待字体就绪后，以画布自身的字体测量并绘制词云", async () => {
+		let finishLoading: () => void = () => {};
+		const fontsReady = new Promise<void>((resolve) => {
+			finishLoading = resolve;
+		});
+		const { ctx, canvas, window, rendering } = draw([["chat", 3]], fontsReady);
 		await Promise.resolve();
 		expect(ctx.measureText).not.toHaveBeenCalled();
 		expect(window.wordcloudDone).toBe(false);
