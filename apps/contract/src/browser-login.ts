@@ -16,6 +16,8 @@ export type LoginPanelEvent =
 			type: "sms";
 			view: number;
 			canSend: boolean;
+			/** A local click never proves that the website dispatched an SMS. */
+			sendState?: "waiting" | "unconfirmed";
 			phoneRequired?: boolean;
 			canVerify?: boolean;
 			error?: boolean;

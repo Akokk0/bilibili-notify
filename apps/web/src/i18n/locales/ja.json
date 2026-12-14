@@ -227,6 +227,7 @@
 	"accounts.boundPhone": "登録済みの携帯電話番号",
 	"accounts.sendCode": "認証コードを送信",
 	"accounts.websiteSms": "公式サイトの案内に従って SMS 認証を完了してください。",
+	"accounts.websiteSendUnconfirmed": "公式サイトで送信を確認できません。SMS が届かない場合は、しばらくしてから再試行してください。",
 	"accounts.websiteRetry": "認証に失敗しました。認証コードを確認して再試行してください。",
 	"accounts.websiteDisconnected": "認証の接続が切れました。もう一度スキャンしてください。",
 	"accounts.scanLogin": "QRコードでログイン",

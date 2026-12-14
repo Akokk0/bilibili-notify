@@ -227,6 +227,7 @@
 	"accounts.boundPhone": "Phone number linked to your account",
 	"accounts.sendCode": "Send code",
 	"accounts.websiteSms": "Complete SMS verification as requested by the website.",
+	"accounts.websiteSendUnconfirmed": "The website hasn’t confirmed the request. If no text arrives, try again shortly.",
 	"accounts.websiteRetry": "Verification failed. Check your code and try again.",
 	"accounts.websiteDisconnected": "Verification disconnected. Start a new scan.",
 	"accounts.scanLogin": "QR sign-in",

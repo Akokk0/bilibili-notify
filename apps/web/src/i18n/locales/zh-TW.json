@@ -227,6 +227,7 @@
 	"accounts.boundPhone": "綁定手機號碼",
 	"accounts.sendCode": "傳送驗證碼",
 	"accounts.websiteSms": "請依官網要求完成簡訊驗證。",
+	"accounts.websiteSendUnconfirmed": "官網尚未確認發送驗證碼。若未收到簡訊，請稍後再試。",
 	"accounts.websiteRetry": "驗證未通過，請檢查驗證碼後重試。",
 	"accounts.websiteDisconnected": "官網驗證連線已中斷，請重新掃碼。",
 	"accounts.scanLogin": "掃碼登入",

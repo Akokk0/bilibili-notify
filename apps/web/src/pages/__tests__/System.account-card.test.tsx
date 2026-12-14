@@ -213,8 +213,19 @@ describe("扫码方式", () => {
 			})),
 		);
 		ws.push({ type: "sms", view: 8, canSend: true });
-		fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+		const send = () => screen.getByRole("button", { name: "发送验证码" }) as HTMLButtonElement;
+		fireEvent.click(send());
+		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "send", view: 8 }));
+		ws.push({ type: "sms", view: 8, canSend: false, sendState: "waiting" });
+		expect(send().disabled).toBe(true);
+		expect(screen.getByText("正在等待官网响应…")).toBeTruthy();
 		fireEvent.change(screen.getByLabelText("短信验证码"), { target: { value: "456789" } });
+		ws.push({ type: "sms", view: 8, canSend: false, sendState: "unconfirmed" });
+		expect(screen.getByText("官网尚未确认发码。若未收到短信，请稍后重试。")).toBeTruthy();
+		expect(send().disabled).toBe(true);
+		ws.push({ type: "sms", view: 8, canSend: true });
+		expect(send().disabled).toBe(false);
+		expect(screen.queryByText(/官网尚未确认/)).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "验证" }));
 		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "code", view: 8, code: "456789" }));
 		expect(

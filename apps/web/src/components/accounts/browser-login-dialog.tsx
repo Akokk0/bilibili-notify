@@ -173,11 +173,18 @@ function WebsiteSession({
 			return (
 				<div className="grid gap-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
-						<p className="text-bn-sm text-bn-text-secondary">{tx("accounts.websiteSms")}</p>
-						{step.canSend && !step.phoneRequired && (
+						<p role="status" className="min-w-0 flex-1 text-bn-sm text-bn-text-secondary">
+							{step.sendState === "waiting"
+								? tx("accounts.websiteWaiting")
+								: step.sendState === "unconfirmed"
+									? tx("accounts.websiteSendUnconfirmed")
+									: tx("accounts.websiteSms")}
+						</p>
+						{(step.canSend || step.sendState) && !step.phoneRequired && (
 							<Btn
 								variant="outline"
 								size="sm"
+								disabled={!step.canSend}
 								onClick={() => send({ type: "send", view: step.view })}
 							>
 								{tx("accounts.sendCode")}
@@ -194,7 +201,8 @@ function WebsiteSession({
 							submit={async (code) => send({ type: "code", view: step.view, code })}
 						/>
 					) : (
-						!step.canSend && (
+						!step.canSend &&
+						!step.sendState && (
 							<p role="status" className="text-bn-sm text-bn-text-secondary">
 								{tx("accounts.websiteWaiting")}
 							</p>

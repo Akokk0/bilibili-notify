@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { LoginPanelEvent, LoginPanelInput } from "@bilibili-notify/contract";
 import type { BrowserLoginRequest } from "@bilibili-notify/internal";
 import type { BrowserLoginOptions } from "@bilibili-notify/internal/extension";
-import type { CDPSession, Frame, Page } from "puppeteer-core";
+import type { CDPSession, ElementHandle, Frame, Page } from "puppeteer-core";
 
 // The request is an identity capability. Extensions see only cancellation, never the socket.
 export interface LoginPanel {
@@ -62,17 +62,96 @@ export function takeLoginPanel(request: BrowserLoginRequest) {
 
 type Box = { x: number; y: number; width: number; height: number };
 type Scope = { selector: string; box: Box };
+type FieldAction = "click" | "pending" | "send" | "sendClick" | { digits: string };
+const SEND_COOLDOWN_MS = 30_000;
+const SEND_RESPONSE_MS = 5_000;
+
+// SMS controls can be in a scaled verification iframe directly inside the login page.
+// The embedded document reports CSS pixels before that transform. Check the hit in both documents.
+async function loginPoint(frame: Frame, box: Box) {
+	const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	if (frame === frame.page().mainFrame()) return point;
+	const iframe = await frame.frameElement();
+	if (!iframe) return;
+	try {
+		return await iframe.evaluate((node, local) => {
+			const el = node as unknown as {
+				clientLeft: number;
+				clientTop: number;
+				offsetWidth: number;
+				offsetHeight: number;
+				getBoundingClientRect(): Box;
+				ownerDocument: {
+					defaultView: {
+						getComputedStyle(el: unknown): { paddingLeft: string; paddingTop: string };
+					};
+					elementFromPoint(x: number, y: number): unknown;
+				};
+			};
+			const rect = el.getBoundingClientRect();
+			if (!el.offsetWidth || !el.offsetHeight) return;
+			const style = el.ownerDocument.defaultView.getComputedStyle(el);
+			const x =
+				rect.x +
+				((local.x + el.clientLeft + parseFloat(style.paddingLeft)) * rect.width) / el.offsetWidth;
+			const y =
+				rect.y +
+				((local.y + el.clientTop + parseFloat(style.paddingTop)) * rect.height) / el.offsetHeight;
+			if (el.ownerDocument.elementFromPoint(x, y) !== el) return;
+			return { x, y };
+		}, point);
+	} finally {
+		await iframe.dispose();
+	}
+}
+
+// Prefer actionable controls over other substring matches, including SMS instructions.
+async function sendCandidates(matches: ElementHandle[], selector: string) {
+	if (!matches.length || (matches.length === 1 && !selector.includes("::-p-text("))) return matches;
+	const labels = selector.split(",").map((s) => s.trim().match(/^::-p-text\(([^()]+)\)$/)?.[1]);
+	const onlyText = labels.every(Boolean);
+	const ranks = await Promise.all(
+		matches.map((el) =>
+			el.evaluate(
+				(node, names) => {
+					const e = node as unknown as {
+						textContent: string | null;
+						closest(css: string): unknown;
+						ownerDocument: {
+							defaultView: { getComputedStyle(el: unknown): { cursor: string } };
+						};
+					};
+					if (e.closest('button,[role="button"],a[href],input[type="button"],input[type="submit"]'))
+						return 3;
+					if (e.ownerDocument.defaultView.getComputedStyle(e).cursor === "pointer") return 2;
+					// A plain span may itself handle the click. Only accept the full label
+					// when the extension relies entirely on substring text selectors.
+					return !names || names.includes(e.textContent?.trim()) ? 1 : 0;
+				},
+				onlyText ? labels : null,
+			),
+		),
+	);
+	return matches
+		.map((el, i) => ({ el, rank: ranks[i] ?? 0 }))
+		.filter((m) => m.rank > 0)
+		.sort((a, b) => b.rank - a.rank)
+		.map((m) => m.el);
+}
+
 // Inspect the actual visible match. Login pages often mount the mobile and desktop
 // layouts together, or insert an empty image before the QR has loaded.
 async function visible(
 	page: Page | Frame,
 	selector: string,
-	action?: "qr" | "click" | "challenge" | "pending" | { digits: string },
+	action?: "qr" | "challenge" | FieldAction,
 	within?: Scope,
 ) {
 	const matches = await page.$$(selector);
 	try {
-		for (const el of matches) {
+		const send = action === "send" || action === "sendClick" || action === "pending";
+		const candidates = send ? await sendCandidates(matches, selector) : matches;
+		for (const el of candidates) {
 			if (within) {
 				const inside = await el.evaluate((node, { selector, box }: Scope) => {
 					type Parent = { contains(n: unknown): boolean; getBoundingClientRect(): Box };
@@ -103,6 +182,7 @@ async function visible(
 						naturalHeight: number;
 						type: string;
 						disabled: boolean;
+						closest(css: string): unknown;
 						checkVisibility(o: { visibilityProperty: boolean; opacityProperty: boolean }): boolean;
 						getBoundingClientRect(): { x: number; y: number; width: number; height: number };
 						contains(n: unknown): boolean;
@@ -111,7 +191,10 @@ async function visible(
 					};
 					if (
 						!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-						(e.disabled && mode !== "pending")
+						(mode !== "pending" &&
+							(e.disabled ||
+								((mode === "send" || mode === "sendClick") &&
+									e.closest(':disabled,[aria-disabled="true"],[inert]'))))
 					)
 						return;
 					const { x, y, width, height } = e.getBoundingClientRect();
@@ -139,11 +222,13 @@ async function visible(
 				typeof action === "string" ? action : undefined,
 			);
 			if (!box) continue;
-			if (action === "click") {
+			if (action === "click" || send) {
 				// The centre is already hit-tested. Scrolling first would wait for an
 				// IntersectionObserver delivery that a minimized window can defer.
-				const { x, y } = await el.clickablePoint();
-				await el.frame.page().mouse.click(x, y);
+				const point = await loginPoint(el.frame, box);
+				if (!point) continue;
+				if (action === "click" || action === "sendClick")
+					await el.frame.page().mouse.click(point.x, point.y);
 			} else if (typeof action === "object") {
 				const ready = await el.evaluate((node) => {
 					const input = node as unknown as { tagName: string; type: string; select(): void };
@@ -217,6 +302,7 @@ export async function runLoginPanel(
 	let view = 0;
 	let documentId = 0;
 	let lastSend = 0;
+	let watchingSendView: number | undefined;
 	let lastCode = 0;
 	let challengeFrame: Frame | null = null;
 	let box: Box | undefined;
@@ -264,16 +350,14 @@ export async function runLoginPanel(
 				: undefined;
 		const target = current?.child ?? page.mainFrame();
 		const origin = URL.parse(target.url())?.origin;
-		const field = (selector: string, action?: "click" | "pending" | { digits: string }) =>
+		const field = (selector: string, action?: FieldAction) =>
 			visible(target, selector, action, scope);
 		const form = qrShown && !qr && sms && origin && allowed(target, origin);
 		const canVerify = !!(form && (await field(sms.input)));
 		const phoneRequired = !!(form && sms.phone && (await field(sms.phone)));
 		if (form && (canVerify || phoneRequired)) {
 			// Some sites enable Send only after the user supplies their bound number.
-			const canSend =
-				Date.now() - lastSend > 30000 &&
-				!!(await field(sms.send, phoneRequired ? "pending" : undefined));
+			const sendAvailable = !!(await field(sms.send, phoneRequired ? "pending" : "send"));
 			const error = !!sms.error && !!(await field(sms.error));
 			if (!currentDocument()) return;
 			if (smsFrame !== target || smsOrigin !== origin || !equal(smsArea, scope?.box)) {
@@ -302,13 +386,14 @@ export async function runLoginPanel(
 				};
 				panel.handle = async (event) => {
 					if (event.view !== view || !(await active())) return;
-					if (event.type === "send" && Date.now() - lastSend > 30000) {
+					if (event.type === "send" && Date.now() - lastSend > SEND_COOLDOWN_MS) {
 						if (sms.phone && (await field(sms.phone))) {
 							if (!event.phone || !/^\d{6,15}$/.test(event.phone) || !currentDocument()) return;
 							if (!(await field(sms.phone, { digits: event.phone })) || !(await active())) return;
 						} else if (event.phone !== undefined || !(await field(sms.input))) return;
-						if (!currentDocument() || !(await field(sms.send, "click"))) return;
+						if (!currentDocument() || !(await field(sms.send, "sendClick"))) return;
 						lastSend = Date.now();
+						watchingSendView = event.view;
 					} else if (
 						event.type === "code" &&
 						/^\d{4,8}$/.test(event.code) &&
@@ -320,10 +405,21 @@ export async function runLoginPanel(
 					}
 				};
 			}
-			const key = [canSend, error, phoneRequired, canVerify].join();
+			// The cooldown prevents duplicate clicks. It does not confirm SMS delivery.
+			const elapsed = Date.now() - lastSend;
+			const canSend = sendAvailable && elapsed > SEND_COOLDOWN_MS;
+			if (!sendAvailable || error || canSend || watchingSendView !== view)
+				watchingSendView = undefined;
+			const sendState =
+				watchingSendView === view
+					? elapsed < SEND_RESPONSE_MS
+						? "waiting"
+						: "unconfirmed"
+					: undefined;
+			const key = [canSend, error, phoneRequired, canVerify, sendState].join();
 			if (smsStatus !== key) {
 				smsStatus = key;
-				panel.send({ type: "sms", view, canSend, error, phoneRequired, canVerify });
+				panel.send({ type: "sms", view, canSend, error, phoneRequired, canVerify, sendState });
 			}
 			await delay(350, undefined, { signal });
 			return;
