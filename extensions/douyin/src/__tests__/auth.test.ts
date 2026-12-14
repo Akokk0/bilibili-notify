@@ -289,6 +289,7 @@ describe("source account", () => {
 			expect(options.url).toBe("https://www.douyin.com/");
 			expect(options.sessionCookieNames).toEqual(["sessionid", "sessionid_ss"]);
 			const fixtureDomains = [
+				"lf-waf-js.byted-static.com",
 				"lf-ucenter-web.yhgfb-cn-static.com",
 				"lf-security.bytegoofy.com",
 				"lf-cdn-tos.bytescm.com",
@@ -300,6 +301,8 @@ describe("source account", () => {
 				);
 			expect(options.resourceDomains.length).toBeLessThanOrEqual(12);
 			expect(options.resourceDomains).not.toContain("zijieapi.com");
+			expect(options.resourceDomains).not.toContain("byted-static.com");
+			expect(options.verificationOrigins).not.toContain("https://lf-waf-js.byted-static.com");
 			expect(options.verificationOrigins).not.toContain("https://verify.zijieapi.com");
 			expect(options.verificationOrigins).toContain("https://rmc.bytedance.com");
 			expect(options.verificationOrigins).not.toContain("https://live.douyin.com");
