@@ -1,0 +1,35 @@
+<article class="sky-card sky-paper" bn-hook="纸面" bn-edit="background radius stroke">
+  <header class="sky-id">
+    <img bn-hook="作者头像" bn-edit="radius diameter" src="{creator.avatar}" alt="">
+    <div>
+      <b bn-hook="作者" bn-edit="color size weight">{creator.name}</b>
+      <time bn-if="post.time" bn-hook="时间" bn-edit="color size">{post.time}</time>
+    </div>
+    <span bn-if="post.label" bn-hook="作品类型" bn-edit="background color radius">{post.label}</span>
+  </header>
+  <p class="sky-topic" bn-if="post.hasTopic" bn-hook="话题" bn-edit="color weight">#{post.topic}</p>
+  <section bn-if="post.isLocked"><img src="{locked.icon}" alt=""><b>{locked.title}</b><p>{locked.hint}</p></section>
+  <h1 bn-if="post.title">{post.title}</h1>
+  <div class="sky-text" bn-rich="post.text" bn-hook="作品正文" bn-edit="color size font"></div>
+  <section class="sky-photos" bn-if="post.hasImages">
+    <img bn-for="post.images" bn-hook="配图" bn-edit="radius stroke" src="{item.src}" alt="配图 {item.index}">
+  </section>
+  <section class="sky-film" bn-if="post.hasVideo">
+    <figure>
+      <img src="{video.cover}" alt="" bn-hook="视频封面" bn-edit="radius">
+      <span bn-if="video.duration">{video.duration}</span>
+    </figure>
+    <h2 bn-hook="视频标题" bn-edit="size color weight">{video.title}</h2>
+    <p bn-if="video.description">{video.description}</p>
+  </section>
+  <p bn-if="post.notice">{post.notice}</p>
+  <section class="sky-extra" bn-if="post.hasAttachment">
+    <img src="{attachment.cover}" alt=""><small>{attachment.eyebrow}</small>
+    <b>{attachment.title}</b><small>{attachment.duration} {attachment.subtitle}</small>
+    <p bn-for="attachment.lines"><img src="{item.icon}" alt="">{item.text}</p>
+    <figure bn-for="attachment.goods"><img src="{item.cover}" alt="">{item.title} {item.price}</figure>
+    <span bn-if="attachment.button" bn-state="attachment.state">{attachment.button}</span>
+  </section>
+  <div class="sky-quote" bn-repost bn-hook="引用线" bn-edit="background"></div>
+  <footer class="sky-metrics" bn-hook="互动数据" bn-edit="color weight"><span bn-if="stats.shares">分享<b>{stats.shares}</b></span><span bn-if="stats.comments">评论<b>{stats.comments}</b></span><span bn-if="stats.likes">点赞<b>{stats.likes}</b></span><span bn-if="stats.saves">收藏<b>{stats.saves}</b></span></footer>
+</article>

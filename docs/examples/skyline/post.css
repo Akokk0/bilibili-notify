@@ -1,0 +1,124 @@
+.sky-paper {
+	background: #f6fafc;
+	color: #142d46;
+	display: grid;
+	gap: 16px;
+	padding: 26px;
+	font-size: 16px;
+}
+.sky-paper > * {
+	min-width: 0;
+}
+.sky-paper .sky-id {
+	padding-bottom: 18px;
+	border-bottom: 1px solid #d3e3ec;
+}
+.sky-paper .sky-id span {
+	margin-left: auto;
+	padding: 4px 10px;
+	border-radius: 5px;
+	color: #125849;
+	background: #d4f5eb;
+	font-size: 13px;
+	font-weight: 600;
+}
+.sky-paper .sky-topic {
+	color: #06746b;
+	font-weight: 700;
+}
+.sky-text {
+	line-height: 1.72;
+}
+.sky-paper h1 {
+	font-size: 21px;
+	font-weight: 750;
+	margin-bottom: 8px;
+}
+.sky-photos {
+	display: grid;
+	gap: 8px;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sky-photos:has(> img:nth-child(2):last-child),
+.sky-photos:has(> img:nth-child(4):last-child) {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sky-photos img {
+	width: 100%;
+	aspect-ratio: 1;
+	object-fit: cover;
+	border-radius: 8px;
+}
+.sky-photos img:only-child {
+	grid-column: 1 / -1;
+	aspect-ratio: auto;
+	max-height: 680px;
+	object-fit: contain;
+}
+.sky-film {
+	display: grid;
+	gap: 10px;
+}
+.sky-film figure {
+	position: relative;
+}
+.sky-film img {
+	width: 100%;
+	border-radius: 10px;
+}
+.sky-paper .sky-film span {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
+	background: #102136dc;
+	padding: 3px 9px;
+	border-radius: 4px;
+	color: white;
+	font-size: 12px;
+}
+.sky-film h2 {
+	font-size: 21px;
+	line-height: 1.4;
+	font-weight: 750;
+}
+.sky-film p {
+	color: #48637e;
+	font-size: 15px;
+}
+.sky-quote {
+	padding-left: 4px;
+	background: #39c5a9;
+}
+.sky-quote .sky-paper {
+	padding: 12px 16px;
+	background: #e6eff5;
+}
+.sky-paper .sky-metrics {
+	border-top: 1px solid #d3e3ec;
+	padding-top: 14px;
+	color: #28665e;
+}
+
+.sky-extra {
+	padding: 12px;
+	background: #e3f5ff;
+	border-left: 4px solid #50d3fa;
+}
+.sky-extra img {
+	max-width: 100px;
+}
+.sky-paper .sky-extra span {
+	background: #ffe16a;
+	padding: 3px 8px;
+}
+.sky-extra [data-state="disabled"] {
+	background: #d2e7f5;
+}
+.sky-text img,
+.sky-extra p img {
+	width: 1em;
+	vertical-align: middle;
+}
+.sky-text [data-part] {
+	color: #086b9d;
+}

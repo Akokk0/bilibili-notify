@@ -1,0 +1,23 @@
+<article class="sky-card live-poster" bn-hook="夜幕" bn-edit="background radius">
+  <section class="sky-stage">
+    <img class="sky-cover" bn-hook="直播封面" bn-edit="radius opacity" src="{live.cover}" alt="">
+    <div class="sky-shade" bn-hook="封面渐层" bn-edit="opacity"></div>
+    <header class="sky-flags">
+      <b bn-if="live.isStreaming" bn-hook="直播徽标" bn-edit="background color radius">直播中</b>
+      <b bn-if="live.isEnded" class="sky-off" bn-hook="下播徽标" bn-edit="background color radius">已下播</b>
+      <span bn-if="live.category" bn-hook="分区" bn-edit="color blur radius">{live.category}</span>
+    </header>
+    <div class="sky-id">
+      <img bn-hook="头像" bn-edit="diameter radius stroke" src="{creator.avatar}" alt="">
+      <div>
+        <b bn-hook="主播昵称" bn-edit="color size weight">{creator.name}</b>
+        <time bn-if="live.time" bn-hook="直播时间" bn-edit="color size">{live.time}</time>
+      </div>
+    </div>
+  </section>
+  <section class="sky-program">
+    <h2 bn-hook="节目标题" bn-edit="color size weight font">{live.title}</h2>
+    <p bn-if="live.description" bn-hook="直播间简介" bn-edit="color size">{live.description}</p>
+    <footer class="sky-metrics" bn-hook="直播数据" bn-edit="color weight"><span bn-if="stats.currentViewers">在线<b>{stats.currentViewers}</b></span><span bn-if="stats.heatScore">热度<b>{stats.heatScore}</b></span><span bn-if="stats.totalViewers">累计观看<b>{stats.totalViewers}</b></span><span bn-if="stats.followers">粉丝<b>{stats.followers}</b></span><span bn-if="stats.likes">点赞<b>{stats.likes}</b></span></footer>
+  </section>
+</article>

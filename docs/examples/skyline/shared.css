@@ -1,0 +1,50 @@
+.sky-card {
+	font-family: system-ui, sans-serif;
+	line-height: 1.55;
+	overflow-wrap: anywhere;
+	overflow: hidden;
+}
+.sky-card h2,
+.sky-card p,
+.sky-card figure {
+	margin: 0;
+}
+.sky-id {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.sky-id > img {
+	width: 48px;
+	height: 48px;
+	object-fit: cover;
+	border-radius: 50%;
+}
+.sky-id > div {
+	min-width: 0;
+}
+.sky-id b {
+	font-size: 18px;
+	font-weight: 700;
+}
+.sky-id time {
+	display: block;
+	font-size: 13px;
+	opacity: 0.78;
+}
+.sky-metrics {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 8px 24px;
+	font-size: 13px;
+}
+.sky-metrics:empty {
+	display: none;
+}
+.sky-metrics b {
+	margin-left: 6px;
+	font-variant-numeric: tabular-nums;
+	font-size: 16px;
+	color: inherit;
+}

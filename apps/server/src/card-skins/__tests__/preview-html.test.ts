@@ -10,7 +10,7 @@
  * 验红方式:让 `renderSkinPreviewHtml` 递给渲染器的 props 丢掉 `node.video`,这里当场红。
  */
 
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CARD_SKIN, type MembershipTier } from "@bilibili-notify/internal";
@@ -498,4 +498,52 @@ describe("整卡设计跨卡种验证", () => {
 		expect(out.html).not.toMatch(/bn-block=|bn-for=|bn-meter=|bn-cloud=/);
 		expect(out.html).not.toContain('data-bn="glass"');
 	});
+	it("文档配套包按真实导入入口验证，场景切换、可选内容及零值保留", async () => {
+		const id = await installExample("skyline");
+		const manifest = store.get(id);
+		for (const [kind, scene, sample, pattern] of [
+			["live", "streaming", "full", /直播中/],
+			["live", "ended", "long", /已下播/],
+			["live", "streaming", "sparse", /live-poster/],
+			["post", "pics", "full", /alt="配图 9"/],
+			["post", "text", "sparse", /评论.*>0</],
+			["post", "pics", "locked", /解锁后可查看完整内容/],
+			["post", "video", "standard", /示例视频/],
+			["post", "forward", "standard", /class="sky-quote"/],
+		] as const) {
+			const out = await renderSkinPreviewHtml({
+				kind,
+				scene,
+				sample,
+				store,
+				skinId: id,
+				manifest,
+				membershipTier: undefined,
+			});
+			if (!out.ok) throw Error(out.message);
+			expect(out.warnings).toEqual([]);
+			expect(out.html, scene).toMatch(pattern);
+			expect(out.html).not.toMatch(
+				/data-bn="glass"|bn-block=|bn-if=|bn-for=|\{(?:post|live|creator|item)\./,
+			);
+			if (sample === "locked") expect(out.html).not.toContain('alt="配图');
+		}
+	});
 });
+
+async function installExample(name: string) {
+	const folder = new URL(`../../../../../docs/examples/${name}/`, import.meta.url);
+	const files: Record<string, Uint8Array> = {};
+	for (const file of await readdir(folder)) {
+		if (file.startsWith(".")) continue;
+		if (file === "partials") {
+			for (const name of await readdir(new URL("partials/", folder)))
+				files[`partials/${name}`] = await readFile(new URL(`partials/${name}`, folder));
+			continue;
+		}
+		files[file] = await readFile(new URL(file, folder));
+	}
+	const { id, warnings } = await store.install(zipSync(files));
+	expect(warnings).toEqual([]);
+	return id;
+}

@@ -1,0 +1,10 @@
+{
+	"schemaVersion": 3,
+	"dataVersion": 2,
+	"name": "天际线 · Skyline",
+	"description": "直播封面叠放状态和主播信息，作品使用单层纸面，配图按数量排版。",
+	"cards": {
+		"live": { "width": 600 },
+		"post": { "width": 600 }
+	}
+}

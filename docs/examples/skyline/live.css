@@ -1,0 +1,89 @@
+.live-poster {
+	background: #102136;
+	color: #f7fbff;
+}
+.sky-stage {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	min-height: 334px;
+	padding: 22px 26px;
+	gap: 88px;
+}
+.sky-cover,
+.sky-shade {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.sky-shade {
+	background: linear-gradient(180deg, #0b1a3159 0%, transparent 38%, #0b1a31ed 100%);
+}
+.sky-flags,
+.sky-stage > .sky-id {
+	position: relative;
+}
+.sky-stage > .sky-id img {
+	border: 2px solid #ffffffb8;
+}
+.sky-flags {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	color: white;
+	font-size: 13px;
+	font-weight: 700;
+}
+.sky-flags b,
+.sky-flags span {
+	padding: 5px 13px;
+	border-radius: 18px;
+}
+.sky-flags b {
+	color: #102136;
+	background: #8ff5d4;
+}
+.sky-flags b::before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-right: 6px;
+	border-radius: 50%;
+	background: currentColor;
+	vertical-align: 1px;
+}
+.sky-flags .sky-off {
+	color: #182b42;
+	background: #d7e2f6;
+}
+.sky-flags span {
+	margin-left: auto;
+	background: #091f3699;
+	backdrop-filter: blur(12px);
+}
+.sky-program {
+	display: grid;
+	gap: 12px;
+	padding: 24px 26px 26px;
+	border-top: 3px solid #8ff5d4;
+}
+.sky-program h2 {
+	font-size: 24px;
+	font-weight: 750;
+	line-height: 1.35;
+}
+.sky-program p {
+	white-space: pre-wrap;
+	color: #bfcee1;
+	font-size: 15px;
+}
+.sky-program .sky-metrics {
+	margin-top: 6px;
+	padding-top: 14px;
+	border-top: 1px solid #ffffff26;
+	color: #8ff5d4;
+}
