@@ -1,4 +1,10 @@
 {
+	"studio.formatted": "整形しました。元に戻せます。",
+	"studio.format": "整形",
+	"studio.autoExpanded": "自動展開中",
+	"studio.formatSame": "整形済みです",
+	"studio.formatError": "構文を確認してください。元のコードを保持しました。",
+	"studio.formatLimit": "整形後にサイズ上限を超えるため、元のコードを保持しました。",
 	"studio.sourceKeys": "Tab でインデント · Shift + Tab で解除 · Esc の後に Tab でエディターを離れる",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "このカードの下書きだけを編集します。やり取りごとに元に戻せます。保存すると反映されます。",

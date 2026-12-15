@@ -372,6 +372,17 @@ describe("结构视图 —— 写(整段只动那一截)", () => {
 });
 
 describe("源码视图", () => {
+	it.each([
+		["手写的行内注释", '/* keep */[data-bn="self"]{color:red;opacity:.5}'],
+		["缺失右括号的媒体查询", '@media (width<500px){[data-bn="self"]{color:red;width:100%}'],
+		// 16,376 字节，展开需要额外 11 字节。
+		["展开后会超出 16 KiB 的样式", `[data-bn="self"]{content:"${"蓝".repeat(5446)}";color:red}`],
+	])("保留%s原文，查看不会写入草稿", (_label, original) => {
+		const { onChange } = mount(original);
+		fireEvent.click(screen.getByRole("button", { name: "源码" }));
+		expect(input("这个块的 CSS").value).toBe(original);
+		expect(onChange).not.toHaveBeenCalled();
+	});
 	it("切过去是同一段文本,改了交回整段;切回来结构跟着新文本走", () => {
 		const { onChange } = mount('[data-bn="self"]{padding:12px}');
 		fireEvent.click(screen.getByRole("button", { name: "源码" }));

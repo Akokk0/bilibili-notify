@@ -1,4 +1,10 @@
 {
+	"studio.formatted": "已格式化，可撤销",
+	"studio.format": "格式化",
+	"studio.autoExpanded": "已自动展开",
+	"studio.formatSame": "已是规范格式",
+	"studio.formatError": "请先检查源码语法，已保留原文。",
+	"studio.formatLimit": "格式化后会超过大小限制，已保留原文。",
 	"studio.sourceKeys": "Tab 缩进 · Shift + Tab 减少缩进 · 按 Esc 再按 Tab 离开编辑区",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "只修改当前卡片的草稿。每轮修改可撤销，保存后生效。",

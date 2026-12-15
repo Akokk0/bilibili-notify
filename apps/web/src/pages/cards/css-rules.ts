@@ -2,7 +2,7 @@
  * 结构化 CSS 编辑器的读写层(ADR-0014 决策 21 的 2026-09-19 🔗)。
  *
  * 七枚旋钮那条规矩推广到全部读写:**文本是唯一真源,每个操作只碰它该碰的那一截**,作者的
- * 换行、缩进、注释原样留着。所以这里仍然**不走** `generate`(它会把整段重排成规范形式),
+ * 换行、缩进、注释原样留着。所以写操作**不用** `generate` 重排原文,
  * css-tree 只用来定位 —— `positions: true` 给出每个节点在原文里的偏移,改动落成切片拼接。
  *
  * 两处 css-tree 帮不上、得自己来的:
@@ -14,7 +14,7 @@
  */
 
 import type { CssNode } from "css-tree";
-import { parse, walk } from "css-tree/dist/csstree.esm";
+import { generate, parse, walk } from "css-tree/dist/csstree.esm";
 
 interface Span {
 	start: number;
@@ -70,6 +70,72 @@ function parseOrNull(css: string): CssNode | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * 按语法节点调整间隔，不用正则拆分声明。自动展开保留简短的单条声明，
+ * 手动格式化也支持注释和多行样式。两者都保留原始选择器、字符串、函数和变量。
+ */
+export function formatCardCss(source: string, automatic: boolean): string | null {
+	const css = source.trim();
+	const ast = parseOrNull(css);
+	if (!ast) return null;
+	const canonical = generate(ast);
+	// 只自动展开紧凑写法。允许末尾分号，保留手写的间距和注释。对比用的文本不参与输出。
+	if (
+		automatic &&
+		css !== canonical &&
+		css.replaceAll(";}", "}") !== canonical.replaceAll(";}", "}")
+	)
+		return source;
+	let invalid = false;
+	let lastClose = -1;
+	let next = "",
+		indent = "",
+		cursor = 0,
+		declarations = 0;
+	function insert(at: number, text: string) {
+		if (at < cursor) {
+			invalid = true;
+			return;
+		}
+		next += css.slice(cursor, at).replace(/[ \t\n\r\f]+$/, "") + text;
+		cursor = at;
+	}
+	walk(ast, {
+		enter(node: CssNode) {
+			const loc = node.loc;
+			if (!loc) return;
+			const start = loc.start.offset;
+			if (node.type === "Block") {
+				if (css[start] !== "{" || css[loc.end.offset - 1] !== "}") invalid = true;
+				insert(start, " ");
+				indent += "  ";
+			} else if (node.type === "Rule" || node.type === "Atrule") {
+				if (start > 0) insert(start, `\n${indent}`);
+			} else if (node.type === "Declaration") {
+				declarations++;
+				insert(start, `\n${indent}`);
+				const value = node.value.loc?.start.offset;
+				if (value && !node.property.startsWith("--")) insert(value, " ");
+				if (css[loc.end.offset] === "}") insert(loc.end.offset, ";");
+			}
+		},
+		leave(node: CssNode) {
+			if (node.type !== "Block" || !node.loc) return;
+			// 解析器可能用文件末尾补全缺失的右括号，两个块不能共用同一个右括号。
+			if (node.loc.end.offset <= lastClose) invalid = true;
+			lastClose = node.loc.end.offset;
+			indent = indent.slice(2);
+			insert(node.loc.end.offset - 1, `\n${indent}`);
+		},
+	});
+	if (invalid) return null;
+	if (automatic && declarations < 2 && css.length <= 80) return source;
+	next += css.slice(cursor);
+	// 无法证明重排前后仍是同一份规则时不写入草稿。
+	const checked = parseOrNull(next);
+	return checked && generate(checked) === canonical ? next : null;
 }
 
 /**

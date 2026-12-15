@@ -13,12 +13,12 @@ import {
 	GlassBox,
 	HintNote,
 	Picker,
-	SourceEditor,
 	type SourceEditorHandle,
 	TInput,
 } from "@bilibili-notify/ui";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
+import { CardSourceEditor } from "./CardSourceEditor";
 import { HtmlSection } from "./SkinInspector";
 import { HookList, PropertyList } from "./StudioStyle";
 import { mapCard, setFrameCss } from "./skin-draft-ops";
@@ -163,7 +163,7 @@ function Partials({
 					<details key={key}>
 						<summary className="cursor-pointer break-all text-bn-sm">{`partials/${key}.html`}</summary>
 						<div className="space-y-2 pt-2">
-							<SourceEditor
+							<CardSourceEditor
 								language="html"
 								readOnly={!edit}
 								rows={7}
@@ -297,7 +297,7 @@ export function TemplateSource({ kind, card, draft, edit }: Props) {
 						</div>
 					</div>
 					<div hidden={file !== "css"}>
-						<SourceEditor
+						<CardSourceEditor
 							language="css"
 							readOnly={!edit}
 							rows={18}
@@ -308,7 +308,7 @@ export function TemplateSource({ kind, card, draft, edit }: Props) {
 					</div>
 					<div className="space-y-2" hidden={file !== "shared"}>
 						<HintNote>{tx("studio.sharedCssNote")}</HintNote>
-						<SourceEditor
+						<CardSourceEditor
 							language="css"
 							readOnly={!edit}
 							rows={18}

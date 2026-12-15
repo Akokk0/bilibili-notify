@@ -2,7 +2,7 @@
 
 /** 场景、样式、源码和预览共享同一份编辑草稿。 */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -471,7 +471,10 @@ it("整卡模板展示自己的挂点，点内层只改开放的属性，保存�
 		fireEvent.change(size, { target: { value: "31" } });
 		expect(screen.getByRole("button", { name: "恢复字号" }).matches(":disabled")).toBe(false);
 		fireEvent.click(screen.getByText("内容与源码"));
-		expect((screen.getByLabelText("post.html") as HTMLTextAreaElement).value).toBe(template);
+		// 此处展示的是阅读排版，下方的保存断言仍要求提交原始模板。
+		expect(screen.getByLabelText<HTMLTextAreaElement>("post.html").value).toBe(
+			'<article bn-hook="封套" bn-edit="radius background opacity blur">\n  <h2 bn-hook="小标题" bn-edit="size color"><span>{creator.name}</span></h2>\n</article>',
+		);
 		fireEvent.change(screen.getByLabelText("post.css"), { target: { value: "h2{padding:0}" } });
 		fireEvent.change(screen.getByLabelText("shared.css"), { target: { value: "p{color:red}" } });
 		fireEvent.click(screen.getByRole("button", { name: "撤销" }));
@@ -711,6 +714,7 @@ describe("轻量源码编辑器", () => {
 		file("post.css");
 		const input = code("post.css");
 		expect(input.readOnly).toBe(true);
+		expect(screen.getByRole("button", { name: "格式化" }).matches(":disabled")).toBe(true);
 		expect(input.matches(":disabled")).toBe(false);
 		expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
 		expect(input.value).toBe(css);
@@ -733,5 +737,166 @@ describe("轻量源码编辑器", () => {
 		expect(html.value).toBe(template);
 		fireEvent.keyDown(html, { key: "z", ctrlKey: true, shiftKey: true });
 		expect(html.value).toBe(`  ${template}`);
+	});
+
+	it("导入后压成一行的卡片与共享 CSS 可分行阅读，单纯查看不改动草稿", async () => {
+		const live =
+			'[data-bn="frame"] .air-top{display:grid;grid-template-columns:44% minmax(0,1fr);isolation:isolate}';
+		const sharedCss =
+			'@media (width<580px){[data-bn="frame"] .air-top::after{content:"A;{B}:C";color:var(--ink,#333)}}';
+		const original = {
+			...MANIFEST,
+			schemaVersion: 3,
+			cards: {
+				live: { width: 600, blocks: [], template: '<div class="air-top"></div>', css: live },
+			},
+			sharedCss,
+		};
+		mockApi(original);
+		renderEditor("/cards/skins/neon?kind=live");
+		fireEvent.click(await screen.findByText("内容与源码"));
+		file("live.css");
+		const input = code("live.css");
+		const expanded =
+			'[data-bn="frame"] .air-top {\n  display: grid;\n  grid-template-columns: 44% minmax(0,1fr);\n  isolation: isolate;\n}';
+		expect(input.value).toBe(expanded);
+		file("shared.css");
+		expect(code("shared.css").value).toBe(
+			'@media (width<580px) {\n  [data-bn="frame"] .air-top::after {\n    content: "A;{B}:C";\n    color: var(--ink,#333);\n  }\n}',
+		);
+		expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+		file("live.css");
+		fireEvent.change(input, { target: { value: expanded.replace("44%", "50%") } });
+		expect(input.value).toContain("50% minmax");
+		file("撤销");
+		expect(input.value).toBe(expanded);
+		expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+		expect(api.put).not.toHaveBeenCalled();
+	});
+
+	it("文件末尾的换行和 CSS 末尾的分号不妨碍自动展开", async () => {
+		mockApi({
+			...MANIFEST,
+			schemaVersion: 3,
+			cards: {
+				post: {
+					width: 600,
+					blocks: [],
+					template: "<article><p>{post.title}</p></article>\n",
+					css: ".title{margin:0;padding:0;}\r\n",
+				},
+			},
+		});
+		renderEditor("/cards/skins/neon?kind=post");
+		fireEvent.click(await screen.findByText("内容与源码"));
+		expect(code("post.html").value).toBe("<article>\n  <p>{post.title}</p>\n</article>");
+		file("post.css");
+		expect(code("post.css").value).toBe(".title {\n  margin: 0;\n  padding: 0;\n}");
+		expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+	});
+
+	it("压缩的整卡 HTML 自动分行，格式化才写入当前草稿，保留行内文字并能撤销", async () => {
+		const title = '<h2 bn-if="post.title" title="a > b">{post.title} <em>!</em></h2>';
+		const compact = `<article bn-hook="sheet">${title}<div bn-rich="post.text"></div></article>`;
+		const formatted = `<article bn-hook="sheet">\n  ${title}\n  <div bn-rich="post.text"></div>\n</article>`;
+		mockApi({
+			...MANIFEST,
+			schemaVersion: 3,
+			cards: { post: { width: 600, blocks: [], template: compact, css } },
+		});
+		renderEditor("/cards/skins/neon?kind=post");
+		fireEvent.click(await screen.findByText("内容与源码"));
+		const html = code("post.html");
+		const saved = () => screen.getByRole("button", { name: "保存" }).matches(":disabled");
+		expect(html.value).toBe(formatted);
+		expect(saved()).toBe(true);
+		file("格式化");
+		expect(html.value).toBe(formatted);
+		expect(saved()).toBe(false);
+		file("撤销");
+		expect(saved()).toBe(true);
+		expect(html.value).toBe(formatted);
+		expect(api.put).not.toHaveBeenCalled();
+	});
+
+	it("粘贴 CSS 不会边打字边重排，格式化仅修改当前文件并保留注释、字符串和媒体查询", async () => {
+		await openSource();
+		file("post.css");
+		const input = code("post.css");
+		const pasted =
+			'/* badge */\n@media (width<400px){.tag::after{content:"a;b}";color:var(--ink,#123)}}';
+		fireEvent.change(input, { target: { value: pasted } });
+		expect(input.value).toBe(pasted);
+		file("格式化");
+		expect(input.value).toBe(
+			'/* badge */\n@media (width<400px) {\n  .tag::after {\n    content: "a;b}";\n    color: var(--ink,#123);\n  }\n}',
+		);
+		file("格式化");
+		file("撤销");
+		expect(input.value).toBe(pasted);
+		file("shared.css");
+		const shared = code("shared.css");
+		expect(shared.value).toBe("p {margin:0}");
+		file("格式化");
+		expect(shared.value).toBe("p {\n  margin: 0;\n}");
+		file("post.html");
+		expect(code("post.html").value).toBe(template);
+		expect(api.put).not.toHaveBeenCalled();
+	});
+
+	it("共享片段可以单独格式化，保留行内空格和预排版代码，不影响整卡", async () => {
+		const content = "<span>甲</span><strong>乙</strong> <i>丙</i>";
+		const pre = "<pre>   example\n    1 &lt; 2</pre>";
+		const source = `<section>\n<div>${content}</div>${pre}</section>`;
+		mockApi({
+			...MANIFEST,
+			schemaVersion: 3,
+			cards: { post: { width: 600, blocks: [], template: '<div bn-include="info"></div>' } },
+			partials: { info: source },
+		});
+		renderEditor("/cards/skins/neon?kind=post");
+		fireEvent.click(await screen.findByText("内容与源码"));
+		fireEvent.click(screen.getByText("partials/info.html"));
+		const fragment = code("partials/info.html");
+		const area = screen.getByText("partials/info.html").closest("details");
+		if (!area) throw new Error("missing partial");
+		fireEvent.click(within(area).getByRole("button", { name: "格式化" }));
+		expect(fragment.value).toBe(
+			`<section>\n  <div>\n    ${content}\n  </div>\n  ${pre}\n</section>`,
+		);
+		expect(code("post.html").value).toBe('<div bn-include="info"></div>');
+		file("撤销");
+		expect(fragment.value).toBe(source);
+	});
+	it("缺少结束标签或媒体查询右括号时保留原文和撤销历史", async () => {
+		await openSource();
+		for (const [name, bad] of [
+			["post.html", "<article><div>test</div>"],
+			["post.css", "@media (width<500px){.tag{color:red;opacity:.5}"],
+		] as const) {
+			file(name);
+			const input = code(name);
+			fireEvent.change(input, { target: { value: bad } });
+			file("格式化");
+			expect(input.value).toBe(bad);
+			expect(screen.getByText("请先检查源码语法，已保留原文。")).toBeTruthy();
+			file("撤销");
+			expect(screen.queryByText("请先检查源码语法，已保留原文。")).toBeNull();
+			expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+		}
+	});
+
+	it("整卡容器里的行内元素整体缩进，保留相邻标签和正文之间的空格", async () => {
+		const inline = "<span>{creator.name}</span><b>!</b> <em>new</em>";
+		const whole = `<article>${inline}</article>`;
+		mockApi({
+			...MANIFEST,
+			schemaVersion: 3,
+			cards: { post: { width: 600, blocks: [], template: whole } },
+		});
+		renderEditor("/cards/skins/neon?kind=post");
+		fireEvent.click(await screen.findByText("内容与源码"));
+		expect(code("post.html").value).toBe(`<article>\n  ${inline}\n</article>`);
+		expect(screen.getByText("已自动展开")).toBeTruthy();
 	});
 });

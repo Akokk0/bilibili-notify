@@ -1,4 +1,10 @@
 {
+	"studio.formatted": "已格式化，可復原",
+	"studio.format": "格式化",
+	"studio.autoExpanded": "已自動展開",
+	"studio.formatSame": "已是標準格式",
+	"studio.formatError": "請先檢查原始碼語法，已保留原文。",
+	"studio.formatLimit": "格式化後會超過大小限制，已保留原文。",
 	"studio.sourceKeys": "Tab 縮排 · Shift + Tab 減少縮排 · 按 Esc 再按 Tab 離開編輯區",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "只修改目前卡片的草稿。每輪修改可復原，儲存後生效。",
