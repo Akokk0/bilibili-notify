@@ -17,6 +17,7 @@ import { join } from "node:path";
 import type { AiTool, AiToolResult } from "@bilibili-notify/ai";
 import { AI_CARD_WORKSHOP_TOOLS as T } from "@bilibili-notify/contract";
 import {
+	BLOCK_CARD_SKIN,
 	CARD_KINDS,
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_FIELDS,
@@ -381,11 +382,10 @@ describe("改别人的皮肤:先复制", () => {
 
 	it("内置默认皮肤也一样:写它 = 复制一份", async () => {
 		const h = harness();
-		await h.text(T.setBlock, {
+		await h.text(T.writeCard, {
 			skin: DEFAULT_CARD_SKIN_ID,
 			kind: "live",
-			block: "cover",
-			css: '[data-bn="self"]{opacity:.9}',
+			css: ".cover{opacity:.9}",
 		});
 		expect(h.ledger.forks[DEFAULT_CARD_SKIN_ID]).toBeTruthy();
 	});
@@ -644,7 +644,7 @@ describe("读", () => {
 		const out = await harness().text(T.readCard, { skin: foreign, kind: "superchat" });
 		expect(out).toMatch(/默认/);
 		// 摘要里是出厂默认皮肤那张醒目留言卡的块(块怎么拆归默认皮肤,这里不抄名单)。
-		const blocks = DEFAULT_CARD_SKIN.cards.superchat?.blocks ?? [];
+		const blocks = BLOCK_CARD_SKIN.cards.superchat?.blocks ?? [];
 		expect(blocks.length).toBeGreaterThan(0);
 		for (const b of blocks) expect(out).toContain(b.id);
 	});

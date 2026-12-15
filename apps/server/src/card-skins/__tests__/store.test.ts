@@ -433,12 +433,25 @@ describe("init 与内置那份", () => {
 		});
 	});
 
+	it("默认七张卡全部使用公开模板，导出再导入没有告警或隐式内置块", async () => {
+		const original = store.get(DEFAULT_CARD_SKIN_ID);
+		expect(original?.schemaVersion).toBe(3);
+		expect(Object.keys(original?.cards ?? {})).toHaveLength(7);
+		for (const card of Object.values(original?.cards ?? {})) {
+			expect(card?.template).toContain("bn-hook");
+			expect(card?.template).not.toContain("bn-block");
+			expect(card?.blocks).toEqual([]);
+		}
+		const copy = await store.install(await store.exportZip(DEFAULT_CARD_SKIN_ID));
+		expect(copy.warnings).toEqual([]);
+		expect(store.get(copy.id)?.cards).toEqual(original?.cards);
+	});
 	it("get(default) 每次给一份拷贝 —— 调用方改它不该污染整个进程", () => {
 		const a = store.get(DEFAULT_CARD_SKIN_ID);
 		expect(a).toEqual(DEFAULT_CARD_SKIN);
 		if (!a) return;
 		a.name = "被改过了";
-		a.cards.live?.blocks.pop();
+		if (a.cards.live) a.cards.live.template = "<div></div>";
 		expect(store.get(DEFAULT_CARD_SKIN_ID)).toEqual(DEFAULT_CARD_SKIN);
 		expect(DEFAULT_CARD_SKIN.name).toBe("默认");
 	});
@@ -598,11 +611,7 @@ describe("exportZip", () => {
 	it("内置那份也导得出(拿它当模板改)", async () => {
 		const zip = await store.exportZip(DEFAULT_CARD_SKIN_ID);
 		const { id } = await store.install(zip);
-		// ⚠️ 不是 toEqual(DEFAULT_CARD_SKIN):今天清洗层会剥掉它的块间距,
-		// 见 package.test.ts 里那条带 ⚠️ 的说明。这里只问「装得回来、块还在」。
-		expect(store.get(id)?.cards.live?.blocks.map((b) => b.id)).toEqual(
-			DEFAULT_CARD_SKIN.cards.live?.blocks.map((b) => b.id),
-		);
+		expect(store.get(id)?.cards).toEqual(DEFAULT_CARD_SKIN.cards);
 	});
 
 	it("不存在的 id → 抛", async () => {

@@ -11,9 +11,9 @@
 
 import { readFileSync } from "node:fs";
 import {
+	BLOCK_CARD_SKIN,
 	CARD_KINDS,
 	CARD_PREVIEW_SCENES,
-	DEFAULT_CARD_SKIN,
 	IMAGE_REF_PATTERN,
 	type MembershipTier,
 } from "@bilibili-notify/internal";
@@ -34,7 +34,7 @@ async function render(kind: (typeof CARD_KINDS)[number], scene?: string): Promis
 	const sample = await sampleCard(kind, scene, {
 		membershipTier: { key: "silver", name: "银牌", rank: 1 },
 	});
-	return renderCardWithSkin(kind, sample.props as never, DEFAULT_CARD_SKIN);
+	return renderCardWithSkin(kind, sample.props as never, BLOCK_CARD_SKIN);
 }
 
 describe("示例会员卡的档由调用方给(出图器不读任何平台的档位表)", () => {
@@ -51,7 +51,7 @@ describe("示例会员卡的档由调用方给(出图器不读任何平台的档
 	it("传不同的档,出来的档名、档色、宣告语跟着变", async () => {
 		const htmlOf = async (tier: MembershipTier): Promise<string> => {
 			const sample = await sampleCard("membership", undefined, { membershipTier: tier });
-			return renderCardWithSkin("membership", sample.props as never, DEFAULT_CARD_SKIN);
+			return renderCardWithSkin("membership", sample.props as never, BLOCK_CARD_SKIN);
 		};
 		// 档名只经宣告语里的 `{tier}` 占位符上卡面,所以把它放进宣告语里验。
 		const first = await htmlOf(tierOf("甲档位", "#123abc", "{viewer}驾到{tier}甲甲甲"));
@@ -198,9 +198,9 @@ async function truthy(scene: string, fields: readonly string[]): Promise<Record<
 		"post",
 		sample.props as never,
 		{
-			...DEFAULT_CARD_SKIN,
+			...BLOCK_CARD_SKIN,
 			cards: {
-				...DEFAULT_CARD_SKIN.cards,
+				...BLOCK_CARD_SKIN.cards,
 				post: {
 					width: 600,
 					blocks: fields.map((field, i) => ({
@@ -267,9 +267,9 @@ describe("出厂示例数据 — 动态卡的图文场面", () => {
 			"post",
 			sample.props as never,
 			{
-				...DEFAULT_CARD_SKIN,
+				...BLOCK_CARD_SKIN,
 				cards: {
-					...DEFAULT_CARD_SKIN.cards,
+					...BLOCK_CARD_SKIN.cards,
 					post: {
 						width: 600,
 						blocks: [
@@ -310,9 +310,9 @@ describe("出厂示例数据 — 视频 / 图廊那组字段在预览里取得�
 	 */
 	const probeSkin = (html: string) =>
 		({
-			...DEFAULT_CARD_SKIN,
+			...BLOCK_CARD_SKIN,
 			cards: {
-				...DEFAULT_CARD_SKIN.cards,
+				...BLOCK_CARD_SKIN.cards,
 				post: {
 					width: 600,
 					blocks: [
@@ -360,9 +360,9 @@ describe("出厂示例数据 — 视频 / 图廊那组字段在预览里取得�
 			"post",
 			sample.props as never,
 			{
-				...DEFAULT_CARD_SKIN,
+				...BLOCK_CARD_SKIN,
 				cards: {
-					...DEFAULT_CARD_SKIN.cards,
+					...BLOCK_CARD_SKIN.cards,
 					post: {
 						width: 600,
 						blocks: [
@@ -425,11 +425,11 @@ it("示例内联SVG只把译文当文字，保留SVG外壳", async () => {
 
 it("refreshes cached post statistics icon labels on every render", async () => {
 	const sample = await sampleCard("post", "video");
-	const before = await renderCardWithSkin("post", sample.props as never, DEFAULT_CARD_SKIN);
+	const before = await renderCardWithSkin("post", sample.props as never, BLOCK_CARD_SKIN);
 	expect(before).toContain('aria-label="播放量"');
 	const bound = bindPackageText((key) => (key.startsWith("image.icons.") ? "Changed icon" : key));
 	try {
-		const after = await renderCardWithSkin("post", sample.props as never, DEFAULT_CARD_SKIN);
+		const after = await renderCardWithSkin("post", sample.props as never, BLOCK_CARD_SKIN);
 		expect(after).toContain('aria-label="Changed icon"');
 		expect(after).not.toContain('aria-label="播放量"');
 	} finally {

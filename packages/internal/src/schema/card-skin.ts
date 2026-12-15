@@ -1,18 +1,12 @@
 import { z } from "zod";
+import { defaultTemplates } from "../default-card-templates";
 import { fail, ok, type Result } from "../result";
 import { packageText } from "../texts";
 
 /**
- * 卡片皮肤包(ADR-0014)—— 推送卡片图的皮肤:一份 JSON 描述七种卡各自的**网格、块与
- * 每块的 CSS**,由 `packages/image` 按它装配出图。这里是它的**契约**:什么样的包能进门、
- * 有哪些内置块与挂点、模版能引用哪些字段、变量叫什么名。
- *
- * 三条纪律:
- * - **挂点名、字段路径、变量名都是对外 API,只增不改不删**(第三方皮肤会写死它们)。
- * - 这层只量长度不看内容:CSS 与自定义 HTML 的清洗归 server 的清洗器,渲染器只吃洗过的。
- * - 这套格式必须能**复刻出厂那套外观**(`DEFAULT_CARD_SKIN`)—— 它是
- *   格式够不够用的验收门,也是改过版式的存量用户迁移后零感知的依据。出厂默认皮肤
- *   (`DEFAULT_CARD_SKIN`)2026-09-18 起改用原子块拼,外观允许几个像素的出入(决策 8 的 🔗)。
+ * 卡片皮肤契约（ADR-0014、ADR-0058）。v2 使用块布局，v3 可按卡种编写完整模板。
+ * 公开字段与变量在这里声明，HTML、CSS 和资源引用在服务端校验。
+ * 默认七张卡也必须能按第三方包的格式无损导入、编辑和导出。
  */
 
 // ---- 版本 -------------------------------------------------------------------
@@ -23,7 +17,7 @@ import { packageText } from "../texts";
  * 2 = 1.0:卡种键、字段路径、块名与挂点名改用同一套词(ADR-0023 决策 3 的 2026-10-06 🔗),退役的 `variables` /
  * `variablesByKind` 删掉。版本 1(0.x 与 1.0 开发期做的包)一律拒收,不写转换 —— 提示见 {@link oldCardSkinMessage}。
  */
-// v3 增加显式组合。已安装的 v2 保留原版本，原样保存和导出。
+// v3 增加整卡模板、共享片段和显式组合。已安装的 v2 保留原版本，原样保存和导出。
 export const CARD_SKIN_SCHEMA_VERSION = 3;
 
 /** 老版本(格式版本比当前小)的包被拒收时给的话。装包、编辑器保存、预览、AI 写 CSS 走的是同一道门(`parseCardSkin`)。 */
@@ -54,6 +48,7 @@ import {
 	CARD_STYLE_PARTS,
 	CARD_STYLE_PROPERTIES,
 	CARD_TEMPLATE_HOOK_RE,
+	type CardKind,
 	cardSkinBytes,
 	DIVIDER_TYPE,
 } from "../card-skin";
@@ -815,11 +810,10 @@ export const CardSkinManifestSchema = z
 				ctx.addIssue({
 					code: "custom",
 					path: ["cards", kind, "template"],
-					message: packageText(
+					message:
 						m.schemaVersion === 2
-							? "internal.card-skin.needsV3"
-							: "internal.card-skin.templateConflict",
-					),
+							? packageText("internal.card-skin.needsV3")
+							: packageText("internal.card-skin.templateConflict"),
 				});
 			}
 			const enhanced = card.canvas || card.blocks.some((b) => b.styles);
@@ -837,11 +831,10 @@ export const CardSkinManifestSchema = z
 					ctx.addIssue({
 						code: "custom",
 						path: ["cards", kind],
-						message: packageText(
+						message:
 							m.schemaVersion === 2
-								? "internal.card-skin.needsV3"
-								: "internal.card-skin.invalidCanvas",
-						),
+								? packageText("internal.card-skin.needsV3")
+								: packageText("internal.card-skin.invalidCanvas"),
 					});
 			}
 			if (!card.groups) continue;
@@ -1163,21 +1156,8 @@ const VIDEO_BOTTOM_RADIUS = "border-radius:0 0 8px 8px";
  */
 const HEAD = "display:flex";
 
-/**
- * **出厂的卡片皮肤**(内置只读,id 见 {@link DEFAULT_CARD_SKIN_ID})。元信息、旋钮与外框 CSS
- * 四种可编辑卡的块**用原子块拼**(ADR-0014
- * 决策 8 的 2026-09-18 🔗):用户多半是复制默认皮肤再改,默认皮肤里拆得越细,能挪的就越多。
- * 外观与拆之前允许有几个像素的出入(主人拍板),东西一件不少由 `default-skin-atoms.test.ts` 钉着。
- *
- * 间距的规矩与旧默认一样写在块的 `padding` 上,只有两处换了地方:
- * - 动态卡的分割线**上下都留** 12px —— 分割线后面接哪一块(话题 / 正文 / 视频卡 / 互动数)
- *   说不准,间距跟着线走,后面那块就不用管;
- * - 头部的名字与时间靠 `align-self` 贴在头像两侧的中线上(旧的复合块是 flex 居中);
- * - 投稿视频那张卡拆成五块之后,外面那圈灰底圆角容器由封面与三段文字**各带一段灰底**
- *   拼出来(首尾分担圆角),间距也从容器的 `p-[12px]` 摊到各块的 `padding` 上;
- * - 图廊那块的上边距(8px)是从前正文里跟在文字后面的那一段。
- */
-export const DEFAULT_CARD_SKIN: CardSkinManifest = {
+/** v2 缺卡时沿用原有块布局。v3 的出厂皮肤在下方独立定义。 */
+export const BLOCK_CARD_SKIN: CardSkinManifest = {
 	schemaVersion: CARD_SKIN_SCHEMA_VERSION,
 	dataVersion: CARD_DATA_VERSION,
 	get name() {
@@ -1581,6 +1561,31 @@ export const DEFAULT_CARD_SKIN: CardSkinManifest = {
 		},
 	},
 };
+
+/** 可直接复制、导出的 v3 模板。文案按读取时的语言生成。 */
+export const DEFAULT_CARD_SKIN: CardSkinManifest = {
+	schemaVersion: CARD_SKIN_SCHEMA_VERSION,
+	dataVersion: CARD_DATA_VERSION,
+	get name() {
+		return BLOCK_CARD_SKIN.name;
+	},
+	get description() {
+		return BLOCK_CARD_SKIN.description;
+	},
+	knobs: BLOCK_CARD_SKIN.knobs,
+	get cards() {
+		return defaultTemplates(FRAME_BG_USER + FRAME_PAD, FRAME_BG_TIER + FRAME_PAD);
+	},
+};
+
+export function fallbackCard(
+	kind: CardKind,
+	version: CardSkinManifest["schemaVersion"],
+): CardSkinCard {
+	const skin = version === 2 ? BLOCK_CARD_SKIN : DEFAULT_CARD_SKIN;
+	// biome-ignore lint/style/noNonNullAssertion: 两份出厂皮肤都覆盖七个卡种
+	return skin.cards[kind]!;
+}
 
 /** 校验的原文与顺序同时保留在摘要和逐条原因里。 */
 function invalid(messages: string[]) {

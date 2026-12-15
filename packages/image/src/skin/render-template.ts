@@ -119,6 +119,11 @@ export function bindTemplate(
 			const attrs: Record<string, string> = {};
 			let body: Child[] | undefined;
 			const css: string[] = [];
+			// 与档位色一样，只提供色值。模板自行决定是否拿它画头像、标签或进度条。
+			const rowColor = attr(node, "bn-for") ? item?.color : undefined;
+			const accent = rowColor ?? (node.parentNode === root ? ctx.fields.creator?.color : undefined);
+			if (typeof accent === "string" && /^#[\da-f]{6}$/i.test(accent))
+				css.push(`--bn-row-color:${accent}`);
 			for (const { name, value } of node.attrs) {
 				if (name === "bn-if") continue;
 				if (name === "bn-state") {

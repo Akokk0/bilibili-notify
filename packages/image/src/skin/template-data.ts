@@ -8,10 +8,12 @@ import {
 	type Post,
 	type TemplateListName,
 } from "@bilibili-notify/internal";
+import { packageText } from "@bilibili-notify/internal/texts";
 import type { CardPropsByKind } from "../blocks/frames";
 import { splitRichText } from "../rich-text";
 import { pictureUrl } from "../templates/picture-url";
 import type { PostNodeFormatters } from "../templates/post-node";
+import type { RoastCardCreator } from "../templates/roast-card";
 import { type CardFields, type CardFieldValue, cardFieldsOf } from "./card-fields";
 
 type Lists = {
@@ -77,6 +79,10 @@ export function postDetails(post: Post, { imageUrl, postMaxLines }: PostNodeForm
 	};
 }
 
+function reportCreator({ name, avatar, color }: RoastCardCreator) {
+	return { name, avatar: avatar ?? "", initial: [...name][0] ?? "?", color };
+}
+
 export type TemplateData = {
 	fields: CardFields;
 	lists: Lists;
@@ -122,24 +128,27 @@ export function templateData(kind: CardKind, props: CardPropsByKind[CardKind]): 
 	}
 	if (kind === "roastSolo") {
 		const p = props as CardPropsByKind["roastSolo"];
+		fields.creator = reportCreator(p.creator);
 		fields.report.verdict = p.verdict;
 		fields.report.score = Math.round(p.score);
 		lists["report.highlights"] = p.highlights.map(({ label, comment }) => ({ label, comment }));
 	}
 	if (kind === "roastBoard") {
 		const p = props as CardPropsByKind["roastBoard"];
-		fields.report.creatorNoun = p.creatorNoun ?? "";
-		lists["board.awards"] = [p.pigeon, p.diligent].map(({ name, avatar, reason }, i) => ({
-			name,
-			avatar,
-			reason,
+		fields.report.creatorNoun = p.creatorNoun ?? packageText("image.roast.creatorNoun");
+		lists["board.awards"] = [p.pigeon, p.diligent].map((creator, i) => ({
+			...reportCreator(creator),
+			reason: creator.reason,
 			isPigeon: i === 0,
 			award: i ? "diligent" : "pigeon",
 		}));
-		lists["board.rows"] = p.roast.map(({ name, avatar, comment }) => ({ name, avatar, comment }));
+		lists["board.rows"] = p.roast.map((creator) => ({
+			...reportCreator(creator),
+			comment: creator.comment,
+		}));
 		lists["board.scores"] = [...p.scores]
 			.sort((a, b) => b.score - a.score)
-			.map(({ name, avatar, score }) => ({ name, avatar, score: Math.round(score) }));
+			.map((creator) => ({ ...reportCreator(creator), score: Math.round(creator.score) }));
 	}
 	if (kind === "wordcloud") {
 		const p = props as CardPropsByKind["wordcloud"];

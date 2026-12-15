@@ -13,7 +13,7 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_CARD_SKIN, type MembershipTier } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, DEFAULT_CARD_SKIN, type MembershipTier } from "@bilibili-notify/internal";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
@@ -223,7 +223,7 @@ it("来源示例保留标题和零值，精简模式按实际字段收起空位"
 		skinId: "default",
 		kind: "post" as const,
 		scene: "pics",
-		manifest: DEFAULT_CARD_SKIN,
+		manifest: BLOCK_CARD_SKIN,
 		membershipTier: undefined,
 		creator: { creatorName: "示例甲" },
 	};
@@ -244,7 +244,7 @@ it("不同来源直播预览分清热度和观看人数，锁定的图文只保�
 	const args = {
 		store,
 		skinId: "default",
-		manifest: DEFAULT_CARD_SKIN,
+		manifest: BLOCK_CARD_SKIN,
 		membershipTier: undefined,
 		creator: { creatorName: "示例乙" },
 	};
@@ -548,7 +548,7 @@ async function installExample(name: string) {
 	return id;
 }
 
-describe("晴空放送", () => {
+describe("公开模板的整卡预览", () => {
 	type PreviewInput = Parameters<typeof renderSkinPreviewHtml>[0];
 	async function preview(
 		skinId: string,
@@ -578,6 +578,27 @@ describe("晴空放送", () => {
 		);
 		return out.html.split("<body").at(-1) ?? "";
 	}
+	it("出厂皮肤的七张卡不经过块渲染，精简作品保留零值和锁定边界", async () => {
+		for (const [kind, fragment] of [
+			["live", "直播中"],
+			["post", "2.3万人预约"],
+			["membership", "示例粉丝加入领航员"],
+			["superchat", "¥100"],
+			["roastBoard", "41%"],
+			["roastSolo", "在剪了"],
+			["wordcloud", 'id="wordCloudCanvas"'],
+		] as const) {
+			const body = await preview("default", kind);
+			expect(body, kind).toContain(fragment);
+			expect(body, kind).not.toContain("data-cell=");
+		}
+		const sparse = await preview("default", "post", "pics", "sparse");
+		expect(sparse).toContain("评论数 0");
+		expect(sparse).not.toContain("收藏数");
+		const locked = await preview("default", "post", "pics", "locked");
+		expect(locked).toContain("解锁后可查看完整内容");
+		expect(locked).not.toMatch(/class="gallery"|class="extra"|bn-hook="stats"/);
+	});
 	it("直播海报按场次选用指标，缺失时保留零值", async () => {
 		const id = await installExample("sky-relay");
 		const live = await preview(id, "live", "streaming", "full");

@@ -22,6 +22,7 @@ import {
 import { createI18n, type Locale } from "../../i18n";
 import { bindPackageText, type PackageTextKey, withPackageDicts } from "../../texts";
 import {
+	BLOCK_CARD_SKIN,
 	CARD_DATA_VERSION,
 	CARD_SKIN_SCHEMA_VERSION,
 	CardKindSchema,
@@ -576,7 +577,7 @@ describe("DEFAULT_CARD_SKIN", () => {
 			membership: ["name"],
 		};
 		for (const [kind, composites] of Object.entries(SPLITTABLE)) {
-			const used = (DEFAULT_CARD_SKIN.cards[kind as CardKind]?.blocks ?? []).map((b) =>
+			const used = (BLOCK_CARD_SKIN.cards[kind as CardKind]?.blocks ?? []).map((b) =>
 				b.kind === "builtin" ? b.builtin : b.kind,
 			);
 			expect(used.length, kind).toBeGreaterThan(0);
@@ -1124,9 +1125,9 @@ describe("块的层次", () => {
  * ⚠️ 这条**只有画布上看得出来**:出图一个像素都不差(`justify-self:end` 把右边缘钉死在
  * 格子右沿,格子从第 1 列起还是第 11 列起都一样),像素门与字节门都不会红。
  */
-describe("DEFAULT_CARD_SKIN — 自己缩小的块不占通栏", () => {
+describe("BLOCK_CARD_SKIN — 自己缩小的块不占通栏", () => {
 	for (const kind of CARD_KINDS) {
-		const card = DEFAULT_CARD_SKIN.cards[kind];
+		const card = BLOCK_CARD_SKIN.cards[kind];
 		const shrinking = (card?.blocks ?? []).filter((b) => (b.css ?? "").includes("justify-self"));
 		if (shrinking.length === 0) continue;
 		for (const block of shrinking) {
@@ -1148,9 +1149,9 @@ describe("DEFAULT_CARD_SKIN — 自己缩小的块不占通栏", () => {
  * ⚠️ 只看 `align-self` 是不够的:上舰卡的徽章自己写着 `height:190px`、头像挨着上下两行
  * 胶囊,它们贴着一头放**而且真的**占着那几行,声明的是实话。
  */
-describe("DEFAULT_CARD_SKIN — 覆盖层只占它真正占的那一小块", () => {
+describe("BLOCK_CARD_SKIN — 覆盖层只占它真正占的那一小块", () => {
 	for (const kind of CARD_KINDS) {
-		const card = DEFAULT_CARD_SKIN.cards[kind];
+		const card = BLOCK_CARD_SKIN.cards[kind];
 		for (const block of (card?.blocks ?? []).filter((b) => b.grid.z)) {
 			it(`${kind}.${block.id}:不通栏、不跨行`, () => {
 				expect(block.grid.span).toBeLessThan(CARD_SKIN_LIMITS.columns);
@@ -1221,8 +1222,8 @@ describe("退役的形态覆盖 — variants", () => {
  * 从前另写过一层形态覆盖把对方藏起来,2026-09-19 现查过它在这份默认皮上零作用,已整层
  * 退役 —— 所以这里不再有「两个形态各把对方藏起来」那一条。
  */
-describe("DEFAULT_CARD_SKIN — 两组媒体占同一片行", () => {
-	const card = DEFAULT_CARD_SKIN.cards.post;
+describe("BLOCK_CARD_SKIN — 两组媒体占同一片行", () => {
+	const card = BLOCK_CARD_SKIN.cards.post;
 	const VIDEO = ["video-cover", "video-title", "video-description", "video-stats"];
 	const rowOf = (id: string) => {
 		const block = card?.blocks.find((b) => b.id === id);
@@ -1264,7 +1265,7 @@ describe("DEFAULT_CARD_SKIN — 两组媒体占同一片行", () => {
  *   于是真机上永远不会同时画出来。⚠️ `scenes` 只给编辑器用,出图端不读它 —— 互斥这件事
  *   在出图那头是数据自己表达的(没视频的卡那五块取不到东西、整块不画)。
  */
-describe("DEFAULT_CARD_SKIN — 没有不小心叠上的块", () => {
+describe("BLOCK_CARD_SKIN — 没有不小心叠上的块", () => {
 	/** 两个格子占着同一片地方吗 —— 行与列两个区间都相交才算(与画布的 `gridsOverlap` 同形)。 */
 	function overlap(a: CardSkinCard["blocks"][number], b: CardSkinCard["blocks"][number]): boolean {
 		const span = (g: (typeof a)["grid"]) => ({
@@ -1279,7 +1280,7 @@ describe("DEFAULT_CARD_SKIN — 没有不小心叠上的块", () => {
 	}
 
 	for (const kind of CARD_KINDS) {
-		const card = DEFAULT_CARD_SKIN.cards[kind];
+		const card = BLOCK_CARD_SKIN.cards[kind];
 		if (!card) continue;
 		it(`${kind} 卡:叠在一起的块要么写了层次,要么互斥`, () => {
 			/** 这一对属于互不相交的场,于是真机上永远不会同时画出来。 */
