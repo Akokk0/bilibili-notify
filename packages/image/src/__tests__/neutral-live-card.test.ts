@@ -16,7 +16,7 @@
  */
 
 import type { CardSkinManifest, ImageRef, ServiceContext } from "@bilibili-notify/internal";
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { createI18n, type Locale } from "@bilibili-notify/internal/i18n";
 import {
 	bindPackageText,
@@ -76,7 +76,7 @@ function makeRenderer(
 		resolveAsset: opts.resolveAsset ?? (async () => ""),
 		resolveFontFace: async () => "",
 		timezone: opts.timezone ?? (() => "Asia/Shanghai"),
-		resolveCardSkin: opts.resolveCardSkin,
+		resolveCardSkin: opts.resolveCardSkin ?? (() => BLOCK_CARD_SKIN),
 		resolveImageRef:
 			opts.resolveImageRef === null
 				? undefined
@@ -327,9 +327,9 @@ describe("直播封面的占位图", () => {
 
 /** 一套探针皮肤:一个自定义块把直播契约的几格原样印出来。 */
 const PROBE: CardSkinManifest = {
-	...DEFAULT_CARD_SKIN,
+	...BLOCK_CARD_SKIN,
 	cards: {
-		...DEFAULT_CARD_SKIN.cards,
+		...BLOCK_CARD_SKIN.cards,
 		live: {
 			width: 600,
 			blocks: [
@@ -358,9 +358,9 @@ async function contract(i: LiveCardInput): Promise<string> {
  * 有没有真封面」。
  */
 const COVER_PROBE: CardSkinManifest = {
-	...DEFAULT_CARD_SKIN,
+	...BLOCK_CARD_SKIN,
 	cards: {
-		...DEFAULT_CARD_SKIN.cards,
+		...BLOCK_CARD_SKIN.cards,
 		live: {
 			width: 600,
 			blocks: [
@@ -517,9 +517,9 @@ describe("generateLiveCard — 皮肤契约的直播取值", () => {
 
 /** 头像探针:一个自定义块把 `creator.avatar` 原样印出来。 */
 const FACE_PROBE: CardSkinManifest = {
-	...DEFAULT_CARD_SKIN,
+	...BLOCK_CARD_SKIN,
 	cards: {
-		...DEFAULT_CARD_SKIN.cards,
+		...BLOCK_CARD_SKIN.cards,
 		live: {
 			width: 600,
 			blocks: [

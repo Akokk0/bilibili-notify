@@ -35,8 +35,8 @@ import {
 	type CardSkinManifest,
 	type CardStyleHook,
 	cardSkinKnobDeclarations,
-	DEFAULT_CARD_SKIN,
 	DIVIDER_TYPE,
+	fallbackCard,
 	rowMapOf,
 } from "@bilibili-notify/internal";
 import { h, type VNode } from "vue";
@@ -586,7 +586,7 @@ function rankOf(kind: CardKind, props: unknown): number | undefined {
 	return typeof rank === "number" && Number.isInteger(rank) && rank > 0 ? rank : undefined;
 }
 
-/** 按皮肤装配一张卡:块铺成网格,外面套这张卡的外框。 */
+/** 整卡模板只绑定公开数据。旧块布局另走网格和内置外框。 */
 export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): SkinRenderResult {
 	const { kind, card } = o;
 	const { props } = o;
@@ -663,8 +663,7 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 
 /** 这份清单里该卡种的条目;没有就回落出厂默认皮肤的同一种卡。 */
 export function cardOfManifest(manifest: CardSkinManifest, kind: CardKind): CardSkinCard {
-	// biome-ignore lint/style/noNonNullAssertion: 出厂默认皮肤七种卡齐全,是最后一道回落
-	return manifest.cards[kind] ?? DEFAULT_CARD_SKIN.cards[kind]!;
+	return manifest.cards[kind] ?? fallbackCard(kind, manifest.schemaVersion);
 }
 
 export interface SkinCardHtmlOptions {
@@ -702,8 +701,8 @@ export async function renderCardWithSkin<K extends CardKind>(
 	const { vnode, css } = renderSkinnedCard({
 		kind,
 		styles: manifest.styles,
-		sharedCss: manifest.sharedCss,
-		partials: manifest.partials,
+		sharedCss: manifest.cards[kind] ? manifest.sharedCss : undefined,
+		partials: manifest.cards[kind] ? manifest.partials : undefined,
 		card,
 		props,
 		resolveAsset: options.resolveAsset,

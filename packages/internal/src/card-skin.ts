@@ -653,7 +653,12 @@ const templateExtras: Partial<Record<CardKind, Record<string, CardSkinFieldType>
 		"attachment.isVideo": "bool",
 		"attachment.isGoods": "bool",
 	},
-	roastSolo: { "report.score": "number", "report.verdict": "text" },
+	roastSolo: {
+		"creator.initial": "text",
+		"creator.color": "text",
+		"report.score": "number",
+		"report.verdict": "text",
+	},
 	roastBoard: { "report.creatorNoun": "text" },
 	wordcloud: {
 		"cloud.title": "text",
@@ -683,6 +688,12 @@ export const CARD_TEMPLATE_STATES: Readonly<Record<string, readonly string[]>> =
 	"item.award": ["pigeon", "diligent"],
 };
 export type TemplateList = { kind: CardKind; fields: Record<string, CardSkinFieldType> };
+const boardCreatorFields = {
+	name: "text",
+	avatar: "image",
+	color: "text",
+	initial: "text",
+} as const;
 export const CARD_TEMPLATE_LISTS = {
 	"post.images": {
 		kind: "post",
@@ -693,12 +704,12 @@ export const CARD_TEMPLATE_LISTS = {
 	"report.highlights": { kind: "roastSolo", fields: { label: "text", comment: "text" } },
 	"board.awards": {
 		kind: "roastBoard",
-		fields: { name: "text", avatar: "image", award: "text", reason: "text", isPigeon: "bool" },
+		fields: { ...boardCreatorFields, award: "text", reason: "text", isPigeon: "bool" },
 	},
-	"board.rows": { kind: "roastBoard", fields: { name: "text", avatar: "image", comment: "text" } },
+	"board.rows": { kind: "roastBoard", fields: { ...boardCreatorFields, comment: "text" } },
 	"board.scores": {
 		kind: "roastBoard",
-		fields: { name: "text", avatar: "image", score: "number" },
+		fields: { ...boardCreatorFields, score: "number" },
 	},
 	"cloud.words": { kind: "wordcloud", fields: { word: "text" } },
 } as const satisfies Record<string, TemplateList>;

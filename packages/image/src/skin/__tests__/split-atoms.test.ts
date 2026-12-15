@@ -12,7 +12,7 @@
  * `__tests__/card-hooks.test.ts`。
  */
 
-import { type CardKind, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type CardKind } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
 import { sampleCard } from "../../preview/sample-cards";
@@ -34,9 +34,9 @@ async function renderWith(kind: CardKind, builtins: string[], scene?: string): P
 		kind,
 		sample.props as never,
 		{
-			...DEFAULT_CARD_SKIN,
+			...BLOCK_CARD_SKIN,
 			cards: {
-				...DEFAULT_CARD_SKIN.cards,
+				...BLOCK_CARD_SKIN.cards,
 				[kind]: {
 					width: 600,
 					blocks: builtins.map((builtin, i) => ({

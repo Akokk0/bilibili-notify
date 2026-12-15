@@ -12,7 +12,7 @@
  * 所以不吃字体与截图的抖动,能长期留在门禁里。
  */
 
-import { type CardSkinCard, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type CardSkinCard } from "@bilibili-notify/internal";
 import { renderToString } from "@vue/server-renderer";
 import { describe, expect, it } from "vite-plus/test";
 import { createSSRApp, type VNode } from "vue";
@@ -48,7 +48,7 @@ const ATOM_OF: Record<keyof Toggles, string> = {
 
 /** 出厂默认皮肤的直播卡,只留这组开关要的那几块(其余块一并去掉,数起来干净)。 */
 function cardWith(toggles: Toggles): CardSkinCard {
-	const card = DEFAULT_CARD_SKIN.cards.live;
+	const card = BLOCK_CARD_SKIN.cards.live;
 	if (!card) throw new Error("出厂默认皮肤缺 live 卡");
 	const want = (Object.keys(ATOM_OF) as (keyof Toggles)[])
 		.filter((k) => toggles[k])

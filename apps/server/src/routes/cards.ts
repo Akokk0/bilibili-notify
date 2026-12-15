@@ -36,12 +36,11 @@ import {
 } from "@bilibili-notify/contract";
 import {
 	type CardSkinChoice,
-	h,
 	ImageRenderer,
 	type LiveCardView,
+	nodeFromPost,
 	type PostCardView,
 	renderCardWithSkin,
-	renderRichText,
 	resolveKnobAssets,
 	sampleCard,
 	shrinkImageForCssVar,
@@ -1090,64 +1089,42 @@ function buildLivePreviewProps(coverDataUrl?: string): LiveCardView {
 }
 
 function buildDynamicPreviewProps(postMaxLines?: number): PostCardView {
-	const text = renderRichText(
-		[{ kind: "text", text: t("cards.sample.post.text") }],
-		undefined,
-		false,
-		undefined,
-		postMaxLines,
-	);
-	// 附加内容块的示例(预约样式),让用户在预览里看到 attachment 块独立排版的位置。
-	const attachment = h(
-		"div",
-		{ style: "background:rgba(0,0,0,0.04);border-radius:8px;padding:10px;" },
-		[
-			h(
-				"div",
-				{ style: "font-size:14px;font-weight:bold;color:#18191C;" },
-				t("cards.sample.post.attachmentTitle"),
-			),
-			h(
-				"div",
-				{ style: "font-size:12px;color:#999;margin-top:4px;" },
-				t("cards.sample.post.attachmentLine"),
-			),
-		],
-	);
-	// 转发示例:被转发的原作品用同一套版式递归渲染,标签贴在内层作者名后。
-	const repost = {
-		creatorAvatarUrl: SVG_AVATAR_PINK,
-		creatorName: t("cards.sample.post.repostCreator"),
-		creatorIsPremium: false,
-		time: "2026-05-08 10:30:00",
-		label: t("cards.sample.post.repostLabel"),
-		isReposted: true as const,
-		topic: undefined,
-		text: h(
-			"div",
-			{ style: "font-size:14px;line-height:1.7;color:#444;" },
-			t("cards.sample.post.repostText"),
-		),
-		attachment: null,
-		stats: undefined,
-	};
-	return {
-		node: {
-			creatorAvatarUrl: SVG_AVATAR_BLUE,
-			creatorName: t("cards.sample.creatorName"),
-			creatorIsPremium: true,
-			time: "2026-05-09 18:24:00",
+	// 模拟数据也经作品适配器，确保模板和旧块拿到同一条正文、预约与转发。
+	const node = nodeFromPost(
+		{
+			creator: {
+				name: t("cards.sample.creatorName"),
+				isPremium: true,
+				avatar: PREVIEW_CREATOR_AVATAR_REF,
+			},
+			publishedAt: "2026-05-09T18:24:00Z",
+			text: t("cards.sample.post.text"),
 			topic: t("cards.sample.post.topic"),
-			text,
-			attachment,
-			repost,
-			stats: {
-				shares: t("cards.sample.stats.shares"),
-				comments: "5,891",
-				likes: t("cards.sample.stats.likes"),
+			attachment: {
+				kind: "card",
+				title: t("cards.sample.post.attachmentTitle"),
+				lines: [{ text: t("cards.sample.post.attachmentLine") }],
+				button: { text: packageText("image.preview.sample-cards.17"), enabled: true },
+			},
+			repost: {
+				creator: { name: t("cards.sample.post.repostCreator"), avatar: `${"0".repeat(63)}2.png` },
+				publishedAt: "2026-05-08T10:30:00Z",
+				label: t("cards.sample.post.repostLabel"),
+				text: t("cards.sample.post.repostText"),
 			},
 		},
+		{
+			postMaxLines,
+			time: (seconds) => new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " "),
+			imageUrl: (ref) => (ref === PREVIEW_CREATOR_AVATAR_REF ? SVG_AVATAR_BLUE : SVG_AVATAR_PINK),
+		},
+	);
+	node.stats = {
+		shares: t("cards.sample.stats.shares"),
+		comments: "5,891",
+		likes: t("cards.sample.stats.likes"),
 	};
+	return { node };
 }
 
 async function screenshotHtml(pup: PuppeteerAdapter, html: string): Promise<Buffer> {

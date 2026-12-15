@@ -42,8 +42,8 @@ import {
 	cardSkinBytes,
 	cardTemplateFields,
 	cardTemplateLists,
-	DEFAULT_CARD_SKIN,
 	fail,
+	fallbackCard,
 	ok,
 	type Result,
 } from "@bilibili-notify/internal";
@@ -284,7 +284,7 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 					.map(([name, source]) => `\npartials/${name}.html\n${fenced("html", source)}`)
 					.join("");
 			if (!card) {
-				const fallback = DEFAULT_CARD_SKIN.cards[kind];
+				const fallback = fallbackCard(kind, manifest.schemaVersion);
 				const borrowed = fallback
 					? undeclaredKnobs([fallback.css, ...fallback.blocks.map((b) => b.css)], manifest)
 					: [];
@@ -316,7 +316,9 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 			if (!got.ok) return got;
 			const { id, manifest } = got;
 			const card = manifest.cards[kind];
-			const block = (card ?? DEFAULT_CARD_SKIN.cards[kind])?.blocks.find((b) => b.id === blockId);
+			const block = (card ?? fallbackCard(kind, manifest.schemaVersion))?.blocks.find(
+				(b) => b.id === blockId,
+			);
 			if (!block) {
 				return fail(
 					"not_found",
@@ -532,7 +534,8 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 			const bleed = args.bleed !== undefined ? nullable(args.bleed, "bleed") : undefined;
 			if (bleed && !bleed.ok) return bleed;
 			const base = {
-				width: widthGot.value ?? old?.width ?? DEFAULT_CARD_SKIN.cards[kind]?.width,
+				width:
+					widthGot.value ?? old?.width ?? fallbackCard(kind, target.manifest.schemaVersion).width,
 				bleed: bleed ? bleed.value : old?.bleed,
 				css:
 					args.css !== undefined

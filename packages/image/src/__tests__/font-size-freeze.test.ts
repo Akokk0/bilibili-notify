@@ -28,7 +28,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,7 +57,7 @@ function sources(dir: string): string[] {
  */
 function skinCss(): string {
 	const out: string[] = [];
-	for (const card of Object.values(DEFAULT_CARD_SKIN.cards)) {
+	for (const card of Object.values(BLOCK_CARD_SKIN.cards)) {
 		if (!card) continue;
 		if (card.css) out.push(card.css);
 		for (const block of card.blocks) if (block.css) out.push(block.css);

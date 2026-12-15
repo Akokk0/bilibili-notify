@@ -10,7 +10,7 @@
  * 与真实形状漂移的假数据。
  */
 
-import { type CardSkinCard, type CardSkinKnob, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type CardSkinCard, type CardSkinKnob } from "@bilibili-notify/internal";
 import { renderToString } from "@vue/server-renderer";
 import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
@@ -552,7 +552,7 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 		const fixture = CARD_FIXTURES.find((f) => f.name === "wordcloud");
 		if (!fixture) throw new Error("夹具表里没有 wordcloud");
 		const input = await fixture.build();
-		const wc = DEFAULT_CARD_SKIN.cards.wordcloud;
+		const wc = BLOCK_CARD_SKIN.cards.wordcloud;
 		if (!wc) throw new Error("默认皮肤缺词云卡");
 		const { vnode } = renderSkinnedCard({
 			kind: "wordcloud",
@@ -566,7 +566,7 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 	});
 
 	it("词云:传入直播标题、时长、发言统计与热词时渲染头部元信息与底部摘要条", async () => {
-		const wc = DEFAULT_CARD_SKIN.cards.wordcloud;
+		const wc = BLOCK_CARD_SKIN.cards.wordcloud;
 		if (!wc) throw new Error("默认皮肤缺词云卡");
 		const { vnode } = renderSkinnedCard({
 			kind: "wordcloud",
@@ -686,7 +686,7 @@ describe("皮肤渲染器 — 资产变量与皮肤字体(ADR-0014 决策 13 的
 describe("皮肤渲染器 — 出血(辉光的那圈余量)", () => {
 	/** 一份只有 live 一种卡的清单,好让 `renderCardWithSkin` 吃得下。 */
 	const manifestWith = (card: CardSkinCard) =>
-		({ ...DEFAULT_CARD_SKIN, cards: { ...DEFAULT_CARD_SKIN.cards, live: card } }) as never;
+		({ ...BLOCK_CARD_SKIN, cards: { ...BLOCK_CARD_SKIN.cards, live: card } }) as never;
 
 	const fullHtml = async (over: Partial<CardSkinCard> = {}) =>
 		await renderCardWithSkin(
@@ -846,7 +846,7 @@ it("对齐只作用于格内内容，描边不改变占列，字族可以单独�
 });
 
 it("直播卡按网格居中时去掉原来的左右偏移，未调整的竖向留白和头像样式不动", async () => {
-	const skin = structuredClone(DEFAULT_CARD_SKIN);
+	const skin = structuredClone(BLOCK_CARD_SKIN);
 	for (const b of skin.cards.live?.blocks ?? []) {
 		if (b.kind === "builtin" && (b.builtin === "creatorAvatar" || b.builtin === "status")) {
 			b.align = { x: "center" };
@@ -867,7 +867,7 @@ it("直播卡按网格居中时去掉原来的左右偏移，未调整的竖向�
 });
 
 it("分区、标题向左上对齐时文字贴齐格线，状态胶囊仍保留内部留白", async () => {
-	const skin = structuredClone(DEFAULT_CARD_SKIN);
+	const skin = structuredClone(BLOCK_CARD_SKIN);
 	for (const b of skin.cards.live?.blocks ?? []) {
 		b.align = { x: "start", y: "start" };
 	}

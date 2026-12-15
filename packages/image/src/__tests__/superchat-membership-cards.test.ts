@@ -12,7 +12,7 @@
  * 做法:截图那一步换成替身、把灌进去的 HTML 留下来,再用 jsdom 读;不开浏览器、不联网。
  */
 
-import type { ImageRef, ServiceContext } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type ImageRef, type ServiceContext } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
 import { ImageRenderer, type ImageRendererOptions } from "../image-renderer";
@@ -55,6 +55,7 @@ function makeHarness(extra: Partial<ImageRendererOptions> = {}): Harness {
 		resolveAsset: async () => "",
 		resolveFontFace: async () => "",
 		timezone: () => "Asia/Shanghai",
+		resolveCardSkin: () => BLOCK_CARD_SKIN,
 		...extra,
 	});
 	return { renderer, captured };

@@ -10,7 +10,7 @@
  * 接了过去:出厂默认皮肤画出的字节整份钉住,漏一块当场红。
  */
 
-import { type CardKind, type CardSkinManifest, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type CardKind, type CardSkinManifest } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
 import { sampleCard } from "../../preview/sample-cards";
@@ -24,7 +24,7 @@ async function render(kind: CardKind, scene: string, skin: CardSkinManifest): Pr
 
 describe("新默认皮肤 — 转发框里的内层卡也是原子块", () => {
 	it("框里摆的是头像 / 名字 / 时间 / 正文这些原子块,没有头部与正文复合块", async () => {
-		const html = await render("post", "forward", DEFAULT_CARD_SKIN);
+		const html = await render("post", "forward", BLOCK_CARD_SKIN);
 		const { document } = new JSDOM(html).window;
 		const inset = document.querySelector('[data-block="repost"]');
 		expect(inset).not.toBeNull();
@@ -53,7 +53,7 @@ it("出厂作品卡将四项互动数排在一行，收藏为零时也显示", a
 		},
 		{ time: () => "19:00" },
 	);
-	const html = await renderCardWithSkin("post", { node }, DEFAULT_CARD_SKIN);
+	const html = await renderCardWithSkin("post", { node }, BLOCK_CARD_SKIN);
 	const { document } = new JSDOM(html).window;
 	const saves = document.querySelector('[data-block="saveCount"]');
 	expect(saves?.querySelector('[aria-label="收藏"]')).not.toBeNull();

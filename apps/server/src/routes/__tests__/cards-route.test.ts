@@ -625,6 +625,20 @@ describe("cards route — /preview 示例数据", () => {
 		expect(loggedOut).not.toMatch(/站内样卡账号|图文样卡账号/);
 	});
 
+	it("作品样卡用原帖和预约展示嵌套层级，预约标签在原帖之后", async () => {
+		const app = createCardsRoute({ deps: makeDeps(), puppeteer: makeFakePuppeteer() });
+		const res = await postPreview(app, {
+			kind: "post",
+			style: STYLE,
+			content: { sourceKey: BILIBILI_SOURCE_KEY },
+		});
+		expect(await res.json()).toMatchObject({ ok: true });
+		const html = capturedHtml.at(-1) ?? "";
+		expect(html).toMatch(
+			/bn-hook="quote"[\s\S]*bn-hook="attachment"[\s\S]*bn-hook="attachment-button"[^>]*>预约</,
+		);
+	});
+
 	it("选抖音时渲染图文和收藏数，切回 B 站示例没有收藏数", async () => {
 		const sources = bilibiliLikeSources();
 		await sources.register(
@@ -643,11 +657,11 @@ describe("cards route — /preview 示例数据", () => {
 			postPreview(app, { kind: "post", style: STYLE, content: { sourceKey } });
 
 		expect(await (await preview("douyin")).json()).toMatchObject({ ok: true });
-		expect(capturedHtml.at(-1)).toContain('data-block="images"');
-		expect(capturedHtml.at(-1)).toContain('data-block="saveCount"');
+		expect(capturedHtml.at(-1)).toContain('bn-hook="photo"');
+		expect(capturedHtml.at(-1)).toContain("收藏数 ");
 		expect(capturedHtml.at(-1)).toContain("抖音 · 示例创作者");
 		expect(await (await preview(BILIBILI_SOURCE_KEY)).json()).toMatchObject({ ok: true });
-		expect(capturedHtml.at(-1)).not.toContain('data-block="saveCount"');
+		expect(capturedHtml.at(-1)).not.toContain("收藏数 ");
 	});
 
 	it("localizes sample cards on each request through the same preview route", async () => {
@@ -819,6 +833,8 @@ describe("cards route — /preview 示例数据", () => {
 			});
 			expect(full.status).toBe(200);
 			expect(captured.html).toContain("第二行用来演示换行和留白");
+			expect(captured.html).toContain("示例预约 · 新版本直播");
+			expect(captured.html).toContain("这是被转发的原作品正文");
 			expect(captured.html).not.toContain("已省略");
 
 			const bad = await postPreview(app, {
@@ -1663,7 +1679,7 @@ describe("cards route — /preview sc/guard 示例消息", () => {
 			const res = await postPreview(app, { kind, style: STYLE, content: {} });
 			expect(res.status).toBe(200);
 			const html = capturedHtml.join("");
-			expect(html.includes('data-bn="creatorAvatar"')).toBe(true);
+			expect(html.includes('bn-hook="creator-avatar"')).toBe(true);
 			expect(html.includes("%3EUP%3C")).toBe(true);
 		},
 	);
@@ -1687,7 +1703,7 @@ describe("cards route — /preview sc/guard 示例消息", () => {
 			});
 			expect(res.status).toBe(200);
 			const html = capturedHtml.join("");
-			expect(html.includes('data-bn="creatorAvatar"')).toBe(true);
+			expect(html.includes('bn-hook="creator-avatar"')).toBe(true);
 			expect(html.includes("data:image/png;base64,iVBORw0KGgo=")).toBe(true);
 			expect(html.includes("%3EUP%3C")).toBe(false);
 		},

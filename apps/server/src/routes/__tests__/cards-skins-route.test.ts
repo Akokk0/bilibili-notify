@@ -526,9 +526,7 @@ describe("POST /:id/preview —— 编辑器的实时预览", () => {
 			expect(long.json.scene).toBe(scene);
 			expect(long.json.html).toContain(heading);
 			expect(long.json.html).toContain(detail);
-			expect(long.json.html).toContain(
-				kind === "live" ? 'data-cell="cover"' : 'data-cell="images"',
-			);
+			expect(long.json.html).toContain(kind === "live" ? 'bn-hook="cover"' : 'bn-hook="photo"');
 			const normal = await preview(args);
 			expect(normal.json.html).not.toContain(detail);
 		},

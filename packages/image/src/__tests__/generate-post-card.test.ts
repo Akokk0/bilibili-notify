@@ -13,7 +13,7 @@
  */
 
 import type { CardSkinManifest, ImageRef, Post, ServiceContext } from "@bilibili-notify/internal";
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
 import { ImageRenderer } from "../image-renderer";
@@ -58,6 +58,7 @@ function makeRenderer(options: HarnessOptions = {}) {
 		resolveAsset: async () => "",
 		resolveFontFace: async () => "",
 		timezone: options.timezone ?? (() => "Asia/Shanghai"),
+		resolveCardSkin: () => BLOCK_CARD_SKIN,
 		...options,
 	});
 	return { renderer, captured };
@@ -80,9 +81,9 @@ function post(over: Partial<Post> = {}): Post {
 
 /** 一套探针皮肤:一个自定义块把几个契约字段原样印出来,外加转发框(内层卡画在它里头)。 */
 const PROBE: CardSkinManifest = {
-	...DEFAULT_CARD_SKIN,
+	...BLOCK_CARD_SKIN,
 	cards: {
-		...DEFAULT_CARD_SKIN.cards,
+		...BLOCK_CARD_SKIN.cards,
 		post: {
 			width: 600,
 			blocks: [
