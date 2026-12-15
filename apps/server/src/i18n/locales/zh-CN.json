@@ -1,4 +1,6 @@
 {
+	"cardSkin.templateDirective": "整卡模板指令或结构不合法（{value0}）",
+	"cardSkin.templateFiles": "模板文件缺失、重复或与清单不匹配",
 	"deepseek.network": "无法连接配置的 DeepSeek 接口。",
 	"log.http.deepseekFileCleanup": "临时文档清理失败，文件将在上传一小时后到期。",
 	"speech.nativeConfig": "请填写 DeepSeek 语音密钥，并选择 stella 或 tide 声线。",

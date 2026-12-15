@@ -25,6 +25,7 @@ import { formatClock, formatCount, type Post, type PostImage } from "@bilibili-n
 import type { VNode } from "vue";
 import { type ImageUrlOf, renderRichText } from "../rich-text";
 import { BLOCKED_IMG_PLACEHOLDER } from "../skin/render-skin";
+import { postDetails } from "../skin/template-data";
 import { attachmentNode } from "./attachment";
 import { pictureUrl } from "./picture-url";
 import type { GalleryImage, PostNode, PostNodeVideo } from "./post-content";
@@ -132,9 +133,20 @@ function textOf(post: Post, imageUrl: ImageUrlOf | undefined, postMaxLines?: num
 }
 
 function build(post: Post, fmt: PostNodeFormatters, isRepost: boolean): PostNode {
+	// 锁定作品在准备数据时即剔除媒体、原帖与附加内容。
+	if (post.locked)
+		post = {
+			creator: post.creator,
+			publishedAt: post.publishedAt,
+			text: "",
+			locked: post.locked,
+			label: post.label,
+			stats: post.stats,
+		};
 	const seconds = Math.floor(Date.parse(post.publishedAt) / 1000);
 	const time = fmt.time(seconds);
 	const node: PostNode = {
+		details: () => postDetails(post, fmt),
 		creatorName: post.creator.name,
 		creatorIsPremium: post.creator.isPremium === true,
 		// 时间只是时间;动作标签单独一格,内外层卡都填(画在哪由块定)。

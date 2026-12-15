@@ -1,5 +1,7 @@
 # ADR-0015:AI 做皮肤 —— 编辑器写一段,工坊做整套
 
+> 2026-12-15 [ADR-0058](0058-card-templates.md) 扩展卡片工坊的读写范围，允许按卡种创作整卡模板。副本和手动启用规则保留。
+
 - **状态**:2026-09-16 经 `/grill-me` 七轮 28 格拍板。**第一片(dashboard 清场)与第二片(编辑器那口)2026-09-17 都已落地**,全量门禁绿;第二片**同日主人真机验收通过**(决策 29 的第一道门);第三片开工前同日又拍板四条(记在决策 13、14、18、19、20、22、23 下的 🔗 里),**同日落地**,全量门禁绿,**同日主人真机验收通过**(决策 29 的第二道门)。三片都已验收。三片按序做:dashboard 清场 → 编辑器那口 → 工坊那口,**三步全写完再一起发** —— **2026-09-20 随 v0.12.0 发布**。
 - **记录方式**:当日拷问整理,**非追认** —— 决策与理由都出自拷问现场。
 - **影响面**:`apps/web/src/pages/cards/SkinInspector.tsx`(那枚禁用的钮)、`apps/server/src/card-skins/`(新增 AI 那一层)、`apps/web/src/components/ai-chat/`(工坊多一档选择器)、`apps/server/src/routes/ai.ts`(工具与 systemPrompt 的互斥三元要拆开才容得下第二支写工具)、`apps/web/src/pages/skins/SkinSection.tsx`、`SkinEditor.tsx` 与已删的 `apps/web/src/services/skin-pack.ts`(决策 27 的清场)

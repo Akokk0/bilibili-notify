@@ -79,6 +79,8 @@ export type GalleryImage = {
 };
 
 export type PostNode = {
+	/** 延迟生成模板所需的纯数据，旧块布局无需做第二遍解析。 */
+	details?: () => import("../skin/template-data").PostDetails;
 	/**
 	 * 头像地址。**选填,没有就不画头像**(头像块整块收起,皮肤契约的 `creator.avatar` 是空串)。
 	 *

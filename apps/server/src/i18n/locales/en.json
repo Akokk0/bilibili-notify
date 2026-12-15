@@ -1,4 +1,6 @@
 {
+	"cardSkin.templateDirective": "Invalid card template directive or structure ({value0})",
+	"cardSkin.templateFiles": "Missing or duplicate template files, or a mismatch with the manifest",
 	"deepseek.network": "Could not reach the configured DeepSeek endpoint.",
 	"log.http.deepseekFileCleanup": "Temporary document deletion failed. The upload will expire within one hour.",
 	"speech.nativeConfig": "Enter a DeepSeek API key and choose the stella or tide voice.",

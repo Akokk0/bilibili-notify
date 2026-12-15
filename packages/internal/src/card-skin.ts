@@ -40,6 +40,23 @@ export const CARD_STYLE_PROPERTIES = {
 } as const;
 export type CardStyleHook = keyof typeof CARD_STYLE_PROPERTIES;
 export type CardStyleProperty = (typeof CARD_STYLE_PROPERTIES)[CardStyleHook][number];
+/** 整卡模板按作者声明开放微调，不允许把挂点名拼成选择器。 */
+export const CARD_TEMPLATE_HOOK_RE =
+	/^(?!constructor$|prototype$|__proto__$)[\p{L}\p{N}_-][\p{L}\p{N}_ -]{0,47}$/u;
+export const CARD_TEMPLATE_PROPERTIES = [
+	"background",
+	"color",
+	"size",
+	"weight",
+	"font",
+	"radius",
+	"stroke",
+	"shadow",
+	"diameter",
+	"opacity",
+	"blur",
+] as const;
+export type CardTemplateProperty = (typeof CARD_TEMPLATE_PROPERTIES)[number];
 export const CARD_STYLE_HOOKS = Object.keys(CARD_STYLE_PROPERTIES) as CardStyleHook[];
 
 /** 第一项是块名，第二项是块里的挂点。正文标题沿用既有的富文本节点。 */
@@ -447,6 +464,13 @@ export const CARD_SKIN_LIMITS = {
 	maxCssBytes: 16 * 1024,
 	/** 每个自定义块 HTML 的字节上限(同上,UTF-8 字节)。 */
 	maxHtmlBytes: 8 * 1024,
+	maxTemplateImages: 36,
+	maxTemplateRows: 64,
+	maxPartials: 16,
+	maxIncludeDepth: 6,
+	maxIncludes: 32,
+	maxExpandedBytes: 128 * 1024,
+	maxTemplateBytes: 32 * 1024,
 	/** 包名 / 作者 / 描述的长度。 */
 	name: { min: 1, max: 40 },
 	author: { max: 40 },
@@ -599,6 +623,89 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 }
 
 export const CARD_SKIN_FIELDS = /* @__PURE__ */ createCardSkinFields(packageText);
+
+/** 整卡模板只接受公共字段。循环作用域里的 item 取决于对应的列表。 */
+export const CARD_PARTIAL_RE = /^(?!constructor$)[a-z][a-z0-9_-]{0,39}$/;
+const templateExtras: Partial<Record<CardKind, Record<string, CardSkinFieldType>>> = {
+	live: { "live.state": "text", "live.isOffline": "bool" },
+	post: {
+		"post.title": "text",
+		"post.text": "text",
+		"post.notice": "text",
+		"post.isLocked": "bool",
+		"post.isArticle": "bool",
+		"post.isReposted": "bool",
+		"post.isTruncated": "bool",
+		"post.hasStats": "bool",
+		"locked.title": "text",
+		"locked.hint": "text",
+		"locked.icon": "image",
+		"attachment.kind": "text",
+		"attachment.state": "text",
+		"attachment.title": "text",
+		"attachment.eyebrow": "text",
+		"attachment.cover": "image",
+		"attachment.subtitle": "text",
+		"attachment.duration": "text",
+		"attachment.button": "text",
+		"attachment.enabled": "bool",
+		"attachment.isCard": "bool",
+		"attachment.isVideo": "bool",
+		"attachment.isGoods": "bool",
+	},
+	roastSolo: { "report.score": "number", "report.verdict": "text" },
+	roastBoard: { "report.creatorNoun": "text" },
+	wordcloud: {
+		"cloud.title": "text",
+		"cloud.date": "text",
+		"cloud.duration": "text",
+		"cloud.senders": "text",
+		"cloud.messages": "text",
+	},
+};
+export function cardTemplateFields(
+	kind: CardKind,
+	base = CARD_SKIN_FIELDS[kind],
+): readonly CardSkinField[] {
+	return [
+		...base,
+		...Object.entries(templateExtras[kind] ?? {}).map(([path, type]) => ({
+			path,
+			type,
+			label: path,
+		})),
+	];
+}
+export const CARD_TEMPLATE_STATES: Readonly<Record<string, readonly string[]>> = {
+	"attachment.kind": ["goods", "card", "video"],
+	"attachment.state": ["enabled", "disabled"],
+	"live.state": ["streaming", "ended", "offline"],
+	"item.award": ["pigeon", "diligent"],
+};
+export type TemplateList = { kind: CardKind; fields: Record<string, CardSkinFieldType> };
+export const CARD_TEMPLATE_LISTS = {
+	"post.images": {
+		kind: "post",
+		fields: { src: "image", width: "number", height: "number", animated: "bool", tall: "bool" },
+	},
+	"attachment.lines": { kind: "post", fields: { text: "text", icon: "image" } },
+	"attachment.goods": { kind: "post", fields: { cover: "image", title: "text", price: "text" } },
+	"report.highlights": { kind: "roastSolo", fields: { label: "text", comment: "text" } },
+	"board.awards": {
+		kind: "roastBoard",
+		fields: { name: "text", avatar: "image", award: "text", reason: "text", isPigeon: "bool" },
+	},
+	"board.rows": { kind: "roastBoard", fields: { name: "text", avatar: "image", comment: "text" } },
+	"board.scores": {
+		kind: "roastBoard",
+		fields: { name: "text", avatar: "image", score: "number" },
+	},
+	"cloud.words": { kind: "wordcloud", fields: { word: "text" } },
+} as const satisfies Record<string, TemplateList>;
+export type TemplateListName = keyof typeof CARD_TEMPLATE_LISTS;
+export function cardTemplateLists(kind: CardKind) {
+	return Object.entries(CARD_TEMPLATE_LISTS).filter(([, v]) => v.kind === kind);
+}
 
 /**
  * 每块 CSS 里指「块自己」的挂点。皮肤写 `[data-bn="self"]`,渲染器把它翻成该块的真实

@@ -33,6 +33,7 @@
 		"@unocss/preset-wind4": "^66.8.1",
 		"@vue/server-renderer": "^3.5.42",
 		"luxon": "catalog:",
+		"parse5": "^8.0.1",
 		"vue": "^3.5.42"
 	},
 	"devDependencies": {

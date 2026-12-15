@@ -25,8 +25,13 @@ import { t as serverText } from "../i18n/index.js";
 import {
 	CARD_SKIN_FIELDS,
 	CARD_SKIN_LIMITS,
+	CARD_TEMPLATE_HOOK_RE,
+	CARD_TEMPLATE_PROPERTIES,
+	CARD_TEMPLATE_STATES,
 	type CardKind,
 	type CardSkinFieldType,
+	cardTemplateFields,
+	cardTemplateLists,
 	fail,
 	ok,
 	type Result,
@@ -441,6 +446,9 @@ const ASSET_PREFIX = "asset:";
 export const CARD_HTML_ALLOWED_TAGS: ReadonlySet<string> = ALLOWED_TAGS;
 
 export interface SanitizeCardHtmlOptions {
+	partials?: Readonly<Record<string, string>>;
+	cleanedPartials?: Map<string, string>;
+	template?: boolean;
 	kind: CardKind;
 	/** 包内资产名。`src="asset:<名>"` 必须落在这里面。 */
 	assets: ReadonlySet<string>;
@@ -469,6 +477,16 @@ type ParentNode = DefaultTreeAdapterTypes.ParentNode;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
 
 interface HtmlSanitizerState {
+	templateErrors: Set<string>;
+	hooks: Set<string>;
+	slots: Set<string>;
+	partials: Readonly<Record<string, string>>;
+	cleanedPartials: Map<string, string>;
+	stack: Set<string>;
+	expanded: number;
+	includes: number;
+	imageCount: number;
+	template?: boolean;
 	kind: CardKind;
 	assets: ReadonlySet<string>;
 	fields: Map<string, CardSkinFieldType>;
@@ -490,6 +508,9 @@ function checkPlaceholders(text: string, ctx: HtmlSanitizerState): void {
 	for (const m of text.matchAll(PLACEHOLDER_RE)) {
 		const path = m[1] as string;
 		if (!ctx.fields.has(path)) ctx.unknownPaths.add(path);
+		// 模板循环会把行内图片数据重复展开。图片只能绑定到 src，旧 HTML 块沿用原规则。
+		else if (ctx.template && ctx.fields.get(path) === "image")
+			ctx.templateErrors.add(`img src="{${path}}"`);
 	}
 }
 
@@ -627,6 +648,8 @@ function filterSvgAttrs(el: Element, ctx: HtmlSanitizerState): Token.Attribute[]
 				);
 				continue;
 			}
+			// 循环里的同一个 SVG id 在展开后会重复。定义可放在循环外共用。
+			if (ctx.template && ctx.fields.has("item.index")) ctx.templateErrors.add("bn-for + svg id");
 			ctx.ids.push(attr.value);
 			out.push({ name, value: attr.value });
 			continue;
@@ -667,6 +690,93 @@ function filterSvgAttrs(el: Element, ctx: HtmlSanitizerState): Token.Attribute[]
 	return out;
 }
 
+// 片段沿用引用方的字段、资源、ID 和展开预算。只把洗净的源文件写回包。
+function include(name: string, ctx: HtmlSanitizerState): boolean {
+	const source = Object.hasOwn(ctx.partials, name) ? ctx.partials[name] : undefined;
+	if (
+		!source ||
+		ctx.stack.has(name) ||
+		ctx.stack.size >= CARD_SKIN_LIMITS.maxIncludeDepth ||
+		++ctx.includes > CARD_SKIN_LIMITS.maxIncludes
+	)
+		return false;
+	ctx.expanded += Buffer.byteLength(source);
+	if (ctx.expanded > CARD_SKIN_LIMITS.maxExpandedBytes) return false;
+	ctx.stack.add(name);
+	const out = defaultTreeAdapter.createDocumentFragment();
+	rebuild(parseFragment(source).childNodes, out, ctx);
+	ctx.stack.delete(name);
+	const html = serialize(out);
+	if (!html.trim() || Buffer.byteLength(html) > CARD_SKIN_LIMITS.maxTemplateBytes) return false;
+	ctx.cleanedPartials.set(name, html);
+	return true;
+}
+
+const slots = new Set(["bn-cloud", "bn-repost", "bn-include", "bn-rich"]);
+function templateAttr(el: Element, attr: Token.Attribute, ctx: HtmlSanitizerState): boolean {
+	const { name, value } = attr;
+	const inLoop = ctx.fields.has("item.index");
+	if (slots.has(name)) {
+		if (
+			inLoop ||
+			el.tagName === "img" ||
+			el.tagName === "br" ||
+			el.attrs.filter((a) => slots.has(a.name)).length !== 1 ||
+			el.childNodes.some(
+				(n) =>
+					defaultTreeAdapter.isElementNode(n) ||
+					(defaultTreeAdapter.isTextNode(n) && n.value.trim()),
+			)
+		)
+			return false;
+		if (name === "bn-include") return el.tagName === "div" && include(value, ctx);
+		if (ctx.slots.has(name)) return false;
+		ctx.slots.add(name);
+		if (name === "bn-cloud") return el.tagName === "div" && ctx.kind === "wordcloud" && !value;
+		if (ctx.kind !== "post") return false;
+		if (name === "bn-rich") return value === "post.text";
+		if (el.tagName !== "div") return false;
+		if (!value) return true;
+		// 转发的原作品是一份独立的数据，可以再次排正文。片段预算、素材和 SVG ID 仍按整张卡核算。
+		const outerSlots = ctx.slots;
+		ctx.slots = new Set(["bn-repost"]);
+		const valid = include(value, ctx);
+		ctx.slots = outerSlots;
+		return valid;
+	}
+	switch (name) {
+		case "bn-if":
+			return ctx.fields.has(value) || cardTemplateLists(ctx.kind).some(([key]) => key === value);
+		case "bn-limit":
+			return (
+				el.attrs.some((a) => a.name === "bn-for") &&
+				/^[1-9][0-9]?$/.test(value) &&
+				Number(value) <= CARD_SKIN_LIMITS.maxTemplateRows
+			);
+		case "bn-for":
+			return inLoop;
+		case "bn-else":
+			return !value && !el.attrs.some((a) => a.name === "bn-if" || a.name === "bn-for");
+		case "bn-state":
+			return ctx.fields.has(value) && Object.hasOwn(CARD_TEMPLATE_STATES, value);
+		case "bn-meter":
+			return ctx.fields.get(value) === "number";
+		case "bn-hook":
+			ctx.hooks.add(value);
+			return CARD_TEMPLATE_HOOK_RE.test(value) && ctx.hooks.size <= CARD_SKIN_LIMITS.maxBlocks;
+		case "bn-edit":
+			return (
+				el.attrs.some((a) => a.name === "bn-hook") &&
+				value
+					.trim()
+					.split(/\s+/)
+					.every((k) => CARD_TEMPLATE_PROPERTIES.some((prop) => prop === k))
+			);
+		default:
+			return false;
+	}
+}
+
 /** 过滤一个 HTML 元素的属性;返回 null = 这个元素整个丢掉。 */
 function filterAttrs(el: Element, ctx: HtmlSanitizerState): Token.Attribute[] | null {
 	const tag = el.tagName;
@@ -693,6 +803,11 @@ function filterAttrs(el: Element, ctx: HtmlSanitizerState): Token.Attribute[] | 
 	for (const attr of el.attrs) {
 		const name = attr.name;
 		// 有命名空间的属性(`xlink:href` 那一类)连名字都对不上白名单,顺带被这一问拦下。
+		if (ctx.template && name.startsWith("bn-")) {
+			if (templateAttr(el, attr, ctx)) out.push(attr);
+			else ctx.templateErrors.add(`${name}=${attr.value.slice(0, 64)}`);
+			continue;
+		}
 		if (!COMMON_ATTRS.has(name) && !(allowed?.has(name) ?? false)) {
 			ctx.warnings.push(
 				serverText("service.card-skins.html-sanitizer.text.16", { value0: tag, value1: name }),
@@ -737,9 +852,20 @@ function filterAttrs(el: Element, ctx: HtmlSanitizerState): Token.Attribute[] | 
 }
 
 /** 往新树里逐个搬认识的节点;不认识的标签**连子树一起**留在原地不搬。 */
-function rebuild(nodes: readonly ChildNode[], parent: ParentNode, ctx: HtmlSanitizerState): void {
+function rebuild(
+	nodes: readonly ChildNode[],
+	parent: ParentNode,
+	ctx: HtmlSanitizerState,
+	depth = 0,
+): void {
+	if (ctx.template && depth > 48) {
+		ctx.templateErrors.add("depth > 48");
+		return;
+	}
+	let canElse = false;
 	for (const node of nodes) {
 		if (defaultTreeAdapter.isTextNode(node)) {
+			if (node.value.trim()) canElse = false;
 			checkPlaceholders(node.value, ctx);
 			defaultTreeAdapter.insertText(parent, node.value);
 			continue;
@@ -750,20 +876,42 @@ function rebuild(nodes: readonly ChildNode[], parent: ParentNode, ctx: HtmlSanit
 		const ns = node.namespaceURI;
 		// 两张白名单按命名空间各查各的;MathML 这种第三个命名空间没有表,整个丢。
 		if (ns === htmlNs.NS.SVG && SVG_TAGS.has(tag)) {
+			canElse = false;
 			const el = defaultTreeAdapter.createElement(tag, ns, filterSvgAttrs(node, ctx));
 			defaultTreeAdapter.appendChild(parent, el);
-			rebuild(node.childNodes, el, ctx);
+			rebuild(node.childNodes, el, ctx, depth + 1);
 			continue;
 		}
 		if (ns !== htmlNs.NS.HTML || !ALLOWED_TAGS.has(tag)) {
 			ctx.warnings.push(serverText("service.card-skins.html-sanitizer.text.18", { value0: tag }));
 			continue;
 		}
+		if (ctx.template && node.attrs.some((a) => a.name === "bn-else") && !canElse)
+			ctx.templateErrors.add("bn-else");
+		canElse = false;
+		const loop = ctx.template ? node.attrs.find((a) => a.name === "bn-for") : undefined;
+		const outerFields = ctx.fields;
+		if (loop) {
+			const list = cardTemplateLists(ctx.kind).find(([key]) => key === loop.value)?.[1];
+			if (!list || ctx.fields.has("item.index")) {
+				ctx.templateErrors.add("bn-for");
+				continue;
+			}
+			ctx.fields = new Map(outerFields);
+			ctx.fields.set("item.index", "number");
+			ctx.fields.set("item.remaining", "text");
+			for (const [key, type] of Object.entries(list.fields)) ctx.fields.set(`item.${key}`, type);
+		}
 		const attrs = filterAttrs(node, ctx);
-		if (attrs === null) continue;
-		const el = defaultTreeAdapter.createElement(tag, htmlNs.NS.HTML, attrs);
-		defaultTreeAdapter.appendChild(parent, el);
-		rebuild(node.childNodes, el, ctx);
+		if (attrs) {
+			if (ctx.template && tag === "img" && ++ctx.imageCount > CARD_SKIN_LIMITS.maxBlocks)
+				ctx.templateErrors.add("img src");
+			canElse = !loop && attrs.some((a) => a.name === "bn-if");
+			const el = defaultTreeAdapter.createElement(tag, htmlNs.NS.HTML, attrs);
+			defaultTreeAdapter.appendChild(parent, el);
+			rebuild(node.childNodes, el, ctx, depth + 1);
+		}
+		ctx.fields = outerFields;
 	}
 }
 
@@ -771,14 +919,13 @@ function rebuild(nodes: readonly ChildNode[], parent: ParentNode, ctx: HtmlSanit
  * 清洗一个自定义块的 HTML。
  *
  * 宽容模式与 CSS 那一层同哲学:非法标签 / 属性 / 声明**逐项丢弃并出 warning**。
- * `ok:false` 只有三种:超 {@link CARD_SKIN_LIMITS.maxHtmlBytes}、占位符指向不存在的
- * 字段、清洗后为空 —— 前两种是作者一定想知道的,第三种说明这个块画出来什么都没有。
+ * 拒绝超长、未知字段、清洗后为空的输入，以及整卡模板中无法安全展开的指令。
  */
 export function sanitizeCardBlockHtml(
 	input: string,
 	opts: SanitizeCardHtmlOptions,
 ): SanitizeCardHtmlResult {
-	const max = CARD_SKIN_LIMITS.maxHtmlBytes;
+	const max = opts.template ? CARD_SKIN_LIMITS.maxTemplateBytes : CARD_SKIN_LIMITS.maxHtmlBytes;
 	// 按 UTF-8 字节算,不是 `input.length` —— 那是 UTF-16 单元数,一个汉字才记 1。
 	if (Buffer.byteLength(input, "utf8") > max) {
 		return rejectHtml([
@@ -788,8 +935,23 @@ export function sanitizeCardBlockHtml(
 
 	const ctx: HtmlSanitizerState = {
 		kind: opts.kind,
+		template: opts.template,
+		templateErrors: new Set(),
+		hooks: new Set(),
+		slots: new Set(),
+		partials: opts.partials ?? {},
+		cleanedPartials: opts.cleanedPartials ?? new Map(),
+		stack: new Set(),
+		expanded: Buffer.byteLength(input),
+		includes: 0,
+		imageCount: 0,
 		assets: opts.assets,
-		fields: new Map(CARD_SKIN_FIELDS[opts.kind].map((f) => [f.path, f.type])),
+		fields: new Map(
+			(opts.template ? cardTemplateFields(opts.kind) : CARD_SKIN_FIELDS[opts.kind]).map((f) => [
+				f.path,
+				f.type,
+			]),
+		),
 		warnings: [],
 		unknownPaths: new Set(),
 		ids: [],
@@ -799,6 +961,11 @@ export function sanitizeCardBlockHtml(
 	const out = defaultTreeAdapter.createDocumentFragment();
 	rebuild(source.childNodes, out, ctx);
 
+	if (ctx.template && new Set(ctx.ids).size !== ctx.ids.length) ctx.templateErrors.add("svg id");
+	if (ctx.templateErrors.size)
+		return rejectHtml([
+			serverText("cardSkin.templateDirective", { value0: [...ctx.templateErrors].join(", ") }),
+		]);
 	if (ctx.unknownPaths.size > 0) {
 		return rejectHtml(
 			[...ctx.unknownPaths].map((p) =>

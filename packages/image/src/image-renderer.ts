@@ -396,11 +396,12 @@ export class ImageRenderer {
 		skinId: string,
 		card: CardSkinCard,
 		fonts?: CardSkinManifest["fonts"],
+		partials?: CardSkinManifest["partials"],
 	): Promise<Map<string, string>> {
 		const out = new Map<string, string>();
 		const resolve = this.resolveCardSkinAsset;
 		if (!resolve) return out;
-		const refs = skinAssetRefs(card, fonts);
+		const refs = skinAssetRefs(card, fonts, partials);
 		if (refs.length === 0) return out;
 		await Promise.all(
 			refs.map(async (name) => {
@@ -464,7 +465,12 @@ export class ImageRenderer {
 			const knobValues = effectiveCardSkinKnobs(this.config.cardSkinKnobs, args.skinKnobs, id);
 			// 包内资产与旋钮资产之间零依赖 —— 并发发起,省掉一次串行 I/O 往返。
 			const [assets, knobAssets] = await Promise.all([
-				this.prefetchSkinAssets(id, cardOfManifest(manifest, kind), manifest.fonts),
+				this.prefetchSkinAssets(
+					id,
+					cardOfManifest(manifest, kind),
+					manifest.fonts,
+					manifest.partials,
+				),
 				this.resolveKnobAssets(id, manifest.knobs, knobValues, args.skinKnobs?.[id]),
 			]);
 			let html = await renderCardWithSkin(kind, props, manifest, {

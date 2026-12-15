@@ -55,6 +55,8 @@ import type { PostNode } from "../templates/post-content";
 import { type CardFields, cardFieldsOf, readCardField } from "./card-fields";
 import type { ResolvedKnobAssets } from "./knob-assets";
 import { redundantDividers, renderCanvas } from "./render-canvas";
+import { bindTemplate } from "./render-template";
+import { templateData } from "./template-data";
 
 /**
  * 1×1 透明 GIF —— 取不到的包内资产、解析不到的图库引用都退成它。
@@ -77,6 +79,8 @@ const BLOCK_TABLES: Record<CardKind, Record<string, BlockRenderer<never>>> = {
 export interface SkinRenderOptions<K extends CardKind = CardKind> {
 	kind: K;
 	styles?: CardSkinManifest["styles"];
+	sharedCss?: string;
+	partials?: CardSkinManifest["partials"];
 	/** 该卡种的皮肤条目(已由 server 清洗 / 校验过)。 */
 	card: CardSkinCard;
 	/** 与模板同一份 props。 */
@@ -593,13 +597,14 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 		used: new Set(),
 		rank: rankOf(kind, props),
 	};
-	const children = placeBlocks(ctx, props);
+	const children = card.template ? [] : placeBlocks(ctx, props);
 
 	// 翻译 CSS。按 `card.blocks` 的顺序走而不是按画出来的顺序 —— 内层先画完也不会把
 	// 它的规则插到前面去;真没画出来过的块照旧不留 CSS。
 	const parts: string[] = [];
 	const faces = fontFaces(o.fonts, o.resolveAsset) + (o.knobAssets?.fontFaces ?? "");
 	if (faces) parts.push(faces);
+	if (card.template && o.sharedCss) parts.push(translateRootCss(o.sharedCss));
 	if (card.css) parts.push(translateRootCss(card.css));
 	for (const block of card.blocks) {
 		if (!ctx.used.has(block.id)) continue;
@@ -615,6 +620,7 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 	}
 
 	if (
+		!card.template &&
 		(card.canvas || o.styles || card.blocks.some((b) => b.styles)) &&
 		(kind === "post" || kind === "live")
 	)
@@ -631,6 +637,23 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 		width: card.width,
 		rank: ctx.rank,
 	};
+	if (card.template) {
+		const nodes = bindTemplate(
+			card,
+			templateData(kind, props),
+			o.partials,
+			(name) => o.resolveAsset?.(name) ?? BLOCKED_IMG_PLACEHOLDER,
+			styleDeclarations,
+		);
+		return {
+			vnode: h(
+				"div",
+				{ "data-bn": "frame", "data-template": "", style: extra.frame, ...rankAttrs(ctx.rank) },
+				nodes,
+			),
+			css: parts.join("\n"),
+		};
+	}
 	// 外框不吃 props(见 `FrameRenderer`)—— 于是 `FRAMES[kind]` 对每个卡种都是同一个
 	// 类型,这儿不必再 cast 一次。从前那句 `as` 是唯一调用点上一道关着的闸。
 	return { vnode: FRAMES[kind](children, extra), css: parts.join("\n") };
@@ -679,6 +702,8 @@ export async function renderCardWithSkin<K extends CardKind>(
 	const { vnode, css } = renderSkinnedCard({
 		kind,
 		styles: manifest.styles,
+		sharedCss: manifest.sharedCss,
+		partials: manifest.partials,
 		card,
 		props,
 		resolveAsset: options.resolveAsset,
@@ -733,12 +758,29 @@ const ASSET_REF_RE = /src="asset:([^"]*)"/g;
  * 渲染器的 `resolveAsset` 是**同步**的(替换发生在字符串替换的回调里),而宿主读盘是
  * 异步的 —— 所以调用方得先按这份名单把资产预取成表,再给一个同步的查表函数。
  */
-export function skinAssetRefs(card: CardSkinCard, fonts?: readonly CardSkinFont[]): string[] {
+export function skinAssetRefs(
+	card: CardSkinCard,
+	fonts?: readonly CardSkinFont[],
+	partials?: CardSkinManifest["partials"],
+): string[] {
 	const names = new Set<string>();
 	const addVars = (vars: CardSkinAssetVars | undefined): void => {
 		for (const ref of Object.values(vars ?? {})) names.add(ref.slice(ASSET_PREFIX.length));
 	};
 	addVars(card.assets);
+	if (card.template) {
+		const seen = new Set<string>();
+		function collect(source: string) {
+			for (const m of source.matchAll(ASSET_REF_RE)) names.add(m[1]);
+			for (const [, key] of source.matchAll(/\bbn-(?:include|repost)="([a-z][a-z0-9_-]*)"/g)) {
+				if (partials && Object.hasOwn(partials, key) && !seen.has(key)) {
+					seen.add(key);
+					collect(partials[key]);
+				}
+			}
+		}
+		collect(card.template);
+	}
 	for (const block of card.blocks) {
 		addVars(block.assets);
 		if (block.kind !== "custom") continue;
@@ -748,6 +790,37 @@ export function skinAssetRefs(card: CardSkinCard, fonts?: readonly CardSkinFont[
 	return [...names];
 }
 
+function styleDeclarations(
+	v: NonNullable<CardSkinCard["templateStyles"]>[string],
+	hook?: CardStyleHook,
+) {
+	const values: string[] = [];
+	if (v.font)
+		values.push(
+			`font-family:${CARD_STYLE_FONTS.some((f) => f === v.font) ? v.font : JSON.stringify(v.font)}`,
+		);
+	if (v.stroke) values.push(`outline:1px solid ${v.stroke}`, "outline-offset:-1px");
+	if (v.color) values.push(`color:${v.color}`);
+	if (v.background) values.push(`background:${v.background}`);
+	if (v.size !== undefined) values.push(`font-size:${v.size}px`);
+	if (v.weight !== undefined) values.push(`font-weight:${v.weight}`);
+	if (v.diameter !== undefined)
+		values.push(
+			`width:${v.diameter}px`,
+			`height:${v.diameter}px`,
+			"max-width:100%",
+			"aspect-ratio:1",
+		);
+	if (v.radius !== undefined) {
+		values.push(`border-radius:${v.radius}px`);
+		if (hook === "media" || hook === "quote") values.push("overflow:hidden");
+	}
+	if (v.opacity !== undefined) values.push(`opacity:${v.opacity / 100}`);
+	if (v.blur !== undefined) values.push(`backdrop-filter:blur(${v.blur}px)`);
+	if (v.shadow !== undefined)
+		values.push(`box-shadow:${v.shadow ? "0 4px 16px #16294724" : "none"}`);
+	return values;
+}
 /** 受控属性最后写入。仅目标内层接收样式，外层 data-cell 的占位和定位始终由布局计算。 */
 function hookCss(
 	styles: NonNullable<CardSkinManifest["styles"]>,
@@ -757,29 +830,7 @@ function hookCss(
 	const rules: string[] = [];
 	function emit(hook: CardStyleHook, selector: string, local?: CardSkinBlock["styles"]) {
 		const v = { ...styles.all?.[hook], ...styles[kind]?.[hook], ...local?.[hook] };
-		const values: string[] = [];
-		if (v.font)
-			values.push(
-				`font-family:${CARD_STYLE_FONTS.some((f) => f === v.font) ? v.font : JSON.stringify(v.font)}`,
-			);
-		if (v.stroke) values.push(`outline:1px solid ${v.stroke}`, "outline-offset:-1px");
-		if (v.color) values.push(`color:${v.color}`);
-		if (v.background) values.push(`background:${v.background}`);
-		if (v.size !== undefined) values.push(`font-size:${v.size}px`);
-		if (v.weight !== undefined) values.push(`font-weight:${v.weight}`);
-		if (v.diameter !== undefined)
-			values.push(
-				`width:${v.diameter}px`,
-				`height:${v.diameter}px`,
-				"max-width:100%",
-				"aspect-ratio:1",
-			);
-		if (v.radius !== undefined) {
-			values.push(`border-radius:${v.radius}px`);
-			if (hook === "media" || hook === "quote") values.push("overflow:hidden");
-		}
-		if (v.shadow !== undefined)
-			values.push(`box-shadow:${v.shadow ? "0 4px 16px #16294724" : "none"}`);
+		const values = styleDeclarations(v, hook);
 		if (values.length) rules.push(`${selector}{${values.join(";")}}`);
 	}
 	emit("frame", '[data-bn~="frame"]');

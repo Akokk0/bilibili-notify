@@ -14,6 +14,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CARD_SKIN, type MembershipTier } from "@bilibili-notify/internal";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { membershipTierUnavailable, renderSkinPreviewHtml } from "../preview-html.js";
@@ -274,4 +275,227 @@ it("不同来源直播预览分清热度和观看人数，锁定的图文只保�
 	expect(locked.html).toContain("解锁后可查看完整内容");
 	expect(locked.html).not.toContain('data-cell="images"');
 	expect(locked.html).not.toContain('data-cell="like-count"');
+});
+
+describe("整卡模板", () => {
+	const check = (
+		kind: "live" | "post",
+		scene: string,
+		template: string,
+		templateStyles?: unknown,
+	) =>
+		renderSkinPreviewHtml({
+			store,
+			skinId: "default",
+			kind,
+			scene,
+			creator: { creatorName: "<A&B>{live.title}" },
+			membershipTier: undefined,
+			manifest: {
+				schemaVersion: 3,
+				dataVersion: 2,
+				name: "Canvas",
+				sharedCss: ".hero { color: #222 }",
+				cards: {
+					[kind]: {
+						width: 620,
+						blocks: [],
+						template,
+						css: ".hero { color: #123456 }",
+						templateStyles,
+					},
+				},
+			},
+		});
+	it("结构由模板提供，文本只插值一次，按场景显隐，调色不改变结构", async () => {
+		const out = await check(
+			"live",
+			"streaming",
+			'<article class="hero" bn-hook="海报" bn-edit="background radius opacity blur" onclick="alert(1)"><img src="{live.cover}"><h2 bn-if="live.isStreaming">{creator.name}</h2><p bn-if="live.isEnded">END</p></article>',
+			{ 海报: { radius: 0, background: "#123abc", opacity: 68, blur: 8, color: "#f1e2d3" } },
+		);
+		if (!out.ok) throw Error(out.message);
+		expect(out.width).toBe(620);
+		expect(out.html).toContain("<article");
+		expect(out.html).toContain('bn-hook="海报"');
+		expect(out.html).toContain("border-radius:0px");
+		expect(out.html).toContain("background:#123abc");
+		expect(out.html).toContain("opacity:0.68");
+		expect(out.html).toContain("backdrop-filter:blur(8px)");
+		expect(out.html).not.toContain("#f1e2d3");
+		expect(out.html).toContain("&lt;A&amp;B&gt;{live.title}");
+		expect(out.html).not.toMatch(/onclick=|>END<|data-bn="glass"|bn-if=|\{live.cover\}/);
+		expect(out.html.indexOf("color:#222")).toBeGreaterThan(-1);
+		expect(out.html.indexOf("color:#123456")).toBeGreaterThan(out.html.indexOf("color:#222"));
+	});
+	it("原作品片段可以单独绑定自己的正文，资源随引用预取并可定位", async () => {
+		const { id } = await store.install(
+			zipSync({
+				"manifest.json": strToU8(
+					JSON.stringify({
+						schemaVersion: 3,
+						dataVersion: 2,
+						name: "Quote",
+						cards: { post: { width: 600 } },
+					}),
+				),
+				"post.html": strToU8(
+					'<p class="outer" bn-rich="post.text"></p><div bn-repost="original"></div>',
+				),
+				"partials/original.html": strToU8(
+					'<img src="asset:assets/mark.png"><p class="original" bn-rich="post.text"></p>',
+				),
+				"assets/mark.png": new Uint8Array([1, 2, 3]),
+			}),
+		);
+		const result = await renderSkinPreviewHtml({
+			store,
+			skinId: id,
+			manifest: store.get(id),
+			kind: "post",
+			scene: "forward",
+			membershipTier: undefined,
+		});
+		if (!result.ok) throw Error(result.message);
+		expect(result.html).toContain('src="data:image/png;base64,AQID"');
+		const outer = result.html.match(/<p class="outer">(.+?)<\/p>/s)?.[1];
+		const original = result.html.match(/<p class="original">(.+?)<\/p>/s)?.[1];
+		expect(outer).toBeTruthy();
+		expect(original).toBeTruthy();
+		expect(original).not.toEqual(outer);
+		await expect(store.removeAsset(id, "assets/mark.png")).rejects.toThrow(
+			"partials/original.html",
+		);
+	});
+	it("条件为真时，图片地址为空只移除图片，不命中相邻的备选分支", async () => {
+		const r = await check(
+			"post",
+			"text",
+			'<img bn-if="creator.name" src="{video.cover}"><p bn-else>WRONG</p><p bn-if="post.hasVideo">VIDEO</p><p bn-else>TEXT</p>',
+		);
+		if (!r.ok) throw Error(r.message);
+		expect(r.html).toContain("<p>TEXT</p>");
+		expect(r.html).not.toContain("<p>WRONG</p>");
+	});
+	it("图片数量由模板选择，末项给出剩余数量", async () => {
+		const gallery = await check(
+			"post",
+			"pics",
+			'<div bn-for="post.images" bn-limit="3"><img src="{item.src}"><span bn-if="item.remaining">+{item.remaining}</span></div>',
+		);
+		if (!gallery.ok) throw Error(gallery.message);
+		expect(gallery.html.match(/<img /g)).toHaveLength(3);
+		expect(gallery.html.match(/<span>\+6<\/span>/g)).toHaveLength(1);
+		expect(gallery.html).not.toContain("bn-limit");
+	});
+	it("按图片展开子树，复用富文本、转发和空块收起", async () => {
+		const template =
+			'<section><div class="prose" bn-rich="post.text"></div><figure bn-for="post.images"><img src="{item.src}" alt="No.{item.index}"></figure><div class="quoted" bn-repost></div></section>';
+		const gallery = await check("post", "pics", template);
+		if (!gallery.ok) throw Error(gallery.message);
+		expect(gallery.html.match(/<figure>/g)).toHaveLength(9);
+		expect(gallery.html).toContain('alt="No.9"');
+		expect(gallery.html).toContain('class="prose"');
+		expect(gallery.html).not.toMatch(/data-bn="body"|class="quoted"/);
+		expect(gallery.html).not.toContain(FORWARD_BUBBLE);
+		expect(gallery.html).not.toContain("{item.");
+		const quote = await check("post", "forward", template);
+		if (!quote.ok) throw Error(quote.message);
+		expect(quote.html).toContain('class="quoted"');
+		expect(quote.html.split("<section>").length).toBe(3);
+	});
+	it.each([
+		'<p bn-if="creator.secret">x</p>',
+		'<div bn-limit="2"></div>',
+		'<span bn-for="post.images" bn-limit="-3"></span>',
+		'<p bn-block="unknown"></p>',
+		'<div bn-block="text">显示的正文不能被丢弃</div>',
+		'<div bn-block="text"><span></span></div>',
+		'<figure bn-for="post.images">{item.src}</figure>',
+		'<img src="{creator.avatar}" alt="{creator.avatar}">',
+		'<figure bn-for="post.images"><svg><defs><linearGradient id="shade"></linearGradient></defs></svg></figure>',
+		'<p bn-hook="!">x</p>',
+		'<p bn-edit="width">x</p>',
+		'<p bn-for="post.images"><b bn-for="post.images">x</b></p>',
+		"<p>{item.index}</p>",
+		'<p bn-for="post.images">{creator.name}</p><p>{item.index}</p>',
+		`${"<div>".repeat(70)}x${"</div>".repeat(70)}`,
+	])("不执行或忽略错误指令 %s", async (html) => {
+		expect((await check("post", "pics", html)).ok).toBe(false);
+	});
+});
+
+it("重启后整卡预览仍内联包内图片，移除外链和事件，不受旧外框样式干扰", async () => {
+	const { id } = await store.install(
+		zipSync({
+			"manifest.json": strToU8(
+				JSON.stringify({
+					schemaVersion: 3,
+					dataVersion: 2,
+					name: "图片",
+					styles: { all: { frame: { background: "#ff0033" } } },
+					cards: { post: { width: 510 } },
+				}),
+			),
+			"post.html": strToU8(
+				'<div><img src="asset:assets/a.png" onload="alert(1)"><img src="https://bad.invalid/"></div>',
+			),
+			"assets/a.png": new Uint8Array([1, 2, 3]),
+		}),
+	);
+	const fresh = new CardSkinStore({ dir });
+	await fresh.init();
+	const out = await renderSkinPreviewHtml({
+		store: fresh,
+		skinId: id,
+		kind: "post",
+		manifest: fresh.get(id),
+		membershipTier: undefined,
+	});
+	if (!out.ok) throw Error(out.message);
+	expect(out.html).toContain('src="data:image/png;base64,AQID"');
+	expect(out.html).not.toMatch(/onload=|bad.invalid|#ff0033/);
+});
+
+describe("整卡设计跨卡种验证", () => {
+	it.each([
+		["superchat", "{superchat.text}", "主播加油"],
+		["membership", "{membership.announcement}", "驾到"],
+		["roastSolo", '<b bn-for="report.highlights">{item.label}</b>{report.score}%', "32%"],
+		[
+			"roastBoard",
+			'<p bn-for="board.scores" bn-meter="item.score">{item.index} {item.score}%</p>',
+			"--bn-value:96%",
+		],
+		["wordcloud", "<div bn-cloud></div>", "wordCloudCanvas"],
+	] as const)("%s 只输出皮肤要求的结构和字段", async (kind, source, expected) => {
+		const out = await renderSkinPreviewHtml({
+			kind,
+			store,
+			skinId: "default",
+			membershipTier: {
+				key: "probe",
+				name: "示例档",
+				rank: 1,
+				color: "#123456",
+				announcement: "{viewer}驾到{tier}",
+			},
+			manifest: {
+				schemaVersion: 3,
+				dataVersion: 2,
+				name: "One",
+				cards: {
+					[kind]: {
+						width: 600,
+						blocks: [],
+						template: `<section bn-hook="内容">${source}</section>`,
+					},
+				},
+			},
+		});
+		if (!out.ok) throw Error(out.message);
+		expect(out.html).toContain(expected);
+		expect(out.html).not.toMatch(/bn-block=|bn-for=|bn-meter=|bn-cloud=/);
+		expect(out.html).not.toContain('data-bn="glass"');
+	});
 });
