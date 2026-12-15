@@ -1343,7 +1343,7 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 			expect(iconRes.status).toBe(200);
 			const iconBytes = Buffer.from(await iconRes.arrayBuffer());
 			expect((await api(`/api/images/${emojiRef}`)).status).toBe(200);
-			// 出图器吃到的 HTML:图标画在链接字「网页」前面(同一个 span 里),字节就是图库里那张图。
+			// 出图器吃到的 HTML:图标画在链接字「网页」前面(紧邻链接文字),字节就是图库里那张图。
 			const card = await vi.waitFor(
 				() => {
 					const found = renderedHtml.find(
@@ -1354,13 +1354,15 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 				},
 				{ timeout: 10_000 },
 			);
-			const icon = card.match(/<img[^>]*src="(data:image\/png;base64,[A-Za-z0-9+/=]+)"[^>]*>网页/);
+			const icon = card.match(
+				/<img\b(?=[^>]*data-part="link-icon")[^>]*src="(data:image\/png;base64,[A-Za-z0-9+/=]+)"[^>]*>\s*<span data-part="link">网页<\/span>/,
+			);
 			expect(icon, "链接字前面应有图标 <img>").not.toBeNull();
 			expect(Buffer.from((icon?.[1] ?? "").split(",")[1] ?? "", "base64").equals(iconBytes)).toBe(
 				true,
 			);
-			expect(card).toContain('<span class="text-[#00AEEC]">@假朋友</span>');
-			expect(card).toContain('<span class="text-[#FF6699]">#假话题</span>');
+			expect(card).toContain('<span data-part="mention">@假朋友</span>');
+			expect(card).toContain('<span data-part="topic">#假话题</span>');
 			// 一格没丢:上报出入里没有这一条。
 			expect((await fakeRow()).reportDiscrepancies).toBeUndefined();
 			// 推送收完(甲 4 个目标、乙 3 个),再把两条订阅的作品路由清空,后面的用例不再被作品推送搅乱发送账。
