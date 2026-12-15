@@ -498,4 +498,57 @@ describe("整卡设计跨卡种验证", () => {
 		expect(out.html).not.toMatch(/bn-block=|bn-for=|bn-meter=|bn-cloud=/);
 		expect(out.html).not.toContain('data-bn="glass"');
 	});
+	it("从同一个 ZIP 导入直播卡和作品卡，按场景切换字段并保留零值", async () => {
+		const { id, warnings } = await store.install(
+			zipSync({
+				"manifest.json": strToU8(
+					JSON.stringify({
+						schemaVersion: 3,
+						dataVersion: 2,
+						name: "Preview",
+						cards: { live: { width: 600 }, post: { width: 600 } },
+					}),
+				),
+				"live.html": strToU8(
+					'<b bn-if="live.isStreaming">直播中</b><b bn-if="live.isEnded">已下播</b>' +
+						'<span bn-if="stats.followers">粉丝 {stats.followers}</span>',
+				),
+				"post.html": strToU8(
+					'<p bn-if="post.isLocked">{locked.hint}</p>' +
+						'<img bn-for="post.images" src="{item.src}" alt="配图 {item.index}">' +
+						'<span bn-if="stats.comments">评论 {stats.comments}</span>' +
+						'<b bn-if="post.hasVideo">{video.title}</b><div class="quoted" bn-repost></div>',
+				),
+			}),
+		);
+		expect(warnings).toEqual([]);
+		const manifest = store.get(id);
+		for (const [kind, scene, sample, pattern] of [
+			["live", "streaming", "full", /直播中/],
+			["live", "ended", "long", /已下播/],
+			["live", "streaming", "sparse", /粉丝 0</],
+			["post", "pics", "full", /alt="配图 9"/],
+			["post", "text", "sparse", /评论 0</],
+			["post", "pics", "locked", /解锁后可查看完整内容/],
+			["post", "video", "standard", /示例视频/],
+			["post", "forward", "standard", /class="quoted"/],
+		] as const) {
+			const out = await renderSkinPreviewHtml({
+				kind,
+				scene,
+				sample,
+				store,
+				skinId: id,
+				manifest,
+				membershipTier: undefined,
+			});
+			if (!out.ok) throw Error(out.message);
+			expect(out.warnings).toEqual([]);
+			expect(out.html, scene).toMatch(pattern);
+			expect(out.html).not.toMatch(
+				/data-bn="glass"|bn-block=|bn-if=|bn-for=|\{(?:post|live|creator|item|stats|locked|video)\./,
+			);
+			if (sample === "locked") expect(out.html).not.toContain('alt="配图');
+		}
+	});
 });
