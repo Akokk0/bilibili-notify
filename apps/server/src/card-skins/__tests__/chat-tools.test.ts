@@ -213,6 +213,71 @@ describe("新建与写卡", () => {
 		expect(store.list()).toHaveLength(2);
 	});
 
+	it("重写整卡保留已编排的容器、块样式和对齐，读卡给出实际布局", async () => {
+		const h = harness();
+		const skin = idIn(await h.text(T.setSkinMeta, { name: "封面" }));
+		const canvas = {
+			layout: { mode: "column" },
+			layers: [
+				{ id: "hero", layout: { mode: "column" } },
+				{ id: "cover", parent: "hero", height: 240 },
+			],
+		};
+		const styles = { media: { radius: 15 } };
+		const align = { x: "center" };
+		await store.save(skin, {
+			...store.get(skin),
+			cards: { live: { width: 600, canvas, blocks: [{ ...COVER, styles, align }] } },
+		});
+		await h.text(T.writeCard, { skin, kind: "live", width: 550, blocks: [COVER] });
+		expect(store.get(skin)?.cards.live).toMatchObject({
+			width: 550,
+			canvas,
+			blocks: [{ ...COVER, styles, align }],
+		});
+		const read = await h.text(T.readCard, { skin, kind: "live" });
+		expect(read).toContain('"parent":"hero"');
+		expect(read).toContain('"radius":15');
+	});
+
+	it("在旧包副本上只改直播排版和挂点，增删块同步容器，坏布局拒绝落盘", async () => {
+		const skin = await installForeign();
+		const before = store.get(skin);
+		const h = harness();
+		const canvas = {
+			layout: { mode: "column", gap: 8 },
+			layers: [
+				{ id: "hero", layout: { mode: "free" } },
+				{ id: "cover", parent: "hero" },
+				{ id: "note" },
+			],
+		};
+		const styles = { title: { color: "#abcdef" } };
+		const target = { skin, kind: "live" };
+		await h.text(T.writeCard, { ...target, canvas, styles });
+		const id = h.ledger.forks[skin] as string;
+		await h.text(T.setBlock, { ...target, block: "cover", styles: { media: { radius: 19 } } });
+		await h.text(T.setBlock, {
+			...target,
+			block: "tail",
+			grid: { row: 3, column: 1, span: 12 },
+			html: "ok",
+		});
+		await h.text(T.removeBlock, { ...target, block: "note" });
+		const next = store.get(id);
+		expect(next?.styles?.live).toEqual(styles);
+		expect(next?.cards.live?.blocks[0]?.styles).toEqual({ media: { radius: 19 } });
+		expect(next?.cards.live?.canvas?.layers.map((l) => l.id)).toEqual(["hero", "cover", "tail"]);
+		expect(await h.text(T.readCard, target)).toContain("#abcdef");
+		expect(await h.run(T.writeCard, { ...target, canvas })).toMatchObject({ ok: false });
+		expect(store.get(id)).toEqual(next);
+		expect(store.get(skin)).toEqual(before);
+		expect(h.touched()).toEqual([{ id, kinds: ["live"] }]);
+		await h.text(T.writeCard, { ...target, canvas: null, styles: null });
+		expect(store.get(id)?.cards.live?.canvas).toBeUndefined();
+		expect(store.get(id)?.styles?.live).toBeUndefined();
+	});
+
 	it("清洗器削掉的照说", async () => {
 		const h = harness();
 		const id = idIn(await h.text(T.setSkinMeta, { name: "樱花粉" }));
@@ -345,6 +410,21 @@ describe("改别人的皮肤:先复制", () => {
 		expect(blocks[0]?.css).toContain("#000000");
 	});
 
+	it("换上副本后再追改会另存，原件和上个副本的 id 都指向新草稿", async () => {
+		const skin = await installForeign();
+		const first = harness();
+		await first.text(T.writeCard, { skin, kind: "live", width: 510 });
+		const active = first.ledger.forks[skin] as string;
+		const next = harness(first.ledger, { activeId: () => active });
+		await next.text(T.writeCard, { skin, kind: "live", width: 520 });
+		const draft = next.ledger.forks[active] as string;
+		expect(store.get(active)?.cards.live?.width).toBe(510);
+		expect(store.get(draft)?.cards.live?.width).toBe(520);
+		const again = harness(next.ledger, { activeId: () => active });
+		for (const ref of [skin, active, draft])
+			expect(await again.text(T.readCard, { skin: ref, kind: "live" })).toContain(draft);
+	});
+
 	it("副本被主人删了 → 从原件重新复制一份", async () => {
 		const foreign = await installForeign();
 		const first = harness();
@@ -408,13 +488,13 @@ describe("改块与删块", () => {
 		).toEqual({ ok: false, code: "unsupported", message: "「cover」是内置块,没有 HTML 可写" });
 	});
 
-	it("改块什么都没说 → 失败(invalid),话是「grid、css、html、showIf 至少给一样」", async () => {
+	it("改块什么都没说 → 失败(invalid),话是「grid、css、html、showIf、styles 至少给一样」", async () => {
 		const h = harness();
 		const id = await ownLive(h);
 		expect(await h.run(T.setBlock, { skin: id, kind: "live", block: "cover" })).toEqual({
 			ok: false,
 			code: "invalid",
-			message: "没说要改这块的什么 —— grid、css、html、showIf 至少给一样",
+			message: "没说要改这块的什么 —— grid、css、html、showIf、styles 至少给一样",
 		});
 	});
 

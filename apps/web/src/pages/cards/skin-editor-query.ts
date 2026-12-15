@@ -19,10 +19,10 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTextOptions } from "../../i18n";
 import { api } from "../../services/api";
-import { CARD_SKINS_KEY, useCardSkinList } from "./card-skins-query";
+import { CARD_SKIN_MANIFEST_KEY, CARD_SKINS_KEY, useCardSkinList } from "./card-skins-query";
 
 /** 某一套皮肤完整清单的 react-query 键。 */
-const cardSkinManifestKey = (id: string) => ["card-skin-manifest", id] as const;
+const cardSkinManifestKey = (id: string) => [...CARD_SKIN_MANIFEST_KEY, id] as const;
 
 /**
  * 某一套皮肤的完整清单。`enabled` 是给**出厂那份**留的口:接管一种卡时要抄它,而多数

@@ -30,6 +30,8 @@ import {
 	CARD_SKIN_MODEL_CATALOG,
 	CARD_SKIN_SCHEMA_VERSION,
 	CARD_SKIN_SELF_HOOK,
+	CARD_STYLE_PARTS,
+	CARD_STYLE_PROPERTIES,
 	type CardKind,
 	type CardSkinCard,
 	type CardSkinFieldType,
@@ -71,7 +73,7 @@ const FIXED_KINDS = CARD_KINDS.filter((k) => Object.keys(CARD_SKIN_BUILTIN_BLOCK
 
 /** 读盘时的账本:这场对话建过哪些、给哪些原件复制过副本。 */
 export interface CardWorkshopLedger {
-	/** 这场对话建出来的皮肤(含复制出来的副本)。写它们不再复制。 */
+	/** 这场对话建出来的皮肤(含复制出来的副本)。只在未启用时原地编辑。 */
 	owned: readonly string[];
 	/** 原件 id → 这场对话给它复制出的副本 id。 */
 	forks: Readonly<Record<string, string>>;
@@ -85,7 +87,7 @@ export interface CardWorkshopDeps {
 	ledger: CardWorkshopLedger;
 	/** 记一笔账。**要等它落完盘再往下走** —— 这一轮后面失败了,账也得在。 */
 	record: (entry: CardWorkshopLedgerEntry) => Promise<void>;
-	/** 全局在用哪套,list_skins 据此标「正在用」。 */
+	/** 全局在用哪套，供列表标注和写入时保护原件。 */
 	activeId: () => string;
 	/** 截一张图(data URL);回 null 或不给 = 服务端没装 Chrome,截不了。 */
 	shoot?: (skinId: string, kind: CardKind) => Promise<string | null>;
@@ -133,8 +135,15 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 	function readable(raw: string | undefined): Result<{ id: string; manifest: CardSkinManifest }> {
 		const asked = text(raw, "skin");
 		if (!asked.ok) return asked;
-		const copy = forks.get(asked.value);
-		const id = copy !== undefined && store.has(copy) ? copy : asked.value;
+		// 启用过的作品会再分出副本。沿会话内的复制记录找到最新的可用草稿。
+		let id = asked.value;
+		const seen = new Set<string>();
+		while (!seen.has(id)) {
+			seen.add(id);
+			const copy = forks.get(id);
+			if (!copy || !store.has(copy)) break;
+			id = copy;
+		}
 		const manifest = store.get(id);
 		if (!manifest) {
 			return fail(
@@ -149,31 +158,17 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 	async function writable(
 		raw: string | undefined,
 	): Promise<Result<{ id: string; manifest: CardSkinManifest; note: string }>> {
-		const askedText = text(raw, "skin");
-		if (!askedText.ok) return askedText;
-		const asked = askedText.value;
-		const copy = forks.get(asked);
-		if (copy !== undefined) {
-			const manifest = store.get(copy);
-			if (manifest) {
-				const budget = checkBudget(copy);
-				if (!budget.ok) return budget;
-				return ok({ id: copy, manifest, note: "" });
-			}
-			// 副本被主人删了:当原件没复制过,下面重新复制一份。
-		}
-		const source = store.get(asked);
-		if (!source) {
-			return fail("not_found", `没有 id 为「${asked}」的皮肤 —— 先用 ${T.listSkins} 看看有哪些`);
-		}
-		if (owned.has(asked)) {
+		const seen = readable(raw);
+		if (!seen.ok) return seen;
+		const { id: asked, manifest: source } = seen;
+		if (owned.has(asked) && asked !== deps.activeId()) {
 			const budget = checkBudget(asked);
 			if (!budget.ok) return budget;
 			return ok({ id: asked, manifest: source, note: "" });
 		}
 		const budget = checkBudget();
 		if (!budget.ok) return budget;
-		const { id } = await store.duplicate(asked);
+		const { id } = await store.duplicate(asked, undefined, true);
 		forks.set(asked, id);
 		owned.add(id);
 		await deps.record({ fork: { from: asked, to: id } });
@@ -189,6 +184,7 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 	/** 存盘。校验不过的原因逐条带回给模型,它才知道改哪。 */
 	async function save(id: string, manifest: unknown): Promise<Result<{ warnings: string[] }>> {
 		try {
+			if (id === deps.activeId()) return fail("invalid", "这套皮肤刚刚被启用了，请重试以改副本");
 			return ok({ warnings: (await store.save(id, manifest)).warnings });
 		} catch (e) {
 			if (e instanceof CardSkinPackageError) {
@@ -262,7 +258,11 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 			const got = readable(args.skin);
 			if (!got.ok) return got;
 			const { id, manifest } = got;
-			const head = `「${manifest.name}」(id: ${id})的${KIND_NAMES[kind]}`;
+			const head =
+				`「${manifest.name}」(id: ${id})的${KIND_NAMES[kind]} · v${manifest.schemaVersion}` +
+				(kind === "live" || kind === "post"
+					? `\n挂点样式 ${JSON.stringify({ all: manifest.styles?.all, [kind]: manifest.styles?.[kind] })}`
+					: "");
 			const knobs = `旋钮(只读,CSS 里可以引用):\n${knobLines(manifest.knobs ?? [])}`;
 			const card = manifest.cards[kind];
 			if (!card) {
@@ -355,7 +355,7 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 		...CARD_WORKSHOP_LABELS.writeCard,
 		definition: fn(
 			T.writeCard,
-			"整张写一种卡:卡宽、列宽、间距、出血、外框 CSS 和全部块。blocks 会整份替换这张卡原来的块;其余参数不传就保留原值。改一两块请用 set_block,别为此重写整张。",
+			"写一种卡，未传参数沿用原值。新卡必传 blocks，已有卡可单独调整排版或挂点。传 blocks 会替换块清单，改一两块用 set_block。",
 			{
 				skin: SKIN_PARAM,
 				kind: KIND_PARAM,
@@ -377,6 +377,19 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 					description: `给辉光留的外圈 {"size":px,"color":"#hex"},两项都要写,size ${CARD_SKIN_LIMITS.bleed.min}~${CARD_SKIN_LIMITS.bleed.max};传 null 去掉`,
 				},
 				css: { type: "string", description: "外框 CSS;传空串就是清空" },
+				canvas: {
+					type: "object",
+					description: "作品、直播卡的完整排版 {layout,layers,height?}。传 null 恢复网格",
+				},
+				styles: {
+					type: "object",
+					description: "作品、直播卡的本卡挂点样式，整份替换，传 null 恢复继承",
+				},
+				groups: {
+					type: "array",
+					items: { type: "object" },
+					description: "已有网格分组，改排版时可传 null 解除分组",
+				},
 				blocks: {
 					type: "array",
 					items: { type: "object" },
@@ -384,28 +397,69 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 						'这张卡的全部块。内置块 {"id","kind":"builtin","builtin","grid","showIf"?,"css"?};自定义块 {"id","kind":"custom","html","grid","showIf"?,"css"?};grid = {"row","column","span","rowSpan"?,"z"?}',
 				},
 			},
-			["skin", "kind", "blocks"],
+			["skin", "kind"],
 		),
 		async execute(args) {
 			await store.ensureReady();
 			const kindGot = kindOf(args.kind);
 			if (!kindGot.ok) return kindGot;
 			const kind = kindGot.value;
-			const rawGot = json(args.blocks, "blocks");
-			if (!rawGot.ok) return rawGot;
-			const raw = rawGot.value;
-			if (!Array.isArray(raw)) return fail("invalid", "blocks 必须是块的数组");
+			const rawGot = args.blocks === undefined ? undefined : json(args.blocks, "blocks");
+			if (rawGot && !rawGot.ok) return rawGot;
+			if (rawGot && !Array.isArray(rawGot.value)) return fail("invalid", "blocks 必须是块的数组");
+			if (!rawGot) {
+				const seen = readable(args.skin);
+				if (!seen.ok) return seen;
+				if (!seen.manifest.cards[kind]) return fail("invalid", "新写一张卡必须提供 blocks");
+				if (
+					[
+						args.width,
+						args.columns,
+						args.gap,
+						args.bleed,
+						args.css,
+						args.groups,
+						args.canvas,
+						args.styles,
+					].every((v) => v === undefined)
+				)
+					return fail("invalid", "请提供要修改的属性");
+			}
+			const canvas = args.canvas !== undefined ? nullable(args.canvas, "canvas") : undefined;
+			if (canvas && !canvas.ok) return canvas;
+			const styles = args.styles !== undefined ? nullable(args.styles, "styles") : undefined;
+			if (styles && !styles.ok) return styles;
+			const groups = args.groups !== undefined ? nullable(args.groups, "groups") : undefined;
+			if (groups && !groups.ok) return groups;
 			const target = await writable(args.skin);
 			if (!target.ok) return target;
 			const old = target.manifest.cards[kind];
-			const oldAssets = new Map((old?.blocks ?? []).map((b) => [b.id, b.assets]));
+			const originals = new Map(old?.blocks.map((b) => [b.id, b]));
 			const blocks: Array<Record<string, unknown>> = [];
+			const raw = rawGot && Array.isArray(rawGot.value) ? rawGot.value : (old?.blocks ?? []);
 			for (const [i, b] of raw.entries()) {
 				const got = fromModel(b, `blocks[${i}]`);
 				if (!got.ok) return got;
 				const block = got.value;
-				const kept = typeof block.id === "string" ? oldAssets.get(block.id) : undefined;
-				blocks.push(kept ? { ...block, assets: kept } : block);
+				const original = typeof block.id === "string" ? originals.get(block.id) : undefined;
+				const same =
+					original &&
+					original.kind === block.kind &&
+					(original.kind === "custom" || original.builtin === block.builtin);
+				blocks.push(
+					compact({
+						...(same
+							? {
+									align: original.align,
+									styles: original.styles,
+									css: original.css,
+									showIf: original.showIf,
+								}
+							: {}),
+						...block,
+						assets: original?.assets,
+					}),
+				);
 			}
 			const widthGot =
 				args.width !== undefined ? num(args.width, "width") : ok({ value: undefined });
@@ -423,9 +477,18 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 				bleed: bleed ? bleed.value : old?.bleed,
 				css: args.css !== undefined ? args.css || undefined : old?.css,
 				assets: old?.assets,
+				...retainedLayout(old, blocks),
+				...(canvas ? { canvas: canvas.value } : {}),
+				...(groups ? { groups: groups.value } : {}),
 				blocks,
 			});
-			const saved = await save(target.id, withCard(target.manifest, kind, card));
+			const manifest = styles
+				? {
+						...target.manifest,
+						styles: compact({ ...target.manifest.styles, [kind]: styles.value }),
+					}
+				: target.manifest;
+			const saved = await save(target.id, withCard(manifest, kind, card));
 			if (!saved.ok) return saved;
 			touch(target.id, kind);
 			return ok({
@@ -447,6 +510,7 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 					type: "object",
 					description: '{"row","column","span","rowSpan"?,"z"?},整个替换原来的位置',
 				},
+				styles: { type: "object", description: "仅此内置块的挂点样式，整份替换，传 null 恢复继承" },
 				css: { type: "string", description: "这块的 CSS,整段替换;传空串就是清空" },
 				html: { type: "string", description: "自定义块的 HTML,整段替换" },
 				showIf: { type: "string", description: "字段路径,为空 / 假时整块不出现;传空串就是去掉" },
@@ -479,8 +543,11 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 			if (found?.kind === "builtin" && args.html !== undefined) {
 				return fail("unsupported", `「${blockId}」是内置块,没有 HTML 可写`);
 			}
-			if (found && [args.grid, args.css, args.html, args.showIf].every((v) => v === undefined)) {
-				return fail("invalid", "没说要改这块的什么 —— grid、css、html、showIf 至少给一样");
+			if (
+				found &&
+				[args.grid, args.css, args.html, args.showIf, args.styles].every((v) => v === undefined)
+			) {
+				return fail("invalid", "没说要改这块的什么 —— grid、css、html、showIf、styles 至少给一样");
 			}
 
 			const target = await writable(args.skin);
@@ -495,6 +562,11 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 				: args.builtin !== undefined
 					? { id: blockId, kind: "builtin", builtin: args.builtin.trim() }
 					: { id: blockId, kind: "custom", html: "" };
+			if (args.styles !== undefined) {
+				const styles = nullable(args.styles, "styles");
+				if (!styles.ok) return styles;
+				base.styles = styles.value;
+			}
 			if (gridGot) base.grid = gridGot.value;
 			if (args.css !== undefined) base.css = args.css || undefined;
 			if (args.html !== undefined) base.html = args.html;
@@ -503,7 +575,14 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 			const blocks = found
 				? card.blocks.map((b) => (b.id === blockId ? next : b))
 				: [...card.blocks, next];
-			const saved = await save(target.id, withCard(target.manifest, kind, { ...card, blocks }));
+			const saved = await save(
+				target.id,
+				withCard(
+					target.manifest,
+					kind,
+					compact({ ...card, ...retainedLayout(card, blocks), blocks }),
+				),
+			);
 			if (!saved.ok) return saved;
 			touch(target.id, kind);
 			const verb = found ? "改好了" : "加好了";
@@ -544,7 +623,11 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 			const blocks = card.blocks.filter((b) => b.id !== blockId);
 			const saved = await save(
 				target.id,
-				withCard(target.manifest, kind, compact({ ...card, blocks })),
+				withCard(
+					target.manifest,
+					kind,
+					compact({ ...card, ...retainedLayout(card, blocks), blocks }),
+				),
 			);
 			if (!saved.ok) return saved;
 			touch(target.id, kind);
@@ -681,6 +764,8 @@ function summarize(kind: CardKind, card: Card): string {
 		`- 卡宽 ${card.width}px;${gap};${bleed};${columns}`,
 		`- 外框 CSS(${bytes(card.css)} 字节):\n${fenced("css", card.css)}`,
 	];
+	if (card.canvas) lines.push(`- 实际排版 canvas: ${JSON.stringify(card.canvas)}`);
+	if (card.groups) lines.push(`- 分组 groups: ${JSON.stringify(card.groups)}`);
 	if (card.assets && Object.keys(card.assets).length > 0) {
 		lines.push(`- 外框的图片变量:${assetVars(card.assets)}`);
 	}
@@ -691,6 +776,8 @@ function summarize(kind: CardKind, card: Card): string {
 			const parts = [
 				b.kind === "builtin" ? `内置 ${b.builtin}` : "自定义",
 				`第 ${g.row} 行,第 ${g.column} 列起跨 ${g.span} 列${g.rowSpan ? `、跨 ${g.rowSpan} 行` : ""}`,
+				...(b.styles ? [`styles ${JSON.stringify(b.styles)}`] : []),
+				...(b.align ? [`align ${JSON.stringify(b.align)}`] : []),
 				...(g.z !== undefined ? [`层次 ${g.z}`] : []),
 				...(b.showIf ? [`字段 ${b.showIf} 为空时不出现`] : []),
 				`CSS ${bytes(b.css)} 字节`,
@@ -812,7 +899,24 @@ function compact<T extends Record<string, unknown>>(o: T): T {
 	return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
 
-function withCard(manifest: CardSkinManifest, kind: CardKind, card: unknown): unknown {
+/** 只在沿用原排版时同步其块引用。显式提交的新排版必须整份通过清单校验。 */
+function retainedLayout(old: Card | undefined, blocks: readonly { id?: unknown }[]) {
+	const ids = new Set(blocks.map((b) => b.id).filter((id): id is string => typeof id === "string"));
+	const groups = old?.groups
+		?.map((g) => ({ ...g, members: g.members.filter((id) => ids.has(id)) }))
+		.filter((g) => g.members.length >= 2);
+	const canvas = old?.canvas;
+	if (!canvas) return { groups: groups?.length ? groups : undefined };
+	const layers = canvas.layers.filter((l) => l.layout || ids.delete(l.id));
+	for (const id of ids) layers.push({ id });
+	return { groups: groups?.length ? groups : undefined, canvas: { ...canvas, layers } };
+}
+
+function withCard(
+	manifest: { cards: CardSkinManifest["cards"] },
+	kind: CardKind,
+	card: unknown,
+): unknown {
 	return { ...manifest, cards: { ...manifest.cards, [kind]: card } };
 }
 
@@ -862,7 +966,7 @@ export function buildCardWorkshopSystem(nouns: PromptNouns): string {
 ## 怎么干活
 - 主人说想要什么样的,先问清关键信息:整体氛围、主色、明暗、质感、要改哪几种卡。信息够了就动手,别没完没了地追问。
 - **新做一套**:先 ${T.setSkinMeta}(不带 skin)起个名字、拿到 id,再按卡种一张一张 ${T.writeCard}。主人没提到的卡种可以不写,出图时自动用默认皮肤的。不知道一张卡该怎么排,就 ${T.readCard} 默认皮肤(skin 填 default)照着改。**内置块自己不带样子**:字号 / 字色 / 圆角 / 胶囊底色全写在默认皮肤各块的 CSS 里,一块没写 CSS 就是光秃秃的 —— 补一张卡时用 ${T.readBlock} 读默认皮肤同名块的 CSS,照抄再改。
-- **改已有的**:先 ${T.listSkins} 找到它,${T.readCard} 看摘要,要看某块的正文再 ${T.readBlock}。写的时候直接用它的 id —— 不是这场对话做的皮肤,第一次写入时会自动复制一份再改,原件一个字节不动;这场对话里之后照旧用原来的 id,会自动落到副本上。
+- **改已有的**:先 ${T.listSkins} 找到它,${T.readCard} 看摘要,要看某块的正文再 ${T.readBlock}。写的时候直接用它的 id —— 不是这场对话做的皮肤,第一次写入时会自动复制一份再改,原件一个字节不动;这场对话里之后照旧用原来的 id,会自动落到副本上。已换上的皮肤继续修改也会另存为新副本。
 - 小改用 ${T.setBlock} / ${T.removeBlock},别为了改一块重写整张卡。
 - 一轮对话最多碰 ${MAX_SKINS_PER_TURN} 套皮肤。
 - 你**不能**替主人换上皮肤。做完告诉主人:回复下面有预览,点「换上这套」才会用到推送里。
@@ -875,7 +979,9 @@ export function buildCardWorkshopSystem(nouns: PromptNouns): string {
 ## 卡片是什么
 - 服务端用 Chromium 把卡片渲染成一张**静态图**:没有鼠标、没有动画,:hover、:focus、transition、animation 写了也画不出来。
 - 七种卡:${kinds}。其中 ${FIXED_KINDS.map((k) => `\`${k}\``).join("、")} 整张就是一个固定的内置块,只改外框和那一块的样子,别加别的块。
-- 每张卡是 ${L.columns} 列的网格。块用 grid 定位:row(第几行,从 1 起,最多 ${L.maxRows})、column(第几列,从 1 起)、span(跨几列,column + span - 1 不能超过 ${L.columns})、rowSpan(跨几行,可省;**高块要写**,后面的块行号顺着往后排。它对两种块的意思**不一样**:${sizedBlocks} 这几块是**真高度** —— 想要多高就写「高度 ÷ ${L.rowHeight}」,出图真会跟着变;**别的块**(文字、图廊这种高度由内容撑的)只是给编辑器画布看的一句声明,出图不受影响,按「块高 ÷ ${L.rowHeight}」估着写就行)、z(层次 ${L.layer.min}~${L.layer.max},可省,大的压在上面)。**叠在别的块上**(直播状态角标、视频时长)的写法:与被叠的块同 row / rowSpan、z 更大,再用 CSS 的 align-self / justify-self / margin 贴到某个角 —— 不要为了当底板另开一个空块。
+- 作品(post)和直播(live)可用 ${T.writeCard} 的 canvas 单独改排版，不必重写 blocks。canvas 为 {layout,height?,layers}，每个块必须恰有一个同 id 的图层。图层 {id,parent?,layout?,width?,height?,pin?,angle?,background?,radius?}。有 layout 的是另取 id 的容器，parent 指向容器，禁止成环。layout 是 {mode:"column"|"row"|"grid"|"free",gap?,padding?,columns?}，间距 0~128，列数 1~12。宽度可填 px 数字、hug 或 fill。用纵排容纳长文，横排放头像和名字，自由容器设高度后用 pin {x,y,h?:"left"|"center"|"right",v?:"top"|"center"|"bottom"} 放叠层。可选数据缺失时不要留下固定空行。
+- 挂点优先于改 CSS。作品与直播的 styles 是挂点到属性对象的映射，例如 {"title":{"color":"#234567","size":22}}。按全局、本卡、单块逐层覆盖。先读卡再改，传入 styles 整份替换当前范围，保留未要求改动的项。颜色用六或八位 hex，字号 8~72，字重 400~800 的整百数，圆角 0~100，头像直径 16~160。允许的属性 ${JSON.stringify(CARD_STYLE_PROPERTIES)}。单块只能用自身挂点 ${JSON.stringify(CARD_STYLE_PARTS)}。
+- 没有 canvas 时按 ${L.columns} 列网格排版。有 canvas 仍要为每个块保留 grid 作为后备。块用 grid 定位:row(第几行,从 1 起,最多 ${L.maxRows})、column(第几列,从 1 起)、span(跨几列,column + span - 1 不能超过 ${L.columns})、rowSpan(跨几行,可省;**高块要写**,后面的块行号顺着往后排。它对两种块的意思**不一样**:${sizedBlocks} 这几块是**真高度** —— 想要多高就写「高度 ÷ ${L.rowHeight}」,出图真会跟着变;**别的块**(文字、图廊这种高度由内容撑的)仅作网格的跨度声明,出图不受影响,按「块高 ÷ ${L.rowHeight}」估着写就行)、z(层次 ${L.layer.min}~${L.layer.max},可省,大的压在上面)。**叠在别的块上**(直播状态角标、视频时长)的写法:与被叠的块同 row / rowSpan、z 更大,再用 CSS 的 align-self / justify-self / margin 贴到某个角 —— 不要为了当底板另开一个空块。
 - 卡宽 ${L.width.min}~${L.width.max}px;一张卡最多 ${L.maxBlocks} 块。columns 不写就是 ${L.columns} 等分,写就得恰好 ${L.columns} 项,每项 {"fr":n} 或 {"px":n}。
 - gap 是块之间的间距 {"row","column"},${L.gap.min}~${L.gap.max}px;bleed 是给辉光留的外圈 {"size","color"},两项都要写,size ${L.bleed.min}~${L.bleed.max}px,color 只收 hex(图没有透明,外圈要有底色)。
 

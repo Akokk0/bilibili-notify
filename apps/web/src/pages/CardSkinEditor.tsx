@@ -20,12 +20,13 @@ import {
 	StatusDot,
 } from "@bilibili-notify/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useCoreSettings } from "../hooks/useSettings";
 import { useT } from "../i18n";
 import { streamCardSkinAiCss } from "../services/cardSkinAi";
 import { errorTextOf } from "../services/error-text";
 
+import { CardWorkshopButton } from "./cards/CardWorkshopButton";
 import { cardSkinAiReadiness } from "./cards/card-skin-ai";
 import { useCardSkinList } from "./cards/card-skins-query";
 import { serverErrors } from "./cards/preview-error";
@@ -98,9 +99,13 @@ export default function CardSkinEditor() {
 	const baseline = manifestQuery.data?.manifest;
 	const { draft, edit, undo, redo, canUndo, canRedo } = useSkinHistory(baseline);
 	const copy = useStudioCopy(id);
-	const [kind, setKind] = useState<CardKind>("live");
+	const [params] = useSearchParams();
+	const location = useLocation();
+	const [kind, setKind] = useState<CardKind>(
+		() => CARD_KINDS.find((k) => k === params.get("kind")) ?? "live",
+	);
 	const [selection, setSelection] = useState<SkinSelection>(null);
-	const [scene, setScene] = useState<string>(CARD_PREVIEW_SCENES.live[0]?.id ?? "");
+	const [scene, setScene] = useState<string>(CARD_PREVIEW_SCENES[kind][0]?.id ?? "");
 
 	// 换卡种时把场景也换成那种卡的第一个 —— 留着上一种卡的场景 id,预览那头会回落到
 	// 默认场景,而面板上那排按钮却一个都不高亮,看起来像坏了。
@@ -391,6 +396,11 @@ export default function CardSkinEditor() {
 			<div className="min-h-0 flex-1 overflow-y-auto px-3 pt-4 pb-6 md:px-7">
 				{draft ? (
 					<div className="mb-3 flex flex-wrap items-center gap-2">
+						<CardWorkshopButton
+							target={{ id, kind }}
+							returnToChat={location.state?.fromWorkshop === true}
+							dirty={dirty || save.isPending || copy.isPending}
+						/>
 						{draft.schemaVersion === 2 ? (
 							<span className="text-bn-text-secondary text-bn-xs">{tx("studio.preserve")}</span>
 						) : null}
@@ -404,7 +414,8 @@ export default function CardSkinEditor() {
 								disabled={copy.isPending || dirty || save.isPending}
 								onClick={() =>
 									copy.mutate(undefined, {
-										onSuccess: (res) => navigate(`/cards/skins/${encodeURIComponent(res.id)}`),
+										onSuccess: (res) =>
+											navigate(`/cards/skins/${encodeURIComponent(res.id)}?kind=${kind}`),
 									})
 								}
 							>
@@ -434,7 +445,7 @@ export default function CardSkinEditor() {
 					</ErrorNote>
 				) : draft ? (
 					<SkinStudio
-						key={id + ":" + kind}
+						key={`${id}:${kind}`}
 						id={id}
 						draft={draft}
 						kind={kind}

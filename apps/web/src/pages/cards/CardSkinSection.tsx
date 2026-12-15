@@ -31,6 +31,7 @@ import { SETTINGS_KEY } from "../../hooks/useSettings";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
 import { downloadResource } from "../../services/resource-download";
+import { CardWorkshopButton } from "./CardWorkshopButton";
 import { CARD_SKINS_KEY, useActivateCardSkin, useCardSkinList } from "./card-skins-query";
 
 /** 七种卡在回落告警里怎么称呼:短名(名字只住在 internal 的 card-skin.ts,见 `CARD_KIND_SHORT_NAMES`)。 */
@@ -174,16 +175,19 @@ function CardSkinManagement() {
 					: tx("skinUi.CardSkinSection.5")
 			}
 			right={
-				<AddFileButton
-					accept=".zip,application/zip"
-					uploading={importer.busy}
-					onFile={(file) => {
-						if (file) importer.pick(file);
-					}}
-					className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-bn-sm"
-				>
-					{tx("skinUi.CardSkinSection.7")}
-				</AddFileButton>
+				<div className="flex flex-wrap items-center gap-2">
+					<CardWorkshopButton />
+					<AddFileButton
+						accept=".zip,application/zip"
+						uploading={importer.busy}
+						onFile={(file) => {
+							if (file) importer.pick(file);
+						}}
+						className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-bn-sm"
+					>
+						{tx("skinUi.CardSkinSection.7")}
+					</AddFileButton>
+				</div>
 			}
 		>
 			{importer.error && !importer.review ? <ErrorNote>{importer.error}</ErrorNote> : null}

@@ -13,6 +13,7 @@ vi.mock("../../services/api", () => ({
 
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
+import { useAiChatStore } from "../../store/aiChat";
 import CardSkinEditor from "../CardSkinEditor";
 
 // This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
@@ -76,14 +77,15 @@ function mockApi(manifest: unknown = MANIFEST, builtin = false): void {
 	});
 }
 
-function renderEditor() {
+function renderEditor(initial = "/cards/skins/neon") {
 	const qc = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
 	return render(
 		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/cards/skins/neon"]}>
+			<MemoryRouter initialEntries={[initial]}>
 				<Routes>
+					<Route path="/chat" element={<p>工坊</p>} />
 					<Route path="/cards/skins/:id" element={<CardSkinEditor />} />
 				</Routes>
 			</MemoryRouter>
@@ -371,4 +373,18 @@ it("已有自由排版只在预览显示，编辑圆角、间距、撤销都不�
 			}),
 		),
 	);
+});
+
+it("从工坊打开作品卡，撤销未保存的微调后才能交给 AI 改副本", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 });
+	renderEditor("/cards/skins/neon?kind=post");
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	const open = () => screen.getByRole("button", { name: "用 AI 改这张卡" });
+	fireEvent.change(screen.getByRole("spinbutton", { name: "圆角" }), { target: { value: "12" } });
+	expect(open().matches(":disabled")).toBe(true);
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	fireEvent.click(open());
+	await screen.findByText("工坊");
+	expect(useAiChatStore.getState().cardBrief).toMatch(/neon.*post.*副本/);
+	expect(api.put).not.toHaveBeenCalled();
 });

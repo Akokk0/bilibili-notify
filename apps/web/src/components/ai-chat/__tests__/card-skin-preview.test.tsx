@@ -11,6 +11,7 @@ import type { AiChatMessageView } from "@bilibili-notify/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 interface Drawn {
@@ -66,9 +67,23 @@ beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
 });
 
+function Location() {
+	const { pathname, search } = useLocation();
+	return (
+		<output aria-label="当前位置">
+			{pathname}
+			{search}
+		</output>
+	);
+}
 function wrap(node: ReactNode) {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+	return render(
+		<MemoryRouter>
+			<Location />
+			<QueryClientProvider client={qc}>{node}</QueryClientProvider>
+		</MemoryRouter>,
+	);
 }
 
 const skin = (id: string, name: string) => ({
@@ -271,4 +286,13 @@ it.each([
 	expect(H.previews).toEqual([]);
 	expect(H.puts).toEqual([]);
 	expect(within(block).queryByRole("button")).toBeNull();
+});
+
+it("工坊预览按当前卡种打开微调，保留原来启用的皮肤", async () => {
+	wrap(<CardSkinPreviews touches={[{ id: "s1", kinds: ["live", "post"] }]} />);
+	await screen.findByText(/樱花粉/);
+	fireEvent.click(screen.getByText(/作品/));
+	fireEvent.click(screen.getByRole("button", { name: "微调这张卡" }));
+	expect(screen.getByLabelText("当前位置").textContent).toBe("/cards/skins/s1?kind=post");
+	expect(H.puts).toEqual([]);
 });

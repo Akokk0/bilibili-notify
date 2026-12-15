@@ -15,6 +15,7 @@ import { useTextOptions } from "../../i18n";
 import { api } from "../../services/api";
 
 /** 皮肤库列表的 react-query 键。 */
+export const CARD_SKIN_MANIFEST_KEY = ["card-skin-manifest"] as const;
 export const CARD_SKINS_KEY = ["cards", "skins"] as const;
 
 export function useCardSkinList() {
