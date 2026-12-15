@@ -10,7 +10,7 @@
  * 钉的就是这件事:同一段中文,计数器报的数与那道闸判的必须是同一个。
  */
 
-import { CARD_SKIN_LIMITS, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, CARD_SKIN_LIMITS } from "@bilibili-notify/internal";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
@@ -25,7 +25,7 @@ function mount(
 	build: (m: LooseManifest) => void,
 	selection: { kind: "frame" } | { kind: "block"; id: string },
 ) {
-	const m = structuredClone(DEFAULT_CARD_SKIN) as unknown as LooseManifest;
+	const m = structuredClone(BLOCK_CARD_SKIN) as unknown as LooseManifest;
 	build(m);
 	render(
 		<SkinInspector

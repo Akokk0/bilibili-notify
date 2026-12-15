@@ -223,7 +223,11 @@ export default function CardSkinEditor() {
 				manifest={draft}
 				kind={kind}
 				ai={ai}
-				selection={selection}
+				selection={
+					draft?.cards[kind]?.template !== undefined && selection?.kind !== "skin"
+						? { kind: "frame" }
+						: selection
+				}
 				onShowIf={(blockId, path) => edit((d) => setBlockShowIf(d, kind, blockId, path))}
 				onHtml={(blockId, html) => edit((d) => setBlockHtml(d, kind, blockId, html))}
 				onCss={(blockId, css) => edit((d) => setBlockCss(d, kind, blockId, css))}

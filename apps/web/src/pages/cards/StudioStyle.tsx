@@ -5,17 +5,19 @@ import {
 	CARD_STYLE_PROPERTIES,
 	type CardStyleHook,
 	type CardStyleProperty,
+	type CardTemplateProperty,
 } from "@bilibili-notify/internal/card-skin";
 import { Btn, HintNote, Picker, TColor, TNum, Toggle, TSelect } from "@bilibili-notify/ui";
 import { useT } from "../../i18n";
 import { hooksOf, type StudioCard, type StudioEdit, type StudioKind } from "./studio-hooks";
+import { useStudioLabels } from "./use-studio-labels";
 
 type Styles = NonNullable<CardSkinManifest["styles"]>;
 
 import { mapBlock } from "./skin-draft-ops";
 
 type Scope = keyof Styles | "block";
-type Settings = NonNullable<NonNullable<Styles["all"]>[CardStyleHook]>;
+type Settings = NonNullable<StudioCard["templateStyles"]>[string];
 type Value = string | number | boolean;
 
 function changeProperty(
@@ -68,15 +70,38 @@ export function StudioHooks({
 	styles?: Styles;
 	kind: StudioKind;
 }) {
-	const tx = useT();
+	const labels = useStudioLabels();
 	const available = new Set<CardStyleHook>([
 		"frame",
 		"glass",
 		...(card?.blocks.flatMap(hooksOf) ?? []),
 	]);
 	return (
+		<HookList
+			names={CARD_STYLE_HOOKS.filter((h) => available.has(h))}
+			hook={hook}
+			label={(h) => labels[h]}
+			changed={(h) => !!(styles?.[kind]?.[h] || styles?.all?.[h])}
+			onSelect={onSelect}
+		/>
+	);
+}
+export function HookList<T extends string>({
+	names,
+	hook,
+	label,
+	changed,
+	onSelect,
+}: {
+	names: readonly T[];
+	hook: T;
+	label: (h: T) => string;
+	changed: (h: T) => boolean;
+	onSelect: (h: T) => void;
+}) {
+	return (
 		<div className="flex flex-wrap gap-1">
-			{CARD_STYLE_HOOKS.filter((h) => available.has(h)).map((h) => {
+			{names.map((h) => {
 				const selected = hook === h;
 				return (
 					<button
@@ -87,8 +112,8 @@ export function StudioHooks({
 						onClick={() => onSelect(h)}
 						className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-bn-xs transition ${selected ? "bg-bn-pink/10 font-semibold text-bn-pink" : "text-bn-text-secondary hover:bg-bn-surface-muted"}`}
 					>
-						{tx(`studio.${h}`)}
-						{styles?.[kind]?.[h] || styles?.all?.[h] ? (
+						{label(h)}
+						{changed(h) ? (
 							<span aria-hidden="true" className="size-1.5 rounded-full bg-bn-pink" />
 						) : null}
 					</button>
@@ -98,26 +123,39 @@ export function StudioHooks({
 	);
 }
 
-const numeric = { radius: [0, 100, 0], diameter: [16, 160, 44], size: [8, 72, 14] } as const;
+const numeric = {
+	radius: [0, 100, 0],
+	diameter: [16, 160, 44],
+	size: [8, 72, 14],
+	opacity: [0, 100, 100],
+	blur: [0, 40, 0],
+} as const;
 function PropertyControl({
+	label,
 	fonts,
 	property,
 	values,
 	disabled,
 	onChange,
 }: {
-	property: CardStyleProperty;
+	label: string;
+	property: CardTemplateProperty;
 	fonts?: CardSkinManifest["fonts"];
 	values: Settings;
 	disabled: boolean;
 	onChange: (v: Value) => void;
 }) {
 	const tx = useT();
-	const label = tx(`studio.${property}`);
 	if (property === "font") {
+		const fontLabels = {
+			"sans-serif": tx("studio.font.sans-serif"),
+			serif: tx("studio.font.serif"),
+			monospace: tx("studio.font.monospace"),
+			"system-ui": tx("studio.font.system-ui"),
+		};
 		const choices = CARD_STYLE_FONTS.map((v) => ({
 			value: String(v),
-			label: tx(`studio.font.${v}`),
+			label: fontLabels[v],
 		}));
 		for (const entry of fonts ?? [])
 			if (entry.family && !choices.some((c) => c.value === entry.family))
@@ -176,7 +214,7 @@ function PropertyControl({
 			min={min}
 			max={max}
 			ariaLabel={label}
-			suffix="px"
+			suffix={property === "opacity" ? "%" : "px"}
 			onChange={(v) => onChange(Math.min(max, Math.max(min, Math.round(v))))}
 		/>
 	);
@@ -209,7 +247,6 @@ export function StudioProperties({
 		scope === "all"
 			? undefined
 			: { ...styles?.all?.[hook], ...(scope === "block" ? styles?.[kind]?.[hook] : undefined) };
-	const values = { ...defaults, ...inherited, ...own };
 	const overrides = styles?.[kind]?.[hook];
 	return (
 		<div className="space-y-3">
@@ -218,7 +255,7 @@ export function StudioProperties({
 				onChange={onScope}
 				options={[
 					{ value: "all", label: tx("studio.all") },
-					{ value: kind, label: tx(`studio.only.${kind}`) },
+					{ value: kind, label: kind === "live" ? tx("studio.only.live") : tx("studio.only.post") },
 					...(block ? [{ value: "block" as const, label: tx("studio.onlyBlock") }] : []),
 				]}
 			/>
@@ -229,9 +266,49 @@ export function StudioProperties({
 			{block?.styles?.[hook] && scope !== "block" ? (
 				<HintNote>{tx("studio.blockOverrides")}</HintNote>
 			) : null}
+			<PropertyList
+				properties={CARD_STYLE_PROPERTIES[hook]}
+				fonts={fonts}
+				defaults={defaults}
+				own={own}
+				inherited={inherited}
+				block={scope === "block"}
+				onChange={
+					edit
+						? (key, value) =>
+								edit((m) => changeProperty(m, kind, block?.id, scope, hook, key, value))
+						: undefined
+				}
+			/>
+		</div>
+	);
+}
+
+export function PropertyList<K extends CardTemplateProperty>({
+	properties,
+	fonts,
+	defaults,
+	own,
+	inherited,
+	block,
+	onChange,
+}: {
+	properties: readonly K[];
+	fonts?: CardSkinManifest["fonts"];
+	defaults?: Settings;
+	own?: Settings;
+	inherited?: Settings;
+	block?: boolean;
+	onChange?: (key?: K, value?: Value) => void;
+}) {
+	const tx = useT();
+	const labels = useStudioLabels();
+	const values = { ...defaults, ...inherited, ...own };
+	return (
+		<div className="space-y-3">
 			<div className="divide-y divide-bn-border">
-				{CARD_STYLE_PROPERTIES[hook].map((property) => {
-					const label = tx(`studio.${property}`);
+				{properties.map((property) => {
+					const label = labels[property];
 					const changed = own?.[property] !== undefined;
 					return (
 						<div key={property} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -241,28 +318,27 @@ export function StudioProperties({
 									{changed
 										? tx("studio.modified")
 										: inherited?.[property] !== undefined
-											? tx(scope === "block" ? "studio.canvas.inherit" : "studio.inherits")
+											? block
+												? tx("studio.canvas.inherit")
+												: tx("studio.inherits")
 											: tx("studio.default")}
 								</div>
 							</div>
 							<div className="flex flex-wrap items-center gap-1">
 								<PropertyControl
+									label={label}
 									fonts={fonts}
 									property={property}
 									values={values}
-									disabled={!edit}
-									onChange={(v) =>
-										edit?.((m) => changeProperty(m, kind, block?.id, scope, hook, property, v))
-									}
+									disabled={!onChange}
+									onChange={(v) => onChange?.(property, v)}
 								/>
 								<Btn
 									variant="ghost"
 									size="sm"
 									aria-label={tx("studio.resetOne", { label })}
-									disabled={!edit || !changed}
-									onClick={() =>
-										edit?.((m) => changeProperty(m, kind, block?.id, scope, hook, property))
-									}
+									disabled={!onChange || !changed}
+									onClick={() => onChange?.(property)}
 								>
 									{tx("studio.reset")}
 								</Btn>
@@ -275,8 +351,8 @@ export function StudioProperties({
 				full
 				variant="outline"
 				size="sm"
-				disabled={!edit || !own}
-				onClick={() => edit?.((m) => changeProperty(m, kind, block?.id, scope, hook))}
+				disabled={!onChange || !own}
+				onClick={() => onChange?.()}
 			>
 				{tx("studio.resetHook")}
 			</Btn>

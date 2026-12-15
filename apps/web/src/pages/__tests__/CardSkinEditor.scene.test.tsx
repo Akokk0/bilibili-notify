@@ -420,3 +420,88 @@ it("一次撤销整轮 AI 改动只回到本地草稿，可以重做或手动保
 	fireEvent.click(screen.getByRole("button", { name: "保存" }));
 	await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/cards/skins/neon", original));
 });
+
+it("整卡模板展示自己的挂点，点内层只改开放的属性，保存保留源码", async () => {
+	const template =
+		'<article bn-hook="封套" bn-edit="radius background opacity blur"><h2 bn-hook="小标题" bn-edit="size color"><span>{creator.name}</span></h2></article>';
+	const post = { width: 600, blocks: [], template, css: ".hero{padding:8px}" };
+	const original = {
+		...MANIFEST,
+		schemaVersion: 3,
+		sharedCss: "article{color:#123456}",
+		cards: { post },
+	};
+	const populate = (e: Event) => {
+		if (!(e.target instanceof HTMLIFrameElement) || !e.target.contentDocument) return;
+		e.target.contentDocument.body.innerHTML = `<div data-bn="frame" data-template>${template}</div>`;
+	};
+	document.addEventListener("load", populate, true);
+	try {
+		mockApi(original);
+		renderEditor("/cards/skins/neon?kind=post");
+		await waitFor(() => expect(document.querySelector("iframe")).toBeTruthy());
+		const frame = document.querySelector("iframe") as HTMLIFrameElement;
+		const doc = frame.contentDocument as Document;
+		if (!doc.querySelector("article")) fireEvent.load(frame);
+		await screen.findByRole("button", { name: "封套" });
+		fireEvent.change(screen.getByRole("spinbutton", { name: "背景模糊" }), {
+			target: { value: "18" },
+		});
+		fireEvent.change(screen.getByRole("spinbutton", { name: "不透明度" }), {
+			target: { value: "60" },
+		});
+		expect(screen.queryByRole("button", { name: "内容底板" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "卡片外框" })).toBeNull();
+		fireEvent.click(doc.querySelector("h2 span") as Element);
+		expect(doc.querySelector("[data-studio-picked]")?.getAttribute("bn-hook")).toBe("小标题");
+		expect(screen.queryByRole("spinbutton", { name: "圆角" })).toBeNull();
+		const size = screen.getByRole("spinbutton", { name: "字号" }) as HTMLInputElement;
+		expect(size.value).not.toBe("31");
+		fireEvent.change(size, { target: { value: "31" } });
+		expect(screen.getByRole("button", { name: "恢复字号" }).matches(":disabled")).toBe(false);
+		fireEvent.click(screen.getByText("内容与源码"));
+		expect((screen.getByLabelText("post.html") as HTMLTextAreaElement).value).toBe(template);
+		fireEvent.change(screen.getByLabelText("post.css"), { target: { value: "h2{padding:0}" } });
+		fireEvent.change(screen.getByLabelText("shared.css"), { target: { value: "p{color:red}" } });
+		fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+		fireEvent.click(screen.getByRole("button", { name: "保存" }));
+		await waitFor(() =>
+			expect(api.put).toHaveBeenCalledWith("/api/cards/skins/neon", {
+				...original,
+				cards: {
+					post: {
+						...post,
+						css: "h2{padding:0}",
+						templateStyles: { 封套: { blur: 18, opacity: 60 }, 小标题: { size: 31 } },
+					},
+				},
+			}),
+		);
+	} finally {
+		document.removeEventListener("load", populate, true);
+	}
+});
+it("手动从旧布局开始一张整卡模板只改当前草稿，清空源码仍可输入，撤销能还原", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 });
+	renderEditor("/cards/skins/neon?kind=post");
+	fireEvent.click(await screen.findByText("内容与源码"));
+	fireEvent.click(screen.getByRole("button", { name: "使用整卡模板" }));
+	fireEvent.click(await screen.findByRole("button", { name: "替换当前布局" }));
+	const source = screen.getByLabelText("post.html") as HTMLTextAreaElement;
+	expect(source.value).toContain("bn-hook");
+	expect(source.value).toContain('bn-rich="post.text"');
+	expect(source.value).not.toContain("bn-block");
+	expect(screen.getByText("attachment.goods")).toBeTruthy();
+	fireEvent.change(screen.getByLabelText("片段名称"), { target: { value: "badge" } });
+	fireEvent.click(screen.getByRole("button", { name: "新建并插入" }));
+	expect(source.value).toContain('bn-include="badge"');
+	expect(screen.getByLabelText("partials/badge.html")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	expect(source.value).not.toContain("badge");
+	fireEvent.change(source, { target: { value: "" } });
+	expect(screen.getByLabelText("post.html")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	expect(screen.getByRole("button", { name: "使用整卡模板" })).toBeTruthy();
+	expect(api.put).not.toHaveBeenCalled();
+});
