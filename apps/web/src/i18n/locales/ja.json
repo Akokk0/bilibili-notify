@@ -1,4 +1,5 @@
 {
+	"studio.sourceKeys": "Tab でインデント · Shift + Tab で解除 · Esc の後に Tab でエディターを離れる",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "このカードの下書きだけを編集します。やり取りごとに元に戻せます。保存すると反映されます。",
 	"studio.chatAsk": "変更の指示",
