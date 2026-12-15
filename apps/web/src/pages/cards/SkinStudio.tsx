@@ -6,6 +6,7 @@ import { useSources } from "../../hooks/useSources";
 import { useT } from "../../i18n";
 import type { SkinSelection } from "./SkinBlocks";
 import { SkinPreviewPane } from "./SkinPreviewPane";
+import { StudioChat, type StudioConversation } from "./StudioChat";
 import { StudioHooks, StudioProperties } from "./StudioStyle";
 import { blockOf } from "./skin-draft-ops";
 import { hookForSelection, hooksOf, type StudioEdit } from "./studio-hooks";
@@ -13,9 +14,10 @@ import { StartTemplate, TemplateProperties, TemplateSource } from "./TemplateStu
 import { useStudioLabels } from "./use-studio-labels";
 import { useStudioPreview } from "./use-studio-preview";
 
-type Mode = "style" | "source" | "compare";
+type Mode = "style" | "source" | "compare" | "chat";
 type Sample = NonNullable<CardSkinPreviewRequest["sample"]>;
 interface Props {
+	chat: StudioConversation;
 	id: string;
 	kind: CardKind;
 	scene: string;
@@ -28,6 +30,7 @@ interface Props {
 }
 
 export function SkinStudio({
+	chat,
 	id,
 	kind,
 	scene,
@@ -41,6 +44,7 @@ export function SkinStudio({
 	const tx = useT();
 	const labels = useStudioLabels();
 	const modeLabels = {
+		chat: tx("studio.chatTitle"),
 		style: tx("studio.style"),
 		compare: tx("studio.compare"),
 		source: tx("studio.source"),
@@ -94,7 +98,8 @@ export function SkinStudio({
 		[card, onSelect],
 	);
 	const { defaults, missing } = useStudioPreview({
-		doc: template || clean || selection?.kind === "skin" ? undefined : previewDoc,
+		doc:
+			mode === "chat" || template || clean || selection?.kind === "skin" ? undefined : previewDoc,
 		selection,
 		hook: mode === "style" ? hook : undefined,
 		onPick: pick,
@@ -107,6 +112,7 @@ export function SkinStudio({
 				: dynamic
 					? ["source", "compare"]
 					: ["source"];
+	modes.push("chat");
 	const samples: Sample[] =
 		kind === "post"
 			? ["standard", "full", "sparse", "long", "locked"]
@@ -119,7 +125,7 @@ export function SkinStudio({
 	return (
 		<div className="space-y-3.5">
 			<div className="flex flex-wrap items-center gap-3">
-				{(template || dynamic || viewingMeta) && (
+				{modes.length > 1 && (
 					<Picker<Mode>
 						value={mode}
 						onChange={(next) => {
@@ -215,14 +221,21 @@ export function SkinStudio({
 							sourceKey={sourceKey}
 							sample={dynamic ? example : undefined}
 							scene={scene}
-							manifest={draft}
-							boxWidth={Math.min(card?.width ?? 600, 720)}
+							manifest={mode === "chat" ? (chat.preview ?? draft) : draft}
+							boxWidth={Math.min(
+								(mode === "chat" ? chat.preview?.cards[kind]?.width : undefined) ??
+									card?.width ??
+									600,
+								720,
+							)}
 							onPreviewDocument={(doc) => setFrame({ doc, key: previewKey })}
 						/>
 					</div>
 					<div className="min-w-0 space-y-3">
 						{viewingMeta ? (
 							inspector
+						) : mode === "chat" ? (
+							<StudioChat chat={chat} />
 						) : template && card ? (
 							mode === "style" ? (
 								<TemplateProperties
