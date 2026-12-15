@@ -1,0 +1,130 @@
+# 用 HTML 和 CSS 制作卡片皮肤
+
+一张卡可以只铺一层纸面，也可以把封面、渐变、头像和标题分层排版。皮肤写出结构和样式，BN 在出图时填入对应来源的数据。模板不会执行 JavaScript。
+
+## 从内置皮肤开始
+
+1. 打开「资源库 → 卡片皮肤」，选择内置皮肤，点「复制并编辑」。选一张直播卡或作品卡，切换来源、长文和缺少字段的示例，观察预览的变化。
+2. 在「调样式」里点预览中的头像、标题等区域，或在挂点列表中选择。要选中被其他层盖住的区域，用列表更方便。只有当前示例显示的区域会出现在列表里。
+3. 在「内容与源码」编辑 HTML、当前卡种的 CSS 和共用 CSS。改动可以撤销。保存后到卡片设置中选用这套皮肤。
+
+已有皮肤包时，可以在「资源库 → 卡片皮肤」直接导入 ZIP。已发布的 v2 皮肤可继续使用。想把旧块布局换成整卡模板，先「复制为新版」，在副本中选择要改的卡种，进入「内容与源码 → 使用整卡模板」。确认后将用示例替换当前卡的布局和样式，保留其他卡种及素材。需要保留原设计时请先复制。
+
+## 交给 AI 创作
+
+在资源库点「AI 创作」，或在编辑器点「用 AI 改这张卡」。可以直接提出这样的要求。
+
+> 只改直播卡的副本。用整卡模板做一张无外框的深蓝海报，把头像和昵称放在封面左下角，下面加渐变遮罩。有分区才显示分区，在线人数为 0 时保留。开放遮罩不透明度、头像尺寸和标题颜色供我微调。其他卡片保持原样。
+
+工坊生成后先预览，满意再手动选用。保留挂点名可以沿用之前的微调。
+
+## 给直播卡增加一行数据
+
+在副本的 `live.html` 中找到标题，在它下方插入这一行。
+
+```html
+<p bn-if="stats.currentViewers" bn-hook="在线人数" bn-edit="color size">在线 {stats.currentViewers}</p>
+```
+
+切换来源检查效果。有在线人数时显示这一行，人数为 0 时也会显示。来源没有提供这个字段时，整行收起。点选「在线人数」挂点就能调整颜色和字号。
+
+## 导出和打包
+
+从资源库导出副本，解压后可以用文本编辑器修改文件。新版包的 `manifest.json` 包含 `schemaVersion`（3）、`dataVersion`（2）、皮肤名称 `name` 和卡种表 `cards`。例如，`cards.live.width` 定义直播卡宽度，`live.html` 和可选的 `live.css` 控制它的结构和样式。
+
+重新压缩时直接选中清单、模板、样式和素材目录，打开 ZIP 应当直接看到 `manifest.json`。导入后先预览，再到卡片设置里选用。
+
+## 绑定数据和开放微调
+
+| 写法 | 出图时的行为 |
+| --- | --- |
+| `{creator.name}` | 在文本或图片的 `alt` 里插入经过转义的值。编辑器按卡种列出可用字段。 |
+| `<img src="{creator.avatar}" alt="">` | 图片字段必须独占整个 `src`。地址为空时移除图片。直播封面有默认占位图，要在无封面时隐藏图片可加 `bn-if="live.hasCover"`。包内图片可写 `asset:assets/logo.png`。 |
+| `bn-if="live.category"` | 缺值、空字符串或假值时移除整个元素。数字 0 保留。字段名不加花括号。 |
+| `bn-else` | 紧跟同级的 `bn-if`，只在前一个条件不成立时显示。不能接在循环后面。 |
+| `bn-for="post.images"` | 按顺序重复当前元素。配图最多 36 张，其他列表最多 64 项。循环内使用 `{item.src}` 等字段和从 1 开始的 `{item.index}`，不支持嵌套循环。 |
+| `bn-limit="9"` | 与 `bn-for` 一起用。可填 1 到 64，仍受列表上限约束。有剩余时，最后一项的 `{item.remaining}` 给出剩余数量。 |
+| `bn-state="live.state"` | 输出可供 CSS 使用的 `data-state`。直播可取 `streaming`、`ended`、`offline`。附件和奖项见下文。 |
+| `--bn-row-color` | 锐评卡的作者配色，取六位十六进制色值。单人卡从模板顶层元素继承，榜单卡从各行的 `bn-for` 元素继承，可用 `var(--bn-row-color,#fb7299)`。 |
+| `bn-meter="item.score"` | 把数字限制在 0 到 100，写入 CSS 变量 `--bn-value`，可用 `width: var(--bn-value)` 画进度条。 |
+| `<div bn-include="sign"></div>` | 在当前位置展开 `partials/sign.html`，从当前卡片读取字段。 |
+| `bn-hook="作者"` | 给可微调区域命名。同一卡种中同名区域联动，每张卡最多 40 个名称。 |
+| `bn-edit="color size"` | 只开放列出的属性，用空格分隔。省略时开放全部微调项。 |
+
+### 作品、预约和转发
+
+作品卡里的预约也由皮肤绘制。下面的模板把预约信息排成一条票根。按钮文案缺失时，只保留左侧内容。
+
+```html
+<section bn-if="post.isLocked">
+  <img src="{locked.icon}" alt="">
+  <strong>{locked.title}</strong><p>{locked.hint}</p>
+</section>
+<div bn-else>
+  <h2 bn-if="post.title">{post.title}</h2>
+  <div class="copy" bn-rich="post.text" bn-hook="正文" bn-edit="size color"></div>
+  <p bn-if="post.notice">{post.notice}</p>
+  <figure bn-for="post.images" bn-limit="9">
+    <img src="{item.src}" alt="配图 {item.index}">
+    <span bn-if="item.remaining">+{item.remaining}</span>
+  </figure>
+  <section class="ticket" bn-if="attachment.isCard" bn-hook="预约" bn-edit="background radius">
+    <div>
+      <b>{attachment.title}</b>
+      <p bn-for="attachment.lines"><img src="{item.icon}" alt="">{item.text}</p>
+    </div>
+    <strong bn-if="attachment.button" bn-state="attachment.state">{attachment.button}</strong>
+  </section>
+  <div bn-repost></div>
+</div>
+```
+
+```css
+.copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy [data-part="mention"] { color: #0876b7; }
+.copy img, .ticket img { height: 1.2em; vertical-align: middle; }
+.ticket { display: flex; align-items: center; gap: 12px; padding: 16px; background: #e2f6ff; }
+.ticket > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ticket > strong { padding: 5px 12px; background: #ffda45; color: #19385d; }
+.ticket [data-state="disabled"] { background: #dce4ec; }
+```
+
+- `{post.text}` 提供纯文字。`bn-rich="post.text"` 保留换行、表情和链接的语义，输出的 `data-part` 包括 `mention`、`topic`、`link`、`link-icon`、`emoji`、`truncated`。标题和提示单独排版。锁定作品只提供可公开的数据。
+- `attachment.kind` 可取 `card`、`video`、`goods`。按钮的 `attachment.state` 可取 `enabled`、`disabled`。视频可用 `attachment.cover`、`attachment.duration`、`attachment.subtitle`，商品循环 `attachment.goods` 可用 `item.cover`、`item.title`、`item.price`。
+- `<div bn-repost></div>` 用当前模板呈现被转发作品。要简化原文，用 `<div bn-repost="quote"></div>` 并提供 `partials/quote.html`。片段中的 `{creator.name}` 属于原作者，正文也可单独用 `bn-rich`。
+- `bn-include`、`bn-rich`、`bn-repost` 和 `bn-cloud` 都写在空元素上，放在循环外。每篇作品只能插入一次富文本，每张卡只能声明一次转发和一次词云画布。
+
+### 锐评和词云
+
+| 卡种 | 常用字段和列表 |
+| --- | --- |
+| 单人锐评 | `creator.initial` 为昵称首字，`creator.color` 为订阅配色。`report.verdict`、`report.score` 和 `report.days`。循环 `report.highlights` 读取 `item.label`、`item.comment`。 |
+| 榜单锐评 | 三个列表都有 `item.name`、`item.initial`、`item.avatar` 和 `item.color`。`board.awards` 读取名字、头像和 `item.reason`，`bn-state="item.award"` 可区分 `pigeon` 和 `diligent`。`board.rows` 有 `item.comment`，`board.scores` 有 `item.score`。 |
+| 弹幕词云 | `cloud.title`、`cloud.date`、`cloud.duration`、`cloud.messages`、`cloud.senders`。用 `<div class="cloud" bn-cloud></div>` 放置画布，或循环 `cloud.words` 读取 `item.word`。 |
+
+词云由 BN 绘制。皮肤可以设置画布尺寸、字体、形状和三档颜色。默认形状为椭圆，设为 `rect` 可使用矩形。每档用空格分隔多个三位或六位十六进制颜色。
+
+```css
+.cloud canvas {
+  display: block;
+  width: 100%;
+  height: 360px;
+  --bn-cloud-shape: rect;
+  --bn-cloud-top: #0c497b #0876b7;
+  --bn-cloud-mid: #227cab;
+  --bn-cloud-tail: #517ca3;
+}
+```
+
+### 微调属性
+
+挂点名称最多 48 个字符，可用中英文、数字、下划线、短横线和非开头空格。可调属性包括背景 `background`、文字颜色 `color`、字号 `size`、字重 `weight`、字体 `font`、圆角 `radius`、描边 `stroke`、投影 `shadow`、直径 `diameter`、整层不透明度 `opacity`（0–100%）和背景模糊 `blur`（0–40 px）。要单独改变遮罩透明度，请让遮罩和文字处于不同的兄弟元素中。
+
+## 文件约定
+
+- 每种模板在清单 `cards` 中声明宽度（240–1200 px），同名的 `.html` 写片段，`.css` 可选。可选的 `shared.css` 先于卡种样式加载，只影响整卡模板。
+- 卡种名为 `live`、`post`、`superchat`、`membership`、`roastSolo`、`roastBoard` 和 `wordcloud`。缺少的卡种使用出厂皮肤，不套用此包的 `shared.css`。
+- 可放 16 个 `partials/名称.html`。名称以小写字母开头，最多 40 位，只用小写字母、数字、`_` 和 `-`，保留名 `constructor` 除外。每份片段都要被引用，并符合所有引用它的卡种的字段表。禁止循环引用，每张卡最多展开 32 次、嵌套 6 层，含片段的源码总计不超过 128 KiB。
+- 每份 HTML 限 32 KiB，每份 CSS 限 16 KiB，按 UTF-8 计算。素材放在 `assets/`，最多 12 个，每个最多 5 MiB。
+- 只使用允许的标签、样式和数据字段。脚本、事件属性和外链资源会被清除或拒收。请查看导入及预览警告，确认布局仍符合预期。
+- 一个包可同时包含整卡模板和原有块布局，同一卡种只能选一种。旧的 `card-skin.json` 包仍可导入。分享新模板前，请确认对方的 BN 已支持整卡模板。
