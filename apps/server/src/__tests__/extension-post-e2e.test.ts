@@ -34,6 +34,7 @@ import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
 import { activeGeneration } from "./support/generation.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
+import { postCardIcons } from "./support/post-card.js";
 
 /** 假浏览器:截图恒交这串字节,灌进去的每一份 HTML 留下来。 */
 const CARD_BYTES = Buffer.from("fake-card-jpeg");
@@ -367,10 +368,8 @@ describe("拓展作品 e2e:假源报一条作品 → 过滤、出卡、按版式
 			(html) => html.includes(who.a.name) && html.includes("旅行第 1 天，去海边拍了三张"),
 		);
 		expect(card, "甲那张图文卡没画出来").toBeDefined();
-		// 标签:话题图标 + 名字那一行(假源报的第一个话题)。
-		expect(card).toMatch(/aria-label="话题"[\s\S]*?<\/svg>假话题</);
-		// 正文里的 `#假话题` 与 B 站富文本的话题节点同一种 span。
-		expect(card).toContain('<span class="text-[#FF6699]">#假话题</span>');
+		expect(postCardIcons(card, "topic")).toEqual([{ title: "话题", text: "假话题" }]);
+		expect(card).toContain('<span data-part="topic">#假话题</span>');
 	});
 
 	it("统计:拓展报的作品在统计里有作品行(统计只听 post-detected —— 证明拓展这条路真的发了事件)", async () => {
@@ -506,7 +505,10 @@ describe("拓展作品 e2e:假源报一条作品 → 过滤、出卡、按版式
 					.slice(seenHtml)
 					.filter((html) => html.includes(`>${who[key].name}<`));
 				expect(cards).toHaveLength(2);
-				for (const card of cards) expect(card).toContain(`aria-label="${topic}"`);
+				for (const card of cards) {
+					const name = card.includes("城市散步 vlog") ? "城市散步" : "假话题";
+					expect(postCardIcons(card, "topic")).toEqual([{ title: topic, text: name }]);
+				}
 				expect(cards.some((card) => card.includes("假话题"))).toBe(true);
 				expect(cards.some((card) => card.includes(`城市散步 vlog · 第 ${postNumber + 1} 期`))).toBe(
 					true,
