@@ -349,28 +349,20 @@ describe("编辑器 · 皮肤这一档的接线", () => {
 		},
 	);
 	it.each([
-		[
-			"en",
-			"Back to library",
-			"Save",
-			"Unsaved changes",
-			"Grid canvas · Live card",
-			"Inspector",
-			"In use",
-		],
+		["en", "Back to library", "Save", "Unsaved changes", "Content & code", "Inspector", "In use"],
 		[
 			"ja",
 			"ライブラリーに戻る",
 			"保存",
 			"未保存の変更あり",
-			"グリッドキャンバス · 配信カード",
+			"内容とソース",
 			"インスペクター",
 			"使用中",
 		],
-		["zh-TW", "返回資源庫", "儲存", "有未儲存的變更", "網格畫布 · 直播卡片", "檢查器", "使用中"],
+		["zh-TW", "返回資源庫", "儲存", "有未儲存的變更", "內容與原始碼", "檢查器", "使用中"],
 	] as const)(
 		"%s editor actions translate while preserving the current card and unsaved skin metadata",
-		async (locale, back, saveLabel, dirty, canvas, inspector, inUse) => {
+		async (locale, back, saveLabel, dirty, content, inspector, inUse) => {
 			mockApi();
 			renderEditor();
 			await screen.findByText("封面图");
@@ -381,7 +373,7 @@ describe("编辑器 · 皮肤这一档的接线", () => {
 			act(() => i18n.set({ locale, voice: "plain" }));
 			expect(screen.getByRole("button", { name: back })).toBeTruthy();
 			expect(screen.getByText(dirty)).toBeTruthy();
-			expect(screen.getByText(canvas)).toBeTruthy();
+			expect(screen.getByText(content)).toBeTruthy();
 			expect(screen.getByText(inspector)).toBeTruthy();
 			expect(screen.getByText(inUse)).toBeTruthy();
 			expect(
@@ -1067,14 +1059,14 @@ describe("编辑器 · 皮肤资产与自带字体", () => {
 it.each([
 	[
 		"ja",
-		"ご主人様、左で選んだシーンに出るブロックだけを並べていますよ。画像一覧や動画など、そのシーンだけのブロックは切り替えると現れます。ブロックを選ぶと右のインスペクターで位置を変えられます。カバー画像などの1枚画像は上下の端を引くと高さが変わり、それ以外は内容に合わせて高くなります。",
+		"ご主人様、シーンを切り替えると他のブロックも確認できますよ。ブロックを選んで表示条件とスタイルを編集してくださいね。",
 		"ご主人様、内蔵の既定スキンは編集できませんよ。スキンライブラリーに戻り、「コピーして編集」してから編集してくださいね。",
 		"保存",
 		"ライブラリーに戻る",
 	],
 	[
 		"zh-TW",
-		"主人，這裡只排列左側所選場景會出現的區塊喔；圖庫、影片等特定場景的區塊，切換後才會顯示。選一個區塊，就能在右側檢查器改位置；封面這類單張圖片可拖曳上下邊緣調高度，其他區塊則由內容撐高。",
+		"主人，切換場景可以查看其他區塊喔。選取區塊就能編輯顯示條件與樣式。",
 		"主人，內建預設外觀不能編輯喔；請先回外觀資源庫「複製並編輯」，再來修改吧。",
 		"儲存",
 		"返回資源庫",

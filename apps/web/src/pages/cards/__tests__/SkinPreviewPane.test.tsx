@@ -88,6 +88,7 @@ const frame = (): HTMLIFrameElement | null =>
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
 	vi.useFakeTimers();
+	vi.mocked(api.get).mockResolvedValue({ enabled: false });
 	vi.mocked(api.post).mockResolvedValue(OK);
 });
 afterEach(() => {
@@ -97,38 +98,6 @@ afterEach(() => {
 });
 
 describe("皮肤预览栏", () => {
-	it.each([
-		["en", "Hidden", "On hover", "Always"],
-		["ja", "非表示", "ホバー時のみ", "常に表示"],
-		["zh-TW", "隱藏", "游標移入時", "全部顯示"],
-	] as const)(
-		"%s grid controls translate and change only the local overlay",
-		async (locale, off, hover, all) => {
-			renderPane();
-			await tick();
-			const original = frame()?.getAttribute("srcdoc");
-			act(() => i18n.set({ locale, voice: "plain" }));
-			await act(async () => {
-				screen.getByRole("button", { name: hover }).click();
-			});
-			const hovered = frame()?.getAttribute("srcdoc");
-			expect(hovered).not.toBe(original);
-			await act(async () => {
-				screen.getByRole("button", { name: all }).click();
-			});
-			expect(frame()?.getAttribute("srcdoc")).not.toBe(hovered);
-			await act(async () => {
-				screen.getByRole("button", { name: off }).click();
-			});
-			expect(frame()?.getAttribute("srcdoc")).toBe(original);
-			expect(api.post).toHaveBeenCalledTimes(1);
-			expect(vi.mocked(api.post).mock.calls[0][1]).toMatchObject({
-				kind: "live",
-				scene: "streaming",
-				manifest: { v: 1 },
-			});
-		},
-	);
 	it("iframe 的 sandbox 只给同源 —— 不给脚本", async () => {
 		renderPane();
 		await tick();
@@ -142,9 +111,9 @@ describe("皮肤预览栏", () => {
 
 	it("防抖:窗口没到不发请求,到了才发一趟", async () => {
 		renderPane();
-		await tick(200);
+		await tick(149);
 		expect(vi.mocked(api.post)).not.toHaveBeenCalled();
-		await tick(300);
+		await tick(1);
 		expect(vi.mocked(api.post)).toHaveBeenCalledTimes(1);
 		const [url, body] = vi.mocked(api.post).mock.calls[0] as [string, Record<string, unknown>];
 		expect(url).toBe("/api/cards/skins/neon/preview");
@@ -584,90 +553,19 @@ describe("皮肤预览栏 · 最终效果", () => {
 	});
 });
 
-/**
- * **接线守卫**(ADR-0018 决策 3):预览框里量到的列线得真的送到画布手里。
- *
- * 这条线断了是**静默的** —— 画布照旧画得出来,只是列线又回去凭清单猜,而那 3 个百分点
- * 的偏差只有拿尺子量才看得见。仓里这种形状踩过七次(零件各自绿、接线没接),所以判据只有
- * 一条:**把 `onDocument` 那一口剪断,这一组必须红。**
- *
- * 量出来的值在 jsdom 里恒是 `null`(没有布局引擎,`grid-template-columns` 回的是作者写的
- * 原文)。所以这里钉的是**这一口被调用了**、以及交出去的东西是量出来的那一份 —— 真值
- * 对不对归 `canvas-tracks.test.ts`,几何对不对归本机那道门。
- */
-describe("皮肤预览栏 · 把量到的列线交出去", () => {
-	function renderWithTracks(
-		onMetrics: (m: { columns: number[] | null; rows: number[] | null }) => void,
-	) {
-		const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-		return render(
-			<QueryClientProvider client={qc}>
-				<SkinPreviewPane
-					skinId="neon"
-					kind="live"
-					scene="streaming"
-					manifest={{ v: 1 }}
-					boxWidth={600}
-					onMetrics={onMetrics}
-				/>
-			</QueryClientProvider>,
-		);
-	}
-
-	it("画好了 → 量一次并交出去", async () => {
-		const got: (number[] | null)[] = [];
-		renderWithTracks((m) => got.push(m.columns));
-		await tick();
-		// ⚠️ 这里**不用**手动派发 `load`:jsdom 插进 iframe 之后自己会补一记。手动再发
-		// 一次就成了两条,而那第二条不是实现的行为、是我们自己造的。
-		expect(got.length).toBeGreaterThan(0);
-		// jsdom 量不出真轨道(没有布局引擎),交的是 null —— 要紧的是**这一口真的被调用了**。
-		// 量出来的数对不对归 `canvas-tracks.test.ts`,几何对不对归本机那道门。
-		expect(got.at(-1)).toBeNull();
-	});
-
-	// 「只量第一帧」是这条线最可能的坏法:换一套卡宽 / 列定义之后列线就该跟着变,而画布
-	// 会一直用开头那一份 —— 界面上什么都看不出来。
-	it("换一份预览 → 重量一次,不是只量开头那一帧", async () => {
-		const got: (number[] | null)[] = [];
-		const view = renderWithTracks((m) => got.push(m.columns));
-		await tick();
-		const first = got.length;
-		expect(first).toBeGreaterThan(0);
-
-		vi.mocked(api.post).mockResolvedValue({ ...OK, html: OK.html.replace("画好了", "又画了一张") });
-		view.rerender(
-			<QueryClientProvider
-				client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}
-			>
-				<SkinPreviewPane
-					skinId="neon"
-					kind="live"
-					scene="streaming"
-					manifest={{ v: 2 }}
-					boxWidth={600}
-					onMetrics={(m) => got.push(m.columns)}
-				/>
-			</QueryClientProvider>,
-		);
-		await tick();
-		expect(got.length).toBeGreaterThan(first);
-	});
-});
-
 it.each([
 	[
 		"ja",
 		"ご主人様、リアルタイムプレビューは、送信画像とフォントなどの細部が違うことがあります。「最終イメージ」で実際の仕上がりをご確認くださいね。",
 		"ご主人様、描画用ブラウザーが未設定なので、まだ撮影できませんよ。システム設定でブラウザーを指定するか、環境変数 BN_CHROME_PATH / BN_CHROME_ENDPOINT を設定してくださいね。下のリアルタイムプレビューはそのまま使えます。",
-		"ご主人様、選んだブロックの枠はプレビューには出しませんよ。位置を確かめるときは、中央のキャンバスの行と列をご覧くださいね。",
+		"ご主人様、選択枠は配信画像には入りませんよ。",
 		"最終イメージ",
 	],
 	[
 		"zh-TW",
 		"主人，即時預覽的字型等細節可能和推播圖片不同喔，請用「最終效果」核對實際出圖。",
 		"主人，還沒設定繪製用瀏覽器，所以目前不能截圖喔。請到系統設定指定瀏覽器，或設定環境變數 BN_CHROME_PATH / BN_CHROME_ENDPOINT；下面的即時預覽仍可使用。",
-		"主人，預覽不會替選中的區塊畫選取框喔；要核對位置，請看中央畫布的列與欄。",
+		"主人，選取框不會出現在推播圖片裡喔。",
 		"最終效果",
 	],
 ] as const)(

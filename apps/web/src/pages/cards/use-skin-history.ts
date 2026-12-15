@@ -1,0 +1,67 @@
+import type { CardSkinManifest as Manifest } from "@bilibili-notify/contract";
+import { useCallback, useEffect, useState } from "react";
+
+type History = { past: Manifest[]; draft: Manifest | null; future: Manifest[] };
+const initial = (draft: Manifest | null): History => ({ past: [], draft, future: [] });
+
+/** 历史只跟随清单，切卡种、样例和选区不写入。各次编辑共享未变动的子树。 */
+export function useSkinHistory(baseline: Manifest | undefined) {
+	const [history, setHistory] = useState<History>(() => initial(baseline ?? null));
+	useEffect(() => {
+		setHistory(initial(baseline ?? null));
+	}, [baseline]);
+	const edit = useCallback(
+		(change: (draft: Manifest) => Manifest) =>
+			setHistory((h) => {
+				if (!h.draft) return h;
+				const draft = change(h.draft);
+				if (draft === h.draft) return h;
+				return { past: [...h.past.slice(-39), h.draft], draft, future: [] };
+			}),
+		[],
+	);
+	const undo = useCallback(
+		() =>
+			setHistory((h) => {
+				const draft = h.past.at(-1);
+				return draft && h.draft
+					? { draft, past: h.past.slice(0, -1), future: [h.draft, ...h.future] }
+					: h;
+			}),
+		[],
+	);
+	const redo = useCallback(
+		() =>
+			setHistory((h) => {
+				const [draft, ...future] = h.future;
+				return draft && h.draft ? { draft, past: [...h.past, h.draft], future } : h;
+			}),
+		[],
+	);
+	useEffect(() => {
+		const keydown = (e: KeyboardEvent) => {
+			if (
+				e.defaultPrevented ||
+				e.altKey ||
+				!(e.ctrlKey || e.metaKey) ||
+				e.key.toLowerCase() !== "z"
+			)
+				return;
+			if (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable]"))
+				return;
+			e.preventDefault();
+			if (e.shiftKey) redo();
+			else undo();
+		};
+		window.addEventListener("keydown", keydown);
+		return () => window.removeEventListener("keydown", keydown);
+	}, [undo, redo]);
+	return {
+		draft: history.draft,
+		edit,
+		undo,
+		redo,
+		canUndo: history.past.length > 0,
+		canRedo: history.future.length > 0,
+	};
+}

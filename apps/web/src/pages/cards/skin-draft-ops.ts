@@ -7,7 +7,6 @@ import { i18n } from "../../i18n";
  */
 
 import type { CardKind, CardSkinKnob, CardSkinManifest } from "@bilibili-notify/contract";
-import type { CardSkinColumn } from "@bilibili-notify/internal";
 import {
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_KNOB_KEY_RE,
@@ -41,24 +40,12 @@ export function clampInt(v: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, Math.round(v)));
 }
 
-/** 位置那四个数各自的取值域。`span` 的上限还要减去起始列 —— 跨出第 12 列没有意义。 */
-export function gridLimits(grid: Grid): Record<keyof Grid, { min: number; max: number }> {
-	const cols = CARD_SKIN_LIMITS.columns;
-	return {
-		row: { min: 1, max: CARD_SKIN_LIMITS.maxRows },
-		column: { min: 1, max: cols },
-		span: { min: 1, max: cols - grid.column + 1 },
-		rowSpan: { min: 1, max: CARD_SKIN_LIMITS.maxRows },
-		z: { min: CARD_SKIN_LIMITS.layer.min, max: CARD_SKIN_LIMITS.layer.max },
-	};
-}
-
 /**
  * 换掉其中一张卡。**这套皮肤没定义这种卡就原样返回**(出图跟着出厂默认),`fn` 原样
  * 把卡交回来也一样 —— 回一份内容相同的新清单的话,脏标只看引用,主人会看到「有未保存
  * 的改动」凭空亮起来(同 {@link mapKnob} 那条)。
  */
-function mapCard(
+export function mapCard(
 	manifest: CardSkinManifest,
 	kind: CardKind,
 	fn: (card: Card) => Card,
@@ -74,7 +61,7 @@ function mapCard(
  * 换掉这张卡里的一个块。这张卡里没有这个块就原样返回,空操作同样不换引用
  * (理由见 {@link mapCard})。
  */
-function mapBlock(
+export function mapBlock(
 	manifest: CardSkinManifest,
 	kind: CardKind,
 	blockId: string,
@@ -90,152 +77,15 @@ function mapBlock(
 	});
 }
 
-/**
- * 改一个块的位置。`span` 会跟着起始列收 —— 把块往右拖到第 10 列时,原来跨 12 列的
- * `span` 必须缩到 3,否则清洗器那头直接判它越界,主人看到的是一句「保存失败」而不是
- * 「刚才那一下把它挤出去了」。
- */
-export function setBlockGrid(
-	manifest: CardSkinManifest,
-	kind: CardKind,
-	blockId: string,
-	patch: Partial<Grid>,
-): CardSkinManifest {
-	return mapBlock(manifest, kind, blockId, (b) => {
-		const merged = { ...b.grid, ...patch };
-		// **列必须先夹,再拿夹过的列去算 `span` 的上界。** `gridLimits` 的 `span.max` 是
-		// `12 - column + 1`,拿未夹的列去算,手输一个 13 就让上界变成 0、14 变成 -1 ——
-		// 而 `clampInt` 在 `max < min` 时返回的是 **max**(先抬到 min 再压到 max),于是
-		// 草稿里躺着 `span: 0`,列却已经被夹回 12。此后每次保存与预览都被装包门判越界
-		// (schema 要求 `span ≥ 1`),而报错指着一个主人根本没碰过的字段。
-		// `column` 那档的取值域与 column 自己无关,所以第一次调用拿它来夹是安全的。
-		const column = clampInt(merged.column, gridLimits(merged).column.min, CARD_SKIN_LIMITS.columns);
-		const lim = gridLimits({ ...merged, column });
-		const grid: Grid = {
-			row: clampInt(merged.row, lim.row.min, lim.row.max),
-			column,
-			span: clampInt(merged.span, lim.span.min, lim.span.max),
-		};
-		// `rowSpan` 缺省是 1,而「写一个 1 进去」与「不写」在出图上一样 —— 不写更干净,
-		// 也让 diff 里少一行噪音。
-		const rowSpan = clampInt(merged.rowSpan ?? 1, lim.rowSpan.min, lim.rowSpan.max);
-		if (rowSpan > 1) grid.rowSpan = rowSpan;
-		// 层次同理,而且多一条理由:**0 的语义是「没声明」**,而「没声明」是个有用的档 ——
-		// 块 CSS 里手写的 `z-index` 一直放行,调回 0 就是把这件事交还给它;写一个 `z: 0`
-		// 进去反而会由 inline 永久压住那条手写的路。
-		const z = clampInt(merged.z ?? 0, lim.z.min, lim.z.max);
-		if (z > 0) grid.z = z;
-		return { ...b, grid };
-	});
+type Group = NonNullable<Card["groups"]>[number];
+
+function withGroups(card: Card, groups: Group[]) {
+	const next = { ...card };
+	if (groups.length) next.groups = groups;
+	else delete next.groups;
+	return next;
 }
 
-/** 一个块占的行区间与列区间(都是闭区间)。 */
-function spanOf(grid: Grid): { r0: number; r1: number; c0: number; c1: number } {
-	return {
-		r0: grid.row,
-		r1: grid.row + (grid.rowSpan ?? 1) - 1,
-		c0: grid.column,
-		c1: grid.column + grid.span - 1,
-	};
-}
-
-/**
- * 两个格子**占着同一片地方**吗 —— 行与列两个区间都相交才算。
- *
- * 单独导出是因为**这条判据只准有一份**:画布拖拽那道闸(`canvas-drag.ts`)问的是
- * 「落到这儿会不会叠成第三层」,而 {@link overlappingBlocks} 问的是「现在谁跟谁叠着」。
- * 两处要是各写一份,拦住的和画出来的就会是两回事。
- */
-export function gridsOverlap(a: Grid, b: Grid): boolean {
-	const x = spanOf(a);
-	const y = spanOf(b);
-	return x.r0 <= y.r1 && y.r0 <= x.r1 && x.c0 <= y.c1 && y.c0 <= x.c1;
-}
-
-/**
- * 这个块和哪些块**占着同一片格子**(按块的先后回 id)。
- *
- * 判据是**行与列两个区间都相交** —— 同一行不同列是分栏,那正是决策 6 选网格换来的东西,
- * 不算叠。紧挨着(1–4 与 5–8)也不算:它们没有共用的列。
- *
- * ⚠️ **这不是错误检查。** 靠 `showIf` 互斥地占同一格是合法技巧(有视频画视频卡、有图廊画
- * 图廊,两个块摆同一处),而编辑器判不出运行时哪个为真。所以它只够说一句「你俩在同一片
- * 格子上」,不出警告、不拦保存 —— 2026-09-15 主人拍板「重叠是特性」,配套的是层次,不是闸。
- */
-export function overlappingBlocks(card: Card | undefined, blockId: string): string[] {
-	const me = card?.blocks.find((b) => b.id === blockId);
-	if (!card || !me) return [];
-	return card.blocks
-		.filter((b) => b.id !== blockId && gridsOverlap(me.grid, b.grid))
-		.map((b) => b.id);
-}
-
-/**
- * 画布**放下**一个块:改位置,顺手把它提到它压着的那些块之上。
- *
- * 与检查器那几个数字框(`setBlockGrid`)刻意**不是**同一个口。「把块拖到对方上面」这个
- * 动作本身就带着「我要它在上面」的意思,而叠放次序不在 `grid` 里 —— 没写层次时它是
- * **块在数组里的先后**。只改 `grid` 的话,拖上去的块照旧被对方盖住(2026-09-15 主人报的)。
- * 数字框反过来:那是精确编辑,不该悄悄改块的先后,要换层次有「层次」那个旋钮。
- *
- * 提法分两步,都只做最小的那一下:
- * - **层次只抬到与压着的那些块里最高的那个持平**,不凭空发明更高的一层 —— 于是永远撞
- *   不到上限,也不会把一个没声明过层次的块推到别处去(谁都没写就一个字节都不写)。
- * - **排到最后一个相交块之后**,不是甩到数组末尾:皮肤包是要被人读、被人 diff 的。
- */
-export function dropBlockGrid(
-	manifest: CardSkinManifest,
-	kind: CardKind,
-	blockId: string,
-	patch: Partial<Grid>,
-): CardSkinManifest {
-	const moved = setBlockGrid(manifest, kind, blockId, patch);
-	const card = moved.cards[kind];
-	if (!card) return moved;
-	const under = new Set(overlappingBlocks(card, blockId));
-	if (under.size === 0) return moved;
-	const me = card.blocks.find((b) => b.id === blockId);
-	if (!me) return moved;
-
-	const top = card.blocks.reduce((m, b) => (under.has(b.id) ? Math.max(m, b.grid.z ?? 0) : m), 0);
-	const z = Math.max(me.grid.z ?? 0, top);
-	const raised = z > 0 ? { ...me, grid: { ...me.grid, z } } : me;
-
-	const rest = card.blocks.filter((b) => b.id !== blockId);
-	const last = rest.reduce((m, b, i) => (under.has(b.id) ? i : m), -1);
-	const blocks = [...rest.slice(0, last + 1), raised, ...rest.slice(last + 1)];
-	return { ...moved, cards: { ...moved.cards, [kind]: { ...card, blocks } } };
-}
-
-/**
- * 叠放的**方向** —— 与这个块占着同一片格子的块里,谁压在它上面、它又压着谁。
- *
- * 排序规矩**必须与渲染器一模一样**(`render-skin` 的 `gridStyle`):写了层次的按层次,
- * 没写就交还给数组先后(后来者在上,CSS 的老规矩)。两边对不上的话,画布画出来的深浅
- * 与出图正好相反 —— 那比不画还坏。
- *
- * 「没写层次」不是「第 0 层」:0 的语义是没声明。所以这里不给缺省值凑数,而是把
- * 「有没有写」并进同一把尺子 —— 写了的按数比,没写的一律退到数组先后那一档。
- */
-export function stackingOf(
-	card: Card | undefined,
-	blockId: string,
-): { above: string[]; below: string[] } {
-	const above: string[] = [];
-	const below: string[] = [];
-	const me = card?.blocks.findIndex((b) => b.id === blockId) ?? -1;
-	if (!card || me < 0) return { above, below };
-	const mine = card.blocks[me];
-	for (const id of overlappingBlocks(card, blockId)) {
-		const i = card.blocks.findIndex((b) => b.id === id);
-		const other = card.blocks[i];
-		const dz = (other.grid.z ?? 0) - (mine.grid.z ?? 0);
-		(dz > 0 || (dz === 0 && i > me) ? above : below).push(id);
-	}
-	return { above, below };
-}
-
-/** 这张卡还加得下块吗。皮肤没定义这种卡(`undefined`)与块数到顶都算加不下。 */
 /**
  * 这块在这一场露不露面(ADR-0014 决策 10 的 2026-09-19 🔗)。**由目录说了算**:内置块标了
  * `scenes` 就只属于那几场,没标 = 共有块、每一场都有;自定义块永远共有。皮肤格式里没有任何
@@ -304,12 +154,40 @@ function appendBlock(
 		0,
 	);
 	const block = make(blockId, {
-		row: lastRow + 1,
+		row: Math.min(CARD_SKIN_LIMITS.maxRows, lastRow + 1),
 		column: 1,
 		span: CARD_SKIN_LIMITS.columns,
 	}) as Block;
 	return {
-		manifest: mapCard(manifest, kind, (c) => ({ ...c, blocks: [...c.blocks, block] })),
+		manifest: mapCard(manifest, kind, (c) => {
+			const next = { ...c, blocks: [...c.blocks, block] };
+			if (c.canvas) {
+				const offset = 16 + (c.blocks.length % 6) * 12;
+				const image =
+					block.kind === "builtin" && CARD_SKIN_BUILTIN_BLOCKS[kind][block.builtin]?.heightFromRows;
+				const compact =
+					block.kind === "builtin" &&
+					["status", "creatorAvatar", "videoDuration"].includes(block.builtin);
+				next.canvas = {
+					...c.canvas,
+					layers: [
+						...c.canvas.layers,
+						{
+							id: blockId,
+							...(compact ? { width: "hug" as const } : {}),
+							...(image ? { height: 200 } : {}),
+							...(c.canvas.layout.mode === "free"
+								? {
+										pin: { x: offset, y: offset },
+										...(!compact ? { width: Math.min(c.width - 64, 240) } : {}),
+									}
+								: {}),
+						},
+					],
+				};
+			}
+			return next;
+		}),
 		blockId,
 	};
 }
@@ -324,7 +202,7 @@ function appendBlock(
  * 而不是后缀 —— 把 `-2` 截掉就白让了。洗非法字符那一步留在调用方(那条规矩也只有块 id 有)。
  * 候选是无穷的,所以一定挑得出一个。
  */
-function uniqueName(base: string, taken: ReadonlySet<string>, maxLen?: number): string {
+export function uniqueName(base: string, taken: ReadonlySet<string>, maxLen?: number): string {
 	if (!taken.has(base)) return base;
 	for (let n = 2; ; n += 1) {
 		const suffix = `-${n}`;
@@ -348,7 +226,7 @@ function nextBlockId(card: Card, base: string): string {
 			.replace(/[^a-z0-9-]/g, "-")
 			.replace(/^[^a-z]+/, "")
 			.slice(0, 32) || "block";
-	return uniqueName(clean, new Set(card.blocks.map((b) => b.id)), 32);
+	return uniqueName(clean, new Set((card.canvas?.layers ?? card.blocks).map((b) => b.id)), 32);
 }
 
 /**
@@ -362,7 +240,23 @@ export function removeBlock(
 ): CardSkinManifest {
 	return mapCard(manifest, kind, (card) =>
 		card.blocks.some((b) => b.id === blockId)
-			? { ...card, blocks: card.blocks.filter((b) => b.id !== blockId) }
+			? withGroups(
+					{
+						...card,
+						blocks: card.blocks.filter((b) => b.id !== blockId),
+						...(card.canvas
+							? {
+									canvas: {
+										...card.canvas,
+										layers: card.canvas.layers.filter((l) => l.id !== blockId),
+									},
+								}
+							: {}),
+					},
+					(card.groups ?? [])
+						.map((g) => ({ ...g, members: g.members.filter((id) => id !== blockId) }))
+						.filter((g) => g.members.length >= 2),
+				)
 			: card,
 	);
 }
@@ -379,6 +273,8 @@ export function setFrame(
 		width?: number;
 		gapRow?: number;
 		gapColumn?: number;
+		layoutGap?: number;
+		layoutPadding?: number;
 		bleedSize?: number;
 		bleedColor?: string;
 	},
@@ -387,6 +283,12 @@ export function setFrame(
 		const L = CARD_SKIN_LIMITS;
 		const next: Card = { ...card };
 		if (patch.width !== undefined) next.width = clampInt(patch.width, L.width.min, L.width.max);
+		if (card.canvas && (patch.layoutGap !== undefined || patch.layoutPadding !== undefined)) {
+			const layout = { ...card.canvas.layout };
+			if (patch.layoutGap !== undefined) layout.gap = clampInt(patch.layoutGap, 0, 128);
+			if (patch.layoutPadding !== undefined) layout.padding = clampInt(patch.layoutPadding, 0, 128);
+			next.canvas = { ...card.canvas, layout };
+		}
 		if (patch.gapRow !== undefined || patch.gapColumn !== undefined) {
 			const row = clampInt(patch.gapRow ?? card.gap?.row ?? 0, L.gap.min, L.gap.max);
 			const column = clampInt(patch.gapColumn ?? card.gap?.column ?? 0, L.gap.min, L.gap.max);
@@ -411,47 +313,6 @@ export function setFrame(
 		}
 		return next;
 	});
-}
-
-/**
- * 这张卡 12 列各自多宽 —— 没写 `columns` 就是 12 等分。编辑器照它画那 12 行控件,
- * 「没写」与「写了 12 个 fr:1」在出图上本来就是同一件事。
- */
-export function columnsOf(card: Card | undefined): CardSkinColumn[] {
-	const fallback = Array.from({ length: CARD_SKIN_LIMITS.columns }, () => ({ fr: 1 }));
-	return card?.columns ? [...card.columns] : fallback;
-}
-
-/**
- * 改 12 列的宽度。传 `undefined` 把整份 `columns` 删掉(回到 12 等分)。
- *
- * 长度**在这里补齐到恰好 12**:装包门只收 12 项,而少一项的症状是保存时一句
- * 「columns 必须恰好 12 项」—— 面板上根本看不出是哪一步弄丢的。
- */
-export function setColumns(
-	manifest: CardSkinManifest,
-	kind: CardKind,
-	columns: CardSkinColumn[] | undefined,
-): CardSkinManifest {
-	return mapCard(manifest, kind, (card) => {
-		const next: Card = { ...card };
-		if (columns === undefined) delete next.columns;
-		else {
-			next.columns = Array.from({ length: CARD_SKIN_LIMITS.columns }, (_, i) =>
-				normalizeColumn(columns[i] ?? { fr: 1 }),
-			);
-		}
-		return next;
-	});
-}
-
-/** 一列的宽度夹回门里。`px` 收两位小数 —— 175 / 4 = 43.75 是上舰卡徽章的真实数字。 */
-function normalizeColumn(c: CardSkinColumn): CardSkinColumn {
-	if ("px" in c) {
-		const px = Math.min(CARD_SKIN_LIMITS.width.max, Math.max(1, c.px));
-		return { px: Number.isFinite(px) ? Math.round(px * 100) / 100 : 1 };
-	}
-	return { fr: clampInt(c.fr, 1, CARD_SKIN_LIMITS.columns) };
 }
 
 /**
@@ -534,7 +395,10 @@ export function adoptCard(
 ): CardSkinManifest {
 	if (manifest.cards[kind]) return manifest;
 	const copy = structuredClone(source);
-	if (manifest.schemaVersion === 2) delete copy.groups;
+	if (manifest.schemaVersion === 2) {
+		delete copy.groups;
+		for (const block of copy.blocks) delete block.align;
+	}
 	return {
 		...manifest,
 		cards: { ...manifest.cards, [kind]: copy },

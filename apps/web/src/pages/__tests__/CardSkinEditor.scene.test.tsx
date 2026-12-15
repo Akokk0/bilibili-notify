@@ -1,13 +1,6 @@
 // @vitest-environment jsdom
 
-/**
- * 「画布跟着场景」那根线的**接线**(ADR-0014 决策 10 的 2026-09-19 🔗)。
- *
- * 零件各自有测试:`SkinCanvas` 给了 `scene` 就只摆那一场的块。但从头部那排场景钮到画布
- * 隔着页面这一跳 —— 没接上的话画布永远停在第一场,所有零件的单测照样全绿。所以这条从
- * 整页走一遍:切场景,独有块该消失就消失;选中的块在新的那一场不露面,选中要放掉。
- */
-
+/** 场景、样式、源码和预览共享同一份编辑草稿。 */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -54,17 +47,25 @@ const MANIFEST = {
 	},
 };
 
-function mockApi(): void {
+function mockApi(manifest: unknown = MANIFEST, builtin = false): void {
 	vi.mocked(api.get).mockImplementation((url: string) => {
+		if (url === "/api/sources")
+			return Promise.resolve({
+				sources: ["alpha", "beta", "paused"].map((key) => ({
+					key,
+					status: key === "paused" ? "stopped" : "running",
+					descriptor: { label: key, supportedFeatures: ["post"] },
+				})),
+			});
 		if (url === "/api/cards/skins") {
 			return Promise.resolve({
-				skins: [{ id: "neon", name: "霓虹", builtin: false, updatedAt: 0, knobs: [] }],
+				skins: [{ id: "neon", name: "霓虹", builtin, updatedAt: 0, knobs: [] }],
 				active: "neon",
 				fallbacks: [],
 			});
 		}
 		if (url === "/api/cards/skins/neon")
-			return Promise.resolve({ manifest: structuredClone(MANIFEST) });
+			return Promise.resolve({ manifest: structuredClone(manifest) });
 		return Promise.resolve({});
 	});
 	vi.mocked(api.post).mockResolvedValue({
@@ -93,7 +94,7 @@ function renderEditor() {
 const blockEl = (id: string) =>
 	document.querySelector(`[data-block-id="${id}"]`) as HTMLElement | null;
 
-/** 切到动态卡,等画布画出共有的那块。 */
+/** 切到动态卡,等内容列表画出共有的那块。 */
 async function openDynamic() {
 	mockApi();
 	renderEditor();
@@ -107,7 +108,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe("编辑器 · 画布跟着场景的接线", () => {
+describe("编辑器 · 内容列表跟着场景的接线", () => {
 	it("默认在纯文字那场:两块独有的都不露面;切到图文只见图廊,切到视频投稿只见封面", async () => {
 		await openDynamic();
 		expect(blockEl("pics")).toBeNull();
@@ -129,9 +130,9 @@ describe("编辑器 · 画布跟着场景的接线", () => {
 		expect(blockEl("pics")?.getAttribute("aria-pressed")).toBe("true");
 
 		fireEvent.click(screen.getByRole("button", { name: "视频投稿" }));
-		// 图廊没了,选中也放掉:检查器回到「点一个块」那句空态,而不是对着一个画布上
-		// 找不到的块。(只查画布上「没有选中的块」是空断言 —— 块都不在了,当然没有。)
-		expect(screen.getByText(/在中间画布上点一个块/)).toBeTruthy();
+		// 图廊没了,选中也放掉:检查器回到「点一个块」那句空态,而不是对着一个内容列表上
+		// 找不到的块。(只查内容列表上「没有选中的块」是空断言 —— 块都不在了,当然没有。)
+		expect(screen.getByText(/在预览或列表中选择一个块/)).toBeTruthy();
 
 		fireEvent.click(blockEl("avatar") as HTMLElement);
 		fireEvent.click(screen.getByRole("button", { name: "转发" }));
@@ -162,4 +163,212 @@ it("updates editor card labels after locale changes without switching the card o
 			i18n.set(previous);
 		});
 	}
+});
+
+it("新版工作台按属性继承，来源与对照不进入撤销记录和保存内容", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 });
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /作品/ }));
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	const radius = () => screen.getByRole("spinbutton", { name: "圆角" }) as HTMLInputElement;
+	fireEvent.change(radius(), { target: { value: "18" } });
+	fireEvent.click(screen.getByText("仅作品卡"));
+	expect(radius().value).toBe("18");
+	fireEvent.change(radius(), { target: { value: "6" } });
+	fireEvent.click(screen.getByText("beta"));
+	expect(screen.queryByText("paused")).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	expect(radius().value).toBe("18");
+	await waitFor(() =>
+		expect(vi.mocked(api.post)).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ sourceKey: "beta", kind: "post" }),
+		),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "重做" }));
+	expect(radius().value).toBe("6");
+	fireEvent.click(screen.getByText("多来源对照"));
+	await waitFor(() =>
+		expect(vi.mocked(api.post)).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ sourceKey: "alpha", sample: "full" }),
+		),
+	);
+	fireEvent.click(screen.getByText("调样式"));
+	fireEvent.click(screen.getByRole("button", { name: "恢复圆角" }));
+	expect(radius().value).toBe("18");
+	fireEvent.click(screen.getByRole("button", { name: "保存" }));
+	await waitFor(() =>
+		expect(api.put).toHaveBeenCalledWith("/api/cards/skins/neon", {
+			...MANIFEST,
+			schemaVersion: 3,
+			styles: { all: { avatar: { radius: 18 } } },
+		}),
+	);
+});
+it.each([false, true])("从预览点选图标不会拖动或改变既有分组 %s", async (grouped) => {
+	const populate = (e: Event) => {
+		if (!(e.target instanceof HTMLIFrameElement) || !e.target.contentDocument) return;
+		const doc = e.target.contentDocument;
+		// jsdom 不加载 srcdoc。用渲染器的格子结构和预设尺寸模拟一次取到的预览。
+		doc.body.innerHTML = `<div data-bn="frame"><div data-bn="glass" style="display:grid;grid-template-columns:${"40px ".repeat(12)};grid-template-rows:50px">
+ <div data-cell="likes"><div data-block="likeCount"><div data-bn="text"><svg data-bn="icon"><path/></svg><span>0</span></div></div></div></div></div>`;
+	};
+	document.addEventListener("load", populate, true);
+	const count = {
+		id: "likes",
+		kind: "builtin",
+		builtin: "likeCount",
+		grid: { row: 4, column: 1, span: 3 },
+	};
+	mockApi({
+		...MANIFEST,
+		schemaVersion: 3,
+		cards: {
+			post: {
+				...MANIFEST.cards.post,
+				blocks: [
+					...MANIFEST.cards.post.blocks,
+					count,
+					{
+						...count,
+						id: "saved",
+						builtin: "saveCount",
+						grid: { row: 4, column: 9, span: 3 },
+					},
+				],
+				...(grouped ? { groups: [{ members: ["likes", "saved"], layout: "even" }] } : {}),
+			},
+		},
+	});
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /作品/ }));
+	await waitFor(() => expect(document.querySelector("iframe")).toBeTruthy());
+	const frame = document.querySelector("iframe") as HTMLIFrameElement;
+	const doc = frame.contentDocument as Document;
+	if (!doc.querySelector("path")) fireEvent.load(frame);
+	document.removeEventListener("load", populate, true);
+	const path = doc.querySelector("path") as Element;
+	fireEvent.click(path);
+	expect(doc.querySelector("[data-studio-picked]")?.getAttribute("data-bn")).toBe("icon");
+	expect(doc.querySelector("[data-studio-handle]")).toBeNull();
+	fireEvent.pointerDown(path);
+	fireEvent.pointerMove(doc, { clientX: 145 });
+	fireEvent.pointerUp(doc);
+	expect(screen.getByRole("button", { name: "撤销" }).matches(":disabled")).toBe(true);
+	fireEvent.click(screen.getByLabelText("净图"));
+	expect(doc.querySelector("[data-studio-picked]")).toBeNull();
+	expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+});
+
+it("只请求创建新版副本，原件未保存时禁用升级", async () => {
+	await openDynamic();
+	const button = screen.getByRole("button", { name: "复制为新版" });
+	fireEvent.click(screen.getByText("卡片外框"));
+	const field = screen.getByLabelText(/卡宽/);
+	fireEvent.change(field, { target: { value: 4 } });
+	expect(button.hasAttribute("disabled")).toBe(true);
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	vi.mocked(api.post).mockResolvedValue({ id: "new-skin" });
+	fireEvent.click(button);
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledWith("/api/cards/skins/neon/duplicate", { upgrade: true }),
+	);
+	expect(api.put).not.toHaveBeenCalled();
+});
+
+it("切到没有对应挂点的卡种后选中底板", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 });
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /作品/ }));
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	fireEvent.click(screen.getByRole("button", { name: /^直播/ }));
+	expect(screen.getByRole("button", { name: "内容底板" }).getAttribute("aria-pressed")).toBe(
+		"true",
+	);
+});
+
+it("内置新版皮肤可以直接复制，检查器只读，不能误改后禁用复制", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 }, true);
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /作品/ }));
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	fireEvent.click(screen.getByText("内容与源码"));
+	fireEvent.click(screen.getByText("卡片外框"));
+	const positions = screen.getAllByRole("spinbutton");
+	expect(positions.every((el) => el.matches(":disabled"))).toBe(true);
+	expect(screen.queryByText(/请先回资源库/)).toBeNull();
+	expect(screen.getByRole("button", { name: "创建可编辑副本" }).matches(":disabled")).toBe(false);
+});
+
+it("只改选中块的样式，切回全局或撤销时不串改", async () => {
+	mockApi({
+		...MANIFEST,
+		schemaVersion: 3,
+		styles: { all: { avatar: { radius: 18 } }, post: { avatar: { radius: 15 } } },
+	});
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /作品/ }));
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	fireEvent.click(screen.getByText("仅此块"));
+	const radius = () => screen.getByRole("spinbutton", { name: "圆角" }) as HTMLInputElement;
+	expect(radius().value).toBe("15");
+	fireEvent.change(radius(), { target: { value: "7" } });
+	fireEvent.click(screen.getByText("仅作品卡"));
+	expect(radius().value).toBe("15");
+	fireEvent.click(screen.getByText("仅此块"));
+	expect(radius().value).toBe("7");
+	fireEvent.click(screen.getByRole("button", { name: "恢复圆角" }));
+	expect(radius().value).toBe("15");
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	fireEvent.click(screen.getByRole("button", { name: "保存" }));
+	await waitFor(() =>
+		expect(api.put).toHaveBeenCalledWith(
+			"/api/cards/skins/neon",
+			expect.objectContaining({
+				cards: {
+					post: {
+						...MANIFEST.cards.post,
+						blocks: [
+							{ ...MANIFEST.cards.post.blocks[0], styles: { avatar: { radius: 7 } } },
+							...MANIFEST.cards.post.blocks.slice(1),
+						],
+					},
+				},
+			}),
+		),
+	);
+});
+
+it("已有自由排版只在预览显示，编辑圆角、间距、撤销都不改变图层几何", async () => {
+	const layers = [
+		{ id: "hero", layout: { mode: "free" }, height: 280 },
+		{ id: "avatar", parent: "hero", pin: { x: 10, y: 20 }, width: 44, height: 44 },
+		{ id: "pics" },
+		{ id: "video-cover" },
+	];
+	const canvas = { layout: { mode: "column", gap: 6 }, layers };
+	const post = { ...MANIFEST.cards.post, canvas };
+	mockApi({ ...MANIFEST, schemaVersion: 3, cards: { post } });
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /作品/ }));
+	expect(screen.queryByText("调布局")).toBeNull();
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	fireEvent.change(screen.getByRole("spinbutton", { name: "圆角" }), { target: { value: "12" } });
+	fireEvent.click(screen.getByText("内容与源码"));
+	fireEvent.click(screen.getByText("卡片外框"));
+	fireEvent.change(screen.getByRole("spinbutton", { name: /^间距/ }), { target: { value: "16" } });
+	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+	expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: /^间距/ }).value).toBe("6");
+	fireEvent.click(screen.getByRole("button", { name: "重做" }));
+	fireEvent.click(screen.getByRole("button", { name: "保存" }));
+	await waitFor(() =>
+		expect(api.put).toHaveBeenCalledWith(
+			"/api/cards/skins/neon",
+			expect.objectContaining({
+				cards: { post: { ...post, canvas: { ...canvas, layout: { mode: "column", gap: 16 } } } },
+				styles: { all: { avatar: { radius: 12 } } },
+			}),
+		),
+	);
 });

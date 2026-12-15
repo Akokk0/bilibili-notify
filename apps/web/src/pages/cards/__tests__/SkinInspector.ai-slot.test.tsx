@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { i18n } from "../../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../../services/cardSkinAi";
 import type { CardSkinAiReadiness } from "../card-skin-ai";
-import type { SkinSelection } from "../SkinCanvas";
+import type { SkinSelection } from "../SkinBlocks";
 import { type InspectorAi, SkinInspector } from "../SkinInspector";
 import { setBlockCss, setFrameCss } from "../skin-draft-ops";
 
@@ -60,13 +60,11 @@ function Harness(props: { ai: InspectorAi; selection: SkinSelection }) {
 			manifest={manifest}
 			kind="live"
 			selection={props.selection}
-			onGrid={vi.fn()}
 			onCss={(id, css) => setManifest((m) => setBlockCss(m, "live", id, css))}
 			onHtml={vi.fn()}
 			onShowIf={vi.fn()}
 			onFrame={vi.fn()}
 			onFrameCss={(css) => setManifest((m) => setFrameCss(m, "live", css))}
-			onColumns={vi.fn()}
 			ai={props.ai}
 		/>
 	);

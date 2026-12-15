@@ -32,13 +32,11 @@ function mount(
 			manifest={m as never}
 			kind="live"
 			selection={selection}
-			onGrid={vi.fn()}
 			onCss={vi.fn()}
 			onHtml={vi.fn()}
 			onShowIf={vi.fn()}
 			onFrame={vi.fn()}
 			onFrameCss={vi.fn()}
-			onColumns={vi.fn()}
 		/>,
 	);
 }

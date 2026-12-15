@@ -3,10 +3,10 @@ import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-control
 import { i18n } from "../../../i18n";
 
 /**
- * 网格画布 + 检查器那条回路(ADR-0014 决策 6 / 20 / 21)。
+ * 内容列表 + 检查器那条回路(ADR-0014 决策 6 / 20 / 21)。
  *
  * 钉的都是**接线**,不是长相 —— 零件各自的单元测试全绿证明不了两个零件真接上了:
- * ① 块按 `column` / `span` 落在正确的 grid 位置(画布多一列行号,少 +1 就整排歪掉,
+ * ① 块按 `column` / `span` 落在正确的 grid 位置(列表多一列行号,少 +1 就整排歪掉,
  * 而页面看着还是一排块);② 点一下真的选中;③ 检查器里改一个数,**改动真的回到调用方**
  * (断了的话界面上数字变了、草稿一个字没动);④ 皮肤没定义这种卡时说人话而不是白屏。
  */
@@ -18,11 +18,10 @@ import {
 	CARD_SKIN_RANK_GUIDE,
 	type CardKind,
 } from "@bilibili-notify/internal/card-skin";
-import { SELECTED_LANGUAGE } from "@bilibili-notify/ui";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { SkinCanvas, type SkinSelection } from "../SkinCanvas";
+import { SkinBlocks, type SkinSelection } from "../SkinBlocks";
 import { SkinInspector } from "../SkinInspector";
 import {
 	addBlock,
@@ -30,10 +29,8 @@ import {
 	cardOf,
 	removeBlock,
 	setBlockCss,
-	setBlockGrid,
 	setBlockHtml,
 	setBlockShowIf,
-	setColumns,
 	setFrame,
 	setFrameCss,
 } from "../skin-draft-ops";
@@ -108,7 +105,7 @@ const manifest = (): CardSkinManifest =>
 	}) as unknown as CardSkinManifest;
 
 /**
- * 画布 + 检查器接在一份真草稿上 —— 这条回路正是要钉的东西。接线与 `CardSkinEditor`
+ * 列表 + 检查器接在一份真草稿上 —— 这条回路正是要钉的东西。接线与 `CardSkinEditor`
  * 那头同形:增删块都是「换草稿 + 顺手把选中挪到该在的地方」。
  */
 function Harness({
@@ -129,7 +126,7 @@ function Harness({
 	const [selection, setSelection] = useState<SkinSelection>(null);
 	return (
 		<div>
-			<SkinCanvas
+			<SkinBlocks
 				kind={kind}
 				card={cardOf(draft, kind)}
 				scene={CARD_PREVIEW_SCENES[kind][0]?.id ?? ""}
@@ -162,13 +159,6 @@ function Harness({
 				manifest={draft}
 				kind={kind}
 				selection={selection}
-				onGrid={(id, patch) =>
-					setDraft((d) => {
-						const next = setBlockGrid(d, kind, id, patch);
-						onDraft?.(next);
-						return next;
-					})
-				}
 				onHtml={(id, html) =>
 					setDraft((d) => {
 						const next = setBlockHtml(d, kind, id, html);
@@ -204,13 +194,6 @@ function Harness({
 						return next;
 					})
 				}
-				onColumns={(cols) =>
-					setDraft((d) => {
-						const next = setColumns(d, kind, cols);
-						onDraft?.(next);
-						return next;
-					})
-				}
 				onRemove={
 					readOnly
 						? undefined
@@ -228,7 +211,7 @@ function Harness({
 	);
 }
 
-/** 目录面板。画布上也有同名的块,查目录里那枚得先圈住它。 */
+/** 目录面板。列表上也有同名的块,查目录里那枚得先圈住它。 */
 const catalogue = (): HTMLElement => screen.getByRole("group", { name: "可以添加的块" });
 
 const blockBtn = (label: string): HTMLElement => {
@@ -239,7 +222,7 @@ const blockBtn = (label: string): HTMLElement => {
 
 afterEach(() => cleanup());
 
-describe("网格画布", () => {
+describe("内容列表", () => {
 	it.each([
 		[
 			"en",
@@ -282,7 +265,7 @@ describe("网格画布", () => {
 			const onSelect = vi.fn();
 			const onAdd = vi.fn();
 			const view = render(
-				<SkinCanvas
+				<SkinBlocks
 					kind="live"
 					scene="streaming"
 					card={card}
@@ -295,7 +278,7 @@ describe("网格画布", () => {
 			if (!frameButton) throw new Error("card frame button is missing");
 			expect(frameButton.textContent).toContain(dimensions);
 			expect(frameButton.textContent).toContain(customColumns);
-			expect(screen.getByText(empty)).toBeTruthy();
+			expect(screen.queryByText(empty)).toBeNull();
 			expect(onSelect).not.toHaveBeenCalled();
 			fireEvent.click(frameButton);
 			expect(onSelect).toHaveBeenCalledWith({ kind: "frame" });
@@ -309,7 +292,7 @@ describe("网格画布", () => {
 				})),
 			};
 			view.rerender(
-				<SkinCanvas
+				<SkinBlocks
 					kind="live"
 					scene="streaming"
 					card={fullCard}
@@ -323,14 +306,6 @@ describe("网格画布", () => {
 			expect(onAdd).not.toHaveBeenCalled();
 		},
 	);
-	it("块落在正确的 grid 位置 —— 行号占掉第一列,所以起始列要 +1", () => {
-		render(<Harness />);
-		// name 块:column 3 / span 6 → CSS 上是 4 起跨 6。
-		expect(blockBtn("创作者名").style.gridColumn).toBe("4 / span 6");
-		expect(blockBtn("创作者名").style.gridRow).toBe("2 / span 1");
-		expect(blockBtn("封面图").style.gridColumn).toBe("2 / span 12");
-	});
-
 	it("三档来历各挂各的徽章,showIf 也标出来", () => {
 		render(<Harness />);
 		expect(blockBtn("创作者名").textContent).toContain("原子");
@@ -357,32 +332,9 @@ describe("网格画布", () => {
 		expect(screen.getByLabelText(/卡宽/)).toBeTruthy();
 	});
 
-	it("定宽列按占比画 —— 照抄 px 的话,430 宽的卡摊在面板里那几列比例就错了", () => {
-		// 400 宽 = 8 等分列分 300px(每列 37.5)+ 4 列定宽 25px。
-		const m = manifest();
-		const card = m.cards.live as { width: number; columns?: unknown };
-		card.width = 400;
-		card.columns = [
-			...Array.from({ length: 8 }, () => ({ fr: 1 })),
-			...Array.from({ length: 4 }, () => ({ px: 25 })),
-		];
-		const { container } = render(
-			<SkinCanvas
-				kind="live"
-				scene="streaming"
-				card={cardOf(m, "live")}
-				selection={null}
-				onSelect={vi.fn()}
-			/>,
-		);
-		const grid = container.querySelector("[style*='grid-template-columns']") as HTMLElement;
-		expect(grid.style.gridTemplateColumns).toContain("37.500fr");
-		expect(grid.style.gridTemplateColumns).toContain("25.000fr");
-	});
-
 	it("皮肤没定义这种卡 → 说清楚它跟着出厂默认,不是白屏", () => {
 		render(
-			<SkinCanvas
+			<SkinBlocks
 				kind="superchat"
 				scene="default"
 				card={undefined}
@@ -394,25 +346,10 @@ describe("网格画布", () => {
 	});
 });
 
-describe("检查器 · 位置", () => {
-	it("改「起始列」→ 改动真的回到草稿(接线断了的话数字变了、草稿没动)", () => {
-		const onDraft = vi.fn();
-		render(<Harness onDraft={onDraft} />);
-		fireEvent.click(blockBtn("创作者名"));
-
-		const input = screen.getByLabelText(/起始列/);
-		fireEvent.change(input, { target: { value: "5" } });
-
-		expect(onDraft).toHaveBeenCalled();
-		const next = onDraft.mock.calls.at(-1)?.[0] as CardSkinManifest;
-		expect(cardOf(next, "live")?.blocks.find((b) => b.id === "name")?.grid.column).toBe(5);
-		// 画布跟着动 —— 检查器改完只更新自己的话,左边那格还停在老位置。
-		expect(blockBtn("创作者名").style.gridColumn).toBe("6 / span 6");
-	});
-
+describe("检查器", () => {
 	it("没选中任何东西 → 检查器请人去点一个,而不是空着", () => {
 		render(<Harness />);
-		expect(screen.getByText(/在中间画布上点一个块/)).toBeTruthy();
+		expect(screen.getByText(/在预览或列表中选择一个块/)).toBeTruthy();
 	});
 });
 
@@ -465,19 +402,18 @@ describe("添加块 / 删块", () => {
 			).toBe("true");
 		},
 	);
-	it("添加块 → 目录列出这种卡的内置块,点一个就落在最底下那一行并被选中", () => {
-		render(<Harness />);
+	it("添加块后选中该块并追加到清单末尾", () => {
+		const onDraft = vi.fn();
+		render(<Harness onDraft={onDraft} />);
 		expect(screen.queryByText("简介")).toBeNull();
 
 		fireEvent.click(screen.getByText(/添加块/));
 		fireEvent.click(within(catalogue()).getByRole("button", { name: /简介/ }));
 
-		// 已有三块占到 r3,新块落在 r4、整宽(画布多一列行号,所以 CSS 上是 2 起跨 12)。
-		expect(blockBtn("简介").style.gridRow).toBe("4 / span 1");
-		expect(blockBtn("简介").style.gridColumn).toBe("2 / span 12");
-		// 加完立刻选中 —— 不选中的话主人得自己再去画布上找那一格才能接着摆。
+		const next = onDraft.mock.calls.at(-1)?.[0] as CardSkinManifest;
+		expect(next.cards.live?.blocks.at(-1)?.grid).toMatchObject({ row: 4, column: 1, span: 12 });
 		expect(blockBtn("简介").getAttribute("aria-pressed")).toBe("true");
-		expect(screen.getByLabelText(/起始列/)).toBeTruthy();
+		expect(screen.queryByLabelText(/起始列/)).toBeNull();
 	});
 
 	it("目录里已经摆上去的块标一句「已有」—— 重复摆封面几乎总是手滑", () => {
@@ -487,7 +423,7 @@ describe("添加块 / 删块", () => {
 		expect(cover.textContent).toContain("已有");
 	});
 
-	it("删块:画布上那格没了,检查器也不再对着它", () => {
+	it("删块:列表上那格没了,检查器也不再对着它", () => {
 		render(<Harness />);
 		fireEvent.click(blockBtn("创作者名"));
 		fireEvent.click(screen.getByText(/删除这个块/));
@@ -503,7 +439,7 @@ describe("添加块 / 删块", () => {
 		fireEvent.click(blockBtn("自定义块"));
 		fireEvent.click(screen.getByText(/删除这个块/));
 
-		// 还在:问完才删。(画布上一处、检查器的徽章一处,所以数个数。)
+		// 还在:问完才删。(列表上一处、检查器的徽章一处,所以数个数。)
 		expect(screen.getAllByText("自定义块").length).toBeGreaterThan(0);
 		fireEvent.click(screen.getByText("删掉"));
 		expect(screen.queryAllByText("自定义块")).toHaveLength(0);
@@ -543,34 +479,6 @@ describe("检查器 · 按档换色的说明", () => {
 });
 
 describe("检查器 · 卡片外框", () => {
-	it.each([
-		["en", "Column 1 unit", "Column 1 width", "Column 1", "Fraction"],
-		["ja", "1列目の単位", "1列目の幅", "1列目", "比率"],
-		["zh-TW", "第 1 欄的單位", "第 1 欄的寬度", "第 1 欄", "比例"],
-	] as const)(
-		"%s column controls translate without changing units or untouched columns",
-		(locale, unit, width, caption, fraction) => {
-			const onDraft = vi.fn();
-			render(<Harness onDraft={onDraft} />);
-			fireEvent.click(screen.getByText("卡片外框"));
-			fireEvent.click(screen.getByLabelText("自定义列宽"));
-			expect(onDraft).toHaveBeenCalledTimes(1);
-			act(() => i18n.set({ locale, voice: "plain" }));
-			expect(screen.getByText(caption)).toBeTruthy();
-			const field = screen.getByRole("group", { name: unit });
-			expect(within(field).getByRole("button", { name: fraction })).toBeTruthy();
-			expect(onDraft).toHaveBeenCalledTimes(1);
-			fireEvent.click(within(field).getByRole("button", { name: "px" }));
-			expect((screen.getByLabelText(width) as HTMLInputElement).value).toBe("50");
-			fireEvent.change(screen.getByLabelText(width), { target: { value: "24" } });
-			const next = lastDraft(onDraft);
-			expect(cardOf(next, "live")?.columns?.[0]).toEqual({ px: 24 });
-			expect(cardOf(next, "live")?.columns?.slice(1)).toEqual(
-				Array.from({ length: 11 }, () => ({ fr: 1 })),
-			);
-			expect(cardOf(next, "live")?.blocks).toEqual(manifest().cards.live?.blocks);
-		},
-	);
 	/** 最近一次回到调用方的草稿。 */
 	const lastDraft = (spy: ReturnType<typeof vi.fn>) =>
 		spy.mock.calls.at(-1)?.[0] as CardSkinManifest;
@@ -583,45 +491,8 @@ describe("检查器 · 卡片外框", () => {
 		fireEvent.change(screen.getByLabelText(/卡宽/), { target: { value: "480" } });
 
 		expect(cardOf(lastDraft(onDraft), "live")?.width).toBe(480);
-		// 画布底下那行摘要跟着动 —— 检查器只更新自己的话,那行还停在老数。
+		// 列表底下那行摘要跟着动 —— 检查器只更新自己的话,那行还停在老数。
 		expect(screen.getByText(/宽 480/)).toBeTruthy();
-	});
-
-	it("列宽默认 12 等分,打开「自定义列宽」才落进清单", () => {
-		const onDraft = vi.fn();
-		render(<Harness onDraft={onDraft} />);
-		fireEvent.click(screen.getByText("卡片外框"));
-		expect(screen.queryByLabelText("第 9 列的单位")).toBeNull();
-
-		fireEvent.click(screen.getByLabelText("自定义列宽"));
-
-		expect(cardOf(lastDraft(onDraft), "live")?.columns).toHaveLength(12);
-		expect(screen.getByLabelText("第 9 列的单位")).toBeTruthy();
-	});
-
-	it("把一列换成定宽 → 那一项是 px,其余仍是等分", () => {
-		const onDraft = vi.fn();
-		render(<Harness onDraft={onDraft} />);
-		fireEvent.click(screen.getByText("卡片外框"));
-		fireEvent.click(screen.getByLabelText("自定义列宽"));
-
-		// 第 9 列切到 px(上舰卡那枚 175px 徽章就是这么复刻的)。
-		fireEvent.click(within(screen.getByLabelText("第 9 列的单位")).getByText("px"));
-		fireEvent.change(screen.getByLabelText(/第 9 列的宽度/), { target: { value: "43.75" } });
-
-		const cols = cardOf(lastDraft(onDraft), "live")?.columns;
-		expect(cols?.[8]).toEqual({ px: 43.75 });
-		expect(cols?.[0]).toEqual({ fr: 1 });
-	});
-
-	it("关掉自定义 → 整份 columns 从清单里消失(回到 12 等分)", () => {
-		const onDraft = vi.fn();
-		render(<Harness onDraft={onDraft} />);
-		fireEvent.click(screen.getByText("卡片外框"));
-		fireEvent.click(screen.getByLabelText("自定义列宽"));
-		fireEvent.click(screen.getByLabelText("自定义列宽"));
-
-		expect("columns" in (cardOf(lastDraft(onDraft), "live") as object)).toBe(false);
 	});
 });
 
@@ -688,11 +559,6 @@ describe("检查器 · 显示条件", () => {
 	it.each([
 		[
 			"en",
-			"Row",
-			"Start column",
-			"Column span",
-			"Row span",
-			"Stack order",
 			"Display condition",
 			"Always show",
 			"Remove block",
@@ -704,11 +570,6 @@ describe("检查器 · 显示条件", () => {
 		],
 		[
 			"ja",
-			"行",
-			"開始列",
-			"列の占有数",
-			"行の占有数",
-			"重なり順",
 			"表示条件",
 			"常に表示",
 			"ブロックを削除",
@@ -720,11 +581,6 @@ describe("检查器 · 显示条件", () => {
 		],
 		[
 			"zh-TW",
-			"列",
-			"起始欄",
-			"跨欄數",
-			"跨列數",
-			"堆疊順序",
 			"顯示條件",
 			"一律顯示",
 			"刪除此區塊",
@@ -736,26 +592,17 @@ describe("检查器 · 显示条件", () => {
 		],
 	] as const)(
 		"%s block controls retain geometry, field paths and cancelled work",
-		(locale, row, column, span, rows, z, condition, always, remove, title, cancel, confirm, hooks, whole) => {
+		(locale, condition, always, remove, title, cancel, confirm, hooks, whole) => {
 			const onDraft = vi.fn();
 			render(<Harness onDraft={onDraft} />);
 			fireEvent.click(blockBtn("创作者名"));
 			act(() => i18n.set({ locale, voice: "plain" }));
 			expect(onDraft).not.toHaveBeenCalled();
-			for (const [label, value] of [
-				[row, "4"],
-				[column, "2"],
-				[span, "5"],
-				[rows, "2"],
-				[z, "3"],
-			]) {
-				fireEvent.change(screen.getByLabelText(new RegExp(`^${label}\\(`)), { target: { value } });
-			}
-			expect(cardOf(lastDraft(onDraft), "live")?.blocks.find((b) => b.id === "name")?.grid).toEqual(
-				{ row: 4, column: 2, span: 5, rowSpan: 2, z: 3 },
-			);
 			const select = screen.getByRole("combobox", { name: condition });
 			chooseSelect(select, always);
+			expect(cardOf(lastDraft(onDraft), "live")?.blocks.find((b) => b.id === "name")?.grid).toEqual(
+				{ row: 2, column: 3, span: 6 },
+			);
 			expect(
 				cardOf(lastDraft(onDraft), "live")?.blocks.find((b) => b.id === "name"),
 			).not.toHaveProperty("showIf");
@@ -765,7 +612,7 @@ describe("检查器 · 显示条件", () => {
 			);
 			expect(within(screen.getByLabelText(hooks)).getByText(whole)).toBeTruthy();
 			act(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
-			fireEvent.click(screen.getByRole("button", { name: /notice ·/ }));
+			fireEvent.click(screen.getByRole("button", { name: /notice/ }));
 			act(() => i18n.set({ locale, voice: "plain" }));
 			onDraft.mockClear();
 			fireEvent.click(screen.getByRole("button", { name: remove }));
@@ -851,7 +698,7 @@ describe("检查器 · 自定义块的内容", () => {
 		(locale, html, fieldsLabel, name, avatar, empty) => {
 			const onDraft = vi.fn();
 			render(<Harness onDraft={onDraft} />);
-			fireEvent.click(screen.getByRole("button", { name: /notice ·/ }));
+			fireEvent.click(screen.getByRole("button", { name: /notice/ }));
 			act(() => i18n.set({ locale, voice: "plain" }));
 			expect(onDraft).not.toHaveBeenCalled();
 			expect((screen.getByLabelText(html) as HTMLTextAreaElement).value).toBe("<div>公告</div>");
@@ -946,7 +793,7 @@ describe("接管 / 交还一种卡", () => {
 			const onAdopt = vi.fn();
 			const onSelect = vi.fn();
 			const view = render(
-				<SkinCanvas
+				<SkinBlocks
 					kind="live"
 					scene="streaming"
 					card={undefined}
@@ -963,7 +810,7 @@ describe("接管 / 交还一种卡", () => {
 			);
 			expect(onAdopt).not.toHaveBeenCalled();
 			view.rerender(
-				<SkinCanvas
+				<SkinBlocks
 					kind="live"
 					scene="streaming"
 					card={undefined}
@@ -978,10 +825,10 @@ describe("接管 / 交还一种卡", () => {
 			expect(onSelect).not.toHaveBeenCalled();
 		},
 	);
-	it("皮肤没定义这种卡 → 画布上就给一颗「接管」钮,不用去别处找", () => {
+	it("皮肤没定义这种卡 → 列表上就给一颗「接管」钮,不用去别处找", () => {
 		const onAdopt = vi.fn();
 		render(
-			<SkinCanvas
+			<SkinBlocks
 				kind="superchat"
 				scene="default"
 				card={undefined}
@@ -996,7 +843,7 @@ describe("接管 / 交还一种卡", () => {
 
 	it("出厂皮肤还没读到时那颗钮禁着 —— 接管要抄的就是它", () => {
 		render(
-			<SkinCanvas
+			<SkinBlocks
 				kind="superchat"
 				scene="default"
 				card={undefined}
@@ -1013,7 +860,7 @@ describe("接管 / 交还一种卡", () => {
 
 	it("只读的皮肤不给接管的口", () => {
 		render(
-			<SkinCanvas
+			<SkinBlocks
 				kind="superchat"
 				scene="default"
 				card={undefined}
@@ -1031,13 +878,11 @@ describe("接管 / 交还一种卡", () => {
 				manifest={manifest()}
 				kind="live"
 				selection={{ kind: "frame" }}
-				onGrid={vi.fn()}
 				onCss={vi.fn()}
 				onHtml={vi.fn()}
 				onShowIf={vi.fn()}
 				onFrame={vi.fn()}
 				onFrameCss={vi.fn()}
-				onColumns={vi.fn()}
 				onDropCard={onDropCard}
 			/>,
 		);
@@ -1048,152 +893,7 @@ describe("接管 / 交还一种卡", () => {
 	});
 });
 
-/**
- * **块的层次**(2026-09-15 主人拍板「重叠是特性,补层次控制」)。
- *
- * 画布的职责是**如实反映出图**,所以它必须按同一份层次叠 —— 编辑器里看到的顺序和推出去
- * 的图对不上,比不给层次还糟。
- */
-describe("画布 — 块的层次", () => {
-	const withBlocks = (
-		blocks: Array<Record<string, unknown>>,
-		selection: SkinSelection | null = null,
-	) => {
-		render(
-			<SkinCanvas
-				kind="live"
-				scene="streaming"
-				card={{ width: 600, blocks } as never}
-				selection={selection}
-				onSelect={vi.fn()}
-			/>,
-		);
-	};
-
-	const chip = (name: RegExp) => screen.getByRole("button", { name });
-
-	it("层次落成 wrapper 的 z-index —— 画布与出图按同一个数叠", () => {
-		withBlocks([
-			{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 12 } },
-			{
-				id: "name",
-				kind: "builtin",
-				builtin: "creatorName",
-				grid: { row: 1, column: 9, span: 4, z: 2 },
-			},
-		]);
-		expect(chip(/UP 主名|name/).style.zIndex).toBe("2");
-	});
-
-	it("不写层次就不写 z-index —— 交还给块的先后(与渲染器同一条规矩)", () => {
-		withBlocks([
-			{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 12 } },
-		]);
-		expect(chip(/封面|cover/).style.zIndex).toBe("");
-	});
-
-	it("叠了不写字 —— 深浅自己说(主人 2026-09-15 拍板,别再退回计数)", () => {
-		withBlocks([
-			{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 12 } },
-			{
-				id: "name",
-				kind: "builtin",
-				builtin: "creatorName",
-				grid: { row: 1, column: 9, span: 4, z: 2 },
-			},
-		]);
-		expect(chip(/封面|cover/).textContent).not.toContain("叠");
-		expect(chip(/UP 主名|name/).textContent).not.toContain("叠");
-	});
-
-	it("压着别人的块抬起来 —— 走 shadow-bn-elev,不写死影子", () => {
-		withBlocks([
-			{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 12 } },
-			{
-				id: "name",
-				kind: "builtin",
-				builtin: "creatorName",
-				grid: { row: 1, column: 9, span: 4, z: 2 },
-			},
-		]);
-		expect(chip(/UP 主名|name/).className).toContain("shadow-bn-elev");
-		expect(chip(/封面|cover/).className).not.toContain("shadow-bn-elev");
-	});
-
-	it("往右下浮的是**上面那块**,被压住的停在自己真正的格子上", () => {
-		withBlocks([
-			{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 12 } },
-			{
-				id: "name",
-				kind: "builtin",
-				builtin: "creatorName",
-				grid: { row: 1, column: 1, span: 12, z: 2 },
-			},
-		]);
-		// 被压住的不动 —— 它往左退的话会撞上左边的邻居(主人 2026-09-18 指着截图报的:
-		// 「重叠导致底下的和旁边的完全挨着了」)。
-		const under = chip(/封面|cover/);
-		expect([under.style.top, under.style.left]).toEqual(["", ""]);
-		// 上面那块往右下让开一格,露出底下那块的左边缘 —— 完全盖住时那条露边是它唯一的痕迹。
-		const over = chip(/UP 主名|name/);
-		expect([over.style.top, over.style.left]).toEqual(["4px", "8px"]);
-	});
-
-	it("再深也只有一档 —— 三重及以上不表达(主人 2026-09-18 拍板)", () => {
-		// 五个摞在同一格:拖拽已经拦到两层,这种只可能是手写 / 别人分享的皮肤装进来。
-		// 画布不为它们造第三档,谁压着人谁就让开那一格,仅此而已。
-		const stacked = (builtin: string) => ({
-			id: builtin,
-			kind: "builtin",
-			builtin,
-			grid: { row: 1, column: 1, span: 12 },
-		});
-		withBlocks(["cover", "creatorName", "title", "description", "currentViewers"].map(stacked));
-		expect(chip(/cover/).style.left).toBe("");
-		for (const id of [/creatorName/, /description/, /currentViewers/]) {
-			expect(chip(id).style.left, String(id)).toBe("8px");
-		}
-	});
-
-	it("选中一个压着别人的块,底仍然不透明 —— 选中态不许自己去糊一层纱", () => {
-		withBlocks(
-			[
-				{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 12 } },
-				{
-					id: "name",
-					kind: "builtin",
-					builtin: "creatorName",
-					grid: { row: 1, column: 1, span: 12, z: 2 },
-				},
-			],
-			{ kind: "block", id: "name" },
-		);
-		const over = chip(/UP 主名|name/);
-		// 选中态**整句吃库里那句语汇**:它的粉调底是 color-mix 落在 surface 上出的
-		// **不透明**色。手抄 `bg-bn-pink/N` 那类纱,被压住那块的字会直接透上来,
-		// 两块的字叠在一起谁都读不了(2026-09-16 主人报的)。
-		expect(over.className).toContain(SELECTED_LANGUAGE);
-		expect(over.className).not.toMatch(/bg-bn-pink\/\d/);
-	});
-
-	it("同行不同列不算叠 —— 那是分栏,决策 6 要的就是它;不抬也不错位", () => {
-		withBlocks([
-			{ id: "cover", kind: "builtin", builtin: "cover", grid: { row: 1, column: 1, span: 4 } },
-			{ id: "name", kind: "builtin", builtin: "creatorName", grid: { row: 1, column: 5, span: 8 } },
-		]);
-		expect(chip(/封面|cover/).style.top).toBe("");
-		expect(chip(/UP 主名|name/).className).not.toContain("shadow-bn-elev");
-	});
-});
-
-/**
- * **画布只摆这一场会有的块,而且和出图一样紧**(ADR-0014 决策 10 的 2026-09-19 🔗)。
- *
- * 上一版靠预览框回报「这一场画了谁」再给没画的挂个「这一场不画」的灰壳,主人在面板上
- * 看到的是一堆空块、点一下还乱跳。这一版**由目录说了算**:图廊只属图文,视频那场一点
- * 痕迹都不留;整行没块的行也压掉 —— 画布上的行号是压后的,行号列印的仍是真行号。
- */
-describe("网格画布 — 只摆这一场的块,和出图一样紧", () => {
+describe("内容列表 — 只摆这一场的块,和出图一样紧", () => {
 	const blocks = [
 		{
 			id: "avatar",
@@ -1217,7 +917,7 @@ describe("网格画布 — 只摆这一场的块,和出图一样紧", () => {
 	];
 	const canvas = (scene: string, over: Record<string, unknown> = {}) =>
 		render(
-			<SkinCanvas
+			<SkinBlocks
 				kind="post"
 				card={{ width: 600, blocks } as never}
 				selection={null}
@@ -1228,8 +928,6 @@ describe("网格画布 — 只摆这一场的块,和出图一样紧", () => {
 		);
 	const blockEl = (id: string) =>
 		document.querySelector(`[data-block-id="${id}"]`) as HTMLElement | null;
-	const rowLabels = () =>
-		Array.from(document.querySelectorAll('[data-canvas-track="row"]')).map((el) => el.textContent);
 
 	it("视频那场:图廊一点痕迹都不留;图文那场反过来", () => {
 		canvas("video");
@@ -1257,26 +955,6 @@ describe("网格画布 — 只摆这一场的块,和出图一样紧", () => {
 		expect(blockEl("avatar")?.textContent).not.toContain("专属");
 	});
 
-	it("整行没块的行压掉:块按压后行号落位,行号列印真行号", () => {
-		// 图文那场真行 1、2–3、6 有块;4、5 空着 → 互动数落在画布第 4 行。
-		canvas("pics");
-		expect(blockEl("pics")?.style.gridRow).toBe("2 / span 2");
-		expect(blockEl("like")?.style.gridRow).toBe("4 / span 1");
-		// 最后一条是「添加块」的备用行:真第 7 行。
-		expect(rowLabels()).toEqual(["r1", "r2", "r3", "r6", "r7"]);
-		cleanup();
-		// 视频那场封面跨 3 行,把 2–4 都占了,只有第 5 行空 → 互动数落在画布第 5 行。
-		canvas("video");
-		expect(blockEl("like")?.style.gridRow).toBe("5 / span 1");
-		expect(rowLabels()).toEqual(["r1", "r2", "r3", "r4", "r6", "r7"]);
-	});
-
-	it("叠放只看这一场的块 —— 图廊在数组里排在封面后面、占同一片行,但图文那场它底下什么都没有", () => {
-		canvas("pics");
-		expect(blockEl("pics")?.className).not.toContain("shadow-bn-elev");
-		expect(blockEl("pics")?.style.left).toBe("");
-	});
-
 	it("加块目录里独有块也打标,共有块不打", () => {
 		canvas("text", { onAdd: vi.fn() });
 		fireEvent.click(screen.getByRole("button", { name: /添加块/ }));
@@ -1293,102 +971,6 @@ describe("网格画布 — 只摆这一场的块,和出图一样紧", () => {
 	});
 });
 
-/**
- * **行高印在行号旁边**(2026-09-20 主人问「大家占的行都一样多,为什么容器高度不一致」)。
- *
- * 真因是行轨道 `auto`、高度由内容撑(实测 SC 卡七行:54/31/16/82/39/26/52.8,而画布按 56
- * 等高画出来是 392 对真卡的 300.8)。**画布的行不改成按真高度画** —— 那版 2026-09-18 做过
- * 又撤回(ADR-0014 决策 6 的 🔗),而且**列稳行抖**:列宽只在改列定义 / 卡宽时变,行高改一个
- * 字就变,画布会跟着预览一路跳。改成把真高度**说出来**:数字跳一下不影响布局。
- *
- * 量不到就只印行号 —— 退回那条路必须一直活着(预览还没出来、只读态、jsdom 里都走它)。
- */
-describe("网格画布 · 行高印在行号旁", () => {
-	const card = manifest().cards.live;
-
-	const paint = (rowHeights: readonly number[] | null) =>
-		render(
-			<SkinCanvas
-				kind="live"
-				card={card}
-				selection={null}
-				onSelect={() => {}}
-				scene={CARD_PREVIEW_SCENES.live[0]?.id ?? ""}
-				rowHeights={rowHeights}
-			/>,
-		);
-
-	/** 行号列里那一格的全部文字。 */
-	const rowLabel = (n: number): string =>
-		document.querySelector(`[data-canvas-track="row"][data-canvas-index="${n}"]`)?.textContent ??
-		"";
-
-	it("量到行高 → 行号底下印出来", () => {
-		paint([54, 31, 16]);
-		expect(rowLabel(1)).toContain("r1");
-		expect(rowLabel(1)).toContain("54");
-		expect(rowLabel(2)).toContain("31");
-	});
-
-	it("量不到 → 只印行号,一个数字都不多", () => {
-		paint(null);
-		expect(rowLabel(1)).toBe("r1");
-	});
-
-	// 画布最后多画一条空行当新块的落点,它在真卡里**没有对应的轨道** —— 印一个凭空的数字
-	// 比不印更糟。
-	it("最后那条空行没有对应轨道 → 不印高度", () => {
-		paint([54, 31, 16]);
-		expect(rowLabel(4)).toBe("r4");
-	});
-});
-
-/**
- * **画布指哪一格,真卡就亮哪一格**(2026-09-20 主人要的)。画布这一侧只管报「指到谁了」,
- * 点亮归预览框那边(它往框里那份文档上打标记)。
- *
- * 这条线也是**静默的**:不报的话画布照旧好使,只是真卡那头永远不亮。所以剪断必红。
- */
-describe("网格画布 · 指到哪个块就报出来", () => {
-	const card = manifest().cards.live;
-
-	function paint(onHover: (id: string | null) => void) {
-		return render(
-			<SkinCanvas
-				kind="live"
-				card={card}
-				selection={null}
-				onSelect={() => {}}
-				scene={CARD_PREVIEW_SCENES.live[0]?.id ?? ""}
-				onHover={onHover}
-			/>,
-		);
-	}
-
-	const blockEl = (id: string): Element => {
-		const el = document.querySelector(`[data-block-id="${id}"]`);
-		if (!el) throw new Error(`画布上没有「${id}」这一块`);
-		return el;
-	};
-
-	it("指进一个块 → 报它的 id;指走 → 报 null", () => {
-		const got: (string | null)[] = [];
-		paint((id) => got.push(id));
-		fireEvent.pointerEnter(blockEl("cover"));
-		expect(got).toEqual(["cover"]);
-		fireEvent.pointerLeave(blockEl("cover"));
-		expect(got).toEqual(["cover", null]);
-	});
-
-	it("换一个块 → 报新的那个", () => {
-		const got: (string | null)[] = [];
-		paint((id) => got.push(id));
-		fireEvent.pointerEnter(blockEl("cover"));
-		fireEvent.pointerEnter(blockEl("notice"));
-		expect(got.at(-1)).toBe("notice");
-	});
-});
-
 it.each([
 	[
 		"ja",
@@ -1402,12 +984,12 @@ it.each([
 		"主人，這張卡已經有 40 個區塊，不能再新增了喔。",
 		"新增區塊",
 	],
-] as const)("%s 女仆画布回落与块上限说明不自动接管或增加块", (locale, missing, full, add) => {
+] as const)("%s 女仆列表回落与块上限说明不自动接管或增加块", (locale, missing, full, add) => {
 	const onSelect = vi.fn();
 	const onAdopt = vi.fn();
 	const onAdd = vi.fn();
 	const view = render(
-		<SkinCanvas
+		<SkinBlocks
 			kind="live"
 			scene="streaming"
 			card={undefined}
@@ -1432,7 +1014,7 @@ it.each([
 		})),
 	};
 	view.rerender(
-		<SkinCanvas
+		<SkinBlocks
 			kind="live"
 			scene="streaming"
 			card={card}

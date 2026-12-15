@@ -1,17 +1,5 @@
-import { i18n, useT } from "../../i18n";
-/**
- * 编辑器的检查器(ADR-0014 决策 20 / 21)—— 画布上选中什么,这里就编什么。
- *
- * 选中一个块时:位置(行 / 起始列 / 跨列 / 跨行)、显示条件、这个块的 CSS,末尾是删除;
- * 选中卡片外框时:卡宽、行列间距、12 列的列定义、外框的 CSS。还欠的是**样式旋钮**
- * (把常用属性做成控件,与下面那个 CSS 框共用同一份状态)与自定义块的 HTML。
- *
- * 数字框**不拒越界只夹回边界**(见 `skin-draft-ops.ts` 的 `clampInt`):这几个框是边敲
- * 边过的,拒了的话想敲两位数就永远敲不出第一位。
- */
-
+/** 按选区维护内容、外框、CSS 和皮肤资源。排版来自现有皮肤清单。 */
 import type { CardKind, CardSkinKnob, CardSkinManifest } from "@bilibili-notify/contract";
-import type { CardSkinColumn } from "@bilibili-notify/internal";
 import {
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_FIELDS,
@@ -39,33 +27,32 @@ import {
 	ToneChip,
 } from "@bilibili-notify/ui";
 import { useState } from "react";
-import { Picker, TArea, TColor, TInput, TNum, TSelect } from "../../components/forms";
+import { TArea, TColor, TInput, TNum, TSelect } from "../../components/forms";
+import { i18n, useT } from "../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../services/cardSkinAi";
 import { type CssAiBinding, CssAiSlot } from "./CssAiSlot";
 import { CssEditor } from "./CssEditor";
 import type { CardSkinAiReadiness } from "./card-skin-ai";
 import { INSERT_CHIP } from "./css-value-shapes";
-import type { SkinSelection } from "./SkinCanvas";
+import type { SkinSelection } from "./SkinBlocks";
 import {
 	blockOf,
 	cardOf,
-	columnsOf,
 	fontsError,
-	gridLimits,
 	knobRowId,
 	knobsError,
-	overlappingBlocks,
 	type SkinMetaPatch,
 	skinMetaError,
 } from "./skin-draft-ops";
 
 type Card = NonNullable<CardSkinManifest["cards"][CardKind]>;
-type Grid = Card["blocks"][number]["grid"];
 /** 外框那几个数。`gap` 在清单里是个对象,控件上是两个独立的框,所以拍平成两项。 */
 export type FramePatch = {
 	width?: number;
 	gapRow?: number;
 	gapColumn?: number;
+	layoutGap?: number;
+	layoutPadding?: number;
 	/** 出血 px(每边)。写 0 = 整份删掉。 */
 	bleedSize?: number;
 	/** 出血那圈的底色。这张卡还没有出血时单给它不生效。 */
@@ -102,13 +89,11 @@ export function SkinInspector({
 	manifest,
 	kind,
 	selection,
-	onGrid,
 	onCss,
 	onHtml,
 	onShowIf,
 	onFrame,
 	onFrameCss,
-	onColumns,
 	onRemove,
 	onDropCard,
 	onMeta,
@@ -118,9 +103,9 @@ export function SkinInspector({
 	ai,
 }: {
 	manifest: CardSkinManifest | null;
+	studio?: boolean;
 	kind: CardKind;
 	selection: SkinSelection;
-	onGrid: (blockId: string, patch: Partial<Grid>) => void;
 	onCss: (blockId: string, css: string) => void;
 	/** 改自定义块的 HTML。内置块没有内容可改,这个口对它不生效。 */
 	onHtml: (blockId: string, html: string) => void;
@@ -128,8 +113,6 @@ export function SkinInspector({
 	onShowIf: (blockId: string, path: string | undefined) => void;
 	onFrame: (patch: FramePatch) => void;
 	onFrameCss: (css: string) => void;
-	/** 改 12 列的宽度;`undefined` = 回到 12 等分(把 `columns` 整份删掉)。 */
-	onColumns: (columns: CardSkinColumn[] | undefined) => void;
 	/** 删掉这个块。**不给 = 这套皮肤只读**,连删除钮都不该出现。 */
 	onRemove?: (blockId: string) => void;
 	/** 交还整张卡(删掉这种卡的定义,出图跟着出厂默认)。与 `onRemove` 同进同出。 */
@@ -172,7 +155,6 @@ export function SkinInspector({
 				kind={kind}
 				card={card}
 				onFrame={onFrame}
-				onColumns={onColumns}
 				onFrameCss={onFrameCss}
 				onDropCard={onDropCard}
 				ai={ai}
@@ -186,17 +168,12 @@ export function SkinInspector({
 		return <EmptyNote size="sm">{tx("skinUi.SkinInspector.3")}</EmptyNote>;
 	}
 
-	const lim = gridLimits(block.grid);
-	const overlapWith = overlappingBlocks(card, block.id);
-	/** 这块的「跨行」是真高度还是只给画布看的一句声明(2026-09-18 主人拍板)。 */
-	const sizedByRows =
-		block.kind === "builtin" &&
-		CARD_SKIN_BUILTIN_BLOCKS[kind]?.[block.builtin]?.heightFromRows === true;
 	// 自己带内容的块删了就找不回来:自定义块的 HTML、块 CSS、资产变量都不在目录里,
 	// 而内置块从「添加块」里原样再摆一个就是了 —— 所以只对前者拦一道。
 	const carriesWork =
 		block.kind === "custom" ||
 		(block.css ?? "") !== "" ||
+		block.styles !== undefined ||
 		Object.keys(block.assets ?? {}).length > 0;
 
 	return (
@@ -207,58 +184,6 @@ export function SkinInspector({
 				</Pill>
 				<span className="font-mono text-bn-2xs text-bn-text-tertiary">id {block.id}</span>
 			</div>
-
-			<Section label={tx("skinUi.SkinInspector.6")}>
-				<div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 p-2.5">
-					<GridNum
-						label={tx("skinUi.SkinInspector.7")}
-						value={block.grid.row}
-						lim={lim.row}
-						onChange={(row) => onGrid(block.id, { row })}
-					/>
-					<GridNum
-						label={tx("skinUi.SkinInspector.8")}
-						value={block.grid.column}
-						lim={lim.column}
-						onChange={(column) => onGrid(block.id, { column })}
-					/>
-					<GridNum
-						label={tx("skinUi.SkinInspector.9")}
-						value={block.grid.span}
-						lim={lim.span}
-						onChange={(span) => onGrid(block.id, { span })}
-					/>
-					<GridNum
-						label={tx("skinUi.SkinInspector.10")}
-						value={block.grid.rowSpan ?? 1}
-						lim={lim.rowSpan}
-						onChange={(rowSpan) => onGrid(block.id, { rowSpan })}
-					/>
-					<GridNum
-						label={tx("skinUi.SkinInspector.11")}
-						value={block.grid.z ?? 0}
-						lim={lim.z}
-						onChange={(z) => onGrid(block.id, { z })}
-					/>
-				</div>
-				{/* **「跨行」对不同的块不是一件事**(2026-09-18 主人拍板),所以逐块说清楚:
-				    封面这种单张图,跨几行就是多高,拖得动也画得准;别的块的高度由内容撑
-				    (标题一行还是三行由真实数据说了算),跨行只是一句给画布看的声明。
-				    不说的话,主人会拖了没反应还以为是自己改坏了什么。 */}
-				<HintNote className="mx-2.5 mb-2.5" tone={sizedByRows ? "success" : "neutral"}>
-					{sizedByRows
-						? tx("skinUi.SkinInspector.12", { value0: CARD_SKIN_LIMITS.rowHeight })
-						: tx("skinUi.SkinInspector.13")}
-				</HintNote>
-				{/* 只在真叠上了才说这句:平时它是一句与你无关的话,叠上了它才是你要找的那句。 */}
-				{overlapWith.length > 0 ? (
-					<HintNote className="m-2.5 mt-0">
-						{tx("skinUi.SkinInspector.overlap", {
-							blocks: overlapWith.map((b) => `「${b}」`).join("、"),
-						})}
-					</HintNote>
-				) : null}
-			</Section>
 
 			{block.kind === "custom" ? (
 				<HtmlSection kind={kind} value={block.html} onChange={(html) => onHtml(block.id, html)} />
@@ -328,7 +253,6 @@ function FrameInspector({
 	kind,
 	card,
 	onFrame,
-	onColumns,
 	onFrameCss,
 	onDropCard,
 	ai,
@@ -336,7 +260,6 @@ function FrameInspector({
 	kind: CardKind;
 	card: Card;
 	onFrame: (patch: FramePatch) => void;
-	onColumns: (columns: CardSkinColumn[] | undefined) => void;
 	onFrameCss: (css: string) => void;
 	onDropCard?: () => void;
 	ai?: InspectorAi;
@@ -344,11 +267,6 @@ function FrameInspector({
 	const tx = useT();
 
 	const [dropping, setDropping] = useState(false);
-	const custom = card.columns !== undefined;
-	const cols = columnsOf(card);
-	// 切到定宽时先填「这一列现在多宽」,而不是一个 1px —— 从当前的样子微调是常态。
-	const equalPx = Math.round((card.width / CARD_SKIN_LIMITS.columns) * 100) / 100;
-
 	return (
 		<div className="flex flex-col gap-3.5">
 			<Section label={tx("skinUi.SkinInspector.25")}>
@@ -359,18 +277,39 @@ function FrameInspector({
 						lim={CARD_SKIN_LIMITS.width}
 						onChange={(width) => onFrame({ width })}
 					/>
-					<GridNum
-						label={tx("skinUi.SkinInspector.27")}
-						value={card.gap?.row ?? 0}
-						lim={CARD_SKIN_LIMITS.gap}
-						onChange={(gapRow) => onFrame({ gapRow })}
-					/>
-					<GridNum
-						label={tx("skinUi.SkinInspector.28")}
-						value={card.gap?.column ?? 0}
-						lim={CARD_SKIN_LIMITS.gap}
-						onChange={(gapColumn) => onFrame({ gapColumn })}
-					/>
+					{!card?.canvas ? (
+						<>
+							<GridNum
+								label={tx("skinUi.SkinInspector.27")}
+								value={card.gap?.row ?? 0}
+								lim={CARD_SKIN_LIMITS.gap}
+								onChange={(gapRow) => onFrame({ gapRow })}
+							/>
+							<GridNum
+								label={tx("skinUi.SkinInspector.28")}
+								value={card.gap?.column ?? 0}
+								lim={CARD_SKIN_LIMITS.gap}
+								onChange={(gapColumn) => onFrame({ gapColumn })}
+							/>
+						</>
+					) : (
+						<>
+							{card.canvas.layout.mode !== "free" && (
+								<GridNum
+									label={tx("studio.canvas.gap")}
+									value={card.canvas.layout.gap ?? 0}
+									lim={{ min: 0, max: 128 }}
+									onChange={(layoutGap) => onFrame({ layoutGap })}
+								/>
+							)}
+							<GridNum
+								label={tx("studio.canvas.padding")}
+								value={card.canvas.layout.padding ?? 0}
+								lim={{ min: 0, max: 128 }}
+								onChange={(layoutPadding) => onFrame({ layoutPadding })}
+							/>
+						</>
+					)}
 					<GridNum
 						label={tx("skinUi.SkinInspector.29")}
 						value={card.bleed?.size ?? 0}
@@ -392,39 +331,6 @@ function FrameInspector({
 					) : null}
 				</div>
 				<HintNote className="mx-2.5 mb-2.5">{tx("skinUi.SkinInspector.32")}</HintNote>
-			</Section>
-
-			<Section label={tx("skinUi.SkinInspector.33")}>
-				<div className="flex flex-col gap-2 p-2.5">
-					<div className="flex items-center justify-between gap-2">
-						<span className="text-bn-2xs text-bn-text-secondary">
-							{tx("skinUi.SkinInspector.34")}
-						</span>
-						<Toggle
-							size="sm"
-							value={custom}
-							ariaLabel={tx("skinUi.SkinInspector.35")}
-							// 打开时把当前的 12 等分原样落进清单,主人在那个基础上改;关掉就整份删掉。
-							onChange={(on) => onColumns(on ? cols : undefined)}
-						/>
-					</div>
-					{custom ? (
-						cols.map((c, i) => (
-							<ColumnRow
-								// biome-ignore lint/suspicious/noArrayIndexKey: 列号就是身份,12 项不增不减
-								key={i}
-								n={i + 1}
-								value={c}
-								equalPx={equalPx}
-								onChange={(next) => onColumns(cols.map((old, j) => (j === i ? next : old)))}
-							/>
-						))
-					) : (
-						<span className="text-bn-2xs text-bn-text-tertiary">
-							{tx("skinUi.SkinInspector.36")}
-						</span>
-					)}
-				</div>
 			</Section>
 
 			<CssSection
@@ -650,50 +556,6 @@ function CssSection({
 }
 
 /** 一列:列号 + 单位(份 / px)+ 数。 */
-function ColumnRow({
-	n,
-	value,
-	equalPx,
-	onChange,
-}: {
-	n: number;
-	value: CardSkinColumn;
-	equalPx: number;
-	onChange: (next: CardSkinColumn) => void;
-}) {
-	const tx = useT();
-
-	const px = "px" in value;
-	return (
-		<div className="flex items-center gap-1.5">
-			<span className="w-11 shrink-0 font-mono text-bn-2xs text-bn-text-tertiary">
-				{tx("skinUi.SkinInspector.columnNumber", { index: n })}
-			</span>
-			{/* `<fieldset>` 只为给这组钮一个名字 —— 12 组「份 / px」长得一模一样,读屏器
-			    (和测试)得知道念的是哪一列。 */}
-			<fieldset aria-label={tx("skinUi.SkinInspector.56", { value0: n })} className="min-w-0">
-				<Picker
-					value={px ? "px" : "fr"}
-					onChange={(u) => onChange(u === "px" ? { px: equalPx } : { fr: 1 })}
-					options={[
-						{ value: "fr", label: tx("skinUi.SkinInspector.57") },
-						{ value: "px", label: "px" },
-					]}
-				/>
-			</fieldset>
-			<TNum
-				value={px ? value.px : value.fr}
-				min={1}
-				max={px ? CARD_SKIN_LIMITS.width.max : CARD_SKIN_LIMITS.columns}
-				step={px ? 0.01 : 1}
-				width={72}
-				ariaLabel={tx("skinUi.SkinInspector.58", { value0: n })}
-				onChange={(v) => onChange(px ? { px: v } : { fr: v })}
-			/>
-		</div>
-	);
-}
-
 function GridNum({
 	label,
 	value,
