@@ -417,6 +417,7 @@ describe("SkinRoot / 动效预设层", () => {
 		act(() => useSessionStore.getState().markAuthed());
 		await waitFor(() => expect(startup()?.dataset.kind).toBe("flight"));
 		expect(startup()?.style.animationDuration).toBe("800ms");
+		expect(startup()?.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
 		fireEvent.keyDown(document, { key: "Escape" });
 		expect(startup()).toBeNull();
 		act(() => useThemeStore.getState().setPreference("dark"));
@@ -467,6 +468,7 @@ describe("SkinRoot / 动效预设层", () => {
 		}
 		expect(scene()?.dataset.kind).toBe("flight");
 		expect(scene()?.style.animationDuration).toBe("500ms");
+		expect(scene()?.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
 		fireEvent.keyDown(document, { key: "a" });
 		expect(scene()).toBeNull();
 	});
