@@ -43,6 +43,8 @@ tools/        独立开发工具(拓展创建器/发布器),不被宿主加载
 
 ## 硬约束(违反即 bug)
 
+- **独立皮肤放在仓库外。** 界面皮肤和卡片皮肤遵循[皮肤文件约定](AGENTS.md#皮肤文件)。
+
 - **动手前先对仓库规范**:`docs/agents/conventions/`(索引是里面的 `README.md`)—— 命名(后缀表与词表)、失败形状与标准码、中立性、叫法、集成副作用只经 ctx、设置校验、统计收集、没有实现者的接口不造,每条一篇。都是活规范,加条、改条要主人拍板。
 
 - **只管部分目录的硬约束在 `.claude/rules/`**,读到对应目录的文件时自动加载:写 UI 先查组件清单(`ui-components.md`)、拓展只从一扇门拿东西(`extension-door.md`)、server 自包含 bundle 与四种发行形态(`server-bundle.md`)、连接与平台闭集(`connection-platforms.md`)。
