@@ -724,6 +724,29 @@ describe("提示词从契约常量拼", () => {
 		sources: "B 站",
 	});
 
+	it("引导用整卡模板创作，并交代循环、可选字段、内置内容和微调", () => {
+		for (const word of [
+			"template",
+			"sharedCss",
+			"bn-hook",
+			"bn-edit",
+			"bn-for",
+			"bn-if",
+			"bn-else",
+			"bn-state",
+			"bn-meter",
+			"bn-include",
+			"bn-rich",
+			"bn-repost",
+			"bn-cloud",
+			"attachment.goods",
+			"board.rows",
+			"cloud.words",
+			"item.src",
+			"templateStyles",
+		])
+			expect(system).toContain(word);
+	});
 	it("七种卡、每种卡的内置块名、外框挂点都在", () => {
 		for (const kind of CARD_KINDS) {
 			expect(system).toContain(kind);
@@ -833,4 +856,69 @@ it("同轮多次改卡只记录一次撤销，下一轮保留上一版的挂点�
 	expect(store.beforeWorkshop(id)).toEqual(before);
 	await store.save(id, before);
 	expect(store.beforeWorkshop(id)).toBeUndefined();
+});
+
+it("工坊按卡种改副本，读回模板、保留本地微调及共用 CSS，不允许悄悄改回网格", async () => {
+	const skin = await installForeign(),
+		before = store.get(skin);
+	const h = harness(),
+		target = { skin, kind: "live" };
+	const template = '<article bn-hook="海报"><h1>{live.title}</h1></article>';
+	await h.text(T.writeCard, {
+		...target,
+		template,
+		css: "h1{color:#123abc}",
+		sharedCss: "article{padding:18px}",
+		templateStyles: { 海报: { radius: 8 } },
+	});
+	const id = h.ledger.forks[skin] as string;
+	const copy = store.get(id);
+	expect(copy?.cards.live).toMatchObject({
+		template,
+		blocks: [],
+		templateStyles: { 海报: { radius: 8 } },
+	});
+	expect(copy?.cards.live?.assets).toEqual(before?.cards.live?.assets);
+	const read = await h.text(T.readCard, target);
+	for (const s of [template, "#123abc", "18px", "radius"]) expect(read).toContain(s);
+	await h.text(T.writeCard, { ...target, css: "h1{color:#789abc}" });
+	const next = store.get(id);
+	expect(next?.cards.live?.template).toBe(template);
+	expect(next?.cards.live?.templateStyles).toEqual(copy?.cards.live?.templateStyles);
+	expect(next?.sharedCss).toEqual(copy?.sharedCss);
+	expect(next?.cards.live?.css).toContain("#789abc");
+	expect(
+		await h.run(T.setBlock, {
+			...target,
+			block: "a",
+			html: "a",
+			grid: { row: 1, column: 1, span: 12 },
+		}),
+	).toMatchObject({ ok: false });
+	expect(await h.run(T.writeCard, { ...target, blocks: [COVER], template })).toMatchObject({
+		ok: false,
+	});
+	expect(store.get(id)).toEqual(next);
+	expect(store.get(skin)).toEqual(before);
+	expect(h.touched()).toEqual([{ id, kinds: ["live"] }]);
+	const post = { skin, kind: "post" };
+	await h.text(T.writeCard, {
+		...post,
+		template: '<div bn-include="story"></div>',
+		partials: { story: '<p bn-rich="post.text"></p>' },
+	});
+	expect(store.get(id)?.cards.post?.template).toContain('bn-include="story"');
+	expect(await h.text(T.readCard, post)).toContain('bn-rich="post.text"');
+	await h.text(T.writeCard, { ...post, css: "p{color:red}" });
+	expect(store.get(id)?.partials?.story).toContain("bn-rich");
+	expect(await h.run(T.writeCard, { ...post, partials: { story: null } })).toMatchObject({
+		ok: false,
+	});
+	await h.text(T.writeCard, {
+		...post,
+		template: "<p>{post.title}</p>",
+		partials: { story: null },
+	});
+	expect(store.get(id)?.partials?.story).toBeUndefined();
+	expect(store.get(id)?.cards.live).toEqual(next?.cards.live);
 });
