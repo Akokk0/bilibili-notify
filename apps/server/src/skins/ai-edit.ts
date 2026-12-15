@@ -121,7 +121,7 @@ ${Object.entries(SKIN_CONTROL_RANGES)
 	.join("\n")}
 - wallpaper.overlay 是遮罩纱,纱色自动跟模式(亮=白纱/暗=黑纱);wallpaper.blur 是壁纸自身高斯模糊。亮色+高饱和壁纸的配方:overlay 0.3~0.4 + blur 8~16。卡内列表行默认全透明(内容直接画在玻璃上,别在玻璃卡里叠第二层),只有刻意要行条底/描边时才配 colors.listRow / colors.listRowBorder
 - effects 环境动效可选 glassShine { color? } / bokeh { colors: [1~${SKIN_LIMITS.maxBokehColors} 色] }
-- 仅按要求在明暗任一套的 effects 中增加交互动效。每项都是 { kind, color?, durationMs? }，颜色默认主强调色，时长为毫秒。点击、面板启动、皮肤保存或应用成功由面板触发，未配的项关闭。只用下列内置样式，不写脚本。
+- 仅按要求在明暗任一套的 effects 中增加交互动效。每项都是 { kind, color?, durationMs? }，颜色默认主强调色，时长为毫秒。点击、面板启动、点右下角入口打开聊天（chat）、皮肤保存或应用成功由面板触发，未配的项关闭。只用下列内置样式，不写脚本。
 ${Object.entries(SKIN_MOTION)
 	.map(
 		([key, spec]) =>

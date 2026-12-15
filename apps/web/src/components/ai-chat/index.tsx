@@ -41,6 +41,7 @@ import { syncActiveSkinToStore } from "../../services/skin-active";
 import { useAiChatStore } from "../../store/aiChat";
 
 import { imageUrl } from "../../utils/image-url";
+import { useSkinMotion } from "../skin-motion";
 import { Composer, type ComposerAttachment, MAX_ATTACHMENTS } from "./composer";
 import { MessageList, preloadChatMarkdown, type ToolChipView } from "./messages";
 import { resolveChatPersona } from "./persona";
@@ -94,6 +95,7 @@ export function AiChatDock() {
 	const tx = useT();
 
 	const navigate = useNavigate();
+	const play = useSkinMotion();
 	const onChatPage = useLocation().pathname === CHAT_PATH;
 
 	// 闲下来就把 Markdown chunk 取回来。这颗胶囊在每一页都挂着,所以这条**总会**跑,
@@ -104,7 +106,10 @@ export function AiChatDock() {
 	return (
 		<button
 			type="button"
-			onClick={() => navigate(CHAT_PATH)}
+			onClick={(e) => {
+				if (e.detail > 0) play({ event: "chat" });
+				navigate(CHAT_PATH);
+			}}
 			// 主人露出「要进来」的意思时就去取 Markdown 那个 chunk(约 153KB)。
 			//
 			// 常用的入口提前预热

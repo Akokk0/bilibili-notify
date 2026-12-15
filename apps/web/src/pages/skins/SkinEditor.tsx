@@ -1190,6 +1190,7 @@ function MotionFields({
 	const labels = {
 		click: t("skins.motion.click"),
 		startup: t("skins.motion.startup"),
+		chat: t("skins.motion.chat"),
 		success: t("skins.motion.success"),
 		ripple: t("skins.motion.ripple"),
 		shards: t("skins.motion.shards"),

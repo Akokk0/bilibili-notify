@@ -88,8 +88,8 @@ export function SkinClicks({ spec }: { spec: SkinMotionSpec<"click"> }) {
 }
 
 type MotionRequest =
-	| { event: "startup" }
-	| { event: "preview"; target: "success" | "startup" }
+	| { event: "startup" | "chat" }
+	| { event: "preview"; target: "success" | "startup" | "chat" }
 	| { event: "success"; id: string; theme?: ResolvedTheme };
 interface PlaybackState {
 	sequence: number;
