@@ -1,4 +1,5 @@
 {
+	"studio.sourceKeys": "Tab to indent · Shift + Tab to outdent · Esc then Tab to leave the editor",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "Edits affect only this card’s draft. Undo one turn at a time and save when ready.",
 	"studio.chatAsk": "Card instructions",

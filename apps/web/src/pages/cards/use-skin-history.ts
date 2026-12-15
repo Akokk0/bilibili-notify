@@ -46,12 +46,17 @@ export function useSkinHistory(baseline: Manifest | undefined, beforeWorkshop?: 
 		const keydown = (e: KeyboardEvent) => {
 			if (
 				e.defaultPrevented ||
+				e.isComposing ||
 				e.altKey ||
 				!(e.ctrlKey || e.metaKey) ||
 				e.key.toLowerCase() !== "z"
 			)
 				return;
-			if (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable]"))
+			// 缩进、插入字段和 AI 编辑不会进入原生撤销栈。源码区统一走草稿历史。
+			if (
+				e.target instanceof Element &&
+				e.target.closest("input,textarea:not([data-source-editor]),[contenteditable]")
+			)
 				return;
 			e.preventDefault();
 			if (e.shiftKey) redo();

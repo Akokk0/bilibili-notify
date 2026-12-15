@@ -7,8 +7,17 @@ import {
 	type CardTemplateProperty,
 	cardTemplateLists,
 } from "@bilibili-notify/internal/card-skin";
-import { Btn, ConfirmDialog, GlassBox, HintNote, TArea, TInput } from "@bilibili-notify/ui";
-import { useEffect, useMemo, useState } from "react";
+import {
+	Btn,
+	ConfirmDialog,
+	GlassBox,
+	HintNote,
+	Picker,
+	SourceEditor,
+	type SourceEditorHandle,
+	TInput,
+} from "@bilibili-notify/ui";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { HtmlSection } from "./SkinInspector";
 import { HookList, PropertyList } from "./StudioStyle";
@@ -119,7 +128,12 @@ export function TemplateProperties({
 	);
 }
 
-function Partials({ kind, draft, edit }: Props) {
+function Partials({
+	kind,
+	draft,
+	edit,
+	sourceRef,
+}: Props & { sourceRef: RefObject<SourceEditorHandle | null> }) {
 	const tx = useT();
 	const [name, setName] = useState("");
 	const partials = Object.entries(draft.partials ?? {});
@@ -127,19 +141,19 @@ function Partials({ kind, draft, edit }: Props) {
 		CARD_PARTIAL_RE.test(name) &&
 		!Object.hasOwn(draft.partials ?? {}, name) &&
 		partials.length < CARD_SKIN_LIMITS.maxPartials;
-	function save(key: string, source?: string, insert = false) {
+	function save(key: string, source?: string, template?: string) {
 		edit?.((m) => {
 			const entries = { ...m.partials };
 			if (source === undefined) delete entries[key];
 			else entries[key] = source;
 			const next = { ...m, partials: Object.keys(entries).length ? entries : undefined };
-			return insert
-				? mapCard(next, kind, (c) => ({
-						...c,
-						template: `${c.template}\n<div bn-include="${key}"></div>`,
-					}))
-				: next;
+			return template === undefined ? next : mapCard(next, kind, (c) => ({ ...c, template }));
 		});
+	}
+	function insert(key: string, source: string) {
+		sourceRef.current?.insert(`<div bn-include="${key}"></div>`, (template) =>
+			save(key, source, template),
+		);
 	}
 	return (
 		<GlassBox title={tx("studio.partials")}>
@@ -149,18 +163,24 @@ function Partials({ kind, draft, edit }: Props) {
 					<details key={key}>
 						<summary className="cursor-pointer break-all text-bn-sm">{`partials/${key}.html`}</summary>
 						<div className="space-y-2 pt-2">
-							<TArea
-								mono
-								rows={6}
+							<SourceEditor
+								language="html"
+								readOnly={!edit}
+								rows={7}
 								ariaLabel={`partials/${key}.html`}
 								value={source}
 								onChange={(value) => save(key, value)}
 							/>
 							<div className="flex flex-wrap gap-2">
-								<Btn size="sm" variant="outline" onClick={() => save(key, source, true)}>
+								<Btn
+									size="sm"
+									variant="outline"
+									disabled={!edit}
+									onClick={() => insert(key, source)}
+								>
 									{tx("studio.insertPartial")}
 								</Btn>
-								<Btn size="sm" variant="outline" onClick={() => save(key)}>
+								<Btn size="sm" variant="outline" disabled={!edit} onClick={() => save(key)}>
 									{tx("studio.removePartial")}
 								</Btn>
 							</div>
@@ -170,6 +190,7 @@ function Partials({ kind, draft, edit }: Props) {
 				<div className="flex flex-wrap items-center gap-2">
 					<div className="min-w-32 flex-1">
 						<TInput
+							disabled={!edit}
 							ariaLabel={tx("studio.partialName")}
 							placeholder="author"
 							value={name}
@@ -179,9 +200,9 @@ function Partials({ kind, draft, edit }: Props) {
 					<Btn
 						size="sm"
 						variant="outline"
-						disabled={!valid}
+						disabled={!edit || !valid}
 						onClick={() => {
-							save(name, `<span bn-hook="${name}">${name}</span>`, true);
+							insert(name, `<span bn-hook="${name}">${name}</span>`);
 							setName("");
 						}}
 					>
@@ -219,62 +240,96 @@ function snippets(kind: CardKind) {
 export function TemplateSource({ kind, card, draft, edit }: Props) {
 	const tx = useT();
 	const options = snippets(kind);
+	const sourceRef = useRef<SourceEditorHandle>(null);
+	const [file, setFile] = useState<"html" | "css" | "shared">("html");
 	const change = (template: string) => edit?.((m) => mapCard(m, kind, (c) => ({ ...c, template })));
 	return (
-		<fieldset className="min-w-0 space-y-3" disabled={!edit}>
-			<GlassBox title={tx("studio.template")}>
+		<div className="min-w-0 space-y-3">
+			<GlassBox
+				title={tx("studio.template")}
+				footer={
+					edit ? (
+						<span className="text-bn-xs text-bn-text-tertiary">{tx("studio.sourceKeys")}</span>
+					) : undefined
+				}
+			>
 				<div className="space-y-3">
-					<p className="text-bn-xs text-bn-text-secondary">{tx("studio.templateHelp")}</p>
-					<HtmlSection template kind={kind} value={card.template ?? ""} onChange={change} />
-					{options.length > 0 && (
-						<div className="flex flex-wrap gap-1">
-							{options.map(({ key, source }) => (
-								<Btn
-									key={key}
-									size="sm"
-									variant="outline"
-									disabled={
-										key.startsWith("bn-") && key !== "bn-state" && card.template?.includes(key)
-									}
-									onClick={() => change(`${card.template}\n${source}`)}
-								>
-									{key}
-								</Btn>
-							))}
-						</div>
-					)}
-				</div>
-			</GlassBox>
-			<GlassBox title={`${kind}.css`}>
-				<TArea
-					mono
-					rows={10}
-					ariaLabel={`${kind}.css`}
-					value={card.css ?? ""}
-					onChange={(css) => edit?.((m) => setFrameCss(m, kind, css))}
-				/>
-			</GlassBox>
-			<Partials kind={kind} card={card} draft={draft} edit={edit} />
-			<GlassBox title="shared.css">
-				<div className="space-y-2">
-					<HintNote>{tx("studio.sharedCssNote")}</HintNote>
-					<TArea
-						mono
-						rows={5}
-						ariaLabel="shared.css"
-						value={draft.sharedCss ?? ""}
-						onChange={(css) =>
-							edit?.((m) => {
-								const next = { ...m };
-								if (css.trim()) next.sharedCss = css;
-								else delete next.sharedCss;
-								return next;
-							})
-						}
+					<Picker
+						value={file}
+						onChange={setFile}
+						options={[
+							{ value: "html", label: `${kind}.html` },
+							{ value: "css", label: `${kind}.css` },
+							{ value: "shared", label: "shared.css" },
+						]}
 					/>
+					<div hidden={file !== "html"}>
+						<div className="space-y-3">
+							<p className="text-bn-xs text-bn-text-secondary">{tx("studio.templateHelp")}</p>
+							<HtmlSection
+								template
+								sourceRef={sourceRef}
+								readOnly={!edit}
+								kind={kind}
+								value={card.template ?? ""}
+								onChange={change}
+							/>
+							{options.length > 0 && (
+								<div className="flex flex-wrap gap-1">
+									{options.map(({ key, source }) => (
+										<Btn
+											key={key}
+											size="sm"
+											variant="outline"
+											disabled={
+												!edit ||
+												(key.startsWith("bn-") &&
+													key !== "bn-state" &&
+													card.template?.includes(key))
+											}
+											onClick={() => sourceRef.current?.insert(source)}
+										>
+											{key}
+										</Btn>
+									))}
+								</div>
+							)}
+						</div>
+					</div>
+					<div hidden={file !== "css"}>
+						<SourceEditor
+							language="css"
+							readOnly={!edit}
+							rows={18}
+							ariaLabel={`${kind}.css`}
+							value={card.css ?? ""}
+							onChange={(css) => edit?.((m) => setFrameCss(m, kind, css))}
+						/>
+					</div>
+					<div className="space-y-2" hidden={file !== "shared"}>
+						<HintNote>{tx("studio.sharedCssNote")}</HintNote>
+						<SourceEditor
+							language="css"
+							readOnly={!edit}
+							rows={18}
+							ariaLabel="shared.css"
+							value={draft.sharedCss ?? ""}
+							onChange={(css) =>
+								edit?.((m) => {
+									const next = { ...m };
+									if (css.trim()) next.sharedCss = css;
+									else delete next.sharedCss;
+									return next;
+								})
+							}
+						/>
+					</div>
 				</div>
 			</GlassBox>
-		</fieldset>
+			<div hidden={file !== "html"}>
+				<Partials sourceRef={sourceRef} kind={kind} card={card} draft={draft} edit={edit} />
+			</div>
+		</div>
 	);
 }
 

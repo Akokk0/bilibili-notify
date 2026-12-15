@@ -24,10 +24,12 @@ import {
 	IconButton,
 	Pill,
 	Section,
+	SourceEditor,
+	type SourceEditorHandle,
 	Toggle,
 	ToneChip,
 } from "@bilibili-notify/ui";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { TArea, TColor, TInput, TNum, TSelect } from "../../components/forms";
 import { i18n, useT } from "../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../services/cardSkinAi";
@@ -381,13 +383,15 @@ function FrameInspector({
 }
 
 /**
- * 自定义块的内容那一节:能引用的字段 + 一个纯文本框。
+ * 自定义块的内容那一节:能引用的字段 + 源码编辑器。
  *
  * 字段点一下补进去,`image` 类型补的是一整个 `<img src="{…}">` —— 占位符只有坐在 `src`
  * 上才是图,单写一个 `{creator.avatar}` 出来的是一串 URL 文本(清洗器认的就是这条规矩)。
  */
 export function HtmlSection({
 	template = false,
+	sourceRef,
+	readOnly,
 	kind,
 	value,
 	onChange,
@@ -395,70 +399,72 @@ export function HtmlSection({
 	kind: CardKind;
 	value: string;
 	template?: boolean;
+	sourceRef?: RefObject<SourceEditorHandle | null>;
+	readOnly?: boolean;
 	onChange: (html: string) => void;
 }) {
 	const tx = useT();
 
+	const localRef = useRef<SourceEditorHandle>(null);
+	const editor = sourceRef ?? localRef;
 	// 量 **UTF-8 字节**,不是 `value.length` —— 退这份包的清洗器量的就是字节,
 	// 两把尺不一样的话面板会一路显示「没超」,存下去才被退回来(汉字占 3 个)。
 	const bytes = cardSkinBytes(value);
 	const max = template ? CARD_SKIN_LIMITS.maxTemplateBytes : CARD_SKIN_LIMITS.maxHtmlBytes;
 	const over = bytes > max;
 	const empty = value.trim() === "";
-	return (
-		<Section label={template ? `${kind}.html` : tx("skinUi.SkinInspector.43")}>
-			<div className="flex flex-col gap-2 p-2.5">
-				<fieldset
-					aria-label={tx("skinUi.SkinInspector.44")}
-					className="flex max-h-28 min-w-0 flex-wrap gap-1 overflow-y-auto"
-				>
-					{(template ? cardTemplateFields(kind) : CARD_SKIN_FIELDS[kind]).map((f) => (
-						<button
-							key={f.path}
-							type="button"
-							data-bn="chip"
-							title={`{${f.path}} —— ${f.label}`}
-							onClick={() => onChange(appendField(value, f.path, f.type === "image"))}
-							className={`flex items-center gap-1 ${INSERT_CHIP}`}
-						>
-							<span>{f.label}</span>
-							<span className="font-mono text-bn-text-tertiary">{f.type}</span>
-						</button>
-					))}
-				</fieldset>
+	const body = (
+		<div className={template ? "flex flex-col gap-2" : "flex flex-col gap-2 p-2.5"}>
+			<fieldset
+				disabled={readOnly}
+				aria-label={tx("skinUi.SkinInspector.44")}
+				className="flex max-h-28 min-w-0 flex-wrap gap-1 overflow-y-auto"
+			>
+				{(template ? cardTemplateFields(kind) : CARD_SKIN_FIELDS[kind]).map((f) => (
+					<button
+						key={f.path}
+						type="button"
+						data-bn="chip"
+						title={`{${f.path}} —— ${f.label}`}
+						onClick={() =>
+							editor.current?.insert(f.type === "image" ? `<img src="{${f.path}}">` : `{${f.path}}`)
+						}
+						className={`flex items-center gap-1 ${INSERT_CHIP}`}
+					>
+						<span>{f.label}</span>
+						<span className="font-mono text-bn-text-tertiary">{f.type}</span>
+					</button>
+				))}
+			</fieldset>
 
-				<TArea
-					value={value}
-					onChange={onChange}
-					rows={template ? 13 : 6}
-					mono
-					ariaLabel={template ? `${kind}.html` : tx("skinUi.SkinInspector.45")}
-					placeholder="<div>{creator.name}</div>"
-				/>
+			<SourceEditor
+				ref={editor}
+				language="html"
+				readOnly={readOnly}
+				value={value}
+				onChange={onChange}
+				rows={template ? 15 : 7}
+				ariaLabel={template ? `${kind}.html` : tx("skinUi.SkinInspector.45")}
+				placeholder="<div>{creator.name}</div>"
+			/>
 
-				{empty ? (
-					<ErrorNote size="sm">{tx("skinUi.SkinInspector.46")}</ErrorNote>
-				) : over ? (
-					<ErrorNote size="sm">
-						{tx("skinUi.SkinInspector.byteLimit47", {
-							count: bytes,
-							max,
-						})}
-					</ErrorNote>
-				) : (
-					<span className="text-right font-mono text-bn-2xs text-bn-text-tertiary">
-						{bytes} / {max}
-					</span>
-				)}
-			</div>
-		</Section>
+			{empty ? (
+				<ErrorNote size="sm">{tx("skinUi.SkinInspector.46")}</ErrorNote>
+			) : over ? (
+				<ErrorNote size="sm">
+					{tx("skinUi.SkinInspector.byteLimit47", {
+						count: bytes,
+						max,
+					})}
+				</ErrorNote>
+			) : (
+				<span className="text-right font-mono text-bn-2xs text-bn-text-tertiary">
+					{bytes} / {max}
+				</span>
+			)}
+		</div>
 	);
-}
-
-/** 在末尾补一个字段占位符。图片字段补整个 `<img>`。 */
-function appendField(html: string, path: string, image: boolean): string {
-	const piece = image ? `<img src="{${path}}">` : `{${path}}`;
-	return html.trim() === "" ? piece : `${html.replace(/\s+$/, "")}${piece}`;
+	return template ? body : <Section label={tx("skinUi.SkinInspector.43")}>{body}</Section>;
 }
 
 /**

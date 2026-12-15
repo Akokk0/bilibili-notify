@@ -1,4 +1,5 @@
 {
+	"studio.sourceKeys": "Tab 縮排 · Shift + Tab 減少縮排 · 按 Esc 再按 Tab 離開編輯區",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "只修改目前卡片的草稿。每輪修改可復原，儲存後生效。",
 	"studio.chatAsk": "修改要求",

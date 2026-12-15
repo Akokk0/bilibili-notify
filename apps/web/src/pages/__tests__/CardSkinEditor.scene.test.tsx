@@ -627,3 +627,111 @@ describe("编辑器 AI Chat", () => {
 		expect(api.put).not.toHaveBeenCalled();
 	});
 });
+
+describe("轻量源码编辑器", () => {
+	const template = "<p>name</p>\n<p>{post.title}</p>";
+	const css = "p {\n  color: red;\n}";
+	async function openSource(builtin = false) {
+		mockApi(
+			{
+				...MANIFEST,
+				schemaVersion: 3,
+				cards: { post: { width: 600, blocks: [], template, css } },
+				sharedCss: "p {margin:0}",
+			},
+			builtin,
+		);
+		renderEditor("/cards/skins/neon?kind=post");
+		fireEvent.click(await screen.findByText("内容与源码"));
+	}
+	const file = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+	const code = (name: string) => screen.getByRole<HTMLTextAreaElement>("textbox", { name });
+	it("切换文件只显示当前源码，保留输入内容、行号与高亮，不把 HTML 当页面执行", async () => {
+		await openSource();
+		const html = code("post.html");
+		expect(screen.queryByRole("textbox", { name: "post.css" })).toBeNull();
+		const text = "<p>hello</p>\n\n<div>{creator.name}</div>\n<img src='unsafe' onerror='bad()'>";
+		fireEvent.change(html, { target: { value: text } });
+		expect(screen.getByText("1 2 3 4", { selector: "pre" })).toBeTruthy();
+		expect(screen.getByText("{creator.name}", { selector: "pre span" })).toBeTruthy();
+		expect(document.querySelector("img[src='unsafe']")).toBeNull();
+		file("post.css");
+		expect(code("post.css").value).toBe(css);
+		expect(screen.getByText("color", { selector: "pre span" })).toBeTruthy();
+		file("shared.css");
+		expect(code("shared.css").value).toBe("p {margin:0}");
+		file("post.html");
+		expect(code("post.html").value).toBe(text);
+		expect(api.put).not.toHaveBeenCalled();
+	});
+
+	it("字段和共享片段替换光标选区，创建片段和插入引用可以一起撤销", async () => {
+		await openSource();
+		const html = code("post.html");
+		html.focus();
+		html.setSelectionRange(3, 7);
+		fireEvent.click(screen.getByTitle(/^\{creator\.name\}/));
+		expect(html.value).toBe("<p>{creator.name}</p>\n<p>{post.title}</p>");
+		expect(html.selectionStart).toBe("<p>{creator.name}".length);
+		expect(document.activeElement).toBe(html);
+		const before = html.value;
+		html.setSelectionRange(0, before.indexOf("\n"));
+		fireEvent.change(screen.getByLabelText("片段名称"), { target: { value: "badge" } });
+		file("新建并插入");
+		expect(html.value).toBe('<div bn-include="badge"></div>\n<p>{post.title}</p>');
+		file("撤销");
+		expect(html.value).toBe(before);
+		expect(screen.queryByLabelText("partials/badge.html")).toBeNull();
+	});
+	it("Tab 和 Shift+Tab 成组调整缩进，换行延续缩进，组合输入和 Esc 后的 Tab 保留原生行为", async () => {
+		await openSource();
+		file("post.css");
+		const input = code("post.css");
+		input.focus();
+		input.setSelectionRange(0, css.indexOf("}"));
+		fireEvent.keyDown(input, { key: "Tab" });
+		expect(input.value).toBe("  p {\n    color: red;\n}");
+		fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+		expect(input.value).toBe(css);
+		input.setSelectionRange(3, 3);
+		fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+		expect(input.value).toBe(css);
+		fireEvent.keyDown(input, { key: "Enter" });
+		expect(input.value).toBe("p {\n  \n  color: red;\n}");
+		expect(input.selectionStart).toBe(6);
+		fireEvent.keyDown(input, { key: "Tab" });
+		expect(input.value).toBe("p {\n    \n  color: red;\n}");
+		fireEvent.keyDown(input, { key: "Escape" });
+		expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+		expect(input.value).toBe("p {\n    \n  color: red;\n}");
+	});
+	it("内置模板仍可切换文件和复制，快捷键与插入操作不会写草稿", async () => {
+		await openSource(true);
+		expect(screen.getByTitle(/^\{creator\.name\}/).matches(":disabled")).toBe(true);
+		file("post.css");
+		const input = code("post.css");
+		expect(input.readOnly).toBe(true);
+		expect(input.matches(":disabled")).toBe(false);
+		expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+		expect(input.value).toBe(css);
+		file("shared.css");
+		expect(code("shared.css").readOnly).toBe(true);
+		expect(api.put).not.toHaveBeenCalled();
+	});
+
+	it("光标在源码中时撤销和重做也包括程序插入的缩进，普通输入框保留原生撤销", async () => {
+		await openSource();
+		const html = code("post.html");
+		html.focus();
+		html.setSelectionRange(0, 0);
+		fireEvent.keyDown(html, { key: "Tab" });
+		expect(html.value).toBe(`  ${template}`);
+		const name = screen.getByLabelText("片段名称");
+		expect(fireEvent.keyDown(name, { key: "z", ctrlKey: true })).toBe(true);
+		expect(html.value).toBe(`  ${template}`);
+		fireEvent.keyDown(html, { key: "z", metaKey: true });
+		expect(html.value).toBe(template);
+		fireEvent.keyDown(html, { key: "z", ctrlKey: true, shiftKey: true });
+		expect(html.value).toBe(`  ${template}`);
+	});
+});

@@ -25,7 +25,7 @@ import {
 	IconButton,
 	Picker,
 	Pill,
-	TArea,
+	SourceEditor,
 	TColor,
 	TInput,
 	TNum,
@@ -101,11 +101,11 @@ export function CssEditor({
 			{rules === null ? <HintNote className="w-full">{tx("skinUi.CssEditor.3")}</HintNote> : null}
 
 			{view === "source" || rules === null ? (
-				<TArea
+				<SourceEditor
+					language="css"
 					value={css}
 					onChange={onChange}
 					rows={10}
-					mono
 					ariaLabel={ariaLabel}
 					placeholder={placeholder}
 				/>
