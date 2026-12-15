@@ -171,11 +171,55 @@ export function SkinScene({
 				</div>
 			)}
 			{spec.kind === "flight" && (
-				<div className="bn-motion-plane">
-					<i />
-					<i />
-					<i />
-				</div>
+				<svg
+					className="bn-motion-plane"
+					viewBox="0 0 320 210"
+					fill="none"
+					aria-hidden="true"
+					focusable="false"
+				>
+					<g className="bn-flight-sky">
+						<g stroke="white">
+							<circle cx="160" cy="105" r="91" strokeOpacity=".22" />
+							<circle
+								cx="160"
+								cy="105"
+								r="97"
+								strokeOpacity=".58"
+								strokeWidth="2"
+								strokeDasharray="43 180 6 12 73 213 8 75"
+							/>
+							<path d="M55 105h14m182 0h14M160 1v14m0 180v14" strokeOpacity=".65" />
+						</g>
+						<path
+							fill="var(--flight-sun)"
+							d="M86 31l3 10 10 3-10 3-3 10-3-10-10-3 10-3zM257 126l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"
+						/>
+						<path
+							fill="white"
+							d="M107 16l1.6 6 6 1.6-6 1.6-1.6 6-1.6-6-6-1.6 6-1.6zM236 149l2 8 8 2-8 2-2 8-2-8-8-2 8-2z"
+						/>
+					</g>
+					<g className="bn-flight-craft">
+						<g className="bn-flight-trail" fill="white">
+							<path d="M-54 169Q36 173 114 119Q40 181-54 169Z" opacity=".9" />
+							<path d="M-1 190Q57 184 120 135Q61 189-1 190Z" opacity=".6" />
+							<path d="M32 144L90 120 63 134Z" fill="var(--flight-sun)" />
+						</g>
+						<g transform="translate(49 34)">
+							<path d="M6 58L218 9 151 132 110 97 82 123 78 77Z" fill="white" />
+							<path d="M6 58L218 9 78 77Z" fill="var(--flight-ice)" />
+							<path d="M6 58L218 9 54 70Z" fill="white" />
+							<path d="M78 77L218 9 82 123Z" fill="var(--flight-fold)" />
+							<path d="M78 77L218 9 87 81 82 123Z" fill="var(--flight-edge)" />
+							<path d="M82 123L94 84 113 95Z" fill="var(--flight-shade)" />
+							<path d="M94 84L218 9 151 132Z" fill="white" />
+							<path d="M218 9L151 132 130 114Z" fill="var(--flight-ice)" />
+							<path d="M105 77.4L115 71.3 162 111.8 156.5 121.9Z" fill="var(--flight-edge)" />
+							<path d="M120 68.3L124 65.9 167 102.6 164.7 106.8Z" fill="var(--flight-sun)" />
+						</g>
+					</g>
+				</svg>
 			)}
 		</div>
 	);
