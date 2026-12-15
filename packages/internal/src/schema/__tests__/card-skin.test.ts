@@ -1669,3 +1669,38 @@ it("localizes held card catalogue entries while preserving model labels and fiel
 		binding.dispose();
 	}
 });
+
+it("自由画布保留嵌套图层与块样式，拒绝孤儿、重复引用、循环与越界样式", () => {
+	const block = {
+		id: "face",
+		kind: "builtin",
+		builtin: "creatorAvatar",
+		grid: { row: 1, column: 1, span: 1 },
+		styles: { avatar: { diameter: 48 } },
+	};
+	const header = { id: "header", layout: { mode: "row", gap: 10 } };
+	const avatar = { id: "face", parent: "header", pin: { x: 16, y: -22, v: "bottom" } };
+	const raw = (layers: unknown[], version = 3, b: unknown = block) => ({
+		schemaVersion: version,
+		dataVersion: 2,
+		name: "Canvas",
+		cards: { live: { width: 600, blocks: [b], canvas: { layout: { mode: "column" }, layers } } },
+	});
+	const layers = [header, avatar];
+	expect(ok(raw(layers))).toEqual(raw(layers));
+	for (const invalid of [
+		raw(layers, 2),
+		raw([]),
+		raw([avatar]),
+		raw([...layers, avatar]),
+		raw([{ ...header, parent: "header" }, avatar]),
+		raw([
+			{ ...header, parent: "box" },
+			{ id: "box", parent: "header", layout: { mode: "free" } },
+			avatar,
+		]),
+		raw(layers, 3, { ...block, styles: { title: { size: 16 } } }),
+		raw(layers, 3, { ...block, styles: { avatar: { position: "absolute" } } }),
+	])
+		expect(parseCardSkin(invalid).ok).toBe(false);
+});

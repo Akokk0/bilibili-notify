@@ -868,3 +868,55 @@ it("v3 样式只能写挂点允许的属性，v2 不接受新键", () => {
 		expect(checkCardSkinPackage({ ...m, styles: { all: { author } } }, new Set()).ok).toBe(false);
 	}
 });
+
+it("对齐与字族按字段校验，旧包不会静默接受新布局", () => {
+	const block = {
+		kind: "builtin",
+		builtin: "creatorName",
+		id: "author",
+		grid: { row: 1, column: 1, span: 4 },
+	};
+	function allowed(schemaVersion: number, x: string, font: string) {
+		return checkCardSkinPackage(
+			{
+				schemaVersion,
+				name: "Test",
+				dataVersion: 2,
+				cards: { live: { width: 600, blocks: [{ ...block, align: { x } }] } },
+				...(font ? { styles: { all: { author: { font } } } } : {}),
+			},
+			new Set(),
+		).ok;
+	}
+	expect(allowed(3, "end", "serif")).toBe(true);
+	expect(allowed(2, "end", "")).toBe(false);
+	expect(allowed(3, "end;display:none", "")).toBe(false);
+	expect(allowed(3, "end", "x;display:none")).toBe(false);
+});
+
+it("画布的层次、定位和单块样式经装包及再次导出保留，越界样式不能夹带 CSS", () => {
+	const canvas = {
+		layout: { mode: "free" },
+		height: 420,
+		layers: [{ id: "cover", width: 400, height: 250, pin: { x: 12, y: 20, h: "right" } }],
+	};
+	const cover = {
+		id: "cover",
+		kind: "builtin",
+		builtin: "cover",
+		grid: { row: 1, column: 1, span: 12 },
+		styles: { media: { radius: 8 } },
+	};
+	const skin = manifest({
+		schemaVersion: 3,
+		cards: { live: { width: 600, blocks: [cover], canvas } },
+	});
+	const checked = open(pack({ [CARD_SKIN_MANIFEST_FILE]: skin }));
+	if (!checked.ok) throw new Error(checked.message);
+	expect(checked.manifest).toEqual(skin);
+	expect(
+		open(pack({ [CARD_SKIN_MANIFEST_FILE]: JSON.parse(JSON.stringify(checked.manifest)) })),
+	).toEqual(checked);
+	Object.assign(canvas.layers[0] ?? {}, { background: "url(https://example.test)" });
+	expect(open(pack({ [CARD_SKIN_MANIFEST_FILE]: skin })).ok).toBe(false);
+});

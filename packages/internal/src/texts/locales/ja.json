@@ -3,6 +3,7 @@
 	"image.preview.lockTitle": "限定投稿",
 	"image.preview.lockHint": "ロックを解除すると全文が表示されます",
 	"internal.card-skin.needsV3": "グループやスタイルを編集するには v3 のコピーを作成してください。",
+	"internal.card-skin.invalidCanvas": "各ブロックは一度だけ配置し、コンテナの循環参照を避け、各ブロックに対応するスタイルのみ使用してください。",
 	"internal.card-skin.invalidGroup": "グループには既存のブロックを一度だけ指定します。均等配置では同じ行と高さで左から右に重ならないように並べてください。",
 	"image.live.lastHeatScore": "終了前の配信人気度：{value}",
 	"image.live.lastVipViewers": "終了前のVIP視聴者数：{value}",

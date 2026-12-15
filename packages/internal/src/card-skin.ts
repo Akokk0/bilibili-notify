@@ -21,21 +21,22 @@ import { PACKAGE_DICTS, type PackageTranslator, packageText } from "./texts/inde
 export const MAX_FONT_ASSET_BYTES = 20 * 1024 * 1024;
 
 // 语义挂点由宿主解析到内置块。样式包只能指定这些名字与属性，不能更改外层网格。
-const typography = ["color", "size", "weight"] as const;
+export const CARD_STYLE_FONTS = ["sans-serif", "serif", "monospace", "system-ui"] as const;
+const typography = ["color", "size", "weight", "font"] as const;
 export const CARD_STYLE_PROPERTIES = {
 	frame: ["background"],
-	glass: ["background", "radius", "shadow"],
-	avatar: ["radius", "diameter"],
+	glass: ["background", "radius", "shadow", "stroke"],
+	avatar: ["radius", "diameter", "stroke"],
 	author: typography,
 	time: typography,
 	title: typography,
 	body: typography,
-	media: ["radius"],
-	tag: [...typography, "background", "radius"],
+	media: ["radius", "stroke"],
+	tag: [...typography, "background", "radius", "stroke"],
 	metrics: typography,
 	metricIcon: ["color"],
 	divider: ["background"],
-	quote: ["background", "radius"],
+	quote: ["background", "radius", "stroke"],
 } as const;
 export type CardStyleHook = keyof typeof CARD_STYLE_PROPERTIES;
 export type CardStyleProperty = (typeof CARD_STYLE_PROPERTIES)[CardStyleHook][number];

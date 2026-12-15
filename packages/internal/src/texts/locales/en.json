@@ -3,6 +3,7 @@
 	"image.preview.lockTitle": "Exclusive post",
 	"image.preview.lockHint": "Unlock to view the full post",
 	"internal.card-skin.needsV3": "Make a v3 copy before editing groups or styles.",
+	"internal.card-skin.invalidCanvas": "Check the canvas. Use each block once, avoid circular containers and use only the block’s own style hooks.",
 	"internal.card-skin.invalidGroup": "Use existing blocks only once. Even groups need non-overlapping blocks in one row, left to right, with the same row span.",
 	"image.live.lastHeatScore": "Last live popularity: {value}",
 	"image.live.lastVipViewers": "Last VIP viewer count: {value}",

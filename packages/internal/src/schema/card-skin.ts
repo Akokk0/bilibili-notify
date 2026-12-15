@@ -50,6 +50,7 @@ import {
 	CARD_SKIN_LIMITS,
 	type CARD_SKIN_VARIABLES,
 	CARD_STYLE_HOOKS,
+	CARD_STYLE_PARTS,
 	CARD_STYLE_PROPERTIES,
 	cardSkinBytes,
 	DIVIDER_TYPE,
@@ -467,7 +468,103 @@ const cssField = z
 	})
 	.optional();
 
+/** CSS `font-family` 名:能不加引号地出现在 `@font-face` 与 `font-family` 里的那种。 */
+const FONT_FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$/;
+
+/**
+ * 皮肤自带的字体:渲染器按每项注一条 `@font-face{font-family:<family>;src:url(<data URL>)}`,
+ * 皮肤 CSS 里直接写 `font-family:<family>`。`url()` 在皮肤 CSS 里一律拒收,字体只能从这条
+ * 结构化的路进。
+ */
+export const CardSkinFontSchema = z
+	.object({
+		family: z
+			.string()
+			.regex(FONT_FAMILY_RE, { error: () => packageText("internal.schema.card-skin.25") }),
+		asset: assetRef,
+	})
+	.strict();
+export type CardSkinFont = z.infer<typeof CardSkinFontSchema>;
+
+const styleColor = z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/);
+const styleSheet = z
+	.partialRecord(
+		z.enum(CARD_STYLE_HOOKS),
+		z
+			.object({
+				color: styleColor.optional(),
+				stroke: styleColor.optional(),
+				font: z.string().regex(FONT_FAMILY_RE).optional(),
+				background: styleColor.optional(),
+				size: z.number().int().min(8).max(72).optional(),
+				weight: z.literal([400, 500, 600, 700, 800]).optional(),
+				radius: z.number().int().min(0).max(100).optional(),
+				diameter: z.number().int().min(16).max(160).optional(),
+				shadow: z.boolean().optional(),
+			})
+			.strict(),
+	)
+	.superRefine((sheet, ctx) => {
+		for (const hook of CARD_STYLE_HOOKS) {
+			const allowed: readonly string[] = CARD_STYLE_PROPERTIES[hook];
+			for (const key of Object.keys(sheet[hook] ?? {})) {
+				if (!allowed.includes(key))
+					ctx.addIssue({ code: "unrecognized_keys", keys: [key], path: [hook] });
+			}
+		}
+	});
+
+// 画布按 ID 连接扁平图层，避免不可信包在形状校验时递归。未启用画布的卡沿用网格。
+const distance = z.number().int().min(-4096).max(4096);
+const extent = z.number().int().min(1).max(4096);
+const spacing = z.number().int().min(0).max(128);
+const layoutSchema = z
+	.object({
+		mode: z.enum(["free", "column", "row", "grid"]),
+		gap: spacing.optional(),
+		padding: spacing.optional(),
+		columns: z.number().int().min(1).max(12).optional(),
+	})
+	.strict();
+const layerName = z.string().regex(BLOCK_ID_RE);
+const canvasSchema = z
+	.object({
+		layout: layoutSchema,
+		height: extent.optional(),
+		layers: z
+			.array(
+				z
+					.object({
+						id: layerName,
+						parent: layerName.optional(),
+						// 容器有自己的排版。普通图层的 id 直接引用块。
+						layout: layoutSchema.optional(),
+						width: z.union([extent, z.enum(["hug", "fill"])]).optional(),
+						height: extent.optional(),
+						pin: z
+							.object({
+								x: distance,
+								y: distance,
+								h: z.enum(["left", "center", "right"]).optional(),
+								v: z.enum(["top", "center", "bottom"]).optional(),
+							})
+							.strict()
+							.optional(),
+						locked: z.boolean().optional(),
+						angle: z.number().int().min(-180).max(180).optional(),
+						background: styleColor.optional(),
+						radius: z.number().int().min(0).max(256).optional(),
+					})
+					.strict(),
+			)
+			.max(CARD_SKIN_LIMITS.maxBlocks * 2),
+	})
+	.strict();
+
+const alignment = z.enum(["start", "center", "end", "stretch"]);
 const BlockBaseSchema = z.object({
+	styles: styleSheet.optional(),
+	align: z.object({ x: alignment.optional(), y: alignment.optional() }).strict().optional(),
 	id: z.string().regex(BLOCK_ID_RE, { error: () => packageText("internal.schema.card-skin.19") }),
 	grid: GridSchema,
 	/** 字段路径,真值才画;字段必须在该卡种的 `CARD_SKIN_FIELDS` 里(装包时对表)。 */
@@ -540,6 +637,7 @@ const GroupSchema = z
 
 const CardSkinCardShapeSchema = z
 	.object({
+		canvas: canvasSchema.optional(),
 		width: z.number().int().min(CARD_SKIN_LIMITS.width.min).max(CARD_SKIN_LIMITS.width.max),
 		/** 卡片四周留给辉光的余量。不写 = 没有出血,见 {@link CardSkinBleedSchema}。 */
 		bleed: CardSkinBleedSchema.optional(),
@@ -604,49 +702,25 @@ export const CardSkinCardSchema = CardSkinCardShapeSchema.transform(
 );
 export type CardSkinCard = z.infer<typeof CardSkinCardSchema>;
 
-/** CSS `font-family` 名:能不加引号地出现在 `@font-face` 与 `font-family` 里的那种。 */
-const FONT_FAMILY_RE = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$/;
-
-/**
- * 皮肤自带的字体:渲染器按每项注一条 `@font-face{font-family:<family>;src:url(<data URL>)}`,
- * 皮肤 CSS 里直接写 `font-family:<family>`。`url()` 在皮肤 CSS 里一律拒收,字体只能从这条
- * 结构化的路进。
- */
-export const CardSkinFontSchema = z
-	.object({
-		family: z
-			.string()
-			.regex(FONT_FAMILY_RE, { error: () => packageText("internal.schema.card-skin.25") }),
-		asset: assetRef,
-	})
-	.strict();
-export type CardSkinFont = z.infer<typeof CardSkinFontSchema>;
-
-const styleColor = z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/);
-const styleSheet = z
-	.partialRecord(
-		z.enum(CARD_STYLE_HOOKS),
-		z
-			.object({
-				color: styleColor.optional(),
-				background: styleColor.optional(),
-				size: z.number().int().min(8).max(72).optional(),
-				weight: z.literal([400, 500, 600, 700, 800]).optional(),
-				radius: z.number().int().min(0).max(100).optional(),
-				diameter: z.number().int().min(16).max(160).optional(),
-				shadow: z.boolean().optional(),
-			})
-			.strict(),
-	)
-	.superRefine((sheet, ctx) => {
-		for (const hook of CARD_STYLE_HOOKS) {
-			const allowed: readonly string[] = CARD_STYLE_PROPERTIES[hook];
-			for (const key of Object.keys(sheet[hook] ?? {})) {
-				if (!allowed.includes(key))
-					ctx.addIssue({ code: "unrecognized_keys", keys: [key], path: [hook] });
-			}
+function validCanvas(card: CardSkinCard) {
+	const canvas = card.canvas;
+	if (!canvas) return true;
+	const blocks = new Set(card.blocks.map((b) => b.id));
+	const byId = new Map(canvas.layers.map((l) => [l.id, l]));
+	if (byId.size !== canvas.layers.length) return false;
+	for (const layer of canvas.layers) {
+		if (layer.layout ? blocks.has(layer.id) : !blocks.delete(layer.id)) return false;
+		const seen = new Set([layer.id]);
+		let parent = layer.parent;
+		while (parent) {
+			const container = byId.get(parent);
+			if (!container?.layout || seen.has(parent)) return false;
+			seen.add(parent);
+			parent = container.parent;
 		}
-	});
+	}
+	return blocks.size === 0;
+}
 
 export const CardSkinManifestSchema = z
 	.object({
@@ -694,7 +768,36 @@ export const CardSkinManifestSchema = z
 			});
 		for (const kind of CARD_KINDS) {
 			const card = m.cards[kind];
-			if (!card?.groups) continue;
+			if (m.schemaVersion === 2 && card?.blocks.some((b) => b.align))
+				ctx.addIssue({
+					code: "custom",
+					path: ["cards", kind, "blocks"],
+					message: packageText("internal.card-skin.needsV3"),
+				});
+			if (!card) continue;
+			const enhanced = card.canvas || card.blocks.some((b) => b.styles);
+			if (enhanced) {
+				const supported = kind === "post" || kind === "live";
+				const validStyles = card.blocks.every((b) => {
+					if (!b.styles) return true;
+					const roles =
+						b.kind === "builtin" && Object.hasOwn(CARD_STYLE_PARTS, b.builtin)
+							? Object.values(CARD_STYLE_PARTS[b.builtin])
+							: [];
+					return Object.keys(b.styles).every((h) => roles.some((r) => r === h));
+				});
+				if (m.schemaVersion === 2 || !supported || !validCanvas(card) || !validStyles)
+					ctx.addIssue({
+						code: "custom",
+						path: ["cards", kind],
+						message: packageText(
+							m.schemaVersion === 2
+								? "internal.card-skin.needsV3"
+								: "internal.card-skin.invalidCanvas",
+						),
+					});
+			}
+			if (!card.groups) continue;
 			const path = ["cards", kind, "groups"];
 			if (m.schemaVersion === 2) {
 				ctx.addIssue({ code: "custom", path, message: packageText("internal.card-skin.needsV3") });
@@ -795,7 +898,7 @@ export function parseCardSkin(raw: unknown): ParseCardSkinResult {
 		);
 	}
 	const m = parsed.data;
-	if (m.cards.live) upgradeLiveSlots(m.cards.live);
+	if (m.cards.live && !m.cards.live.canvas) upgradeLiveSlots(m.cards.live);
 	const errors: string[] = [];
 	const families = new Set<string>();
 	m.fonts?.forEach((f, i) => {
