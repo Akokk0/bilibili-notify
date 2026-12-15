@@ -1,0 +1,166 @@
+.relay-pass {
+	padding-bottom: 22px;
+}
+.pass-card {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 161px;
+	margin: 0 21px;
+	overflow: hidden;
+}
+.pass-main {
+	display: flex;
+	flex-direction: column;
+}
+.pass-route {
+	position: relative;
+	isolation: isolate;
+	flex: 1;
+	display: flex;
+	align-items: center;
+	min-height: 136px;
+	padding: 22px;
+}
+.pass-route .sr-view {
+	position: absolute;
+	z-index: -2;
+	inset: 0 0 0 23%;
+}
+.pass-route::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(98deg, #fff 29%, #fffffff5 40%, #ffffffb8 59%, transparent 82%);
+	z-index: -1;
+}
+.pass-route .sr-person {
+	gap: 18px;
+	max-width: 88%;
+}
+.pass-route .sr-person > img {
+	width: 72px;
+	height: 72px;
+	border: 3px solid #fff;
+	box-shadow:
+		0 0 0 2px #47caf6,
+		0 4px 8px #134c8936;
+}
+.pass-route .sr-person small {
+	font:
+		900 12px Arial,
+		sans-serif;
+	letter-spacing: 0.15em;
+	color: #236a94;
+}
+.pass-route .sr-person strong {
+	font-size: 25px;
+	text-shadow:
+		0 0 8px white,
+		0 0 4px white;
+}
+.pass-main p {
+	font-size: 17px;
+	line-height: 1.65;
+	font-weight: 700;
+	border-left: 5px solid #72daff;
+	margin: 18px 20px 0;
+	padding-left: 12px;
+	white-space: pre-wrap;
+}
+.pass-main footer {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 16px 21px;
+	color: #40678c;
+	font-size: 15px;
+}
+.pass-main footer .pass-creator {
+	width: 30px;
+	height: 30px;
+	object-fit: cover;
+	flex: none;
+	border-radius: 50%;
+}
+.pass-main footer svg {
+	color: #2596c7;
+	flex: none;
+}
+.pass-stub {
+	position: relative;
+	border-left: 2px dashed #a6d2e8;
+	background: linear-gradient(117deg, #edf9ff 60%, #dcf4ff 60% 73%, #e7f7ff 73%);
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	align-items: center;
+	justify-content: center;
+	padding: 22px 10px;
+}
+.pass-stub::before,
+.pass-stub::after {
+	content: "";
+	position: absolute;
+	left: -11px;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: #d5f2ff;
+	box-shadow: inset 0 1px 3px #234e7224;
+}
+.pass-stub::before {
+	top: -10px;
+}
+.pass-stub::after {
+	bottom: -10px;
+}
+.pass-stub > span {
+	font:
+		900 12px Arial,
+		sans-serif;
+	letter-spacing: 0.27em;
+	color: #2c6087;
+}
+.pass-orbit {
+	position: relative;
+	display: grid;
+	place-items: center;
+	min-width: 74px;
+	min-height: 74px;
+}
+.pass-orbit::before {
+	content: "";
+	position: absolute;
+	inset: 1px;
+	border-radius: 50%;
+	border: 2px solid #68dcff;
+	border-bottom-color: white;
+	transform: rotate(-25deg);
+}
+.pass-orbit::after {
+	content: "";
+	position: absolute;
+	inset: 22% -11%;
+	border-radius: 50%;
+	border: 2px solid white;
+	border-top-color: #53c6ec;
+	transform: rotate(-21deg);
+}
+.pass-orbit .pass-emblem {
+	width: 60px;
+	height: 60px;
+	object-fit: contain;
+	z-index: 1;
+}
+.pass-stub > b {
+	max-width: 95%;
+	min-width: 96px;
+	font-size: 17px;
+	text-align: center;
+}
+.pass-stub > i {
+	height: 12px;
+	width: 77%;
+	background: repeating-linear-gradient(112deg, #5386a9 0 3px, transparent 3px 7px);
+	opacity: 0.65;
+}

@@ -1,0 +1,23 @@
+<article class="sr relay-board" bn-hook="榜单底色" bn-edit="background">
+  <header class="sr-mast"><div class="sr-name"><b bn-hook="栏目标题" bn-edit="size color">锐评榜单</b><small>近 {report.days} 天</small></div></header>
+  <div class="board-body" bn-hook="榜单内容" bn-edit="font">
+    <section class="board-awards">
+      <div bn-for="board.awards" class="board-award sr-white" bn-state="item.award" bn-hook="奖项" bn-edit="background radius">
+        <b class="sr-label" bn-if="item.isPigeon">鸽子精</b><b class="sr-label" bn-else>勤奋之星</b>
+        <div class="sr-person"><img src="{item.avatar}" alt=""><strong>{item.name}</strong></div><p>{item.reason}</p>
+      </div>
+    </section>
+    <section class="board-list sr-white" bn-if="board.rows">
+      <div bn-for="board.rows" class="board-row"><b>{item.name}</b><p>{item.comment}</p></div>
+    </section>
+    <section class="board-list sr-white" bn-if="board.scores">
+      <h2>活跃度排行</h2>
+      <div class="sr-score" bn-for="board.scores"><span>{item.index} · {item.name}</span><i bn-meter="item.score"></i><b>{item.score}%</b></div>
+    </section>
+  </div>
+  <footer>
+    <div class="sr-sign" bn-include="sign"></div>
+    <i></i>
+    <small>ACTIVITY REPORT</small>
+  </footer>
+</article>

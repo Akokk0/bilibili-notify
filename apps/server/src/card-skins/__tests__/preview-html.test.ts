@@ -547,3 +547,100 @@ async function installExample(name: string) {
 	expect(warnings).toEqual([]);
 	return id;
 }
+
+describe("晴空放送", () => {
+	type PreviewInput = Parameters<typeof renderSkinPreviewHtml>[0];
+	async function preview(
+		skinId: string,
+		kind: PreviewInput["kind"],
+		scene?: string,
+		sample?: PreviewInput["sample"],
+	) {
+		const out = await renderSkinPreviewHtml({
+			store,
+			skinId,
+			kind,
+			scene,
+			sample,
+			manifest: store.get(skinId),
+			membershipTier: {
+				key: "flight",
+				rank: 2,
+				color: "#2d4c72",
+				name: "领航员",
+				announcement: "{viewer}加入{tier}",
+			},
+		});
+		if (!out.ok) throw Error(out.message);
+		expect(out.warnings).toEqual([]);
+		expect(out.html).not.toMatch(
+			/data-bn="glass"|bn-block=|bn-if=|bn-for=|\{(?:post|live|creator|item|viewer|membership|superchat|report|stats|video)\./,
+		);
+		return out.html.split("<body").at(-1) ?? "";
+	}
+	it("直播海报按场次选用指标，缺失时保留零值", async () => {
+		const id = await installExample("sky-relay");
+		const live = await preview(id, "live", "streaming", "full");
+		expect(live).toContain("直播中");
+		expect(live).toContain("682");
+		expect(live).not.toContain("已下播");
+		const sparse = await preview(id, "live", "streaming", "sparse");
+		expect(sparse).toMatch(/>0</);
+		expect(sparse).toContain("粉丝");
+		expect(sparse).not.toContain("累计观看");
+		const ended = await preview(id, "live", "ended", "long");
+		expect(ended).toContain("已下播");
+		expect(ended).toContain("累计观看");
+		expect(ended).not.toContain("直播中");
+	});
+	it("文字和转发作品的预约信息可独立调样式，缺少附加内容时收起", async () => {
+		const id = await installExample("sky-relay");
+		for (const scene of ["text", "forward"]) {
+			const body = await preview(id, "post", scene, "standard");
+			expect(body).toContain('bn-hook="附加卡片"');
+			expect(body).toContain("周年庆典直播");
+			expect(body).toContain("2.3万人预约");
+			expect(body).toMatch(/class="feed-ticket"[^>]*data-state="enabled"[^>]*>预约</);
+			expect(body).not.toMatch(/data-bn="button"|class="flex-1|text-white|data-bn="body"/);
+		}
+		for (const sample of ["sparse", "locked"] as const) {
+			const body = await preview(id, "post", "text", sample);
+			expect(body).not.toContain('bn-hook="附加卡片"');
+		}
+	});
+	it("图文手记保留标题、图序和空值语义，锁定时不渲染图廊", async () => {
+		const id = await installExample("sky-relay");
+		const photos = await preview(id, "post", "pics", "full");
+		expect(photos).toContain("配图 9");
+		expect(photos).toContain("收藏");
+		const sparse = await preview(id, "post", "text", "sparse");
+		expect(sparse).toContain("评论");
+		expect(sparse).toMatch(/>0</);
+		expect(sparse).not.toContain("收藏");
+		const locked = await preview(id, "post", "pics", "locked");
+		expect(locked).toContain("解锁后可查看完整内容");
+		expect(locked).not.toContain("配图 1");
+		expect(await preview(id, "post", "video", "standard")).toContain("16:07");
+		expect(await preview(id, "post", "forward", "standard")).toContain('class="feed-quote"');
+	});
+	it("来信和通行证能分辨发送者与主播，并保留金额、时长和会员宣告", async () => {
+		const id = await installExample("sky-relay");
+		const sc = await preview(id, "superchat");
+		for (const s of ["示例粉丝", "示例作者", "主播加油", "¥100", "5分"]) expect(sc).toContain(s);
+		const pass = await preview(id, "membership");
+		expect(pass).toContain("示例粉丝加入领航员");
+		expect(pass).toContain("示例作者");
+	});
+	it("两种锐评保留分数和点评，词云保留真实绘制入口", async () => {
+		const id = await installExample("sky-relay");
+		const solo = await preview(id, "roastSolo");
+		expect(solo).toContain("在剪了");
+		expect(solo).toContain("32%");
+		const board = await preview(id, "roastBoard");
+		expect(board).toContain("鸽子精");
+		expect(board).toContain("41%");
+		const cloud = await preview(id, "wordcloud");
+		expect(cloud).toContain("示例作者");
+		expect(cloud.match(/id="wordCloudCanvas"/g)).toHaveLength(1);
+	});
+});

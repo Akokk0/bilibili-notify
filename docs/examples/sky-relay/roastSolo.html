@@ -1,0 +1,15 @@
+<article class="sr relay-solo" bn-hook="特写底色" bn-edit="background">
+  <header class="sr-mast">
+    <div class="sr-name">
+      <b bn-hook="栏目标题" bn-edit="color size weight">单人锐评</b>
+      <small>SPOTLIGHT</small>
+    </div>
+    <div class="sr-sign" bn-include="sign"></div>
+  </header>
+  <section class="solo-body sr-white" bn-hook="档案内容" bn-edit="font background radius">
+    <div class="sr-person"><img src="{creator.avatar}" alt=""><h2 bn-hook="作者" bn-edit="size color weight">{creator.name}</h2><small>近 {report.days} 天</small></div>
+    <p class="solo-quote" bn-hook="评语" bn-edit="size color weight">{report.verdict}</p>
+    <div class="sr-score"><span>活跃度</span><i bn-meter="report.score"></i><b>{report.score}%</b></div>
+    <section class="solo-point" bn-for="report.highlights"><b class="sr-label" bn-hook="小标题" bn-edit="color size">{item.label}</b><p>{item.comment}</p></section>
+  </section>
+</article>

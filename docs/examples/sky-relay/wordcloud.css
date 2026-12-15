@@ -1,0 +1,60 @@
+.relay-echo {
+	padding-bottom: 22px;
+}
+.echo-plate {
+	position: relative;
+	margin: 0 22px;
+	overflow: hidden;
+}
+.echo-body {
+	padding: 20px 24px;
+	display: grid;
+	gap: 14px;
+}
+.echo-body time {
+	color: #496b89;
+	font-size: 15px;
+	margin-left: auto;
+}
+.echo-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	color: #274c72;
+}
+.echo-summary:empty {
+	display: none;
+}
+.echo-map {
+	background:
+		radial-gradient(circle, #95cded60 1px, transparent 1px) 0 0 / 16px 16px,
+		#f0faff;
+	border-left: 3px solid #58d7ff;
+}
+.echo-map canvas {
+	display: block;
+	width: 100%;
+	aspect-ratio: 1.64;
+	--bn-cloud-top: #12679c;
+	--bn-cloud-mid: #147ba9;
+	--bn-cloud-tail: #445f86;
+}
+.echo-scale {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	color: #2bb5e7;
+	padding: 0 24px 14px;
+}
+.echo-scale::before,
+.echo-scale::after {
+	content: "";
+	height: 9px;
+	flex: 1;
+	background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 8px);
+	opacity: 0.5;
+}
+.echo-scale .sr-wave {
+	width: 22px;
+	height: 16px;
+}

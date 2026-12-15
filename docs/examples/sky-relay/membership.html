@@ -1,0 +1,70 @@
+<article class="sr relay-pass" bn-hook="航站底色" bn-edit="background">
+  <header class="sr-mast">
+    <div class="sr-name">
+      <b bn-hook="栏目标题" bn-edit="color size weight">会员通行证</b>
+      <small>BOARDING PASS</small>
+    </div>
+    <div class="sr-sign" bn-include="sign"></div>
+  </header>
+  <section class="pass-card sr-white" bn-hook="票面" bn-edit="background radius shadow">
+    <div class="pass-main">
+      <div class="pass-route">
+        <div class="sr-view" bn-hook="海岸晴空" bn-edit="opacity">
+          <svg class="sr-horizon" viewBox="0 0 450 280" preserveAspectRatio="xMidYMid slice" fill="none">
+            <title>海岸广播塔</title>
+            <circle cx="308" cy="104" r="89" stroke="white" stroke-width="1.6" opacity=".84"/>
+            <circle cx="308" cy="104" r="69" stroke="white" stroke-width="5.5" stroke-dasharray="137 11 66 96 31 4 9 80" opacity=".72"/>
+            <circle cx="347" cy="24" r="4" fill="#ffda55"/>
+            <path d="M-30 162 255-18M-20 174 260-11M213 153 451 8" stroke="#fff" stroke-width="1.5" opacity=".8"/>
+            <path d="M62 28l2 8 8 2-8 2-2 8-2-8-8-2 8-2zm94 65 1 6 7 1-7 2-1 6-2-6-6-2 6-1zM409 8l2 9 9 3-9 2-2 9-2-9-10-2 10-3z" fill="white"/>
+            <path d="M-20 124q27-26 44-11t41 8q-4-27 25-24 22-49 57-39 29 6 30 38 26-10 34 26 27-19 48 21 15-32 53-22 14-26 44-21 5-41 50-39 18-38 74-34v168H-20Z" fill="#f9fdff"/>
+            <path d="M-20 139q25-16 59-1 13-28 43-21 38-47 62-30-36 4-32 33 24-7 46 12 32-13 41 17 55-28 90 12 20-24 42-14 25-27 50-8 0-35 46-34 11-29 49-14v121H-20Z" fill="#def4ff"/>
+            <path d="M0 177 76 155l57 11 40 13 64-18 43 7 37-13 34 2 32-13 32 10 43-27v89H0Z" fill="#b7e2f7"/>
+            <path d="M88 191v-32h14v23h19v-32h16v38h17v-20h13v17h9v-20h9v-22h13v46h10v-28h27v33h18v-20h26v-15h20v13h16v-43h16v40h18v-10h21v18h6v-25h11v21h25v-42h19v46h19v26H88Z" fill="#8ecfee"/>
+            <path d="M0 192h450v88H0z" fill="#54c7eb"/>
+            <path d="M0 193h450v6H15zm112 23h118l-61 4h-53zm120-14h146l-101 5h-71zm-24 26h162l-123 5h-95zm-19 20h120l-120 4z" fill="#c4f5ff"/>
+            <path d="M231 211h-16l10-14v15h-13l6 3h10z" fill="white"/>
+            <path d="M32 280 75 225l54 4 58 34 88 5 58-36 54-5 42-25 41 3v75Z" fill="#3794c5"/>
+            <path d="M286 280v-76h13v-7h14v19h11v-32h28v33h11v-21h27v31h25v-24h24v-23h11v100Z" fill="#206a9e"/>
+            <path d="M327 191h21m-21 7h16m-16 7h21m18-2h18m-18 7h21m-80 13h39m-19 7h21" stroke="#9feaff" stroke-width="3"/>
+            <path d="M0 264h67v-13h58v29H0M381 282v-63h24v-8h14v18h31v55" fill="#2d5982"/>
+            <g stroke="#285381" stroke-width="3">
+              <path d="m126 253 15-125 18 125m-29-27h25l-19-24 15-20h-17l13-17-9-11m3-26V92m-14 87h29m-30 40h33"/>
+              <path d="M98 144Q71 180-7 160m152-6q54 80 152 55M139 159q98 74 184 49" stroke-width="1.3"/>
+              <path d="M420 272V83m-24 35h49m-44 11h35m-31-20h29" stroke-width="5"/>
+              <path d="M420 109Q337 172 141 166M464 78q-164 178-493 90M420 130q-97 54-231 36" stroke-width="1.4"/>
+            </g>
+            <path d="M128 128a19 19 0 0 1 0-29m25 0a19 19 0 0 1 0 29m-31 7a29 29 0 0 1 0-43m38 0a29 29 0 0 1 0 43" stroke="white" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="141" cy="113" r="5" fill="#ffda52"/>
+            <path d="m244 78 8 2 5-7m15 10 6 2 5-6m-43 16 4 1 4-4" stroke="#306996" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="sr-person">
+          <img src="{viewer.avatar}" alt="" bn-hook="会员头像" bn-edit="radius stroke diameter">
+          <div>
+            <small>MEMBER</small>
+            <strong bn-hook="会员昵称" bn-edit="font size color weight">{viewer.name}</strong>
+          </div>
+        </div>
+      </div>
+      <p bn-if="membership.announcement" bn-hook="宣告语" bn-edit="color size weight font">{membership.announcement}</p>
+      <footer bn-if="creator.name">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <title>频道</title>
+          <rect x="3" y="7" width="18" height="13" rx="2"/>
+          <path d="M8 3l4 4 4-4M8.5 12.5v2M15.5 12.5v2"/>
+        </svg>
+        <img class="pass-creator" src="{creator.avatar}" alt="" bn-hook="主播头像" bn-edit="diameter radius">
+        <b bn-hook="所属频道" bn-edit="color size weight">{creator.name}</b>
+      </footer>
+    </div>
+    <div class="pass-stub" bn-hook="票根" bn-edit="background">
+      <span>TIER</span>
+      <div class="pass-orbit" bn-if="membership.icon">
+        <img class="pass-emblem" src="{membership.icon}" alt="" bn-hook="等级徽章" bn-edit="diameter opacity">
+      </div>
+      <b class="sr-stamp" bn-hook="会员档位" bn-edit="color size weight">{membership.tierName}</b>
+      <i></i>
+    </div>
+  </section>
+</article>

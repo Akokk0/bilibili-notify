@@ -1,0 +1,29 @@
+{
+	"schemaVersion": 3,
+	"dataVersion": 2,
+	"name": "晴空放送 · Sky Relay",
+	"description": "蓝天与校园广播。斜切海报、影像手记、空邮来信和登机牌，搭配锐评、榜单与弹幕词云。",
+	"cards": {
+		"live": {
+			"width": 736
+		},
+		"post": {
+			"width": 680
+		},
+		"superchat": {
+			"width": 576
+		},
+		"membership": {
+			"width": 648
+		},
+		"roastSolo": {
+			"width": 608
+		},
+		"roastBoard": {
+			"width": 720
+		},
+		"wordcloud": {
+			"width": 720
+		}
+	}
+}

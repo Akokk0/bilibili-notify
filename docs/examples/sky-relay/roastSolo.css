@@ -1,0 +1,29 @@
+.relay-solo {
+	padding-bottom: 22px;
+}
+.solo-body {
+	padding: 24px;
+	margin: 0 22px;
+}
+.solo-body .sr-person small {
+	margin-left: auto;
+	flex: none;
+	color: #45698d;
+}
+.solo-quote {
+	padding: 22px 0;
+	font-size: 22px;
+	font-weight: 770;
+	line-height: 1.55;
+}
+.solo-point {
+	display: grid;
+	grid-template-columns: minmax(0, 112px) 1fr;
+	align-items: start;
+	gap: 16px;
+	border-top: 1px dashed #c2dced;
+	padding: 16px 0 6px;
+}
+.solo-point .sr-label {
+	text-align: center;
+}

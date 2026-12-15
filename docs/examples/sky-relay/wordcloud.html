@@ -1,0 +1,24 @@
+<article class="sr relay-echo" bn-hook="声场底色" bn-edit="background">
+  <header class="sr-mast">
+    <div class="sr-name">
+      <b bn-hook="栏目标题" bn-edit="color size weight">弹幕电波</b>
+      <small>FREQUENCY</small>
+    </div>
+    <div class="sr-sign" bn-include="sign"></div>
+  </header>
+  <section class="echo-plate sr-white" bn-hook="雷达底板" bn-edit="background radius shadow">
+    <div class="echo-body" bn-hook="场次资料" bn-edit="font">
+      <div class="sr-person"><img src="{creator.avatar}" alt=""><strong>{creator.name}</strong><time>{cloud.date}</time></div>
+      <h2 bn-if="cloud.title">{cloud.title}</h2>
+      <div class="echo-summary"><span bn-if="cloud.duration">{cloud.duration}</span><span bn-if="cloud.senders">{cloud.senders} 人参与</span><span bn-if="cloud.messages">{cloud.messages} 条弹幕</span></div>
+      <div class="echo-map" bn-cloud bn-hook="词云" bn-edit="font background"></div>
+      <div class="echo-summary" bn-if="cloud.words"><b bn-for="cloud.words" class="sr-label">{item.word}</b></div>
+    </div>
+    <div class="echo-scale" bn-hook="频率标尺" bn-edit="color opacity">
+      <svg class="sr-wave" viewBox="0 0 32 22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3">
+        <title>信号波形</title>
+        <path d="M2 10v2m6-7v12m6-15v18m6-14v10m6-8v6m5-4v2"/>
+      </svg>
+    </div>
+  </section>
+</article>

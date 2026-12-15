@@ -1,0 +1,106 @@
+<article class="sr relay-feed" bn-hook="手记底色" bn-edit="background">
+  <header class="feed-mast">
+    <svg class="relay-trail" viewBox="0 0 338 108" width="338" height="108" fill="none">
+      <title>纸飞机航迹</title>
+      <path d="M0 89q70-8 102-40t53-10q10 23-31 22c-24-1-8-28 25-22s102 57 181-4" stroke="#48bdee" stroke-width="1.8" stroke-dasharray="6 5" />
+      <path d="M292 41l42-13-21 31-4-13z" fill="#289ee1"/>
+      <path d="m295 41 39-13-25 17z" fill="white"/>
+      <path d="m308 45 26-17-22 20-4 6z" fill="#80dfff"/>
+      <path d="M45 43l2 8 8 2-8 2-2 8-2-8-8-2 8-2zm173-17 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" fill="#ffca32"/>
+      <path d="M181 48l2 9 9 2-9 2-2 9-2-9-9-2 9-2zM80 9l2 5 6 2-6 2-2 6-2-6-6-2 6-2z" fill="white"/>
+    </svg>
+    <div class="sr-person">
+      <img class="feed-avatar" src="{creator.avatar}" alt="" bn-hook="作者头像" bn-edit="diameter radius stroke">
+      <div>
+        <strong bn-hook="作者" bn-edit="size color font weight">{creator.name}</strong>
+        <div class="feed-stamp">
+          <small bn-if="post.label" bn-hook="作品类型" bn-edit="color size">{post.label}</small>
+          <time bn-if="post.time" bn-hook="发布时间" bn-edit="color size">{post.time}</time>
+        </div>
+      </div>
+    </div>
+    <div class="feed-mark">
+      <div class="sr-sign" bn-include="sign"></div>
+      <b bn-if="post.hasImages">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <title>照片</title>
+          <path d="M4 2h13v14H4zM8 20h13V6M5 14l4-5 3 3 2-2 3 3M13 6h.1"/>
+        </svg> {images.count} 张</b>
+    </div>
+  </header>
+  <section class="feed-page sr-white" bn-hook="信纸" bn-edit="background radius shadow">
+    <div class="feed-photos" bn-if="post.hasImages">
+      <img bn-for="post.images" src="{item.src}" alt="配图 {item.index}" bn-hook="配图" bn-edit="radius stroke">
+    </div>
+    <section class="feed-film" bn-if="post.hasVideo" bn-hook="影像区" bn-edit="background">
+      <figure>
+        <img src="{video.cover}" alt="" bn-hook="视频封面" bn-edit="opacity radius">
+        <span class="film-time" bn-if="video.duration">{video.duration}</span>
+      </figure>
+      <div class="film-summary">
+        <b class="film-glyph">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <title>视频</title>
+            <path d="M5 3l15 9-15 9Z"/>
+          </svg> VIDEO</b>
+        <h2 bn-hook="视频标题" bn-edit="size color font weight">{video.title}</h2>
+        <p bn-if="video.description" bn-hook="视频简介" bn-edit="size color">{video.description}</p>
+        <div class="film-meta"><span bn-if="video.views">{video.views} 播放</span><span bn-if="video.danmaku">{video.danmaku} 弹幕</span></div>
+      </div>
+    </section>
+    <div class="feed-topic" bn-if="post.hasTopic"><b class="sr-label" bn-hook="话题" bn-edit="size color weight"># {post.topic}</b>
+    </div>
+    <section class="feed-lock" bn-if="post.isLocked" bn-hook="专属内容" bn-edit="background radius">
+      <img src="{locked.icon}" alt=""><strong>{locked.title}</strong><small>{locked.hint}</small>
+    </section>
+    <div bn-else>
+      <h1 class="feed-title" bn-if="post.title" bn-hook="作品标题" bn-edit="size color weight">{post.title}</h1>
+      <div class="feed-body" bn-rich="post.text" bn-hook="正文" bn-edit="color font weight size"></div>
+      <p class="feed-note" bn-if="post.notice">{post.notice}</p>
+    </div>
+    <section class="feed-extra" bn-if="post.hasAttachment" bn-state="attachment.kind" bn-hook="附加卡片" bn-edit="background color radius shadow">
+      <figure class="feed-thumb" bn-if="attachment.cover">
+        <img src="{attachment.cover}" alt=""><b bn-if="attachment.duration">{attachment.duration}</b>
+      </figure>
+      <div class="feed-copy">
+        <small bn-if="attachment.eyebrow">{attachment.eyebrow}</small>
+        <b bn-if="attachment.title" bn-hook="附加标题" bn-edit="color weight size">{attachment.title}</b>
+        <p bn-for="attachment.lines" bn-hook="附加说明" bn-edit="color size"><img src="{item.icon}" alt="">{item.text}</p>
+        <p bn-if="attachment.subtitle">{attachment.subtitle}</p>
+        <div class="feed-goods" bn-if="attachment.goods">
+          <figure bn-for="attachment.goods"><img src="{item.cover}" alt="">
+            <figcaption>{item.title}<b bn-if="item.price">{item.price}</b></figcaption>
+          </figure>
+        </div>
+      </div>
+      <span class="feed-ticket" bn-if="attachment.button" bn-state="attachment.state" bn-hook="附加按钮" bn-edit="color size weight">{attachment.button}</span>
+    </section>
+    <div class="feed-quote" bn-repost bn-hook="转发引线" bn-edit="background"></div>
+    <footer bn-if="post.hasStats" class="feed-counts" bn-hook="互动栏" bn-edit="color background size">
+      <span bn-if="stats.shares">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <title>分享</title>
+          <path d="M14 4l8 8-8 7v-4Q6 14 2 20q0-11 12-12Z"/>
+        </svg>分享<b bn-hook="互动数字" bn-edit="color size weight">{stats.shares}</b>
+      </span>
+      <span bn-if="stats.comments">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <title>评论</title>
+          <path d="M7 4h10q4 0 4 4v6q0 4-4 4h-6l-5 4v-4q-4 0-4-4V8q0-4 5-4ZM7 9h9m-9 4h4"/>
+        </svg>评论<b bn-hook="互动数字" bn-edit="color size weight">{stats.comments}</b>
+      </span>
+      <span bn-if="stats.likes">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <title>点赞</title>
+          <path d="M7 20H3V9h4m0 11V9l5-7q3 0 2 4l-1 3h6q3 0 2 4l-1 5q-1 2-3 2Z"/>
+        </svg>点赞<b bn-hook="互动数字" bn-edit="color size weight">{stats.likes}</b>
+      </span>
+      <span bn-if="stats.saves">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <title>收藏</title>
+          <path d="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z"/>
+        </svg>收藏<b bn-hook="互动数字" bn-edit="color size weight">{stats.saves}</b>
+      </span>
+    </footer>
+  </section>
+</article>

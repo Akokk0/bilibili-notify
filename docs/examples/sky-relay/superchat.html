@@ -1,0 +1,38 @@
+<article class="sr relay-mail" bn-hook="信封" bn-edit="background">
+  <header class="sr-mast">
+    <div class="sr-name">
+      <b bn-hook="栏目标题" bn-edit="color size weight">醒目留言</b>
+      <small>AIR MAIL</small>
+    </div>
+    <div class="sr-sign" bn-include="sign"></div>
+  </header>
+  <section class="mail-note sr-white" bn-hook="信笺" bn-edit="background radius shadow">
+    <header>
+      <div class="sr-person">
+        <img src="{viewer.avatar}" alt="" bn-hook="来信人头像" bn-edit="diameter radius stroke">
+        <div><strong bn-hook="来信人" bn-edit="color size weight">{viewer.name}</strong></div>
+      </div>
+      <div class="mail-value">
+        <strong class="sr-stamp" bn-hook="金额" bn-edit="color size weight">{superchat.amount}</strong>
+        <small bn-if="superchat.duration" bn-hook="持续时间" bn-edit="color size">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <title>时钟</title>
+            <path d="M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z"/>
+          </svg>{superchat.duration}</small>
+      </div>
+    </header>
+    <blockquote bn-hook="留言" bn-edit="font size color weight">{superchat.text}</blockquote>
+    <footer>
+      <span>TO</span>
+      <img class="mail-recipient" src="{creator.avatar}" alt="" bn-hook="收信人头像" bn-edit="diameter radius">
+      <b bn-hook="收信人" bn-edit="color size weight">{creator.name}</b>
+      <i></i>
+      <svg viewBox="0 0 54 32" width="54" height="32" fill="none" stroke="#54bce7" stroke-width="2" stroke-linejoin="round">
+        <title>航空信封</title>
+        <path d="M5 7h13M1 14h14M6 21h9"/>
+        <path d="M21 4h31l-4 24H17Z" fill="#effbff"/>
+        <path d="m21 5 13 14L51 5M17 28l13-12m8 0 9 12"/>
+      </svg>
+    </footer>
+  </section>
+</article>

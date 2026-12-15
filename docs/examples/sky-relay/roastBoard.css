@@ -1,0 +1,58 @@
+.board-body {
+	display: grid;
+	gap: 14px;
+	padding: 0 22px;
+}
+.board-awards {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+}
+.board-award {
+	padding: 17px;
+	border-top: 4px solid #68d7ff;
+}
+.board-award[data-state="diligent"] {
+	border-color: #ffd340;
+}
+.board-award .sr-person {
+	padding: 16px 0 10px;
+}
+.board-award p {
+	font-size: 15px;
+	color: #476681;
+}
+.board-list {
+	padding: 10px 18px;
+}
+.board-list h2 {
+	font-size: 19px;
+	padding: 7px 0;
+}
+.board-row {
+	display: grid;
+	grid-template-columns: 30% 1fr;
+	gap: 14px;
+	padding: 12px 0;
+}
+.board-row + .board-row {
+	border-top: 1px dashed #bbd8eb;
+}
+.relay-board footer {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 12px 22px;
+}
+.relay-board footer i {
+	height: 1px;
+	flex: 1;
+	border-top: 1px dashed #79b8d8;
+}
+.relay-board footer small {
+	font:
+		900 11px Arial,
+		sans-serif;
+	letter-spacing: 0.16em;
+	color: #45698d;
+}
