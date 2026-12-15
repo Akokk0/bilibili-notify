@@ -30,7 +30,7 @@ import {
 	ok,
 	parseCardSkin,
 } from "@bilibili-notify/internal";
-import { strToU8, zipSync } from "fflate";
+import { zipSync } from "fflate";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
 import { EXT_TO_MIME } from "../runtime/image-mime.js";
 import {
@@ -41,6 +41,7 @@ import {
 import { failureOfChecks } from "../util/failure-text.js";
 import {
 	CARD_SKIN_MANIFEST_FILE,
+	cardSkinFiles,
 	checkCardSkinPackage,
 	isCardSkinAssetName,
 	openCardSkinPackage,
@@ -283,9 +284,7 @@ export class CardSkinStore {
 	async exportZip(id: string): Promise<Uint8Array> {
 		const manifest = this.get(id);
 		if (!manifest) throw new Error(serverText("service.card-skins.store.text.6", { value0: id }));
-		const files: Record<string, Uint8Array> = {
-			[CARD_SKIN_MANIFEST_FILE]: strToU8(serialize(manifest)),
-		};
+		const files = cardSkinFiles(manifest);
 		// 各张资产之间没有先后关系,一张最大 5MB、最多 12 张 —— 串行读等于把几十次
 		// 系统调用排成一条队,而主人在等一个 zip。
 		const assets = await Promise.all(
@@ -537,6 +536,9 @@ function assetUsers(manifest: CardSkinManifest | null, name: string): string[] {
 	const ref = `asset:${name}`;
 	const users: string[] = [];
 
+	for (const [key, html] of Object.entries(manifest.partials ?? {})) {
+		if (html.includes(ref)) users.push(`partials/${key}.html`);
+	}
 	for (const f of manifest.fonts ?? []) {
 		if (f.asset === ref)
 			users.push(serverText("service.card-skins.store.text.24", { value0: f.family }));
@@ -545,7 +547,7 @@ function assetUsers(manifest: CardSkinManifest | null, name: string): string[] {
 		Object.values(vars ?? {}).includes(ref);
 	for (const [kind, card] of Object.entries(manifest.cards)) {
 		if (!card) continue;
-		if (inVars(card.assets))
+		if (inVars(card.assets) || card.template?.includes(ref))
 			users.push(serverText("service.card-skins.store.text.25", { value0: kind }));
 		for (const block of card.blocks) {
 			if (inVars(block.assets))

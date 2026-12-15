@@ -16,7 +16,7 @@ import {
 	DEFAULT_CARD_SKIN,
 	DEFAULT_CARD_SKIN_ID,
 } from "@bilibili-notify/internal";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { CARD_SKIN_MANIFEST_FILE } from "../package.js";
@@ -1039,4 +1039,41 @@ describe("CardSkinPackageError:拒收各带各的码", () => {
 			issues: [{ message: "name 缺失" }, { message: "cards 不是对象" }],
 		});
 	});
+});
+
+it("整卡模板和旧布局混装，导出独立文件再安装仍能编辑，清理不允许的 HTML 和 CSS", async () => {
+	const zip = zipSync({
+		"manifest.json": strToU8(
+			JSON.stringify(
+				manifest({
+					schemaVersion: 3,
+					cards: { live: { width: 612 }, post: { width: 550, blocks: [] } },
+				}),
+			),
+		),
+		"live.html": strToU8(
+			'<div class="poster" bn-hook="海报"><script>bad()</script><h2>{live.title}</h2></div>',
+		),
+		"live.css": strToU8(".poster {color:red;background-image:url(https://bad.invalid/a.png)}"),
+		"shared.css": strToU8("h2{font-weight:700}"),
+	});
+	const { id } = await store.install(zip);
+	const saved = store.get(id);
+	expect(saved?.cards.live?.template).toBe(
+		'<div class="poster" bn-hook="海报"><h2>{live.title}</h2></div>',
+	);
+	expect(saved?.cards.live?.css).toContain("color:red");
+	expect(saved?.cards.live?.css).not.toContain("bad.invalid");
+	expect(saved?.sharedCss).toContain("font-weight:700");
+	const exported = await store.exportZip(id);
+	const files = unzipSync(exported);
+	expect(Object.keys(files).sort()).toEqual([
+		"live.css",
+		"live.html",
+		"manifest.json",
+		"shared.css",
+	]);
+	expect(new TextDecoder().decode(files["live.html"])).toEqual(saved?.cards.live?.template);
+	const copy = await store.install(exported);
+	expect(store.get(copy.id)).toEqual(saved);
 });

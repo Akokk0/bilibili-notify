@@ -26,6 +26,10 @@ export function isJunkZipEntry(name: string): boolean {
 export interface OpenZipLimits {
 	/** 包内最多几个条目(垃圾条目不计)。 */
 	maxFiles: number;
+	/** 额外允许的固定文件，每个名字只有一个名额。 */
+	extraFiles?: ReadonlySet<string>;
+	/** 同一类命名文件单独限额，不挤占普通资产配额。 */
+	namedFiles?: { matches: (name: string) => boolean; limit: number };
 	/** 解压后**总量**上限,按 zip 头声明的大小预筛。 */
 	maxTotalBytes: number;
 }
@@ -42,13 +46,22 @@ export type OpenZipResult = Result<{ entries: Record<string, Uint8Array> }>;
 export function openZipEntries(buf: Uint8Array, limits: OpenZipLimits): OpenZipResult {
 	let entries: Record<string, Uint8Array>;
 	let precheckError: string | null = null;
+	const extra = new Set(limits.extraFiles);
+	let named = 0;
 	let count = 0;
 	let claimedTotal = 0;
 	try {
 		entries = unzipSync(buf, {
 			filter: (f) => {
 				if (isJunkZipEntry(f.name)) return false;
-				count += 1;
+				if (limits.namedFiles?.matches(f.name)) {
+					if (++named > limits.namedFiles.limit) {
+						precheckError = serverText("service.zip-junk.text.1", {
+							value0: limits.namedFiles.limit,
+						});
+						return false;
+					}
+				} else if (!extra.delete(f.name)) count += 1;
 				claimedTotal += f.originalSize;
 				if (count > limits.maxFiles) {
 					precheckError = serverText("service.zip-junk.text.1", { value0: limits.maxFiles });

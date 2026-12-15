@@ -42,6 +42,7 @@ export const CARD_DATA_VERSION = 2;
 
 import {
 	CARD_KINDS,
+	CARD_PARTIAL_RE,
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_FIELDS,
 	CARD_SKIN_KNOB_KEY_RE,
@@ -52,6 +53,7 @@ import {
 	CARD_STYLE_HOOKS,
 	CARD_STYLE_PARTS,
 	CARD_STYLE_PROPERTIES,
+	CARD_TEMPLATE_HOOK_RE,
 	cardSkinBytes,
 	DIVIDER_TYPE,
 } from "../card-skin";
@@ -487,23 +489,21 @@ export const CardSkinFontSchema = z
 export type CardSkinFont = z.infer<typeof CardSkinFontSchema>;
 
 const styleColor = z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/);
+const styleValues = z
+	.object({
+		color: styleColor.optional(),
+		stroke: styleColor.optional(),
+		font: z.string().regex(FONT_FAMILY_RE).optional(),
+		background: styleColor.optional(),
+		size: z.number().int().min(8).max(72).optional(),
+		weight: z.literal([400, 500, 600, 700, 800]).optional(),
+		radius: z.number().int().min(0).max(100).optional(),
+		diameter: z.number().int().min(16).max(160).optional(),
+		shadow: z.boolean().optional(),
+	})
+	.strict();
 const styleSheet = z
-	.partialRecord(
-		z.enum(CARD_STYLE_HOOKS),
-		z
-			.object({
-				color: styleColor.optional(),
-				stroke: styleColor.optional(),
-				font: z.string().regex(FONT_FAMILY_RE).optional(),
-				background: styleColor.optional(),
-				size: z.number().int().min(8).max(72).optional(),
-				weight: z.literal([400, 500, 600, 700, 800]).optional(),
-				radius: z.number().int().min(0).max(100).optional(),
-				diameter: z.number().int().min(16).max(160).optional(),
-				shadow: z.boolean().optional(),
-			})
-			.strict(),
-	)
+	.partialRecord(z.enum(CARD_STYLE_HOOKS), styleValues)
 	.superRefine((sheet, ctx) => {
 		for (const hook of CARD_STYLE_HOOKS) {
 			const allowed: readonly string[] = CARD_STYLE_PROPERTIES[hook];
@@ -637,6 +637,21 @@ const GroupSchema = z
 
 const CardSkinCardShapeSchema = z
 	.object({
+		templateStyles: z
+			.record(
+				z.string().regex(CARD_TEMPLATE_HOOK_RE),
+				styleValues.extend({
+					opacity: z.number().int().min(0).max(100).optional(),
+					blur: z.number().int().min(0).max(40).optional(),
+				}),
+			)
+			.refine((v) => Object.keys(v).length <= CARD_SKIN_LIMITS.maxBlocks)
+			.optional(),
+		template: z
+			.string()
+			.min(1)
+			.refine((s) => cardSkinBytes(s) <= CARD_SKIN_LIMITS.maxTemplateBytes)
+			.optional(),
 		canvas: canvasSchema.optional(),
 		width: z.number().int().min(CARD_SKIN_LIMITS.width.min).max(CARD_SKIN_LIMITS.width.max),
 		/** 卡片四周留给辉光的余量。不写 = 没有出血,见 {@link CardSkinBleedSchema}。 */
@@ -748,6 +763,18 @@ export const CardSkinManifestSchema = z
 					packageText("internal.schema.card-skin.28", { value0: CARD_SKIN_LIMITS.maxFonts }),
 			})
 			.optional(),
+		sharedCss: cssField,
+		partials: z
+			.record(
+				z.string().regex(CARD_PARTIAL_RE),
+				z
+					.string()
+					.trim()
+					.min(1)
+					.refine((s) => cardSkinBytes(s) <= CARD_SKIN_LIMITS.maxTemplateBytes),
+			)
+			.refine((value) => Object.keys(value).length <= CARD_SKIN_LIMITS.maxPartials)
+			.optional(),
 		cards: z.partialRecord(CardKindSchema, CardSkinCardSchema),
 		styles: z
 			.object({
@@ -760,7 +787,7 @@ export const CardSkinManifestSchema = z
 	})
 	.strict()
 	.superRefine((m, ctx) => {
-		if (m.schemaVersion === 2 && m.styles)
+		if (m.schemaVersion === 2 && (m.styles || m.sharedCss !== undefined || m.partials))
 			ctx.addIssue({
 				code: "custom",
 				path: ["styles"],
@@ -775,6 +802,26 @@ export const CardSkinManifestSchema = z
 					message: packageText("internal.card-skin.needsV3"),
 				});
 			if (!card) continue;
+			if (
+				(card.templateStyles && !card.template) ||
+				(card.template !== undefined &&
+					(m.schemaVersion === 2 ||
+						card.blocks.length ||
+						card.canvas ||
+						card.groups ||
+						card.columns ||
+						card.gap))
+			) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["cards", kind, "template"],
+					message: packageText(
+						m.schemaVersion === 2
+							? "internal.card-skin.needsV3"
+							: "internal.card-skin.templateConflict",
+					),
+				});
+			}
 			const enhanced = card.canvas || card.blocks.some((b) => b.styles);
 			if (enhanced) {
 				const supported = kind === "post" || kind === "live";
@@ -898,7 +945,8 @@ export function parseCardSkin(raw: unknown): ParseCardSkinResult {
 		);
 	}
 	const m = parsed.data;
-	if (m.cards.live && !m.cards.live.canvas) upgradeLiveSlots(m.cards.live);
+	if (m.cards.live && !m.cards.live.canvas && !m.cards.live.template)
+		upgradeLiveSlots(m.cards.live);
 	const errors: string[] = [];
 	const families = new Set<string>();
 	m.fonts?.forEach((f, i) => {

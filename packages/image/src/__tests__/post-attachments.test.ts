@@ -23,7 +23,7 @@ import type { Attachment, Post } from "@bilibili-notify/internal";
 import { renderToString } from "@vue/server-renderer";
 import { describe, expect, it } from "vite-plus/test";
 import { createSSRApp, type VNode } from "vue";
-import { BLOCKED_IMG_PLACEHOLDER } from "../skin/render-skin";
+import { BLOCKED_IMG_PLACEHOLDER, renderSkinnedCard } from "../skin/render-skin";
 import { nodeFromPost } from "../templates/post-node";
 import { renderViaDefaultSkin } from "./fixtures/skin-render";
 
@@ -261,5 +261,72 @@ describe("video:封面 + 时长角标 + 标题 + subtitle;没有标题上方的�
 				`${cls} 的规则没生成`,
 			).toBe(true);
 		}
+	});
+});
+
+describe("整卡只提供作品数据", () => {
+	async function paint(post: Post) {
+		const node = nodeFromPost(post, { ...FMT, postMaxLines: 2 });
+		return htmlOf(
+			renderSkinnedCard({
+				kind: "post",
+				props: { node },
+				card: {
+					width: 600,
+					blocks: [],
+					template: `
+ <p bn-if="post.isLocked">{locked.hint}</p><p bn-else>{post.title}</p>
+ <div bn-rich="post.text"></div>
+ <header bn-state="attachment.kind">{attachment.title}{attachment.duration}</header>
+ <b bn-state="attachment.state">{attachment.button}</b>
+ <p bn-for="attachment.lines">{item.index}.{item.text}</p>
+ <section bn-for="attachment.goods">{item.title} {item.price}<img src="{item.cover}"></section>
+ <img bn-for="post.images" src="{item.src}"><span>{video.title}</span><div bn-repost></div>`,
+				},
+			}).vnode,
+		);
+	}
+	it("预约按钮由皮肤提供，富文本和说明只转义一次", async () => {
+		const a = postWith({
+			kind: "card",
+			title: "预约",
+			lines: [{ text: "<b>{creator.name}" }],
+			button: { text: "已结束", enabled: false },
+		});
+		a.richText = [
+			{ kind: "mention", text: "@ta" },
+			{ kind: "text", text: "<x>\n二\n三" },
+		];
+		const out = await paint(a);
+		expect(out).toContain('data-state="disabled">已结束');
+		expect(out).toContain("1.&lt;b&gt;{creator.name}");
+		expect(out).toContain('data-part="mention">@ta');
+		expect(out).toContain("&lt;x&gt;<br>二");
+		expect(out).not.toMatch(/data-bn="button"|text-\[|三/);
+	});
+	it("商品逐件带图和价格，引用视频保留时长", async () => {
+		const a = postWith({
+			kind: "goods",
+			items: [
+				{ name: "A", cover: {}, price: "0" },
+				{ name: "B", cover: {}, price: "22" },
+			],
+		});
+		const out = await paint(a);
+		expect(out).toContain("A 0<img");
+		expect(out).toContain("B 22<img");
+		expect(
+			await paint(postWith({ kind: "video", cover: {}, title: "片名", durationSec: 67 })),
+		).toContain("片名1:07");
+	});
+	it("锁定数据不向模板提供正文、媒体、附加卡或转发", async () => {
+		const a = postWith({ kind: "card", title: "秘密预约" });
+		a.locked = { title: "锁定", hint: "需要解锁" };
+		a.images = [{}];
+		a.title = "秘密";
+		a.repost = postWith({ kind: "goods", items: [] });
+		const out = await paint(a);
+		expect(out).toContain("需要解锁");
+		expect(out).not.toMatch(/<img|秘密|正文/);
 	});
 });

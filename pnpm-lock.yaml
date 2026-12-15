@@ -690,6 +690,9 @@ importers:
       luxon:
         specifier: 'catalog:'
         version: 3.7.2
+      parse5:
+        specifier: ^8.0.1
+        version: 8.0.1
       vue:
         specifier: ^3.5.42
         version: 3.5.42(typescript@5.9.3)

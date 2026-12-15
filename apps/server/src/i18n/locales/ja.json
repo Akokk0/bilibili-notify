@@ -1,4 +1,6 @@
 {
+	"cardSkin.templateDirective": "カードテンプレートの指示または構造が不正です（{value0}）",
+	"cardSkin.templateFiles": "テンプレートファイルの不足、重複、またはマニフェストとの不一致があります",
 	"deepseek.network": "設定した DeepSeek エンドポイントに接続できませんでした。",
 	"log.http.deepseekFileCleanup": "一時ドキュメントの削除に失敗しました。ファイルはアップロードから 1 時間で期限切れになります。",
 	"speech.nativeConfig": "DeepSeek の API キーを入力し、stella または tide を選んでください。",

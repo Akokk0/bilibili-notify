@@ -1,4 +1,6 @@
 {
+	"cardSkin.templateDirective": "整張卡片的範本指令或結構不合法（{value0}）",
+	"cardSkin.templateFiles": "範本檔案缺失、重複或與清單不符",
 	"deepseek.network": "無法連線至設定的 DeepSeek 端點。",
 	"log.http.deepseekFileCleanup": "臨時文件清理失敗，檔案將在上傳一小時後到期。",
 	"speech.nativeConfig": "請填寫 DeepSeek 語音金鑰，並選擇 stella 或 tide 聲線。",
