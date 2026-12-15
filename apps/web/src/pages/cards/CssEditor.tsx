@@ -25,13 +25,13 @@ import {
 	IconButton,
 	Picker,
 	Pill,
-	SourceEditor,
 	TColor,
 	TInput,
 	TNum,
 	TSelect,
 } from "@bilibili-notify/ui";
 import { useEffect, useMemo, useState } from "react";
+import { CardSourceEditor } from "./CardSourceEditor";
 import {
 	addDecl,
 	addRule,
@@ -101,7 +101,7 @@ export function CssEditor({
 			{rules === null ? <HintNote className="w-full">{tx("skinUi.CssEditor.3")}</HintNote> : null}
 
 			{view === "source" || rules === null ? (
-				<SourceEditor
+				<CardSourceEditor
 					language="css"
 					value={css}
 					onChange={onChange}

@@ -24,7 +24,6 @@ import {
 	IconButton,
 	Pill,
 	Section,
-	SourceEditor,
 	type SourceEditorHandle,
 	Toggle,
 	ToneChip,
@@ -33,6 +32,7 @@ import { type RefObject, useRef, useState } from "react";
 import { TArea, TColor, TInput, TNum, TSelect } from "../../components/forms";
 import { i18n, useT } from "../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../services/cardSkinAi";
+import { CardSourceEditor } from "./CardSourceEditor";
 import { type CssAiBinding, CssAiSlot } from "./CssAiSlot";
 import { CssEditor } from "./CssEditor";
 import type { CardSkinAiReadiness } from "./card-skin-ai";
@@ -437,7 +437,8 @@ export function HtmlSection({
 				))}
 			</fieldset>
 
-			<SourceEditor
+			<CardSourceEditor
+				limit={max}
 				ref={editor}
 				language="html"
 				readOnly={readOnly}

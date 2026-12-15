@@ -1,4 +1,10 @@
 {
+	"studio.formatted": "Formatted. You can undo this change.",
+	"studio.format": "Format",
+	"studio.autoExpanded": "Expanded for reading",
+	"studio.formatSame": "Already formatted",
+	"studio.formatError": "Check the syntax. The source is unchanged.",
+	"studio.formatLimit": "Formatting would exceed the size limit. The source is unchanged.",
 	"studio.sourceKeys": "Tab to indent · Shift + Tab to outdent · Esc then Tab to leave the editor",
 	"studio.chatTitle": "AI Chat",
 	"studio.chatInfo": "Edits affect only this card’s draft. Undo one turn at a time and save when ready.",
