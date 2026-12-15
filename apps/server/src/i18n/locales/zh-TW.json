@@ -1,4 +1,5 @@
 {
+	"studio.invalidChat": "無法辨識 AI 回傳的卡片修改，請換個說法再試。",
 	"cardSkin.templateDirective": "整張卡片的範本指令或結構不合法（{value0}）",
 	"cardSkin.templateFiles": "範本檔案缺失、重複或與清單不符",
 	"deepseek.network": "無法連線至設定的 DeepSeek 端點。",

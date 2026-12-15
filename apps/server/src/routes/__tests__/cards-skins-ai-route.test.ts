@@ -326,3 +326,97 @@ describe("流", () => {
 		await vi.waitFor(() => expect(seen?.aborted).toBe(true));
 	});
 });
+
+describe("编辑器 AI Chat", () => {
+	const chatDraft = () => ({
+		...manifest(),
+		schemaVersion: 3,
+		cards: {
+			live: { width: 600, blocks: [], template: "<h2>{live.title}</h2>", css: "h2{color:navy}" },
+			post: { width: 600, blocks: [], template: "<p>not-in-context</p>" },
+		},
+	});
+	it("基于本地草稿和上轮对话预览本卡的完整改动，结束前后都不写盘", async () => {
+		const before = store.get(skinId);
+		const lines = [
+			{ reply: "已调整标题和配色" },
+			{ template: '<h2 class="name">{live.title}</h2>' },
+			{ css: "h2{color:red}" },
+		]
+			.map((row) => JSON.stringify(row))
+			.join("\n");
+		generateRaw.mockImplementation(async (_s, _u, _p, stream) => {
+			for (const char of lines) stream.onText(char);
+			return lines;
+		});
+		const response = await post({
+			mode: "chat",
+			kind: "live",
+			manifest: chatDraft(),
+			instruction: "再改成红色",
+			history: [{ instruction: "保留原始标题", reply: "已保留" }],
+		});
+		const frames = parseSse(await response.text());
+		const prompt = generateRaw.mock.calls[0]?.[1];
+		expect(prompt).toContain("保留原始标题");
+		expect(prompt).toContain("h2{color:navy}");
+		expect(prompt).not.toContain("not-in-context");
+		expect(frames.find((e) => e.event === "preview")?.data.card.template).toContain('class="name"');
+		expect(frames.at(-1)).toMatchObject({
+			event: "done",
+			data: {
+				reply: "已调整标题和配色",
+				card: { width: 600, template: '<h2 class="name">{live.title}</h2>', css: "h2{color:red}" },
+			},
+		});
+		expect(store.get(skinId)).toEqual(before);
+	});
+
+	it("上一条预览有效但后续修改越界时，从原稿重试一次；重试只回答也不沿用失败改动", async () => {
+		generateRaw
+			.mockImplementationOnce(async (_s, _u, _p, stream) => {
+				const s = '{"css":"h2{color:green}"}\n{"sharedCss":"p{color:orange}"}';
+				stream.onText(s);
+				return s;
+			})
+			.mockResolvedValueOnce('{"reply":"保留原样"}');
+		const frames = parseSse(
+			await (
+				await post({
+					mode: "chat",
+					kind: "live",
+					manifest: chatDraft(),
+					instruction: "只修改这张卡",
+					history: [],
+				})
+			).text(),
+		);
+		expect(frames.map((e) => e.event)).toEqual(["preview", "retry", "reply", "done"]);
+		expect(frames.at(-1)?.data).toEqual({ reply: "保留原样", warnings: [] });
+	});
+
+	it("取消时连到上游的请求也终止，已发的预览不写盘且不发起重试", async () => {
+		const before = store.get(skinId);
+		let seen: AbortSignal | undefined;
+		generateRaw.mockImplementation(async (_s, _u, _p, stream) => {
+			seen = stream.signal;
+			stream.onText('{"css":"h2{color:red}"}\n');
+			return new Promise<string>((_, reject) =>
+				stream.signal?.addEventListener("abort", () => reject(new Error("abort"))),
+			);
+		});
+		const response = await post({
+			mode: "chat",
+			kind: "live",
+			manifest: chatDraft(),
+			instruction: "红色标题",
+			history: [],
+		});
+		const reader = response.body?.getReader();
+		expect(new TextDecoder().decode((await reader?.read())?.value)).toContain("event: preview");
+		await reader?.cancel();
+		await vi.waitFor(() => expect(seen?.aborted).toBe(true));
+		expect(generateRaw).toHaveBeenCalledTimes(1);
+		expect(store.get(skinId)).toEqual(before);
+	});
+});

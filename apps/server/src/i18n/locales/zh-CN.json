@@ -1,4 +1,5 @@
 {
+	"studio.invalidChat": "AI 返回的卡片修改无法识别，请换个说法重试。",
 	"cardSkin.templateDirective": "整卡模板指令或结构不合法（{value0}）",
 	"cardSkin.templateFiles": "模板文件缺失、重复或与清单不匹配",
 	"deepseek.network": "无法连接配置的 DeepSeek 接口。",
