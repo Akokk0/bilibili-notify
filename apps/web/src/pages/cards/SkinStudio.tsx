@@ -89,7 +89,9 @@ export function SkinStudio({
 			? ["source", "compare"]
 			: ["source"];
 	const samples: Sample[] =
-		kind === "post" ? ["standard", "full", "sparse", "locked"] : ["standard", "full", "sparse"];
+		kind === "post"
+			? ["standard", "full", "sparse", "long", "locked"]
+			: ["standard", "full", "sparse", "long"];
 	const viewingMeta = selection?.kind === "skin";
 	const comparing = mode === "compare" && !viewingMeta;
 	const previews = sources.length

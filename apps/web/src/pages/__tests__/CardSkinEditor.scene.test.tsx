@@ -388,3 +388,18 @@ it("从工坊打开作品卡，撤销未保存的微调后才能交给 AI 改副
 	expect(useAiChatStore.getState().cardBrief).toMatch(/neon.*post.*副本/);
 	expect(api.put).not.toHaveBeenCalled();
 });
+
+it("长文预览保留来源与场景，也不产生需要保存或撤销的修改", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 });
+	renderEditor("/cards/skins/neon?kind=post");
+	fireEvent.click(await screen.findByText("beta"));
+	fireEvent.click(screen.getByText("长文"));
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ kind: "post", scene: "text", sourceKey: "beta", sample: "long" }),
+		),
+	);
+	expect(screen.getByRole("button", { name: "撤销" }).matches(":disabled")).toBe(true);
+	expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+});

@@ -114,7 +114,7 @@ export interface CardSkinSaveResponse {
  */
 export interface CardSkinPreviewRequest {
 	sourceKey?: string;
-	sample?: "standard" | "full" | "sparse" | "locked";
+	sample?: "standard" | "full" | "sparse" | "long" | "locked";
 	kind: CardKind;
 	/** 场景 id(`CARD_PREVIEW_SCENES`);缺省 / 不认识 = 该卡种的第一个。 */
 	scene?: string;

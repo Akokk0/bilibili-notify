@@ -514,6 +514,26 @@ describe("POST /:id/preview —— 编辑器的实时预览", () => {
 		return { res, json: (await res.json()) as any };
 	}
 
+	it.each([
+		["live", "streaming", "点歌清单", "大家的来信"],
+		["post", "pics", "沿海的最后一班车", "站台的灯"],
+	] as const)(
+		"长文示例沿用 %s 的场景和媒体，不影响标准预览",
+		async (kind, scene, heading, detail) => {
+			const args = { kind, scene, manifest: draft() };
+			const long = await preview({ ...args, sample: "long" });
+			expect(long.res.status).toBe(200);
+			expect(long.json.scene).toBe(scene);
+			expect(long.json.html).toContain(heading);
+			expect(long.json.html).toContain(detail);
+			expect(long.json.html).toContain(
+				kind === "live" ? 'data-cell="cover"' : 'data-cell="images"',
+			);
+			const normal = await preview(args);
+			expect(normal.json.html).not.toContain(detail);
+		},
+	);
+
 	it("写了出血:回的宽度是**整张图**的宽,不是卡宽", async () => {
 		// 面板拿这个数去定 iframe 的宽。回卡宽的话,出血那一圈会在编辑器里被切掉 ——
 		// 而出血存在的全部意义就是让辉光在成品里看得见,预览再切一次等于原地复发。

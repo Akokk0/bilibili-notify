@@ -55,7 +55,7 @@ export const SkinPreviewBodySchema = z.object({
 	scene: z.string().max(40).optional(),
 	manifest: z.unknown(),
 	sourceKey: SourceKeySchema.optional(),
-	sample: z.enum(["standard", "full", "sparse", "locked"]).optional(),
+	sample: z.enum(["standard", "full", "sparse", "long", "locked"]).optional(),
 });
 
 export function previewAccount(deps: RouteDeps, key: string | undefined) {
