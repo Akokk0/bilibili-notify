@@ -8,19 +8,15 @@ import { t as serverText } from "../i18n/index.js";
  * macOS 打包垃圾(__MACOSX/、.DS_Store)静默忽略 —— 用户自己压的包十有八九带。
  */
 
-import type { SkinManifest } from "@bilibili-notify/contract";
+import { isSkinAssetName, type SkinManifest, skinAssetKind } from "@bilibili-notify/contract";
 import { MAX_FONT_ASSET_BYTES } from "@bilibili-notify/internal/card-skin";
 import { strFromU8 } from "fflate";
 import { parseAssetNames } from "../runtime/asset-labels.js";
 import { openZipEntries } from "../zip-junk.js";
 import { ASSET_NAMES_FILE } from "./asset-names.js";
+import { checkSkinAssets } from "./assets.js";
 import { stripDecorationResidue } from "./css-sanitizer.js";
-import {
-	isSkinAssetName,
-	parseSkinManifest,
-	SKIN_FONT_FILE_RE,
-	WALLPAPER_IMAGE_RE,
-} from "./schema.js";
+import { parseSkinManifest } from "./schema.js";
 
 /**
  * 一套皮肤最多放几份资产(图 + 字体)。**编辑器那头(`SkinStore.addAsset`)与 zip
@@ -60,37 +56,6 @@ export type OpenSkinPackageResult = Result<{
 	warnings: string[];
 }>;
 
-/** manifest 各处引用的图片集合(整页壁纸 + chat 壁纸)。zip 校验与编辑保存共用一把尺。 */
-export function referencedImages(manifest: SkinManifest): Set<string> {
-	const referenced = new Set<string>();
-	for (const mode of [manifest.modes.light, manifest.modes.dark]) {
-		if (!mode) continue;
-		for (const image of [mode.wallpaper?.image, mode.chat?.wallpaper?.image]) {
-			if (image) referenced.add(image);
-		}
-	}
-	return referenced;
-}
-
-/** manifest 各处引用的字体文件集合(每套模式一款)。 */
-function referencedFonts(manifest: SkinManifest): Set<string> {
-	const referenced = new Set<string>();
-	for (const mode of [manifest.modes.light, manifest.modes.dark]) {
-		if (mode?.fonts?.asset) referenced.add(mode.fonts.asset);
-	}
-	return referenced;
-}
-
-/**
- * 包里必须存在的全部资产(图 + 字体)。
- *
- * 与 {@link referencedImages} 分开而不是把它改宽:`chat-tool` 拿前者判「这套皮肤
- * 真做出壁纸了吗」,混进字体之后,一套只换了字的皮肤会被报成「壁纸做好了」。
- */
-export function referencedAssets(manifest: SkinManifest): Set<string> {
-	return new Set([...referencedImages(manifest), ...referencedFonts(manifest)]);
-}
-
 export function openSkinPackage(buf: Uint8Array): OpenSkinPackageResult {
 	const opened = openZipEntries(buf, {
 		maxFiles: MAX_PACKAGE_FILES,
@@ -104,6 +69,7 @@ export function openSkinPackage(buf: Uint8Array): OpenSkinPackageResult {
 	let namesBytes: Uint8Array | null = null;
 	const assets = new Map<string, Uint8Array>();
 	for (const [name, data] of Object.entries(entries)) {
+		const kind = skinAssetKind(name);
 		if (name === ASSET_NAMES_FILE) {
 			// 原名清单**不进 assets** —— 进了就会被当成一份资产落盘、列出、serve 出去。
 			// 大小按 manifest 那条限:它顶天也就几十个文件名。
@@ -114,13 +80,13 @@ export function openSkinPackage(buf: Uint8Array): OpenSkinPackageResult {
 			} else {
 				manifestBytes = data;
 			}
-		} else if (WALLPAPER_IMAGE_RE.test(name) && !name.includes("..")) {
+		} else if (kind === "image") {
 			if (data.byteLength > MAX_ASSET_BYTES) {
 				errors.push(serverText("service.skins.package.text.2", { value0: name }));
 			} else {
 				assets.set(name, data);
 			}
-		} else if (SKIN_FONT_FILE_RE.test(name) && !name.includes("..")) {
+		} else if (kind === "font") {
 			if (data.byteLength > MAX_FONT_BYTES) {
 				errors.push(
 					serverText("service.skins.package.text.3", {
@@ -159,17 +125,15 @@ export function openSkinPackage(buf: Uint8Array): OpenSkinPackageResult {
 	const parsed = parseSkinManifest(json);
 	if (!parsed.ok) return parsed;
 
-	const referenced = referencedAssets(parsed.skin);
-	for (const name of referenced) {
-		if (!assets.has(name))
-			errors.push(serverText("service.skins.package.text.8", { value0: name }));
+	const { missing, unused } = checkSkinAssets(parsed.skin, assets.keys());
+	for (const name of missing) {
+		errors.push(serverText("service.skins.package.text.8", { value0: name }));
 	}
 	if (errors.length > 0) return invalid(errors);
 
 	const warnings = [...parsed.warnings];
-	for (const name of assets.keys()) {
-		if (!referenced.has(name))
-			warnings.push(serverText("service.skins.package.text.9", { value0: name }));
+	for (const name of unused) {
+		warnings.push(serverText("service.skins.package.text.9", { value0: name }));
 	}
 	// 清单读不懂就当没有 —— 名字是锦上添花,不该让一整套皮肤装不进去。
 	let names: Record<string, string> = {};

@@ -90,6 +90,7 @@ import {
 	resetInProcessWorld,
 	SETTINGS_PROBLEM_CODE,
 } from "./support/in-process-source.js";
+import { postCardIcons } from "./support/post-card.js";
 import { png } from "./support/report-images.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
 
@@ -1429,10 +1430,11 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		]) {
 			expect(html, word).toContain(word);
 		}
-		expect(html).toMatch(/aria-label="点赞"[\s\S]*?<span>7<\/span>/);
-		expect(html).toMatch(/aria-label="评论"[\s\S]*?<span>3<\/span>/);
-		// 没给的那项不画,也不会画成 undefined / 0。
-		expect(html).not.toContain('aria-label="转发"');
+		// 只给了评论和点赞，缺少的转发与收藏不能补零或占位。
+		expect(postCardIcons(html, "stats")).toEqual([
+			{ title: "评论数 3", text: "3" },
+			{ title: "点赞数 7", text: "7" },
+		]);
 		expect(html).not.toContain("undefined");
 		drove("P06");
 	});

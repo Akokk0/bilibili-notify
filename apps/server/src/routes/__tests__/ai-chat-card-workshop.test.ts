@@ -163,13 +163,8 @@ const COVER = {
 	grid: { row: 1, column: 1, span: 12 },
 };
 const TOUCH_DEFAULT: Call = {
-	name: T.setBlock,
-	args: {
-		skin: DEFAULT_CARD_SKIN_ID,
-		kind: "live",
-		block: "cover",
-		css: '[data-bn="self"]{opacity:.9}',
-	},
+	name: T.writeCard,
+	args: { skin: DEFAULT_CARD_SKIN_ID, kind: "live", css: ".cover{opacity:.9}" },
 };
 
 beforeEach(() => {
@@ -259,16 +254,13 @@ describe("改别人的皮肤只复制一份", () => {
 		const after1 = cardSkinStore.list().length;
 		expect(after1).toBe(2);
 
-		H.calls = [
-			{ ...TOUCH_DEFAULT, args: { ...TOUCH_DEFAULT.args, css: '[data-bn="self"]{opacity:.5}' } },
-		];
+		H.calls = [{ ...TOUCH_DEFAULT, args: { ...TOUCH_DEFAULT.args, css: ".cover{opacity:.5}" } }];
 		await say(app, conv.id);
 		expect(cardSkinStore.list()).toHaveLength(after1);
 		const copy = cardSkinStore.list().find((s) => !s.builtin);
-		const cover = cardSkinStore
-			.get(copy?.id ?? "")
-			?.cards.live?.blocks.find((b) => b.id === "cover");
-		expect(cover?.css).toContain(".5");
+		const live = cardSkinStore.get(copy?.id ?? "")?.cards.live;
+		expect(live?.css).toContain(".5");
+		expect(live?.template).toContain('bn-hook="cover"');
 	});
 
 	it("中途失败的那一轮之后,下一句也不再复制", async () => {

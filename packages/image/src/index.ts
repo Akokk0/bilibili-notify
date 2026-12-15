@@ -1,9 +1,5 @@
 export type { Component, VNode } from "vue";
-// Re-export vue's h so consumers (e.g. apps/server's preview route
-// that needs to construct VNodes for a PostNode's body/additional) link
-// against THIS package's vue copy. Without it a second vue install in the
-// consumer's tree creates mismatched VNode / Component types — TS rejects the
-// argument because the two `Component` types are unrelated nominally.
+// Keep one Vue copy for consumers of the legacy block renderer.
 export { h } from "vue";
 // 卡片外框(根块):皮肤渲染器给每张卡套的那两层壳。
 export {
@@ -93,11 +89,12 @@ export type { LiveCardInput, LiveCardStatus, LiveCardView } from "./templates/li
 // 会员卡(ADR-0021 决策 26):中立的输入交给 `ImageRenderer.generateMembershipCard`,视图是块与皮肤契约吃的那一份
 // (`buildMembershipCardView` 从输入排出来)。醒目留言卡同理(`generateSuperchatCard` / `buildSuperchatCardView`)。
 export type { MembershipCardInput, MembershipCardView } from "./templates/membership-card";
-// 七种卡的 **props 契约**。整卡模板已退役(ADR-0014 决策 24 的 2026-09-18 🔗) ——
-// 出图一律走 `renderCardWithSkin`,这里只剩「一张卡要哪些数据」这层类型。
 export type { PostCardView } from "./templates/post-card";
 // 图廊最多铺几格:来源据此决定往图库存前几张(排在后面的不画,不必存)。
 export { GALLERY_MAX_IMAGES } from "./templates/post-content";
+// 七种卡的 **props 契约**。整卡模板已退役(ADR-0014 决策 24 的 2026-09-18 🔗) ——
+// 出图一律走 `renderCardWithSkin`,这里只剩「一张卡要哪些数据」这层类型。
+export { nodeFromPost } from "./templates/post-node";
 export type {
 	RoastBoardCardInput,
 	RoastCardCreator,

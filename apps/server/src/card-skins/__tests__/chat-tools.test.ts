@@ -17,6 +17,7 @@ import { join } from "node:path";
 import type { AiTool, AiToolResult } from "@bilibili-notify/ai";
 import { AI_CARD_WORKSHOP_TOOLS as T } from "@bilibili-notify/contract";
 import {
+	BLOCK_CARD_SKIN,
 	CARD_KINDS,
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_FIELDS,
@@ -181,6 +182,7 @@ describe("新建与写卡", () => {
 		const id = idIn(out);
 		expect(store.get(id)?.name).toBe("樱花粉");
 		expect(store.get(id)?.description).toBe("春天");
+		expect(store.beforeWorkshop(id)).toBeUndefined();
 		expect(h.record).toHaveBeenCalledWith({ owned: id });
 		expect(h.touched()).toEqual([{ id, kinds: [] }]);
 	});
@@ -205,12 +207,78 @@ describe("新建与写卡", () => {
 		});
 		const card = store.get(id)?.cards.live;
 		expect(card?.width).toBe(520);
+		expect(store.beforeWorkshop(id)).toBeUndefined();
 		expect(card?.blocks.map((b) => b.id)).toEqual(["cover"]);
 		expect(card?.css).toContain("border-radius");
 		expect(out).toContain(id);
 		expect(h.touched()).toEqual([{ id, kinds: ["live"] }]);
 		// 自己的皮肤不复制。
 		expect(store.list()).toHaveLength(2);
+	});
+
+	it("重写整卡保留已编排的容器、块样式和对齐，读卡给出实际布局", async () => {
+		const h = harness();
+		const skin = idIn(await h.text(T.setSkinMeta, { name: "封面" }));
+		const canvas = {
+			layout: { mode: "column" },
+			layers: [
+				{ id: "hero", layout: { mode: "column" } },
+				{ id: "cover", parent: "hero", height: 240 },
+			],
+		};
+		const styles = { media: { radius: 15 } };
+		const align = { x: "center" };
+		await store.save(skin, {
+			...store.get(skin),
+			cards: { live: { width: 600, canvas, blocks: [{ ...COVER, styles, align }] } },
+		});
+		await h.text(T.writeCard, { skin, kind: "live", width: 550, blocks: [COVER] });
+		expect(store.get(skin)?.cards.live).toMatchObject({
+			width: 550,
+			canvas,
+			blocks: [{ ...COVER, styles, align }],
+		});
+		const read = await h.text(T.readCard, { skin, kind: "live" });
+		expect(read).toContain('"parent":"hero"');
+		expect(read).toContain('"radius":15');
+	});
+
+	it("在旧包副本上只改直播排版和挂点，增删块同步容器，坏布局拒绝落盘", async () => {
+		const skin = await installForeign();
+		const before = store.get(skin);
+		const h = harness();
+		const canvas = {
+			layout: { mode: "column", gap: 8 },
+			layers: [
+				{ id: "hero", layout: { mode: "free" } },
+				{ id: "cover", parent: "hero" },
+				{ id: "note" },
+			],
+		};
+		const styles = { title: { color: "#abcdef" } };
+		const target = { skin, kind: "live" };
+		await h.text(T.writeCard, { ...target, canvas, styles });
+		const id = h.ledger.forks[skin] as string;
+		await h.text(T.setBlock, { ...target, block: "cover", styles: { media: { radius: 19 } } });
+		await h.text(T.setBlock, {
+			...target,
+			block: "tail",
+			grid: { row: 3, column: 1, span: 12 },
+			html: "ok",
+		});
+		await h.text(T.removeBlock, { ...target, block: "note" });
+		const next = store.get(id);
+		expect(next?.styles?.live).toEqual(styles);
+		expect(next?.cards.live?.blocks[0]?.styles).toEqual({ media: { radius: 19 } });
+		expect(next?.cards.live?.canvas?.layers.map((l) => l.id)).toEqual(["hero", "cover", "tail"]);
+		expect(await h.text(T.readCard, target)).toContain("#abcdef");
+		expect(await h.run(T.writeCard, { ...target, canvas })).toMatchObject({ ok: false });
+		expect(store.get(id)).toEqual(next);
+		expect(store.get(skin)).toEqual(before);
+		expect(h.touched()).toEqual([{ id, kinds: ["live"] }]);
+		await h.text(T.writeCard, { ...target, canvas: null, styles: null });
+		expect(store.get(id)?.cards.live?.canvas).toBeUndefined();
+		expect(store.get(id)?.styles?.live).toBeUndefined();
 	});
 
 	it("清洗器削掉的照说", async () => {
@@ -314,11 +382,10 @@ describe("改别人的皮肤:先复制", () => {
 
 	it("内置默认皮肤也一样:写它 = 复制一份", async () => {
 		const h = harness();
-		await h.text(T.setBlock, {
+		await h.text(T.writeCard, {
 			skin: DEFAULT_CARD_SKIN_ID,
 			kind: "live",
-			block: "cover",
-			css: '[data-bn="self"]{opacity:.9}',
+			css: ".cover{opacity:.9}",
 		});
 		expect(h.ledger.forks[DEFAULT_CARD_SKIN_ID]).toBeTruthy();
 	});
@@ -343,6 +410,21 @@ describe("改别人的皮肤:先复制", () => {
 		const blocks = store.get(copy)?.cards.live?.blocks ?? [];
 		expect(blocks.map((b) => b.id)).toEqual(["cover"]);
 		expect(blocks[0]?.css).toContain("#000000");
+	});
+
+	it("换上副本后再追改会另存，原件和上个副本的 id 都指向新草稿", async () => {
+		const skin = await installForeign();
+		const first = harness();
+		await first.text(T.writeCard, { skin, kind: "live", width: 510 });
+		const active = first.ledger.forks[skin] as string;
+		const next = harness(first.ledger, { activeId: () => active });
+		await next.text(T.writeCard, { skin, kind: "live", width: 520 });
+		const draft = next.ledger.forks[active] as string;
+		expect(store.get(active)?.cards.live?.width).toBe(510);
+		expect(store.get(draft)?.cards.live?.width).toBe(520);
+		const again = harness(next.ledger, { activeId: () => active });
+		for (const ref of [skin, active, draft])
+			expect(await again.text(T.readCard, { skin: ref, kind: "live" })).toContain(draft);
 	});
 
 	it("副本被主人删了 → 从原件重新复制一份", async () => {
@@ -408,13 +490,13 @@ describe("改块与删块", () => {
 		).toEqual({ ok: false, code: "unsupported", message: "「cover」是内置块,没有 HTML 可写" });
 	});
 
-	it("改块什么都没说 → 失败(invalid),话是「grid、css、html、showIf 至少给一样」", async () => {
+	it("改块什么都没说 → 失败(invalid),话是「grid、css、html、showIf、styles 至少给一样」", async () => {
 		const h = harness();
 		const id = await ownLive(h);
 		expect(await h.run(T.setBlock, { skin: id, kind: "live", block: "cover" })).toEqual({
 			ok: false,
 			code: "invalid",
-			message: "没说要改这块的什么 —— grid、css、html、showIf 至少给一样",
+			message: "没说要改这块的什么 —— grid、css、html、showIf、styles 至少给一样",
 		});
 	});
 
@@ -562,7 +644,7 @@ describe("读", () => {
 		const out = await harness().text(T.readCard, { skin: foreign, kind: "superchat" });
 		expect(out).toMatch(/默认/);
 		// 摘要里是出厂默认皮肤那张醒目留言卡的块(块怎么拆归默认皮肤,这里不抄名单)。
-		const blocks = DEFAULT_CARD_SKIN.cards.superchat?.blocks ?? [];
+		const blocks = BLOCK_CARD_SKIN.cards.superchat?.blocks ?? [];
 		expect(blocks.length).toBeGreaterThan(0);
 		for (const b of blocks) expect(out).toContain(b.id);
 	});
@@ -642,6 +724,29 @@ describe("提示词从契约常量拼", () => {
 		sources: "B 站",
 	});
 
+	it("引导用整卡模板创作，并交代循环、可选字段、内置内容和微调", () => {
+		for (const word of [
+			"template",
+			"sharedCss",
+			"bn-hook",
+			"bn-edit",
+			"bn-for",
+			"bn-if",
+			"bn-else",
+			"bn-state",
+			"bn-meter",
+			"bn-include",
+			"bn-rich",
+			"bn-repost",
+			"bn-cloud",
+			"attachment.goods",
+			"board.rows",
+			"cloud.words",
+			"item.src",
+			"templateStyles",
+		])
+			expect(system).toContain(word);
+	});
 	it("七种卡、每种卡的内置块名、外框挂点都在", () => {
 		for (const kind of CARD_KINDS) {
 			expect(system).toContain(kind);
@@ -730,4 +835,90 @@ it("keeps model catalogue guidance Chinese when human labels change", () => {
 	} finally {
 		binding.dispose();
 	}
+});
+
+it("同轮多次改卡只记录一次撤销，下一轮保留上一版的挂点和布局", async () => {
+	const skin = await installForeign();
+	const first = harness();
+	const args = { skin, kind: "live" };
+	await first.text(T.writeCard, { ...args, width: 510, styles: { title: { color: "#abcdef" } } });
+	const id = first.ledger.forks[skin] as string;
+	await first.text(T.writeCard, { ...args, width: 520 });
+	expect(store.beforeWorkshop(id)?.cards.live).toEqual(store.get(skin)?.cards.live);
+	expect(store.beforeWorkshop(skin)).toBeUndefined();
+	const before = store.get(id);
+	const next = harness(first.ledger);
+	await next.text(T.writeCard, { ...args, width: 530 });
+	await next.text(T.writeCard, { ...args, width: 540 });
+	expect(store.beforeWorkshop(id)).toEqual(before);
+	expect(store.get(id)?.cards.live?.width).toBe(540);
+	await expect(store.save(id, {})).rejects.toThrow();
+	expect(store.beforeWorkshop(id)).toEqual(before);
+	await store.save(id, before);
+	expect(store.beforeWorkshop(id)).toBeUndefined();
+});
+
+it("工坊按卡种改副本，读回模板、保留本地微调及共用 CSS，不允许悄悄改回网格", async () => {
+	const skin = await installForeign(),
+		before = store.get(skin);
+	const h = harness(),
+		target = { skin, kind: "live" };
+	const template = '<article bn-hook="海报"><h1>{live.title}</h1></article>';
+	await h.text(T.writeCard, {
+		...target,
+		template,
+		css: "h1{color:#123abc}",
+		sharedCss: "article{padding:18px}",
+		templateStyles: { 海报: { radius: 8 } },
+	});
+	const id = h.ledger.forks[skin] as string;
+	const copy = store.get(id);
+	expect(copy?.cards.live).toMatchObject({
+		template,
+		blocks: [],
+		templateStyles: { 海报: { radius: 8 } },
+	});
+	expect(copy?.cards.live?.assets).toEqual(before?.cards.live?.assets);
+	const read = await h.text(T.readCard, target);
+	for (const s of [template, "#123abc", "18px", "radius"]) expect(read).toContain(s);
+	await h.text(T.writeCard, { ...target, css: "h1{color:#789abc}" });
+	const next = store.get(id);
+	expect(next?.cards.live?.template).toBe(template);
+	expect(next?.cards.live?.templateStyles).toEqual(copy?.cards.live?.templateStyles);
+	expect(next?.sharedCss).toEqual(copy?.sharedCss);
+	expect(next?.cards.live?.css).toContain("#789abc");
+	expect(
+		await h.run(T.setBlock, {
+			...target,
+			block: "a",
+			html: "a",
+			grid: { row: 1, column: 1, span: 12 },
+		}),
+	).toMatchObject({ ok: false });
+	expect(await h.run(T.writeCard, { ...target, blocks: [COVER], template })).toMatchObject({
+		ok: false,
+	});
+	expect(store.get(id)).toEqual(next);
+	expect(store.get(skin)).toEqual(before);
+	expect(h.touched()).toEqual([{ id, kinds: ["live"] }]);
+	const post = { skin, kind: "post" };
+	await h.text(T.writeCard, {
+		...post,
+		template: '<div bn-include="story"></div>',
+		partials: { story: '<p bn-rich="post.text"></p>' },
+	});
+	expect(store.get(id)?.cards.post?.template).toContain('bn-include="story"');
+	expect(await h.text(T.readCard, post)).toContain('bn-rich="post.text"');
+	await h.text(T.writeCard, { ...post, css: "p{color:red}" });
+	expect(store.get(id)?.partials?.story).toContain("bn-rich");
+	expect(await h.run(T.writeCard, { ...post, partials: { story: null } })).toMatchObject({
+		ok: false,
+	});
+	await h.text(T.writeCard, {
+		...post,
+		template: "<p>{post.title}</p>",
+		partials: { story: null },
+	});
+	expect(store.get(id)?.partials?.story).toBeUndefined();
+	expect(store.get(id)?.cards.live).toEqual(next?.cards.live);
 });

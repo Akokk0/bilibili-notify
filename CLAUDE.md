@@ -10,11 +10,13 @@ Bilibili-Notify monorepo 的工作指引。应用入口、全量检查和分支�
 
 ## 工具链与命令
 
+执行检查前先看 [本地测试与门禁](AGENTS.md#本地测试与门禁)。跳过浏览器测试，日常只做片级检查，发版前再统一验证一次。
+
 工具链统一 **vp (vite-plus)** —— Node + 包管理器 + 任务运行的统一入口。它包裹 pnpm(读 `package.json#packageManager`);vp 1.0 起 PATH 上也有它托管的 `pnpm` shim(解析到同一个版本),但命令一律走 `vp`。简写:`vpr <script>` ≡ `vp run <script>`;`vpx <bin>` 跑二进制(本地 `node_modules/.bin` 优先,否则 `vp dlx`)。
 
 ```bash
 vp install
-vp run gate            # 全量检查、生成产物、类型检查与测试
+vp run gate            # 仅发版前执行一次，先确认已排除浏览器测试
 vp run build           # 全 workspace 拓扑序构建
 vp run typecheck       # 全 workspace tsc --noEmit
 vp test                # vitest,全包;定向跑用 vp test <路径> --reporter=dot(只出点和汇总)。别用 vpx vitest:根不声明 vitest,会 dlx 一份野的 runner

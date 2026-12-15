@@ -81,7 +81,13 @@ export function wordCloudInitScript(words: Array<[string, number]>): string {
 					: ${safeJsonForScript(LIGHT_PALETTE)};
 
 				const fontFamily = getComputedStyle(canvas).fontFamily || getComputedStyle(cardRoot).fontFamily || 'sans-serif';
-				const cx = cssWidth / 2;
+				const setting = key => style.getPropertyValue?.('--bn-cloud-' + key)?.trim() || '';
+ const box = setting('shape') === 'rect';
+ for (const tier of ['top', 'mid', 'tail']) {
+  const colors = setting(tier).split(/\\s+/).filter(c => /^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(c));
+  if (colors.length) palette[tier] = colors;
+ }
+ const cx = cssWidth / 2;
 				const cy = cssHeight / 2;
 				const minFont = Math.max(14, Math.min(26, Math.sqrt(cssWidth * cssHeight / sorted.length) * 0.285));
 				const maxFont = Math.max(minFont, Math.min(82, cssWidth * 0.13, cssHeight * 0.23));
@@ -115,7 +121,8 @@ export function wordCloudInitScript(words: Array<[string, number]>): string {
 					const halfW = (vertical ? Math.max(...lines.map(c => ctx.measureText(c).width)) : width) / 2 + pad;
 					const halfH = lines.length * lineHeight / 2 + pad;
 					for (const [x, y] of points) {
-						if (((abs(x) + halfW) / cx) ** 2 + ((abs(y) + halfH) / cy) ** 2 > 1) continue;
+						const dx = (abs(x) + halfW) / cx, dy = (abs(y) + halfH) / cy;
+ if (box ? Math.max(dx, dy) > 1 : dx ** 2 + dy ** 2 > 1) continue;
 						if (placed.some(p => abs(x - p.x) < halfW + p.halfW && abs(y - p.y) < halfH + p.halfH)) continue;
 
 						placed.push({x, y, halfW, halfH});

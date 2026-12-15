@@ -19,7 +19,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { usePrimaryAccount } from "../../hooks/useAccounts";
 import { useCoreSettings } from "../../hooks/useSettings";
 import { i18n, useT } from "../../i18n";
-import { CARD_SKINS_KEY } from "../../pages/cards/card-skins-query";
+import { CARD_SKIN_MANIFEST_KEY, CARD_SKINS_KEY } from "../../pages/cards/card-skins-query";
 import {
 	conversationQueryKey,
 	conversationsQueryKey,
@@ -41,6 +41,7 @@ import { syncActiveSkinToStore } from "../../services/skin-active";
 import { useAiChatStore } from "../../store/aiChat";
 
 import { imageUrl } from "../../utils/image-url";
+import { useSkinMotion } from "../skin-motion";
 import { Composer, type ComposerAttachment, MAX_ATTACHMENTS } from "./composer";
 import { MessageList, preloadChatMarkdown, type ToolChipView } from "./messages";
 import { resolveChatPersona } from "./persona";
@@ -94,6 +95,7 @@ export function AiChatDock() {
 	const tx = useT();
 
 	const navigate = useNavigate();
+	const play = useSkinMotion();
 	const onChatPage = useLocation().pathname === CHAT_PATH;
 
 	// 闲下来就把 Markdown chunk 取回来。这颗胶囊在每一页都挂着,所以这条**总会**跑,
@@ -104,10 +106,13 @@ export function AiChatDock() {
 	return (
 		<button
 			type="button"
-			onClick={() => navigate(CHAT_PATH)}
+			onClick={(e) => {
+				if (e.detail > 0) play({ event: "chat" });
+				navigate(CHAT_PATH);
+			}}
 			// 主人露出「要进来」的意思时就去取 Markdown 那个 chunk(约 153KB)。
 			//
-			// 站内进聊天页只有这颗胶囊一个入口,在它身上预热就覆盖了站内全部路径
+			// 常用的入口提前预热
 			// (直接输 /chat 进来的那条由 ChatPage 挂载时的兜底预热接住)。挪上来 /
 			// 聚焦到它,比真正点开早几百毫秒 —— 足够取回来,于是进去之后纯文本那条
 			// 退路根本不会露面。
@@ -304,7 +309,11 @@ export function ChatPage() {
 	const activeId = useAiChatStore((s) => s.activeId);
 	const setActiveId = useAiChatStore((s) => s.setActiveId);
 
-	const [input, setInput] = useState("");
+	const [brief] = useState(() => useAiChatStore.getState().cardBrief);
+	const [input, setInput] = useState(brief ?? "");
+	useEffect(() => {
+		if (brief !== undefined) useAiChatStore.setState({ cardBrief: undefined });
+	}, [brief]);
 	const [error, setError] = useState<string | null>(null);
 	const qc = useQueryClient();
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -434,7 +443,9 @@ export function ChatPage() {
 	 * 还没落户的那场对话的面孔。只有空态用得上它 —— 一旦会话建起来,面孔就归
 	 * 服务端那份记录所有,这里说了不算。
 	 */
-	const [pendingFace, setPendingFace] = useState<ChatFace>(DEFAULT_FACE);
+	const [pendingFace, setPendingFace] = useState<ChatFace>(
+		brief === undefined ? DEFAULT_FACE : { ...SKIN_FACE, skinTarget: "card" },
+	);
 	/**
 	 * 当下这场对话的面孔:有会话就读会话的,没有就是待建的那份。
 	 *
@@ -543,6 +554,8 @@ export function ChatPage() {
 							CARD_WRITE_TOOLS.has(toolNames.get(ev.id) ?? "")
 						) {
 							void qc.invalidateQueries({ queryKey: CARD_SKINS_KEY });
+							// 微调页的基线不会自动过期。工坊完成写入后不要再拿编辑前的清单初始化草稿。
+							qc.removeQueries({ queryKey: CARD_SKIN_MANIFEST_KEY, type: "inactive" });
 						}
 						setPending((p) => {
 							if (!p) return p; // 已经切走 / 撤掉了,这一拍没人要
@@ -745,7 +758,7 @@ export function ChatPage() {
 		// 刚发出的这句和它的回复,主人一定要看 —— 翻到哪儿都先回到底部。
 		stickRef.current = true;
 		// 技能不再点名面孔(它声明不了模式,见 ADR-0001 决策 11),所以这一问永远
-		// 发去当下这场;进皮肤工坊的唯一入口是侧栏那颗「新建皮肤工坊」。
+		// 发去当下这场;皮肤工坊由侧栏或卡片皮肤入口选定。
 		const reuse = activeId !== null;
 		const outgoingFace: ChatFace =
 			activeFace.mode === "skin"

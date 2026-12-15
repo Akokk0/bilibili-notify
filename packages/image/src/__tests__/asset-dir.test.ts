@@ -42,11 +42,16 @@ describe("wordCloudInitScript — 零依赖内联词云布局", () => {
 		expect(html).not.toContain("WordCloud(canvas");
 	});
 
-	function draw(words: Array<[string, number]>, fontsReady = Promise.resolve()) {
+	function draw(
+		words: Array<[string, number]>,
+		fontsReady = Promise.resolve(),
+		colors: Record<string, string> = {},
+	) {
 		const script = wordCloudInitScript(words).match(/<script>([\s\S]*?)<\/script>/)?.[1];
 		if (!script) throw new Error("Missing wordcloud script");
 		const ctx = {
 			font: "",
+			fillStyle: "",
 			scale: vi.fn(),
 			measureText: vi.fn((text: string) => ({
 				width: Array.from(text).length * Number(ctx.font.match(/(\d+)px/)?.[1]),
@@ -71,7 +76,12 @@ describe("wordCloudInitScript — 零依赖内联词云布局", () => {
 			},
 			getComputedStyle: (element: unknown) =>
 				element === canvas
-					? { width: "640px", height: "400px", fontFamily: "CanvasFont" }
+					? {
+							width: "640px",
+							height: "400px",
+							fontFamily: "CanvasFont",
+							getPropertyValue: (key: string) => colors[key] ?? "",
+						}
 					: { fontFamily: "serif" },
 			window,
 		});
@@ -79,6 +89,13 @@ describe("wordCloudInitScript — 零依赖内联词云布局", () => {
 		return { ctx, canvas, window, rendering };
 	}
 
+	it("整卡模板可用局部 CSS 指定词频配色", async () => {
+		const { ctx, rendering } = draw([["chat", 8]], Promise.resolve(), {
+			"--bn-cloud-top": "#1d79ba",
+		});
+		await rendering;
+		expect(ctx.fillStyle).toBe("#1d79ba");
+	});
 	it("最高频长词按可用宽度缩放保留，不能让它从词云里消失", async () => {
 		const top = "这首歌可以再唱一遍吗真的太好听了";
 		const { ctx, rendering } = draw([

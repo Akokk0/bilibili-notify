@@ -104,7 +104,7 @@ export function ResourceImportDialog({
 				))}
 				{children}
 				{error ? <ErrorNote>{errorTextOf(error)}</ErrorNote> : null}
-				<div className="flex justify-end gap-2">
+				<div data-bn="modal-footer" className="flex justify-end gap-2">
 					<Btn variant="outline" disabled={pending} onClick={onCancel}>
 						{t("library.cancel")}
 					</Btn>

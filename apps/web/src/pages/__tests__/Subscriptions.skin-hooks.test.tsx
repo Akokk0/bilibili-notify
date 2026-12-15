@@ -82,6 +82,17 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
+it("订阅卡仍是玻璃面，封面保留动态色，名称可单独着色", async () => {
+	renderSubs();
+	const title = await screen.findByText("UP甲");
+	const card = title.closest('[data-bn~="subscription-card"]');
+	expect(card?.classList.contains("bn-glass")).toBe(true);
+	expect(hooksOf(title)).toContain("subscription-title");
+	const cover = card?.querySelector<HTMLElement>('[data-bn~="subscription-cover"]');
+	expect(cover?.style.getPropertyValue("--bn-tint")).toBeTruthy();
+	expect(cover?.style.background).toBe("");
+});
+
 describe("Subscriptions 筛选胶囊 × 皮肤挂点", () => {
 	it("状态筛选那排(全部/已启用/已禁用)挂 chip —— 筛选改值不执行动作", async () => {
 		renderSubs();

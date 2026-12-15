@@ -1,0 +1,142 @@
+import { type CardKind, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { JSDOM } from "jsdom";
+import { expect, it } from "vite-plus/test";
+import { sampleCard } from "../../preview/sample-cards";
+import { renderCardWithSkin } from "../render-skin";
+
+async function preview(kind: CardKind, scene?: string) {
+	const { props } = await sampleCard(kind, scene, {
+		membershipTier: {
+			key: "silver",
+			name: "银牌",
+			rank: 1,
+			color: "#257dbc",
+			announcement: "{viewer}加入{tier}",
+		},
+	});
+	const { window } = new JSDOM(await renderCardWithSkin(kind, props, DEFAULT_CARD_SKIN));
+	const doc = window.document;
+	const style = (selector: string) =>
+		window.getComputedStyle(doc.querySelector(selector) as Element);
+	return { doc, style };
+}
+
+it("默认 SC 卡把金额和时长置顶，圆头像与收件人在留言气泡之前", async () => {
+	const { doc, style } = await preview("superchat");
+	expect(doc.body.textContent).toMatch(/¥100[\s\S]+SC to/);
+	expect(style('[bn-hook="amount"]').fontSize).toBe("36px");
+	expect(style('[bn-hook="avatar"]').width).toBe("70px");
+	expect(doc.querySelector('[bn-hook="duration"] svg')).not.toBeNull();
+	expect(doc.querySelector("article")?.lastElementChild?.getAttribute("bn-hook")).toBe("message");
+	expect(style('[bn-hook="message"]').fontSize).toBe("13px");
+});
+it("默认会员卡用左右分栏，观众与主播名牌紧邻大头像，宣告语已有档名时不再重复", async () => {
+	const { doc, style } = await preview("membership");
+	expect(doc.body.textContent?.match(/银牌/g)).toHaveLength(1);
+	expect(style('[bn-hook="avatar"]').width).toBe("90px");
+	expect(style('[bn-hook="icon"]').width).toBe("175px");
+	expect(style('[bn-hook="announcement"]').fontStyle).toBe("italic");
+	expect(style('[bn-hook="creator-name"]').textOverflow).toBe("ellipsis");
+	expect(style('[bn-hook="surface"]').minHeight).toBe("190px");
+});
+it("默认作品卡用会员粉、52px 头像和分隔线，互动栏按图标和数字排成一行", async () => {
+	const { doc, style } = await preview("post", "text");
+	expect(style('[bn-hook="avatar"]').width).toBe("52px");
+	expect(style('[bn-hook="name"]').color).toBe("rgb(251, 114, 153)");
+	expect(style("header").borderBottomWidth).toBe("1px");
+	expect(doc.querySelector('[bn-hook="topic"] svg')).not.toBeNull();
+	expect(doc.querySelector('[bn-hook="attachment-button"]')?.textContent).toBe("预约");
+	const counts = [...doc.querySelectorAll("footer>span")];
+	expect(counts.map((node) => node.querySelector("svg")?.nextSibling?.textContent?.trim())).toEqual(
+		["128", "456", "7890"],
+	);
+	expect(style("footer").display).toBe("flex");
+});
+it("转发卡保留原帖蓝色引线、缩小的嵌套卡与视频统计图标，互动栏只画一次", async () => {
+	const { doc, style } = await preview("post", "forward");
+	expect(style('[bn-hook="quote"]').borderLeftWidth).toBe("5px");
+	expect(style('[bn-hook="quote"]').zoom).toBe("0.85");
+	expect(doc.querySelectorAll('[bn-hook="video"] svg')).toHaveLength(2);
+	expect(doc.querySelectorAll("footer")).toHaveLength(1);
+	expect(style('[bn-hook="video"] img').height).toBe("336px");
+});
+it("默认直播卡分两行放数据，热度和贵宾优先，下播换成点赞和累计观看", async () => {
+	const { props } = await sampleCard("live", "streaming");
+	const render = async (status: "end" | "streaming") => {
+		const { window } = new JSDOM(
+			await renderCardWithSkin(
+				"live",
+				{ ...props, status, heatScore: "512", vipViewers: "0", likes: "912" },
+				DEFAULT_CARD_SKIN,
+			),
+		);
+		const counts = window.document.querySelector('[bn-hook="stats"]') as Element;
+		return [...counts.children].map((row) => row.textContent?.replace(/\s/g, ""));
+	};
+	expect(await render("streaming")).toEqual([
+		"直播热度：512分区：虚拟主播",
+		"贵宾人数：0当前粉丝数：8.9万",
+	]);
+	expect(await render("end")).toEqual(["点赞：912分区：虚拟主播", "累计观看人数：3.1万"]);
+});
+it("单人锐评把作者、评分条与得分排成一行，作者色跟着订阅走，点评在评分下方", async () => {
+	const { doc, style } = await preview("roastSolo");
+	const score = doc.querySelector('[bn-hook="score"]');
+	expect(score?.parentElement?.textContent).toContain("32");
+	expect(score?.parentElement?.textContent).toContain(
+		doc.querySelector('[bn-hook="name"]')?.textContent,
+	);
+	expect(doc.querySelector('[bn-hook="surface"]')?.getAttribute("style")).toContain(
+		"--bn-row-color:#fb7299",
+	);
+	expect(style('[bn-hook="avatar"]').width).toBe("40px");
+	expect(
+		doc.querySelector("article")?.lastElementChild?.querySelectorAll('[bn-hook="highlight"]'),
+	).toHaveLength(2);
+});
+it("周报的奖项有图标，无头像时显示首字圆牌；榜单重排后仍使用本人颜色", async () => {
+	const { doc } = await preview("roastBoard");
+	expect(doc.querySelectorAll('[bn-hook="award"] h3 svg')).toHaveLength(2);
+	expect(doc.querySelector('[data-state="diligent"] [bn-hook="initial"]')?.textContent).toBe("示");
+	const top = doc.querySelector('[bn-hook="score"]')?.parentElement;
+	expect(top?.textContent).toContain("96");
+	expect(top?.style.getPropertyValue("--bn-row-color")).toBe("#2ac864");
+});
+
+it("作者色仅接收六位十六进制色值，没有头像时首字按完整码点显示", async () => {
+	const { props } = await sampleCard("roastSolo");
+	const { window } = new JSDOM(
+		await renderCardWithSkin(
+			"roastSolo",
+			{ ...props, creator: { name: "🌊浪花", color: "#abcdef;display:none" } },
+			DEFAULT_CARD_SKIN,
+		),
+	);
+	const paper = window.document.querySelector("article");
+	expect(paper?.getAttribute("style") ?? "").not.toContain("display:none");
+	expect(paper?.querySelector("header span")?.textContent).toBe("🌊");
+});
+it("词云把主播、直播标题与场次放在页眉，两角保留星花，统计和前三个热词放在画布下方", async () => {
+	const html = await renderCardWithSkin(
+		"wordcloud",
+		{
+			creatorName: "晴海",
+			liveTitle: "周末",
+			dateLabel: "周五",
+			duration: "1小时",
+			messageCount: 0,
+			senderCount: 0,
+			topWords: ["钟声", "午后", "春日", "第四"],
+		},
+		DEFAULT_CARD_SKIN,
+	);
+	const doc = new JSDOM(html).window.document;
+	expect(doc.querySelector("header")?.textContent).toMatch(
+		/周末[\s\S]*弹幕词云[\s\S]*1小时 · 周五/,
+	);
+	expect(doc.querySelectorAll("figure svg")).toHaveLength(2);
+	expect(doc.querySelectorAll("canvas#wordCloudCanvas")).toHaveLength(1);
+	expect(doc.querySelector("footer")?.textContent).toContain("弹幕 0 条");
+	expect(doc.querySelectorAll('footer [bn-hook="word"]')).toHaveLength(3);
+	expect((await preview("wordcloud")).style("footer").display).toBe("none");
+});

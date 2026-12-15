@@ -16,7 +16,7 @@ import {
 	DEFAULT_CARD_SKIN,
 	DEFAULT_CARD_SKIN_ID,
 } from "@bilibili-notify/internal";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { CARD_SKIN_MANIFEST_FILE } from "../package.js";
@@ -433,12 +433,25 @@ describe("init 与内置那份", () => {
 		});
 	});
 
+	it("默认七张卡全部使用公开模板，导出再导入没有告警或隐式内置块", async () => {
+		const original = store.get(DEFAULT_CARD_SKIN_ID);
+		expect(original?.schemaVersion).toBe(3);
+		expect(Object.keys(original?.cards ?? {})).toHaveLength(7);
+		for (const card of Object.values(original?.cards ?? {})) {
+			expect(card?.template).toContain("bn-hook");
+			expect(card?.template).not.toContain("bn-block");
+			expect(card?.blocks).toEqual([]);
+		}
+		const copy = await store.install(await store.exportZip(DEFAULT_CARD_SKIN_ID));
+		expect(copy.warnings).toEqual([]);
+		expect(store.get(copy.id)?.cards).toEqual(original?.cards);
+	});
 	it("get(default) 每次给一份拷贝 —— 调用方改它不该污染整个进程", () => {
 		const a = store.get(DEFAULT_CARD_SKIN_ID);
 		expect(a).toEqual(DEFAULT_CARD_SKIN);
 		if (!a) return;
 		a.name = "被改过了";
-		a.cards.live?.blocks.pop();
+		if (a.cards.live) a.cards.live.template = "<div></div>";
 		expect(store.get(DEFAULT_CARD_SKIN_ID)).toEqual(DEFAULT_CARD_SKIN);
 		expect(DEFAULT_CARD_SKIN.name).toBe("默认");
 	});
@@ -519,6 +532,19 @@ describe("install", () => {
 });
 
 describe("duplicate", () => {
+	it("只升级选定的副本，v2 原件与新版的样式可以分别导出再装入", async () => {
+		const { id } = await store.install(pack());
+		const copied = await store.duplicate(id, undefined, true);
+		const copy = store.get(copied.id);
+		expect(copy?.schemaVersion).toBe(3);
+		const styles = { all: { author: { color: "#ee7755" } }, live: { author: { size: 20 } } };
+		await store.save(copied.id, { ...copy, styles });
+		for (const key of [id, copied.id]) {
+			const reinstalled = await store.install(await store.exportZip(key));
+			expect(store.get(reinstalled.id)?.schemaVersion).toBe(key === id ? 2 : 3);
+			expect(store.get(reinstalled.id)?.styles).toEqual(key === id ? undefined : styles);
+		}
+	});
 	it("复制内置那份 → 新 id、内容等于 DEFAULT_CARD_SKIN、builtin:false、名字带「副本」", async () => {
 		const { id } = await store.duplicate(DEFAULT_CARD_SKIN_ID);
 		expect(id).not.toBe(DEFAULT_CARD_SKIN_ID);
@@ -585,11 +611,7 @@ describe("exportZip", () => {
 	it("内置那份也导得出(拿它当模板改)", async () => {
 		const zip = await store.exportZip(DEFAULT_CARD_SKIN_ID);
 		const { id } = await store.install(zip);
-		// ⚠️ 不是 toEqual(DEFAULT_CARD_SKIN):今天清洗层会剥掉它的块间距,
-		// 见 package.test.ts 里那条带 ⚠️ 的说明。这里只问「装得回来、块还在」。
-		expect(store.get(id)?.cards.live?.blocks.map((b) => b.id)).toEqual(
-			DEFAULT_CARD_SKIN.cards.live?.blocks.map((b) => b.id),
-		);
+		expect(store.get(id)?.cards).toEqual(DEFAULT_CARD_SKIN.cards);
 	});
 
 	it("不存在的 id → 抛", async () => {
@@ -1026,4 +1048,41 @@ describe("CardSkinPackageError:拒收各带各的码", () => {
 			issues: [{ message: "name 缺失" }, { message: "cards 不是对象" }],
 		});
 	});
+});
+
+it("整卡模板和旧布局混装，导出独立文件再安装仍能编辑，清理不允许的 HTML 和 CSS", async () => {
+	const zip = zipSync({
+		"manifest.json": strToU8(
+			JSON.stringify(
+				manifest({
+					schemaVersion: 3,
+					cards: { live: { width: 612 }, post: { width: 550, blocks: [] } },
+				}),
+			),
+		),
+		"live.html": strToU8(
+			'<div class="poster" bn-hook="海报"><script>bad()</script><h2>{live.title}</h2></div>',
+		),
+		"live.css": strToU8(".poster {color:red;background-image:url(https://bad.invalid/a.png)}"),
+		"shared.css": strToU8("h2{font-weight:700}"),
+	});
+	const { id } = await store.install(zip);
+	const saved = store.get(id);
+	expect(saved?.cards.live?.template).toBe(
+		'<div class="poster" bn-hook="海报"><h2>{live.title}</h2></div>',
+	);
+	expect(saved?.cards.live?.css).toContain("color:red");
+	expect(saved?.cards.live?.css).not.toContain("bad.invalid");
+	expect(saved?.sharedCss).toContain("font-weight:700");
+	const exported = await store.exportZip(id);
+	const files = unzipSync(exported);
+	expect(Object.keys(files).sort()).toEqual([
+		"live.css",
+		"live.html",
+		"manifest.json",
+		"shared.css",
+	]);
+	expect(new TextDecoder().decode(files["live.html"])).toEqual(saved?.cards.live?.template);
+	const copy = await store.install(exported);
+	expect(store.get(copy.id)).toEqual(saved);
 });

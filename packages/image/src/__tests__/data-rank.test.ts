@@ -9,10 +9,10 @@
  */
 
 import {
+	BLOCK_CARD_SKIN,
 	CARD_SKIN_RANK_ATTR,
 	type CardSkinCard,
 	type CardSkinManifest,
-	DEFAULT_CARD_SKIN,
 } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
@@ -100,11 +100,11 @@ const FRAME_RULE = `[data-bn="frame"][data-rank="3"]{outline:2px solid rgb(4,5,6
 
 /** 默认皮肤的醒目留言卡:外框 CSS 追加 {@link FRAME_RULE},`amount` 块 CSS 追加 {@link BLOCK_RULE}。 */
 function skinWithRankRules(): CardSkinManifest {
-	const base = DEFAULT_CARD_SKIN.cards.superchat as CardSkinCard;
+	const base = BLOCK_CARD_SKIN.cards.superchat as CardSkinCard;
 	return {
-		...DEFAULT_CARD_SKIN,
+		...BLOCK_CARD_SKIN,
 		cards: {
-			...DEFAULT_CARD_SKIN.cards,
+			...BLOCK_CARD_SKIN.cards,
 			superchat: {
 				...base,
 				css: `${base.css ?? ""}${FRAME_RULE}`,
@@ -159,11 +159,11 @@ describe("data-rank:翻译后的选择器在渲染出的 DOM 上档位对上的�
 	});
 
 	it("没有 rank 的会员档:整张卡没有 data-rank,按档的外框规则一条也选不中", async () => {
-		const guard = DEFAULT_CARD_SKIN.cards.membership as CardSkinCard;
+		const guard = BLOCK_CARD_SKIN.cards.membership as CardSkinCard;
 		const skin = {
-			...DEFAULT_CARD_SKIN,
+			...BLOCK_CARD_SKIN,
 			cards: {
-				...DEFAULT_CARD_SKIN.cards,
+				...BLOCK_CARD_SKIN.cards,
 				membership: { ...guard, css: `${guard.css ?? ""}${FRAME_RULE}` },
 			},
 		} as CardSkinManifest;

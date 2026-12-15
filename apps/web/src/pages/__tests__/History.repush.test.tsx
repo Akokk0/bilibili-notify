@@ -429,7 +429,14 @@ describe("补完之后,展开逐条看得出谁补了谁", () => {
 	async function expand(): Promise<HTMLElement[]> {
 		renderHistory();
 		await waitFor(() => expect(screen.getByText("下播啦")).toBeTruthy());
+		const row = screen.getByText("下播啦").closest('[data-bn~="list-row"]');
+		expect(
+			row?.closest('[data-bn~="list"]')?.querySelector('[data-bn~="list-header"]'),
+		).toBeTruthy();
+		expect(row?.matches('[data-bn~="list-row-active"]')).toBe(false);
 		await userEvent.click(screen.getByRole("button", { name: /3 条/ }));
+		expect(row?.matches('[data-bn~="list-row-active"]')).toBe(true);
+		expect(row?.querySelectorAll('[data-bn~="list-detail"] li')).toHaveLength(5);
 		return screen.getAllByRole("listitem");
 	}
 

@@ -36,12 +36,11 @@ import {
 } from "@bilibili-notify/contract";
 import {
 	type CardSkinChoice,
-	h,
 	ImageRenderer,
 	type LiveCardView,
+	nodeFromPost,
 	type PostCardView,
 	renderCardWithSkin,
-	renderRichText,
 	resolveKnobAssets,
 	sampleCard,
 	shrinkImageForCssVar,
@@ -50,7 +49,6 @@ import {
 	CARD_KIND_NAMES,
 	CARD_SKIN_LIMITS,
 	type CardKind,
-	CardKindSchema,
 	CardSkinIdSchema,
 	type CardSkinKnobOverrides,
 	CardSkinKnobOverridesSchema,
@@ -60,7 +58,6 @@ import {
 	effectiveCardSkinKnobs,
 	fail,
 	type ImageRef,
-	isLoggedIn,
 	issuesFromZod,
 	type NotificationPayload,
 	ok,
@@ -76,9 +73,14 @@ import {
 } from "@bilibili-notify/internal";
 import { Hono } from "hono";
 import { z } from "zod";
-import { accountViews } from "../accounts/accounts.js";
 import { prefetchCardSkinAssets, readCardSkinAssetDataUrl } from "../card-skins/asset-url.js";
-import { membershipTierUnavailable, renderSkinPreviewHtml } from "../card-skins/preview-html.js";
+import {
+	membershipTierUnavailable,
+	previewAccount,
+	renderSkinPreviewHtml,
+	SkinPreviewBodySchema,
+	skinPreviewCreator,
+} from "../card-skins/preview-html.js";
 import type { CardSkinStore } from "../card-skins/store.js";
 import type { ChromeSource } from "../config/persist.js";
 import { t } from "../i18n/index.js";
@@ -238,16 +240,6 @@ function noChromeHint(): string {
 	return t("cards.renderer.notConfigured");
 }
 
-/**
- * 「最终效果」的请求体。`manifest` 不在这儿校形 —— 它要过的是装包门那一整套。
- * 皮肤 id 在路径里(`/skins/:id/screenshot`,ADR-0036),不在体里。
- */
-const SkinShotRequestSchema = z.object({
-	kind: CardKindSchema,
-	scene: z.string().max(40).optional(),
-	manifest: z.unknown(),
-});
-
 export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	const app = new Hono();
 	const log = opts.deps.runtime.serviceCtx.logger;
@@ -309,14 +301,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 
 	/** 与顶栏共用账号顺序;挑了订阅时只认该来源,不借其他来源的账号。 */
 	function previewAccountOf(sourceKey: string | undefined): SourceAccount | undefined {
-		const accounts = accountViews(
-			opts.deps.runtime.sourceRegistry.list(),
-			opts.deps.store.getGlobals().accounts?.order,
-		);
-		const current = sourceKey
-			? accounts.find((account) => account.sourceKey === sourceKey)
-			: accounts[0];
-		return current && isLoggedIn(current.state) ? current.account : undefined;
+		return previewAccount(opts.deps, sourceKey);
 	}
 
 	/** 收取消息的创作者:缓存头像优先,缺图或没挑订阅时保留内置占位。 */
@@ -886,7 +871,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		if (!CardSkinIdSchema.safeParse(skinId).success) {
 			return respondFailure(c, fail("invalid", t("cards.skinShot.badId")));
 		}
-		const parsed = SkinShotRequestSchema.safeParse(await c.req.json().catch(() => null));
+		const parsed = SkinPreviewBodySchema.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) {
 			return respondFailure(
 				c,
@@ -910,6 +895,10 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 			kind,
 			scene,
 			manifest,
+			sample: parsed.data.sample,
+			creator: parsed.data.sourceKey
+				? await skinPreviewCreator(opts.deps, parsed.data.sourceKey)
+				: undefined,
 			membershipTier,
 		});
 		// 草稿没过装包门是请求本身的毛病:400,逐条意见进 `issues`。
@@ -1049,21 +1038,8 @@ async function buildPreviewSpec(
 		};
 	}
 	if (sourceKey) {
-		const { props } = await sampleCard("post", "pics", { postMaxLines });
-		const { node } = props;
-		return {
-			kind,
-			props: {
-				node: {
-					...node,
-					...creator,
-					creatorIsPremium: false,
-					stats:
-						node.stats && sourceKey === "douyin" ? { ...node.stats, saves: "201" } : node.stats,
-				},
-			},
-			title: t("cards.sample.titlePost"),
-		};
+		const { props } = await sampleCard("post", "pics", { postMaxLines, creator, sample: "full" });
+		return { kind, props, title: t("cards.sample.titlePost") };
 	}
 	const props = buildDynamicPreviewProps(postMaxLines);
 	return {
@@ -1113,64 +1089,42 @@ function buildLivePreviewProps(coverDataUrl?: string): LiveCardView {
 }
 
 function buildDynamicPreviewProps(postMaxLines?: number): PostCardView {
-	const text = renderRichText(
-		[{ kind: "text", text: t("cards.sample.post.text") }],
-		undefined,
-		false,
-		undefined,
-		postMaxLines,
-	);
-	// 附加内容块的示例(预约样式),让用户在预览里看到 attachment 块独立排版的位置。
-	const attachment = h(
-		"div",
-		{ style: "background:rgba(0,0,0,0.04);border-radius:8px;padding:10px;" },
-		[
-			h(
-				"div",
-				{ style: "font-size:14px;font-weight:bold;color:#18191C;" },
-				t("cards.sample.post.attachmentTitle"),
-			),
-			h(
-				"div",
-				{ style: "font-size:12px;color:#999;margin-top:4px;" },
-				t("cards.sample.post.attachmentLine"),
-			),
-		],
-	);
-	// 转发示例:被转发的原作品用同一套版式递归渲染,标签贴在内层作者名后。
-	const repost = {
-		creatorAvatarUrl: SVG_AVATAR_PINK,
-		creatorName: t("cards.sample.post.repostCreator"),
-		creatorIsPremium: false,
-		time: "2026-05-08 10:30:00",
-		label: t("cards.sample.post.repostLabel"),
-		isReposted: true as const,
-		topic: undefined,
-		text: h(
-			"div",
-			{ style: "font-size:14px;line-height:1.7;color:#444;" },
-			t("cards.sample.post.repostText"),
-		),
-		attachment: null,
-		stats: undefined,
-	};
-	return {
-		node: {
-			creatorAvatarUrl: SVG_AVATAR_BLUE,
-			creatorName: t("cards.sample.creatorName"),
-			creatorIsPremium: true,
-			time: "2026-05-09 18:24:00",
+	// 模拟数据也经作品适配器，确保模板和旧块拿到同一条正文、预约与转发。
+	const node = nodeFromPost(
+		{
+			creator: {
+				name: t("cards.sample.creatorName"),
+				isPremium: true,
+				avatar: PREVIEW_CREATOR_AVATAR_REF,
+			},
+			publishedAt: "2026-05-09T18:24:00Z",
+			text: t("cards.sample.post.text"),
 			topic: t("cards.sample.post.topic"),
-			text,
-			attachment,
-			repost,
-			stats: {
-				shares: t("cards.sample.stats.shares"),
-				comments: "5,891",
-				likes: t("cards.sample.stats.likes"),
+			attachment: {
+				kind: "card",
+				title: t("cards.sample.post.attachmentTitle"),
+				lines: [{ text: t("cards.sample.post.attachmentLine") }],
+				button: { text: packageText("image.preview.sample-cards.17"), enabled: true },
+			},
+			repost: {
+				creator: { name: t("cards.sample.post.repostCreator"), avatar: `${"0".repeat(63)}2.png` },
+				publishedAt: "2026-05-08T10:30:00Z",
+				label: t("cards.sample.post.repostLabel"),
+				text: t("cards.sample.post.repostText"),
 			},
 		},
+		{
+			postMaxLines,
+			time: (seconds) => new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " "),
+			imageUrl: (ref) => (ref === PREVIEW_CREATOR_AVATAR_REF ? SVG_AVATAR_BLUE : SVG_AVATAR_PINK),
+		},
+	);
+	node.stats = {
+		shares: t("cards.sample.stats.shares"),
+		comments: "5,891",
+		likes: t("cards.sample.stats.likes"),
 	};
+	return { node };
 }
 
 async function screenshotHtml(pup: PuppeteerAdapter, html: string): Promise<Buffer> {

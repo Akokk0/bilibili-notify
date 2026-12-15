@@ -1,18 +1,6 @@
-/**
- * 编辑器改草稿的纯函数。
- *
- * 钉四条,各对应一个静默失败:① **回新对象不动原件** —— 就地改的话脏标与预览都察觉不到
- * (界面上值变了、预览一动不动,正是「拧了没反应」那一类);② **越界夹回边界而不是拒**
- * (数字框边敲边过,拒了就永远敲不出两位数);③ **`span` 跟着起始列收** —— 不收的话清洗器
- * 那头直接判越界,主人看到的是「保存失败」而不是「刚才那一下把它挤出去了」;④ **`rowSpan`
- * 为 1 时不写进去**(缺省就是 1,写进去只是 diff 里一行噪音)。
- *
- * 增删块另钉两条:⑤ **新块的 id 与既有的撞了要让开** —— 撞了不换名的话装包门直接判
- * 「块 id 重复」,而主人看到的是保存时一句莫名其妙的报错;⑥ **删块不回收行号** ——
- * 回收等于把主人手摆好的位置全冲掉。
- */
-
+/** 编辑器只修改指定内容，并保留已有布局。 */
 import type { CardSkinManifest } from "@bilibili-notify/contract";
+import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
 import { CARD_SKIN_KNOB_LIMITS, CARD_SKIN_LIMITS } from "@bilibili-notify/internal/card-skin";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../../i18n";
@@ -27,22 +15,16 @@ import {
 	canAddBlock,
 	cardOf,
 	clampInt,
-	columnsOf,
-	dropBlockGrid,
 	dropCard,
 	fontsError,
-	gridLimits,
 	knobsError,
-	overlappingBlocks,
 	removeBlock,
 	removeFont,
 	removeKnob,
 	removeKnobOption,
 	setBlockCss,
-	setBlockGrid,
 	setBlockHtml,
 	setBlockShowIf,
-	setColumns,
 	setFont,
 	setFrame,
 	setFrameCss,
@@ -54,7 +36,6 @@ import {
 	setKnobType,
 	setSkinMeta,
 	skinMetaError,
-	stackingOf,
 } from "../skin-draft-ops";
 
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
@@ -141,77 +122,6 @@ describe("clampInt", () => {
 
 	it("小数取整 —— 网格没有半列", () => {
 		expect(clampInt(3.6, 1, 12)).toBe(4);
-	});
-});
-
-describe("gridLimits", () => {
-	it("跨列的上限跟着起始列收 —— 从第 10 列起最多跨 3 列", () => {
-		expect(gridLimits({ row: 1, column: 10, span: 1 }).span.max).toBe(3);
-		expect(gridLimits({ row: 1, column: 1, span: 1 }).span.max).toBe(12);
-	});
-});
-
-describe("setBlockGrid", () => {
-	it("回的是新清单,原件一个字节都没动", () => {
-		const before = manifest();
-		const snapshot = JSON.stringify(before);
-		const after = setBlockGrid(before, "live", "title", { column: 3 });
-		expect(JSON.stringify(before)).toBe(snapshot);
-		expect(after).not.toBe(before);
-		expect(gridOf(after, "title").column).toBe(3);
-	});
-
-	it("没动到的块原样带着走", () => {
-		const after = setBlockGrid(manifest(), "live", "title", { column: 3 });
-		expect(gridOf(after, "cover")).toEqual({ row: 1, column: 1, span: 12 });
-	});
-
-	it("起始列往右推 → 跨列跟着收,而不是留个越界的数等保存时报错", () => {
-		const after = setBlockGrid(manifest(), "live", "cover", { column: 10 });
-		expect(gridOf(after, "cover")).toEqual({ row: 1, column: 10, span: 3 });
-	});
-
-	it("越界的输入夹回边界", () => {
-		const after = setBlockGrid(manifest(), "live", "title", { row: 0, span: 99 });
-		expect(gridOf(after, "title").row).toBe(1);
-		expect(gridOf(after, "title").span).toBe(12);
-	});
-
-	/**
-	 * 上面那条**离了保护也不会坏** —— `column` 没动,`span` 的上界还是 12,夹哪边都对。
-	 * 真正的坑在「列自己越界」那一支:`span.max = 12 - column + 1` 若拿**未夹的**列去算
-	 * 就会变成 0 甚至负数,而 `clampInt(v, 1, 0)` 返回的是 **0**(先抬到 min 再压到 max)。
-	 * 于是列被夹回 12、`span` 却成了 0,保存与预览一路被装包门顶回来。
-	 * 判据:把 `setBlockGrid` 里的「先夹列」那一步拆掉,下面三条必须红。
-	 */
-	it("列越界时 span 不许变成 0 或负数 —— 13 就够,不用 99", () => {
-		for (const [column, span] of [
-			[13, 1],
-			[14, 1],
-			[99, 1],
-		] as const) {
-			const after = setBlockGrid(manifest(), "live", "title", { column });
-			expect(gridOf(after, "title").column).toBe(12);
-			expect(gridOf(after, "title").span).toBe(span);
-		}
-	});
-
-	it("rowSpan 为 1 时不落进清单;大于 1 才写", () => {
-		const one = setBlockGrid(manifest(), "live", "title", { rowSpan: 1 });
-		expect("rowSpan" in gridOf(one, "title")).toBe(false);
-		const two = setBlockGrid(manifest(), "live", "title", { rowSpan: 2 });
-		expect(gridOf(two, "title").rowSpan).toBe(2);
-	});
-
-	it("这套皮肤没定义这种卡 → 原样返回(别凭空造一张出来)", () => {
-		const before = manifest();
-		expect(setBlockGrid(before, "superchat", "title", { row: 2 })).toBe(before);
-	});
-
-	it("块 id 对不上 → 清单内容不变", () => {
-		const before = manifest();
-		const after = setBlockGrid(before, "live", "没这个块", { row: 2 });
-		expect(JSON.stringify(after)).toBe(JSON.stringify(before));
 	});
 });
 
@@ -347,39 +257,6 @@ describe("setFrame", () => {
 		expect(JSON.stringify(before)).toBe(snapshot);
 		expect(after).not.toBe(before);
 		expect(setFrame(before, "superchat", { width: 500 })).toBe(before);
-	});
-});
-
-describe("columnsOf / setColumns", () => {
-	it("没写 columns 时算出来的是 12 等分 —— 编辑器照它画那 12 行", () => {
-		expect(columnsOf(cardOf(manifest(), "live"))).toEqual(
-			Array.from({ length: CARD_SKIN_LIMITS.columns }, () => ({ fr: 1 })),
-		);
-	});
-
-	it("传 undefined = 删掉整份 columns(回到 12 等分)", () => {
-		const custom = setColumns(manifest(), "live", [{ px: 40 }]);
-		expect(cardOf(custom, "live")?.columns).toHaveLength(CARD_SKIN_LIMITS.columns);
-		const back = setColumns(custom, "live", undefined);
-		expect("columns" in (cardOf(back, "live") as object)).toBe(false);
-	});
-
-	it("不足 12 项就补等分、超了就截断 —— 装包门只收恰好 12 项", () => {
-		const short = setColumns(manifest(), "live", [{ px: 40 }, { fr: 2 }]);
-		const cols = cardOf(short, "live")?.columns;
-		expect(cols).toHaveLength(CARD_SKIN_LIMITS.columns);
-		expect(cols?.[0]).toEqual({ px: 40 });
-		expect(cols?.[1]).toEqual({ fr: 2 });
-		expect(cols?.[11]).toEqual({ fr: 1 });
-	});
-
-	it("越界的列宽夹回门里,px 收到两位小数", () => {
-		const cols = cardOf(
-			setColumns(manifest(), "live", [{ px: 43.756 }, { fr: 99 }]),
-			"live",
-		)?.columns;
-		expect(cols?.[0]).toEqual({ px: 43.76 });
-		expect(cols?.[1]).toEqual({ fr: CARD_SKIN_LIMITS.columns });
 	});
 });
 
@@ -1092,213 +969,6 @@ describe("自带字体", () => {
 	});
 });
 
-/**
- * **层次**(2026-09-15 主人拍板「重叠是特性,补层次控制」)。
- *
- * 与 `rowSpan` 同一套处置:**等于默认值就不落进清单**。理由多一条 —— 层次 0 的语义是
- * 「没声明」,而「没声明」是个有用的档:块 CSS 里手写的 `z-index` 一直是放行的,把旋钮
- * 调回 0 就是把这件事交还给它。写一个 `z: 0` 进去反而会永久压住那条手写的路。
- */
-describe("setBlockGrid — 层次", () => {
-	it("拧上去就写进清单", () => {
-		expect(gridOf(setBlockGrid(manifest(), "live", "title", { z: 3 }), "title").z).toBe(3);
-	});
-
-	it("调回 0 = 删键,不是写一个 0 进去", () => {
-		const up = setBlockGrid(manifest(), "live", "title", { z: 3 });
-		const down = setBlockGrid(up, "live", "title", { z: 0 });
-		expect(gridOf(down, "title").z).toBeUndefined();
-		expect("z" in gridOf(down, "title")).toBe(false);
-	});
-
-	it("越界夹回边界", () => {
-		expect(gridOf(setBlockGrid(manifest(), "live", "title", { z: 99 }), "title").z).toBe(9);
-		expect(gridOf(setBlockGrid(manifest(), "live", "title", { z: -5 }), "title").z).toBeUndefined();
-	});
-
-	it("改位置不会把层次弄丢 —— 拖一下就掉一层是最难查的那种", () => {
-		const up = setBlockGrid(manifest(), "live", "title", { z: 2 });
-		expect(gridOf(setBlockGrid(up, "live", "title", { column: 4 }), "title").z).toBe(2);
-	});
-});
-
-/**
- * **谁和谁占着同一片格子。**
- *
- * 判据是**行区间与列区间都相交** —— 同一行不同列是分栏(决策 6 要的那个),不算叠。
- *
- * ⚠️ 这不是错误检查:靠 `showIf` 互斥地占同一格是**合法技巧**(有视频画视频卡、有图廊
- * 画图廊,两个块摆同一处),而编辑器判不出运行时哪个为真。所以它只用来在面板上说一句
- * 「你俩在同一片格子上,层次大的在上面」,不出警告、不拦保存。
- */
-describe("overlappingBlocks", () => {
-	const card = (blocks: Array<Record<string, unknown>>) => ({ width: 600, blocks }) as never;
-	const at = (id: string, row: number, column: number, span: number, over = {}) => ({
-		id,
-		kind: "builtin",
-		builtin: "title",
-		grid: { row, column, span, ...over },
-	});
-
-	it("同行、列区间相交 → 叠上了", () => {
-		const c = card([at("a", 1, 1, 8), at("b", 1, 6, 6)]);
-		expect(overlappingBlocks(c, "a")).toEqual(["b"]);
-		expect(overlappingBlocks(c, "b")).toEqual(["a"]);
-	});
-
-	it("**同行不同列 → 不算叠**,那是分栏(上舰卡的徽章就靠它)", () => {
-		expect(overlappingBlocks(card([at("a", 1, 1, 4), at("b", 1, 5, 8)]), "a")).toEqual([]);
-	});
-
-	it("紧挨着不算叠 —— 1–4 与 5–8 之间没有共用的列", () => {
-		expect(overlappingBlocks(card([at("a", 1, 1, 4), at("b", 1, 5, 4)]), "a")).toEqual([]);
-	});
-
-	it("不同行 → 不算叠,哪怕列整个重合", () => {
-		expect(overlappingBlocks(card([at("a", 1, 1, 12), at("b", 2, 1, 12)]), "a")).toEqual([]);
-	});
-
-	it("跨行的块与它盖住的那几行都算叠", () => {
-		const c = card([at("a", 1, 1, 6, { rowSpan: 3 }), at("b", 3, 1, 6)]);
-		expect(overlappingBlocks(c, "a")).toEqual(["b"]);
-	});
-
-	it("叠了好几个就都列出来,按块的先后", () => {
-		const c = card([at("a", 1, 1, 12), at("b", 1, 1, 3), at("c", 1, 10, 3)]);
-		expect(overlappingBlocks(c, "a")).toEqual(["b", "c"]);
-	});
-
-	it("卡没定义 / 块不在里头 → 空,别在这儿抛", () => {
-		expect(overlappingBlocks(undefined, "a")).toEqual([]);
-		expect(overlappingBlocks(card([at("a", 1, 1, 4)]), "没这个块")).toEqual([]);
-	});
-});
-
-/**
- * 画布**放下**一个块(拖块身 / 拉边)——— 与检查器那几个数字框刻意**不是**同一个口:
- * 放下带着「我把它摆到这儿」的意思,所以叠上了就该在上面;数字框是精确编辑,不该悄悄
- * 改块的先后。
- */
-describe("dropBlockGrid", () => {
-	const manifest = (blocks: Array<Record<string, unknown>>) =>
-		({
-			schemaVersion: 2,
-			name: "测试皮肤",
-			cards: { live: { width: 600, blocks } },
-		}) as never;
-	const at = (id: string, row: number, column: number, span: number, over = {}) => ({
-		id,
-		kind: "builtin",
-		builtin: "title",
-		grid: { row, column, span, ...over },
-	});
-	const ids = (m: CardSkinManifest) => cardOf(m, "live")?.blocks.map((b) => b.id);
-	const blockOf = (m: CardSkinManifest, id: string) =>
-		cardOf(m, "live")?.blocks.find((b) => b.id === id);
-
-	it("落到没人的地方 → 只改位置,块的先后一个字不动", () => {
-		const m = manifest([at("a", 1, 1, 4), at("b", 2, 1, 4)]);
-		const next = dropBlockGrid(m, "live", "a", { row: 3 });
-		expect(ids(next)).toEqual(["a", "b"]);
-		expect(blockOf(next, "a")?.grid.row).toBe(3);
-	});
-
-	it("落到别人身上 → 排到那块之后,于是压在它上面(主人 2026-09-15 报的那条)", () => {
-		const m = manifest([at("a", 1, 1, 12), at("b", 2, 1, 12)]);
-		const next = dropBlockGrid(m, "live", "a", { row: 2 });
-		expect(ids(next)).toEqual(["b", "a"]);
-	});
-
-	it("只排到**最后一个压着的块**之后,不是甩到数组末尾 —— diff 别无谓地变大", () => {
-		const m = manifest([at("a", 1, 1, 12), at("b", 1, 1, 12), at("c", 9, 1, 12)]);
-		const next = dropBlockGrid(m, "live", "a", { row: 1 });
-		expect(ids(next)).toEqual(["b", "a", "c"]);
-	});
-
-	it("对方写了层次 → 抬到与它**持平**,剩下的交给块的先后", () => {
-		const m = manifest([at("a", 1, 1, 12), at("b", 2, 1, 12, { z: 4 })]);
-		const next = dropBlockGrid(m, "live", "a", { row: 2 });
-		expect(blockOf(next, "a")?.grid.z).toBe(4);
-		expect(ids(next)).toEqual(["b", "a"]);
-	});
-
-	it("只抬到持平,不凭空发明更高的层 —— 所以永远撞不到上限", () => {
-		const m = manifest([at("a", 1, 1, 12), at("b", 2, 1, 12, { z: CARD_SKIN_LIMITS.layer.max })]);
-		const next = dropBlockGrid(m, "live", "a", { row: 2 });
-		expect(blockOf(next, "a")?.grid.z).toBe(CARD_SKIN_LIMITS.layer.max);
-	});
-
-	it("自己层次已经更高 → 不往下降", () => {
-		const m = manifest([at("a", 1, 1, 12, { z: 6 }), at("b", 2, 1, 12, { z: 2 })]);
-		const next = dropBlockGrid(m, "live", "a", { row: 2 });
-		expect(blockOf(next, "a")?.grid.z).toBe(6);
-	});
-
-	it("谁都没写层次就一个字节都不写 —— 0 的语义是没声明", () => {
-		const m = manifest([at("a", 1, 1, 12), at("b", 2, 1, 12)]);
-		const next = dropBlockGrid(m, "live", "a", { row: 2 });
-		expect(blockOf(next, "a")?.grid.z).toBeUndefined();
-	});
-
-	it("卡没定义 / 块不在里头 → 原样回,别在这儿抛", () => {
-		const m = manifest([at("a", 1, 1, 4)]);
-		expect(dropBlockGrid(m, "superchat", "a", { row: 2 })).toBe(m);
-		expect(ids(dropBlockGrid(m, "live", "没这个块", { row: 2 }))).toEqual(["a"]);
-	});
-});
-
-/**
- * 叠放的**方向**。画布要按深浅把叠起来的块画出来(上层抬升、下层错位露边),
- * 而「相交」本身不分上下 —— 排序规矩必须与渲染器一模一样:先比层次,层次一样退回
- * 数组先后(后来者在上)。
- */
-describe("stackingOf", () => {
-	const card = (blocks: Array<Record<string, unknown>>) => ({ width: 600, blocks }) as never;
-	const at = (id: string, row: number, column: number, span: number, over = {}) => ({
-		id,
-		kind: "builtin",
-		builtin: "title",
-		grid: { row, column, span, ...over },
-	});
-
-	it("没写层次 → 数组在后的压在上面(与渲染器同一条规矩)", () => {
-		const c = card([at("a", 1, 1, 12), at("b", 1, 3, 5)]);
-		expect(stackingOf(c, "a")).toEqual({ above: ["b"], below: [] });
-		expect(stackingOf(c, "b")).toEqual({ above: [], below: ["a"] });
-	});
-
-	it("写了层次就按层次,压得过数组先后", () => {
-		const c = card([at("a", 1, 1, 12, { z: 5 }), at("b", 1, 3, 5)]);
-		expect(stackingOf(c, "a")).toEqual({ above: [], below: ["b"] });
-		expect(stackingOf(c, "b")).toEqual({ above: ["a"], below: [] });
-	});
-
-	it("层次一样 → 退回数组先后", () => {
-		const c = card([at("a", 1, 1, 12, { z: 3 }), at("b", 1, 3, 5, { z: 3 })]);
-		expect(stackingOf(c, "a")).toEqual({ above: ["b"], below: [] });
-	});
-
-	it("不写层次 = 没声明,不是第 0 层 —— 写了 0 的与没写的照数组先后比", () => {
-		const c = card([at("a", 1, 1, 12), at("b", 1, 3, 5, { z: 1 })]);
-		expect(stackingOf(c, "a").above).toEqual(["b"]);
-	});
-
-	it("三个叠一起时,中间那块上下都有", () => {
-		const c = card([at("a", 1, 1, 12), at("b", 1, 1, 12), at("c", 1, 1, 12)]);
-		expect(stackingOf(c, "b")).toEqual({ above: ["c"], below: ["a"] });
-	});
-
-	it("不相交的块不参与 —— 同行不同列是分栏", () => {
-		const c = card([at("a", 1, 1, 4), at("b", 1, 5, 8)]);
-		expect(stackingOf(c, "a")).toEqual({ above: [], below: [] });
-	});
-
-	it("卡没定义 / 块不在里头 → 两边都空,别在这儿抛", () => {
-		expect(stackingOf(undefined, "a")).toEqual({ above: [], below: [] });
-		expect(stackingOf(card([at("a", 1, 1, 4)]), "没这个块")).toEqual({ above: [], below: [] });
-	});
-});
-
 it.each([
 	[
 		"ja",
@@ -1376,4 +1046,21 @@ it.each([
 	expect(knobsError(numeric)).toBe(range);
 	expect(numeric.knobs?.[0]).toMatchObject({ default: 8, min: 40, max: 0 });
 	expect(knobsError(withOne(knob))).toBeNull();
+});
+
+it("增删内容只同步图层引用，不更改原有容器、坐标与样式", () => {
+	const original = structuredClone(DEFAULT_CARD_SKIN);
+	const live = original.cards.live;
+	if (!live) throw new Error("missing live");
+	live.canvas = {
+		layout: { mode: "column" },
+		layers: [
+			{ id: "hero", layout: { mode: "free" } },
+			...live.blocks.map((b) => ({ id: b.id, parent: "hero", pin: { x: 1, y: 3 } })),
+		],
+	};
+	const added = addCustomBlock(original, "live");
+	if (!added) throw new Error("missing block");
+	expect(added.manifest.cards.live?.canvas?.layers.at(-1)?.id).toBe(added.blockId);
+	expect(removeBlock(added.manifest, "live", added.blockId)).toEqual(original);
 });

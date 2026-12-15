@@ -1,19 +1,4 @@
-import { useT } from "../i18n";
-/**
- * 卡片皮肤编辑器(ADR-0014 第二步,决策 20)—— 独立路由 `/cards/skins/:id` 的全屏页。
- *
- * **不带站内 nav**:编辑器要的是三栏并排(画布 / 预览 / 检查器),挤在站内那层 28px 内
- * 边距与顶栏底下会两边都不够宽;做法同聊天页 —— 自己铺一层 `fixed inset-0`。
- *
- * **刻意不接全局灵动岛(`useDirtyDraft`)**:那套是四个设置页共用的「有未保存改动」提示,
- * 而这里三处对不上 —— ① 编辑器自己那条顶栏上就有保存与脏标(设计稿定的),再飘一个岛
- * 等于同一件事说两遍;② 草稿是整份皮肤清单(深对象),岛上按字段列 diff 列不出人话;
- * ③ 保存失败回的是**装包门的一串错**(`errors`),要整块面板摆出来,不是岛上一行红字。
- *
- * 这一版只有骨架:顶栏(卡种 / 场景 / 保存)与三栏的位置。画布、预览、检查器各自成片,
- * 挨着往里填 —— 每片都要能独立验,所以先把「打开哪套皮肤、编的是哪种卡」这层状态钉住。
- */
-
+/** 全屏微调页。预览和内容编辑共享一份清单，预览选区不参与排版。 */
 import type { CardSkinManifest } from "@bilibili-notify/contract";
 // 值走**零依赖子路径**:从根入口取值会把 zod 整张 schema 图拽进前端 bundle,而症状只是
 // 产物悄悄胖一圈,任何门禁都是绿的(`internal-entry-conformance.test.ts` 钉着这条)。
@@ -34,18 +19,21 @@ import {
 	SELECTED_TINT_BG,
 	StatusDot,
 } from "@bilibili-notify/ui";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useCoreSettings } from "../hooks/useSettings";
+import { useT } from "../i18n";
 import { streamCardSkinAiCss } from "../services/cardSkinAi";
 import { errorTextOf } from "../services/error-text";
-import type { GridMetrics } from "./cards/canvas-tracks";
+
+import { CardWorkshopButton } from "./cards/CardWorkshopButton";
 import { cardSkinAiReadiness } from "./cards/card-skin-ai";
 import { useCardSkinList } from "./cards/card-skins-query";
 import { serverErrors } from "./cards/preview-error";
-import { SkinCanvas, type SkinSelection } from "./cards/SkinCanvas";
+import { SkinBlocks, type SkinSelection } from "./cards/SkinBlocks";
 import { type InspectorAi, SkinInspector } from "./cards/SkinInspector";
-import { SkinPreviewPane } from "./cards/SkinPreviewPane";
+import { SkinStudio } from "./cards/SkinStudio";
+import { useStudioChat } from "./cards/StudioChat";
 import {
 	addBlock,
 	addCustomBlock,
@@ -55,7 +43,6 @@ import {
 	adoptCard,
 	blockInScene,
 	cardOf,
-	dropBlockGrid,
 	dropCard,
 	fontsError,
 	knobsError,
@@ -64,10 +51,8 @@ import {
 	removeKnob,
 	removeKnobOption,
 	setBlockCss,
-	setBlockGrid,
 	setBlockHtml,
 	setBlockShowIf,
-	setColumns,
 	setFont,
 	setFrame,
 	setFrameCss,
@@ -85,20 +70,10 @@ import {
 	useCardSkinManifest,
 	useDeleteCardSkinAsset,
 	useSaveCardSkin,
+	useStudioCopy,
 	useUploadCardSkinAsset,
 } from "./cards/skin-editor-query";
-
-/**
- * 预览那一栏最宽到哪儿。卡宽上限是 1200,真按它给就把画布挤没了 —— 超过这个数的卡
- * 由预览栏自己缩着画(缩放比例它会明说)。
- */
-const PREVIEW_COL_MAX = 720;
-
-/**
- * 检查器那一栏 px。320 装不下旋钮那几行(键 / 名字 / 类型 / 控件挤在一排,长一点的
- * 字段名当场被切),2026-09-14 加到 380。
- */
-const INSPECTOR_COL = 380;
+import { useSkinHistory } from "./cards/use-skin-history";
 
 /** Stable card icons; localized names are read during rendering. */
 const KIND_ICONS: Record<CardKind, keyof typeof Icon> = {
@@ -121,30 +96,19 @@ export default function CardSkinEditor() {
 	const save = useSaveCardSkin(id);
 
 	/** 正在编的那份草稿。`null` = 清单还没到。 */
-	const [draft, setDraft] = useState<CardSkinManifest | null>(null);
-	const [kind, setKind] = useState<CardKind>("live");
-	const [selection, setSelection] = useState<SkinSelection>(null);
-	/**
-	 * 预览框里**量到的**网格(ADR-0018 决策 3):列轨道给画布画列线,行轨道给它印行高。
-	 * 各自 `null` = 还没量到 / 量不出来,画布退回按清单估、行高不印。
-	 *
-	 * 住在这一层而不是画布自己去读:量的是**预览栏**那个 iframe,而两栏是兄弟。
-	 */
-	const [metrics, setMetrics] = useState<GridMetrics>({ columns: null, rows: null });
-	/** 画布上指针指着的那个块 —— 真卡里对应的格子跟着亮(要先打开预览栏那个「格子」开关)。 */
-	const [hotCell, setHotCell] = useState<string | null>(null);
-	/**
-	 * 看的是哪一场。画布**只摆这一场会有的块**(ADR-0014 决策 10 的 2026-09-19 🔗),预览
-	 * 也照这一场出图;块的位置只有一份,场景只决定画布上露不露它。
-	 */
-	const [scene, setScene] = useState<string>(CARD_PREVIEW_SCENES.live[0]?.id ?? "");
-
 	const baseline = manifestQuery.data?.manifest;
-	// 清单到了(或存完换了一份)就重置草稿。比对的是**对象身份**:react-query 只在数据
-	// 真变了时换引用,所以这不会把主人正在编的东西冲掉。
-	useEffect(() => {
-		if (baseline) setDraft(structuredClone(baseline) as CardSkinManifest);
-	}, [baseline]);
+	const { draft, edit, undo, redo, canUndo, canRedo, undoWorkshop } = useSkinHistory(
+		baseline,
+		manifestQuery.data?.beforeWorkshop,
+	);
+	const copy = useStudioCopy(id);
+	const [params] = useSearchParams();
+	const location = useLocation();
+	const [kind, setKind] = useState<CardKind>(
+		() => CARD_KINDS.find((k) => k === params.get("kind")) ?? "live",
+	);
+	const [selection, setSelection] = useState<SkinSelection>(null);
+	const [scene, setScene] = useState<string>(CARD_PREVIEW_SCENES[kind][0]?.id ?? "");
 
 	// 换卡种时把场景也换成那种卡的第一个 —— 留着上一种卡的场景 id,预览那头会回落到
 	// 默认场景,而面板上那排按钮却一个都不高亮,看起来像坏了。
@@ -154,10 +118,6 @@ export default function CardSkinEditor() {
 		setSelection(null);
 	}, [kind]);
 
-	/**
-	 * 换一场。选中的块在新的那一场不露面(图廊在视频那场)就放掉选中 —— 留着的话检查器
-	 * 对着一个画布上找不到的块,改了位置也看不见动。
-	 */
 	const switchScene = (next: string) => {
 		setScene(next);
 		if (selection?.kind !== "block") return;
@@ -200,9 +160,7 @@ export default function CardSkinEditor() {
 			),
 	};
 
-	// 预览那一栏的宽度**跟着卡宽走**,不再钉死 400 —— 640 宽的卡挤在 400 里右半张就没了。
-	// 它挤的是画布的宽度(画布是 12 列等宽格子,窄一点照样读得懂;预览窄一点就是另一张卡)。
-	const previewCol = Math.min(Math.max(cardOf(draft, kind)?.width ?? 600, 320), PREVIEW_COL_MAX);
+	const chat = useStudioChat(id, kind, draft, edit, ai.readiness);
 	// 存不下去的草稿不许按保存:装包门那头只回一句「name: 太短」或「knobs[3]: …」,
 	// 序号对不上界面上第几行,主人根本不知道说的是哪一个。
 	const draftError =
@@ -212,21 +170,132 @@ export default function CardSkinEditor() {
 				knobsError(draft) ??
 				fontsError(draft, assetsQuery.data?.assets ?? []));
 
-	/**
-	 * 改草稿的那**唯一一口**。清单还没到(`draft === null`)时什么都不做 —— 这一句从前在
-	 * 每个口子里各抄一遍,二十几处里真正的差别(调的是哪个 op)反倒埋在那串括号中间,而
-	 * 新开一个口抄漏它就是一发运行时崩。
-	 */
-	const edit = (fn: (m: CardSkinManifest) => CardSkinManifest) =>
-		setDraft((d) => (d === null ? d : fn(d)));
-
 	/** 添块的收尾:换草稿 + 选中新块。两种添法(内置 / 自定义)只差前半句。 */
 	const landBlock = (added: { manifest: CardSkinManifest; blockId: string } | null) => {
 		if (!added) return;
-		setDraft(added.manifest);
+		edit(() => added.manifest);
 		setSelection({ kind: "block", id: added.blockId });
 	};
 
+	const readonlyStudio = draft?.schemaVersion === 3 && readOnly;
+	const blocks = (
+		<GlassBox
+			title={tx("studio.blocks")}
+			subtitle={scenes.length > 1 ? tx("skinUi.CardSkinEditor.12") : undefined}
+			icon={<Icon.square size={14} />}
+		>
+			<SkinBlocks
+				key={kind}
+				kind={kind}
+				card={cardOf(draft, kind)}
+				selection={selection}
+				onSelect={setSelection}
+				scene={scene}
+				onAdopt={
+					readOnly
+						? undefined
+						: () => {
+								const source = factory.data?.manifest.cards[kind];
+								if (draft === null || !source) return;
+								edit((d) => adoptCard(d, kind, source));
+								// 接管完先停在外框上:接下来多半是改卡宽 / 间距,而不是某一个块。
+								setSelection({ kind: "frame" });
+							}
+				}
+				adoptBusy={factory.data === undefined}
+				onAdd={
+					readOnly
+						? undefined
+						: (builtin) => {
+								if (draft === null) return;
+								// 添加后直接显示新块的内容。
+								landBlock(addBlock(draft, kind, builtin));
+							}
+				}
+				onAddCustom={
+					readOnly ? undefined : () => draft !== null && landBlock(addCustomBlock(draft, kind))
+				}
+			/>
+		</GlassBox>
+	);
+	const inspectorContent = (
+		<GlassBox title={tx("skinUi.CardSkinEditor.13")} icon={<Icon.sliders size={14} />}>
+			<SkinInspector
+				manifest={draft}
+				kind={kind}
+				ai={ai}
+				selection={
+					draft?.cards[kind]?.template !== undefined && selection?.kind !== "skin"
+						? { kind: "frame" }
+						: selection
+				}
+				onShowIf={(blockId, path) => edit((d) => setBlockShowIf(d, kind, blockId, path))}
+				onHtml={(blockId, html) => edit((d) => setBlockHtml(d, kind, blockId, html))}
+				onCss={(blockId, css) => edit((d) => setBlockCss(d, kind, blockId, css))}
+				onFrameCss={(css) => edit((d) => setFrameCss(d, kind, css))}
+				onMeta={readOnly ? undefined : (patch) => edit((d) => setSkinMeta(d, patch))}
+				onKnobs={
+					readOnly
+						? undefined
+						: {
+								onAdd: () => edit((d) => addKnob(d)?.manifest ?? d),
+								onRemove: (rowId) => edit((d) => removeKnob(d, rowId)),
+								onDecl: (rowId, patch) => edit((d) => setKnobDecl(d, rowId, patch)),
+								onType: (rowId, type) => edit((d) => setKnobType(d, rowId, type)),
+								onDefault: (rowId, value) => edit((d) => setKnobDefault(d, rowId, value)),
+								onNumber: (rowId, patch) => edit((d) => setKnobNumber(d, rowId, patch)),
+								onSwitch: (rowId, patch) => edit((d) => setKnobSwitch(d, rowId, patch)),
+								onOptionAdd: (rowId) => edit((d) => addKnobOption(d, rowId)),
+								onOption: (rowId, index, patch) =>
+									edit((d) => setKnobOption(d, rowId, index, patch)),
+								onOptionRemove: (rowId, index) => edit((d) => removeKnobOption(d, rowId, index)),
+							}
+				}
+				assets={{
+					names: assetsQuery.data?.assets ?? [],
+					pending: assetsQuery.isPending,
+					uploadError: serverErrors(upload.error).join(";") || null,
+				}}
+				onAssets={
+					readOnly
+						? undefined
+						: {
+								onUpload: (file) => upload.mutate(file),
+								onDeleteAsset: (name) => removeAsset.mutate(name),
+								onAddFont: () => edit((d) => addFont(d)),
+								onFont: (index, patch) => edit((d) => setFont(d, index, patch)),
+								onRemoveFont: (index) => edit((d) => removeFont(d, index)),
+							}
+				}
+				onFrame={(patch) => edit((d) => setFrame(d, kind, patch))}
+				onDropCard={
+					readOnly
+						? undefined
+						: () => {
+								edit((d) => dropCard(d, kind));
+								setSelection(null);
+							}
+				}
+				onRemove={
+					readOnly
+						? undefined
+						: (blockId) => {
+								edit((d) => removeBlock(d, kind, blockId));
+								// 选中得跟着撤,不然检查器对着一个已经没了的块。
+								setSelection(null);
+							}
+				}
+			/>
+		</GlassBox>
+	);
+	const inspector =
+		readOnly && selection?.kind !== "skin" ? (
+			<fieldset disabled className="min-w-0">
+				{inspectorContent}
+			</fieldset>
+		) : (
+			inspectorContent
+		);
 	return (
 		<div
 			className="fixed inset-0 z-bn-scrim flex flex-col"
@@ -324,7 +393,7 @@ export default function CardSkinEditor() {
 					<Btn
 						size="sm"
 						variant="primary"
-						disabled={!dirty || readOnly || save.isPending || draftError !== null}
+						disabled={!dirty || readOnly || save.isPending || !!chat.pending || draftError !== null}
 						onClick={() => draft && save.mutate(draft)}
 					>
 						{save.isPending ? tx("skinUi.CardSkinEditor.7") : tx("skinUi.CardSkinEditor.8")}
@@ -332,7 +401,48 @@ export default function CardSkinEditor() {
 				</div>
 			</header>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-7 pt-4 pb-6">
+			<div className="min-h-0 flex-1 overflow-y-auto px-3 pt-4 pb-6 md:px-7">
+				{draft ? (
+					<div className="mb-3 flex flex-wrap items-center gap-2">
+						<CardWorkshopButton
+							target={{ id, kind }}
+							returnToChat={location.state?.fromWorkshop === true}
+							dirty={dirty || save.isPending || copy.isPending}
+						/>
+						{draft.schemaVersion === 2 ? (
+							<span className="text-bn-text-secondary text-bn-xs">{tx("studio.preserve")}</span>
+						) : null}
+						{readonlyStudio ? (
+							<span className="text-bn-text-secondary text-bn-xs">{tx("studio.readOnly")}</span>
+						) : null}
+						{draft.schemaVersion === 2 || readOnly ? (
+							<Btn
+								size="sm"
+								variant="outline"
+								disabled={copy.isPending || dirty || save.isPending}
+								onClick={() =>
+									copy.mutate(undefined, {
+										onSuccess: (res) =>
+											navigate(`/cards/skins/${encodeURIComponent(res.id)}?kind=${kind}`),
+									})
+								}
+							>
+								{draft.schemaVersion === 2 ? tx("studio.upgrade") : tx("studio.copy")}
+							</Btn>
+						) : null}
+						{!readOnly ? (
+							<div className="ml-auto flex items-center gap-1">
+								<Btn size="sm" variant="outline" disabled={!canUndo} onClick={undo}>
+									{undoWorkshop ? tx("studio.undoWorkshop") : tx("studio.undo")}
+								</Btn>
+								<Btn size="sm" variant="outline" disabled={!canRedo} onClick={redo}>
+									{tx("studio.redo")}
+								</Btn>
+							</div>
+						) : null}
+						{copy.isError ? <ErrorNote>{errorTextOf(copy.error)}</ErrorNote> : null}
+					</div>
+				) : null}
 				{manifestQuery.isPending ? (
 					<LoadingBlock label={tx("skinUi.CardSkinEditor.9")} />
 				) : manifestQuery.isError ? (
@@ -341,150 +451,24 @@ export default function CardSkinEditor() {
 							reason: String((manifestQuery.error as Error).message),
 						})}
 					</ErrorNote>
-				) : (
-					// **按占比分,不按内容分**(2026-09-14 主人拍板):预览 1/3,画布与检查器合占
-					// 2/3。从前预览列是「卡宽」这个固定数,换一张 640 宽的卡整页就重新排一次;
-					// 占比是稳的,而卡放不下时预览自己会按比例缩(那本来就是它的活)。
-					<div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-						{/* 预览这一栏自己出小卡 + 底下那块线框(卡片单独一块地方),所以这儿不再包
-						    GlassBox —— 包了就成了「卡片框套在说明框里面」。 */}
-						<SkinPreviewPane
-							skinId={id}
-							kind={kind}
-							scene={scene}
-							manifest={draft}
-							boxWidth={previewCol}
-							onMetrics={setMetrics}
-							hotCell={hotCell}
-						/>
-						{/* 画布 + 检查器合占那 2/3:检查器固定 380(旋钮那几行再窄就开始切字),
-						    剩下的全归 12 列的画布。 */}
-						<div
-							className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_var(--bn-inspector-col)]"
-							style={{ "--bn-inspector-col": `${INSPECTOR_COL}px` } as CSSProperties}
-						>
-							<GlassBox
-								title={tx("skinUi.CardSkinEditor.11", { value0: CARD_KIND_SHORT_NAMES[kind] })}
-								subtitle={tx("skinUi.CardSkinEditor.12")}
-								icon={<Icon.square size={14} />}
-							>
-								<SkinCanvas
-									kind={kind}
-									card={cardOf(draft, kind)}
-									selection={selection}
-									onSelect={setSelection}
-									scene={scene}
-									tracks={metrics.columns}
-									rowHeights={metrics.rows}
-									onHover={setHotCell}
-									// 拖块改行列 / 拉边改跨列。**与检查器那几个数字框刻意不是同一个口** ——
-									// 「放下」带着「我要它在这儿」的意思,叠上了就该在上面,而叠放次序不在
-									// `grid` 里(没写层次时是块的先后)。数字框是精确编辑,不改先后。
-									onGrid={
-										readOnly
-											? undefined
-											: (blockId, patch) => edit((d) => dropBlockGrid(d, kind, blockId, patch))
-									}
-									// 只读的皮肤连口都不给:钮禁着还留在那儿,主人只会一路点到保存那步才知道改不了。
-									onAdopt={
-										readOnly
-											? undefined
-											: () => {
-													const source = factory.data?.manifest.cards[kind];
-													if (draft === null || !source) return;
-													setDraft(adoptCard(draft, kind, source));
-													// 接管完先停在外框上:接下来多半是改卡宽 / 间距,而不是某一个块。
-													setSelection({ kind: "frame" });
-												}
-									}
-									adoptBusy={factory.data === undefined}
-									onAdd={
-										readOnly
-											? undefined
-											: (builtin) => {
-													if (draft === null) return;
-													// 加完立刻选中:新块落在最底下整宽一行,十次有九次下一步就是把它挪窄。
-													landBlock(addBlock(draft, kind, builtin));
-												}
-									}
-									onAddCustom={
-										readOnly
-											? undefined
-											: () => draft !== null && landBlock(addCustomBlock(draft, kind))
-									}
-								/>
-							</GlassBox>
-							<GlassBox title={tx("skinUi.CardSkinEditor.13")} icon={<Icon.sliders size={14} />}>
-								<SkinInspector
-									manifest={draft}
-									kind={kind}
-									ai={ai}
-									selection={selection}
-									onGrid={(blockId, patch) => edit((d) => setBlockGrid(d, kind, blockId, patch))}
-									onShowIf={(blockId, path) => edit((d) => setBlockShowIf(d, kind, blockId, path))}
-									onHtml={(blockId, html) => edit((d) => setBlockHtml(d, kind, blockId, html))}
-									onCss={(blockId, css) => edit((d) => setBlockCss(d, kind, blockId, css))}
-									onFrameCss={(css) => edit((d) => setFrameCss(d, kind, css))}
-									onMeta={readOnly ? undefined : (patch) => edit((d) => setSkinMeta(d, patch))}
-									onKnobs={
-										readOnly
-											? undefined
-											: {
-													onAdd: () => edit((d) => addKnob(d)?.manifest ?? d),
-													onRemove: (rowId) => edit((d) => removeKnob(d, rowId)),
-													onDecl: (rowId, patch) => edit((d) => setKnobDecl(d, rowId, patch)),
-													onType: (rowId, type) => edit((d) => setKnobType(d, rowId, type)),
-													onDefault: (rowId, value) => edit((d) => setKnobDefault(d, rowId, value)),
-													onNumber: (rowId, patch) => edit((d) => setKnobNumber(d, rowId, patch)),
-													onSwitch: (rowId, patch) => edit((d) => setKnobSwitch(d, rowId, patch)),
-													onOptionAdd: (rowId) => edit((d) => addKnobOption(d, rowId)),
-													onOption: (rowId, index, patch) =>
-														edit((d) => setKnobOption(d, rowId, index, patch)),
-													onOptionRemove: (rowId, index) =>
-														edit((d) => removeKnobOption(d, rowId, index)),
-												}
-									}
-									assets={{
-										names: assetsQuery.data?.assets ?? [],
-										pending: assetsQuery.isPending,
-										uploadError: serverErrors(upload.error).join(";") || null,
-									}}
-									onAssets={
-										readOnly
-											? undefined
-											: {
-													onUpload: (file) => upload.mutate(file),
-													onDeleteAsset: (name) => removeAsset.mutate(name),
-													onAddFont: () => edit((d) => addFont(d)),
-													onFont: (index, patch) => edit((d) => setFont(d, index, patch)),
-													onRemoveFont: (index) => edit((d) => removeFont(d, index)),
-												}
-									}
-									onFrame={(patch) => edit((d) => setFrame(d, kind, patch))}
-									onColumns={(columns) => edit((d) => setColumns(d, kind, columns))}
-									onDropCard={
-										readOnly
-											? undefined
-											: () => {
-													edit((d) => dropCard(d, kind));
-													setSelection(null);
-												}
-									}
-									onRemove={
-										readOnly
-											? undefined
-											: (blockId) => {
-													edit((d) => removeBlock(d, kind, blockId));
-													// 选中得跟着撤,不然检查器对着一个已经没了的块。
-													setSelection(null);
-												}
-									}
-								/>
-							</GlassBox>
-						</div>
-					</div>
-				)}
-				{readOnly ? <ErrorNote className="mt-3">{tx("skinUi.CardSkinEditor.14")}</ErrorNote> : null}
+				) : draft ? (
+					<SkinStudio
+						chat={chat}
+						key={`${id}:${kind}`}
+						id={id}
+						draft={draft}
+						kind={kind}
+						scene={scene}
+						selection={selection}
+						onSelect={setSelection}
+						edit={readOnly ? undefined : edit}
+						blocks={blocks}
+						inspector={inspector}
+					/>
+				) : null}
+				{readOnly && draft?.schemaVersion === 2 ? (
+					<ErrorNote className="mt-3">{tx("skinUi.CardSkinEditor.14")}</ErrorNote>
+				) : null}
 				{save.isError ? (
 					<ErrorNote className="mt-3">
 						{tx("skinUi.CardSkinEditor.15", { reason: errorTextOf(save.error) })}

@@ -44,7 +44,7 @@ describe("Btn danger-solid", () => {
 
 	it("blue 也是实心底,同池同挂法", () => {
 		render(<Btn variant="blue">实心蓝</Btn>);
-		expect(hooksOf("实心蓝")).toEqual(["btn", "btn-primary"]);
+		expect(hooksOf("实心蓝")).toEqual(["btn", "btn-primary", "btn-accent"]);
 	});
 
 	it("对照:透明底的档不进主按钮池", () => {

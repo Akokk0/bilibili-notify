@@ -31,6 +31,22 @@ function manifestJson(extra?: Record<string, unknown>): Uint8Array {
 }
 
 describe("openSkinPackage", () => {
+	it("keeps independent click, startup, chat and success presets in a version 1 package", () => {
+		const modes = {
+			light: {
+				effects: {
+					click: { kind: "shards", color: "#09bafa", durationMs: 200 },
+					startup: { kind: "flight" },
+					chat: { kind: "flight", durationMs: 500, color: "#356ced" },
+					success: { kind: "burst" },
+				},
+			},
+			dark: { effects: { click: { kind: "ripple" }, glassShine: {} } },
+		};
+		const result = openSkinPackage(makeZip({ "skin.json": manifestJson({ modes }) }));
+		expect(result).toMatchObject({ ok: true, warnings: [], manifest: { modes } });
+	});
+
 	it.each([
 		[
 			"en",

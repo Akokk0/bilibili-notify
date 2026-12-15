@@ -53,8 +53,19 @@ vi.mock("../../../services/aiChat", async (orig) => {
 		})),
 		uploadChatImage: vi.fn(async () => `${"ab".repeat(32)}.png`),
 		sendChatMessage: vi.fn(async (_id: string, message: string) => {
-			const user = { id: "u1", role: "user", content: message, ts: "2026-07-25T00:00:00.000Z" };
-			const reply = { id: "a1", role: "assistant", content: "好", ts: "2026-07-25T00:00:01.000Z" };
+			const turn = vi.mocked(sendChatMessage).mock.calls.length;
+			const user = {
+				id: `u${turn}`,
+				role: "user",
+				content: message,
+				ts: "2026-07-25T00:00:00.000Z",
+			};
+			const reply = {
+				id: `a${turn}`,
+				role: "assistant",
+				content: "好",
+				ts: "2026-07-25T00:00:01.000Z",
+			};
 			return {
 				user,
 				reply,
@@ -63,7 +74,7 @@ vi.mock("../../../services/aiChat", async (orig) => {
 					title: message,
 					createdAt: "2026-07-25T00:00:00.000Z",
 					updatedAt: "2026-07-25T00:00:01.000Z",
-					messageCount: 2,
+					messageCount: turn * 2,
 					autoTitled: true,
 				},
 			};
@@ -211,6 +222,9 @@ describe("AiChatDock — 发图", () => {
 		fireEvent.click(screen.getByLabelText("发送"));
 		await waitFor(() => expect(vi.mocked(sendChatMessage)).toHaveBeenCalledTimes(2));
 		expect(sentImageIds() ?? []).toHaveLength(0);
+		await waitFor(() => expect(screen.getAllByText("好")).toHaveLength(2));
+		expect(screen.getByText("第一问")).toBeTruthy();
+		expect(screen.getByText("第二问")).toBeTruthy();
 	});
 });
 

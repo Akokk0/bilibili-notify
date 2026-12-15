@@ -8,7 +8,7 @@
  * 它破的方式。
  *
  * dashboard 这一档的取值:
- * - hook 集合 = `SKIN_CSS_HOOK_MAP` 的键
+ * - hook 集合 = `SKIN_CSS_HOOKS`
  * - `@keyframes` 放行(界面是活的),名字必须 `skin-` 前缀
  * - 宿主 opacity 有下限({@link HOST_OPACITY_FLOOR})—— 收的是「看不见却点得到」这
  *   一类。**注意这不是「皮肤无法欺骗」**:`background:transparent;color:transparent`
@@ -17,7 +17,7 @@
 
 import {
 	SKIN_CSS_EXACT_PROPS,
-	SKIN_CSS_HOOK_MAP,
+	SKIN_CSS_HOOKS,
 	SKIN_CSS_PROP_PREFIXES,
 	SKIN_LIMITS,
 } from "@bilibili-notify/contract";
@@ -51,7 +51,7 @@ export const MAX_SKIN_CSS_BYTES = SKIN_LIMITS.maxCssBytes;
 const HOST_OPACITY_FLOOR = 0.15;
 
 const DASHBOARD_SCOPE: ScopedCssOptions = {
-	hooks: new Set(Object.keys(SKIN_CSS_HOOK_MAP)),
+	hooks: new Set(SKIN_CSS_HOOKS),
 	allowKeyframes: true,
 	maxBytes: MAX_SKIN_CSS_BYTES,
 	hostOpacityFloor: HOST_OPACITY_FLOOR,

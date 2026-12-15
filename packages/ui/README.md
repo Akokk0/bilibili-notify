@@ -19,12 +19,29 @@
 
 ## 组件清单
 
+Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、`ghost`、图标按钮分别追加 `btn-accent`、`btn-ghost`、`btn-icon`。图片上的遮罩按钮不继承普通按钮底色。
+
+段选使用 `picker` → `picker-item` / `picker-active`，原有 `chip` 词继续生效。多行输入与下拉框分别追加 `textarea`、`select`，展开时另挂 `select-open`。多选行的可见方块挂 `checkbox` / `checkbox-checked`，数值滑杆挂 `slider`。
+
+弹窗分区使用 `modal-header`、`modal-body`、`modal-footer`。使用 `customSections` 时由调用方标记自绘区域；封面关闭键用 `IconButton modalClose`，遮罩档仅挂 `modal-close`。浮层面板挂 `popover`，下拉列表另挂 `dropdown`，抽屉与瞬时提示分别挂 `drawer`、`toast`。
+
+分区与历史列表使用 `list`、`list-header`、`list-row`。展开推送明细或补发栏时，行追加 `list-row-active`；消息明细挂 `list-detail`。订阅卡的批量选中、来源暂停和订阅停用独立追加 `subscription-selected`、`subscription-paused`、`subscription-disabled`。
+
+### 皮肤控件参数
+
+每套明暗模式可单独指定，字段省略时沿用组件样式。编辑器的「只套版式」会复制圆角、排版与动效，颜色留在各自模式。
+
+- `radius.button`、`radius.input`、`radius.popup` 分别控制按钮和段选项、输入框和弹层的圆角，单位为 px，范围为 0 到 24。图标按钮保留自身形状。
+- `controls.titleWeight`、`titleSpacing`、`descriptionLineHeight` 分别控制标题字重、字距（em）和说明行高。`pressScale` 控制按下时的缩放，`pressMs`、`popupMs` 控制按压和弹层入场时长（毫秒）。数值范围见 `SKIN_CONTROL_RANGES`，缓动曲线 `easing` 见 `SKIN_EASINGS`。减少动态效果时跳过这些动效覆盖。
+- `colors.sliderTrack`、`colors.sliderThumb` 让宿主绘制滑杆。强制颜色模式保留原生控件。遮罩不透明度存入 `colors.overlay` 的 alpha 通道。
+- 宿主先应用控件参数，再应用包内 CSS。皮肤 CSS 仍按公开挂点和属性白名单校验。
+
 ### atoms
 
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
 | `Avatar` | 圆头像:有 `url` 显图,没有或图裂了显首字母渐变底(图裂时 `console.warn` 使用当前语言平实说明，地址去凭据与查询参数,地址变了重试);`status` 加 LIVE 角标或呼吸点 |
-| `Btn` | 按钮,7 变体(`primary` 粉实底 / `blue` 蓝实底 / `ghost` / `outline` 中性描边 / `danger` 纯红字 / `danger-outline` 红描边 / `danger-solid` 红实底)× 3 尺寸。**`danger` 与 `danger-outline` 的区别只在那圈边**(纯红字钮夹在说明文字里认不出可点),行内小钮的底保持透明;`danger-solid` 是确认弹窗「确认销毁」那一档,分量与 `primary` 对等。**实心底档(primary/blue/danger-solid)一律挂 `btn btn-primary` 双挂点、前景走 `on-solid` token** —— 单挂 `btn` 会被皮肤刷成中性底,实底前景浮上去就隐形(爱发电按钮的车;守卫在 web 的 skin-hook-coverage 测试) |
+| `Btn` | 按钮,7 变体(`primary` 粉实底 / `blue` 蓝实底 / `ghost` / `outline` 中性描边，额外挂 `btn-secondary` / `danger` 纯红字 / `danger-outline` 红描边 / `danger-solid` 红实底)× 3 尺寸。**`danger` 与 `danger-outline` 的区别只在那圈边**(纯红字钮夹在说明文字里认不出可点),行内小钮的底保持透明;`danger-solid` 是确认弹窗「确认销毁」那一档,分量与 `primary` 对等。**实心底档(primary/blue/danger-solid)一律挂 `btn btn-primary` 双挂点、前景走 `on-solid` token** —— 单挂 `btn` 会被皮肤刷成中性底,实底前景浮上去就隐形(爱发电按钮的车;守卫在 web 的 skin-hook-coverage 测试) |
 | `Pill` | 圆角小徽章(**不可点**的 `<span>`);`subtle` = 12% 底色染色字,否则实底白字 |
 | `MonoChip` | 等宽小字的浅灰底胶囊(`<span>`,只收字符串):地址、token、遮住的密钥这种「一串要照抄的东西」装在它里面。宽度 / 截断 / 内边距走 `className`(遮住的密钥那一格是 `min-w-0 flex-1 truncate`) |
 | `SecretChip` / `SavedSecretControl` / `DraftSecretInput` / `maskedOf` | 一格密钥在面板上的样子(`secret-cell.tsx`),拓展设置页、连接表单、AI 设置页共用。`SecretChip`:装遮挡串的等宽胶囊(`MonoChip` 定好了宽度与截断)。`SavedSecretControl`:已存着 → 胶囊 +「换一份」,在换 → 输入框(`children`)+「不换了」,没存着 → 直接输入框;「在不在换」与撤回归摆放处。`DraftSecretInput`:草稿里直接带密钥格的表单用,草稿格是下发的遮挡或字符串。`maskedOf(value)`:把下发的值变成屏幕上那一串,不是遮挡的形状一律画一串点、**不自己截头尾**。遮挡的形状(`MaskedSecretShape`)是库里自己写的一份,不引 wire 契约 |
@@ -60,6 +77,7 @@
 
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
+| `SourceEditor` | 轻量 HTML / CSS 源码输入框，带行号、语法高亮、选区插入、自动缩进和只读模式。Tab 缩进，Shift+Tab 减少缩进，Esc 后按 Tab 离开。受控值只存源码文本，文件切换由调用方管理。 |
 | `TInput` / `TArea` / `TNum` / `TSelect` / `TColor` | 设置表单的 T 系列受控件:全部自带 `data-bn="input"` 挂点与 `bg-bn-field` 底;`secret` 走 password 型防明文，TInput可传`id`关联label、`autoComplete`区分当前/新密码（未传时secret仍用new-password）;`ariaLabel` **不是装饰**(label 包裹场景读屏器会念整段提示);定宽走 `width` 数字(没装 tailwind-merge,`w-*` 类压不掉基线;`TSelect` 给了 `width` 就不再垫 160px 的最小宽,单位选择器那种窄的用它;`TSelect` 的选项可带 `icon` / `description`，触发钮与菜单都显示图标和第二行小字（触发钮随两行内容增高，纯文字仍为单行高度），菜单无障碍名包含标题与小字；也可带 `disabled`,拿来如实显示「当前值已失效」那种不可选的一行)。与 `Input` 的分工:`Input` 是带图标槽的搜索框原语,T 系列是设置表单家族 |
 | `UiTextProvider` / `UiText` | `UiTextProvider({t, children})` 让基础件在渲染时读当前 `ui.*` 包字典;没有 Provider 时用 `packageText`。App 在 AuthedApp 内交真实 `useT()` 结果,不新建 store。内部 hook `useUiText` 不从包根导出;消费者包括表单、弹窗、通知、密钥控制、导航、三态标记及 dock 的默认文字。只依赖 internal 的 texts 子路径(参数类型用 type import) |
 | `Picker` | 通用段选钮组。**选项个数固定(写死的一组)就用它,哪怕超过 5 个;选项来自数据、个数不定才用 `TSelect`**(2026-10-04 主人定,取代「≤ ~5」的旧说法;容器会折行,项多了窄屏自己换行):挂 chip/chip-active、带 `aria-pressed`;`color` 是逐项语义色 |
@@ -75,9 +93,9 @@
 
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
-| `GlassPanel` | 轻玻璃面板:标题/副标题/右槽/accent 渐变角光 + icon 方块。`accent` 收十六进制**或** `var(--color-bn-*)`(内部用 `color-mix()` 造透明度);**缺省 = 不传就既不画角光也不画图标块**(想要粉色得显式传 `var(--color-bn-pink)`,这样才跟皮肤换装) |
-| `GlassStatCard` | 数字大卡:label + 等宽大数字 + 可选呼吸点/footer;`color` 同 `GlassPanel.accent`,hex 与 `var()` 都收 |
-| `GlassBox` | 重玻璃分区卡(Rules/Cards/AI 页那种):icon 芯片 + badge + 右侧动作槽 + 分隔线。`mark` 是**自绘**的图标位(不套 accent 芯片 —— 桥接入卡的角光跟连接状态走、方块却印「哪一种桥」,两者不该同色);`aside` 摆在 badge 之后同一行,给不是 accent 色的东西(状态点 + 「已连接」)。`responsiveHeader` 可选启用卡内自适应:窄于 480px 时动作另起一行,标题/状态可换行;默认调用保持原有单行排列。可选 `footer` 固定贴合卡片底边 |
+| `GlassPanel` | 轻玻璃面板，标题挂 `panel-title`，与副标题、右槽、accent 渐变角光和 icon 方块分开。`accent` 收十六进制**或** `var(--color-bn-*)`(内部用 `color-mix()` 造透明度);**缺省 = 不传就既不画角光也不画图标块**(想要粉色得显式传 `var(--color-bn-pink)`,这样才跟皮肤换装) |
+| `GlassStatCard` | 数字大卡，卡面、标签、数值行、单位分别挂 `stat-card`、`stat-label`、`stat-value`、`stat-unit`。`--bn-stat-value-order` 为 -1 时数值在上方，呼吸点跟随标签，趋势留在底部。`color` 同 `GlassPanel.accent`,hex 与 `var()` 都收 |
+| `GlassBox` | 重玻璃分区卡(Rules/Cards/AI 页那种)，标题挂 `panel-title`。icon 芯片 + badge + 右侧动作槽 + 分隔线。`mark` 是**自绘**的图标位(不套 accent 芯片 —— 桥接入卡的角光跟连接状态走、方块却印「哪一种桥」,两者不该同色);`aside` 摆在 badge 之后同一行,给不是 accent 色的东西(状态点 + 「已连接」)。`responsiveHeader` 可选启用卡内自适应:窄于 480px 时动作另起一行,标题/状态可换行;默认调用保持原有单行排列。可选 `footer` 固定贴合卡片底边 |
 | `CollapseBlock` | GlassBox 内的「开关折叠块」:关=灰、开=accent 染色并展开 children |
 | `LoadingBlock` | 等待占位:Spinner + 提示语(可选第二行小字),`role=status`。提示语已有 `…` / `...` 结尾时保留，没有时补一个省略号。`variant="card"`(默认)自带玻璃底,给直接坐在页面背景上的等待态;`variant="inset"` 去掉玻璃底,给**已经在别人卡里**的位置(否则玻璃叠玻璃)。「正在读取…」一律用它,别再裸写一行字 |
 
@@ -125,7 +143,7 @@
   - **叠放层级走分层表**。`theme.css` 里一张 `--z-bn-*` 定死谁盖谁(raised 10 卡内抬升 → local 20 局部弹层 → nav 30 页面导航 → header 35 吸顶栏 → scrim 40 整页遮罩 → dock 45 devtools 底边 dock → overlay 50 → menu 60 → toast-base 80 → island 100 → notify 200 → modal 300 → preview 500),写 `z-bn-modal` 而不是 `z-300`。收编前这 12 档散在十来个文件里,加一层浮层只能翻别处的 className 猜个不撞的数字 —— `header.tsx` 与 `draft-island.tsx` 的注释里各存了半张手写对照表就是这么来的。z-index 没有 Tailwind theme namespace,那一族和 shadow 一样手写 `@utility`。`color-token-conformance.test.ts` 拦裸数字,并钉住用到的每个 `z-bn-*` 在表里真有定义。
   - **开关不许挂 `btn`,走 `switch` / `switch-on` / `switch-dot`**。挂 `btn` 的后果是皮肤给按钮写的实底盖掉轨道背景,开着的粉轨道和关着的灰轨道变成同一个色 —— 一屏设置里读不出哪些是开的。给它自己的词、并把「开」单分一档之后这个死法就不成立了:皮肤要重画轨道得在两档里分别写。轨道的**宽高留在行内**(行内压过一切 author 样式,皮肤掰不坏尺寸),底色则**必须走 class** —— 写在 `style` 里的话 `switch-on` 那一档只剩描边加影可写,等于摆设。滑块单独挂 `switch-dot`:只掰直轨道的话,方轨道里滚着个圆球。
 - **文字挑档按名字语义,别按当下看到的深浅**:`text-primary`(标题/人名)> `text-secondary`(正文、说明、区块标签)> `text-tertiary`(UID、时间戳、协议行、图标字形)> `text-disabled`(禁用/轨道底),四档在亮暗两套里**同向**。亮色默认装曾从设计稿原样抄来一份**反的**(secondary #999 比 tertiary #666 还淡),于是同一个 className 在亮色下是最淡一档、在暗色和每一套皮肤里都是较重一档,`hover:text-bn-text-secondary` 这种「悬停变亮」的写法当场变淡。`apps/web/src/__tests__/theme-conformance.test.ts` 现在按对比度拦单调性、档距(≥1.25×)与 AA 底线。
-- **`data-bn` 皮肤挂点是公开 API**:皮肤自定义 CSS 只能瞄准 `SKIN_CSS_HOOK_MAP`(contract skin.ts)里的挂点。映射到 `[data-bn~=…]` 的 hook 由组件真实背着属性(Btn=`btn`/`btn-primary`、Input 外框=`input`、Avatar 根=`avatar`、ModalShell 卡=`modal`、TabBarShell 与 SectionNav 双形态=`nav`、web 顶栏=`header`),`packages/ui/src/__tests__/skin-hooks.test.tsx` 拦挂点脱落。重构组件**不许丢属性**;换真实选择器改映射表,hook 名只增不改。
+- **`data-bn` 皮肤挂点是公开 API**:皮肤自定义 CSS 只能瞄准 `SKIN_CSS_HOOK_MAP`(contract skin-hooks.ts)里的挂点。映射到 `[data-bn~=…]` 的 hook 由组件真实背着属性(Btn=`btn`/`btn-primary`、Input 外框=`input`、Avatar 根=`avatar`、ModalShell 卡=`modal`、TabBarShell 与 SectionNav 双形态=`nav`、web 顶栏=`header`),`packages/ui/src/__tests__/skin-hooks.test.tsx` 拦挂点脱落。重构组件**不许丢属性**;换真实选择器改映射表,hook 名只增不改。
 
 - **页级卡片容器一律玻璃底**:直接坐在页面背景上的卡片/容器,必须用玻璃件(`GlassPanel`/`GlassBox`/`GlassStatCard`)或裸 `.bn-glass` 类,**禁止**写实底(`bg-bn-surface`、`bg-white`)或「只有边框全透明」的容器——皮肤壁纸一开就穿帮。实底(`bg-bn-surface` 系)只许出现在玻璃容器**内部**的行/芯片上。自绘染色渐变要**叠**在玻璃底上(`background: <渐变>, var(--bn-glass-bg)`),别让渐变「渐到」玻璃底。
 - **默认装玻璃卡无描边(卡片风)**:`.bn-glass`/`.bn-glass-strong` 的描边位默认透明(`var(--bn-glass-border, transparent)`),立体感靠阴影——玻璃件(`GlassPanel`/`GlassBox`/`GlassStatCard`)自带 `shadow-bn-card`,裸用 `.bn-glass` 类要自配 `shadow-bn-card`/`shadow-bn-elev`。别在默认装给玻璃卡手画边框;阴影写工具类不写进 `.bn-glass`(无层 CSS 会压死 utilities 层的阴影梯度,如 SubscriptionCard 的 hover 加深)。描边变量只由皮肤注入——皮肤 `glass.border`/`strongBorder` 是刻意描边风格(如霓虹边)的口子,这条路保留。

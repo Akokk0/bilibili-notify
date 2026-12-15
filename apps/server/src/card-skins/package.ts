@@ -2,7 +2,7 @@ import { fail, type Result } from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n/index.js";
 /**
  * **卡片皮肤包**的装包门(ADR-0014 决策 2 / 5 / 19)—— 不可信 zip →
- * `{ card-skin.json, assets/* }`,再把清单洗干净。
+ * `card-skin.json` 或 `manifest.json` 与分卡源码、包内资产,再把清单洗干净。
  *
  * 两段分开(`parseCardSkinPackage` 摊包、`checkCardSkinPackage` 验+洗)不是为了好看:
  * **编辑器保存走的是同一道验+洗**,只是资产清单来自盘上而不是 zip 里。合成一个函数的话,
@@ -18,12 +18,13 @@ import { t as serverText } from "../i18n/index.js";
 
 import {
 	CARD_KINDS,
+	CARD_PARTIAL_RE,
 	CARD_SKIN_LIMITS,
 	type CardSkinManifest,
 	ok,
 	parseCardSkin,
 } from "@bilibili-notify/internal";
-import { strFromU8 } from "fflate";
+import { strFromU8, strToU8 } from "fflate";
 import { openZipEntries } from "../zip-junk.js";
 import { sanitizeCardBlockCss, sanitizeCardFrameCss } from "./css-sanitizer.js";
 import { sanitizeCardBlockHtml } from "./html-sanitizer.js";
@@ -60,15 +61,18 @@ export const MAX_CARD_SKIN_MANIFEST_BYTES = Math.ceil(
 		1.25,
 );
 
-/**
- * 包内条目数的粗筛(zip bomb 的第一道)。
- *
- * 满包是 `maxAssets` 份资产 + `card-skin.json`(包里没有第三种文件),也就是 +1 就够。
- * **多留的那一格是给错误信息的**:文件数这道是粗筛,它只会说「包内文件太多」,而超量
- * 的包主人真正要听的是「资产最多 12 份,删掉用不上的再传」—— 不留这一格,下面那句
- * 说得清的错误永远轮不到开口。
- */
+/** 每种卡可带一份 HTML、CSS，整套共用一个样式表。素材数仍单独检查。 */
+const TEMPLATE_MANIFEST = "manifest.json";
+const TEMPLATE_FILES = new Set([
+	"shared.css",
+	...CARD_KINDS.flatMap((k) => [`${k}.html`, `${k}.css`]),
+]);
 const MAX_CARD_SKIN_PACKAGE_FILES = CARD_SKIN_LIMITS.maxAssets + 2;
+function partialName(name: string) {
+	if (!name.startsWith("partials/") || !name.endsWith(".html")) return;
+	const key = name.slice(9, -5);
+	return CARD_PARTIAL_RE.test(key) ? key : undefined;
+}
 
 /** 解压后总量上限:满配资产 + 满配清单,再多就当 zip bomb 拦下。 */
 export const MAX_CARD_SKIN_TOTAL_BYTES =
@@ -95,19 +99,41 @@ export function openCardSkinPackage(zip: Uint8Array) {
 export function parseCardSkinPackage(zip: Uint8Array): ParseCardSkinPackageResult {
 	const opened = openZipEntries(zip, {
 		maxFiles: MAX_CARD_SKIN_PACKAGE_FILES,
+		extraFiles: TEMPLATE_FILES,
+		namedFiles: { matches: (name) => !!partialName(name), limit: CARD_SKIN_LIMITS.maxPartials },
 		maxTotalBytes: MAX_CARD_SKIN_TOTAL_BYTES,
 	});
 	if (!opened.ok) return invalid([opened.message]);
 
+	// 先认包的格式，防止 ZIP 中靠前的多余文件把模板作者指向旧清单。
+	const split =
+		Object.hasOwn(opened.entries, TEMPLATE_MANIFEST) ||
+		Object.keys(opened.entries).some((name) => TEMPLATE_FILES.has(name) || partialName(name));
+	const manifestName =
+		split && !Object.hasOwn(opened.entries, CARD_SKIN_MANIFEST_FILE)
+			? TEMPLATE_MANIFEST
+			: CARD_SKIN_MANIFEST_FILE;
 	const errors: string[] = [];
 	let manifestBytes: Uint8Array | null = null;
+	const sources = new Map<string, string>();
 	const assets = new Map<string, Uint8Array>();
 	for (const [name, data] of Object.entries(opened.entries)) {
-		if (name === CARD_SKIN_MANIFEST_FILE) {
+		if (TEMPLATE_FILES.has(name) || partialName(name)) {
+			const html = name.endsWith(".html");
+			const max = html ? CARD_SKIN_LIMITS.maxTemplateBytes : CARD_SKIN_LIMITS.maxCssBytes;
+			if (data.byteLength > max) {
+				const reason = html
+					? serverText("service.card-skins.html-sanitizer.text.19", { value0: max / 1024 })
+					: serverText("service.skins.scoped-css.text.27", { value0: max / 1024 });
+				return invalid([`${name}: ${reason}`]);
+			}
+			sources.set(name, strFromU8(data));
+		} else if (name === CARD_SKIN_MANIFEST_FILE || name === TEMPLATE_MANIFEST) {
+			if (manifestBytes) return invalid([serverText("cardSkin.templateFiles")]);
 			if (data.byteLength > MAX_CARD_SKIN_MANIFEST_BYTES) {
 				errors.push(
 					serverText("service.card-skins.package.text.1", {
-						value0: CARD_SKIN_MANIFEST_FILE,
+						value0: name,
 						value1: Math.round(MAX_CARD_SKIN_MANIFEST_BYTES / 1024 / 1024),
 					}),
 				);
@@ -130,7 +156,9 @@ export function parseCardSkinPackage(zip: Uint8Array): ParseCardSkinPackageResul
 			errors.push(
 				serverText("service.card-skins.package.text.3", {
 					value0: name,
-					value1: CARD_SKIN_MANIFEST_FILE,
+					value1: split
+						? `${manifestName}, shared.css, partials/*.html, {${CARD_KINDS.join(",")}}.{html,css}`
+						: manifestName,
 				}) + serverText("service.card-skins.package.text.4"),
 			);
 		}
@@ -146,18 +174,82 @@ export function parseCardSkinPackage(zip: Uint8Array): ParseCardSkinPackageResul
 		);
 	}
 	if (!manifestBytes && errors.length === 0)
-		errors.push(
-			serverText("service.card-skins.package.text.6", { value0: CARD_SKIN_MANIFEST_FILE }),
-		);
+		errors.push(serverText("service.card-skins.package.text.6", { value0: manifestName }));
 	if (errors.length > 0 || !manifestBytes) return invalid(errors);
 
 	try {
-		return ok({ manifestRaw: JSON.parse(strFromU8(manifestBytes)), assets });
+		const manifestRaw = JSON.parse(strFromU8(manifestBytes));
+		if (sources.size) {
+			const mismatch = () => invalid([serverText("cardSkin.templateFiles")]);
+			if (
+				!manifestRaw?.cards ||
+				typeof manifestRaw.cards !== "object" ||
+				Array.isArray(manifestRaw.cards)
+			)
+				return mismatch();
+			const partials: Record<string, string> = {};
+			for (const [file, source] of sources) {
+				const key = partialName(file);
+				if (key) partials[key] = source;
+			}
+			if (Object.keys(partials).length) {
+				if (manifestRaw.partials !== undefined) return mismatch();
+				manifestRaw.partials = partials;
+			}
+			if (sources.has("shared.css")) {
+				if (manifestRaw.sharedCss !== undefined) return mismatch();
+				manifestRaw.sharedCss = sources.get("shared.css");
+			}
+			for (const kind of CARD_KINDS) {
+				const html = sources.get(`${kind}.html`),
+					css = sources.get(`${kind}.css`);
+				if (html === undefined && css === undefined) continue;
+				const card = manifestRaw.cards[kind];
+				if (
+					!card ||
+					typeof card !== "object" ||
+					Array.isArray(card) ||
+					html === undefined ||
+					card.template !== undefined ||
+					(css !== undefined && card.css !== undefined)
+				)
+					return mismatch();
+				card.template = html;
+				if (card.blocks === undefined) card.blocks = [];
+				if (css !== undefined) card.css = css;
+			}
+		}
+		return ok({ manifestRaw, assets });
 	} catch {
-		return invalid([
-			serverText("service.card-skins.package.text.7", { value0: CARD_SKIN_MANIFEST_FILE }),
-		]);
+		return invalid([serverText("service.card-skins.package.text.7", { value0: manifestName })]);
 	}
+}
+
+/** 存储和编辑只操作一份清单。导出时按卡种分离作者可编辑的源码。 */
+export function cardSkinFiles(input: CardSkinManifest): Record<string, Uint8Array> {
+	const manifest = structuredClone(input);
+	const files: Record<string, Uint8Array> = {};
+	for (const [name, source] of Object.entries(manifest.partials ?? {}))
+		files[`partials/${name}.html`] = strToU8(source);
+	delete manifest.partials;
+	if (manifest.sharedCss !== undefined) {
+		files["shared.css"] = strToU8(manifest.sharedCss);
+		delete manifest.sharedCss;
+	}
+	for (const kind of CARD_KINDS) {
+		const card = manifest.cards[kind];
+		if (card?.template === undefined) continue;
+		files[`${kind}.html`] = strToU8(card.template);
+		delete card.template;
+		if (card.css !== undefined) {
+			files[`${kind}.css`] = strToU8(card.css);
+			delete card.css;
+		}
+	}
+	files[Object.keys(files).length ? TEMPLATE_MANIFEST : CARD_SKIN_MANIFEST_FILE] = strToU8(
+		JSON.stringify(manifest, null, "\t"),
+	);
+	return files;
 }
 
 export type CheckCardSkinPackageResult = Result<{ manifest: CardSkinManifest; warnings: string[] }>;
@@ -182,12 +274,35 @@ export function checkCardSkinPackage(
 	if (!parsed.ok) return parsed;
 	// zod 交回来的已经是一份新对象(不是调用方那份 raw),所以就地洗、就地写回。
 	const manifest = parsed.manifest;
+	const cleanedPartials = new Map<string, string>();
 	const errors: string[] = [];
 	const warnings: string[] = [];
+	if (manifest.sharedCss !== undefined) {
+		const res = sanitizeCardFrameCss(manifest.sharedCss);
+		if (!res.ok) errors.push(`shared.css: ${res.message}`);
+		else {
+			warnings.push(...res.warnings.map((w) => `shared.css: ${w}`));
+			manifest.sharedCss = res.css;
+		}
+	}
 
 	for (const kind of CARD_KINDS) {
 		const card = manifest.cards[kind];
 		if (!card) continue;
+		if (card.template !== undefined) {
+			const res = sanitizeCardBlockHtml(card.template, {
+				kind,
+				assets: assetNames,
+				template: true,
+				partials: manifest.partials,
+				cleanedPartials,
+			});
+			if (!res.ok) errors.push(`${kind}.html: ${res.message}`);
+			else {
+				warnings.push(...res.warnings.map((w) => `${kind}.html: ${w}`));
+				card.template = res.html;
+			}
+		}
 		if (card.css !== undefined) {
 			const at = `cards.${kind}.css`;
 			const res = sanitizeCardFrameCss(card.css);
@@ -285,6 +400,18 @@ export function checkCardSkinPackage(
 		}
 	});
 
+	if (manifest.partials) {
+		for (const name of Object.keys(manifest.partials)) {
+			const source = cleanedPartials.get(name);
+			if (!source)
+				errors.push(
+					serverText("cardSkin.templateDirective", {
+						value0: `partials/${name}.html (bn-include)`,
+					}),
+				);
+			else manifest.partials[name] = source;
+		}
+	}
 	warnings.push(...checkKnobUsage(manifest));
 
 	return errors.length > 0 ? invalid(errors) : ok({ manifest, warnings });
@@ -310,7 +437,11 @@ function checkKnobUsage(manifest: CardSkinManifest): string[] {
 	for (const kind of CARD_KINDS) {
 		const card = manifest.cards[kind];
 		if (!card) continue;
-		for (const css of [card.css, ...card.blocks.map((b) => b.css)]) {
+		for (const css of [
+			card.template ? manifest.sharedCss : undefined,
+			card.css,
+			...card.blocks.map((b) => b.css),
+		]) {
 			for (const m of (css ?? "").matchAll(KNOB_VAR_RE)) used.add(m[1] as string);
 		}
 	}

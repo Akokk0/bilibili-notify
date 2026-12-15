@@ -7,13 +7,13 @@
  */
 
 import {
+	BLOCK_CARD_SKIN,
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_LIMITS,
 	CARD_SKIN_RANK_ATTR,
 	CARD_SKIN_RANK_GUIDE,
 	CARD_SKIN_VARIABLES,
 	type CardSkinManifest,
-	DEFAULT_CARD_SKIN,
 	fail,
 } from "@bilibili-notify/internal";
 import { bindPackageText } from "@bilibili-notify/internal/texts";
@@ -38,7 +38,7 @@ afterEach(() => i18n.set({ locale: "zh-CN", voice: "maid" }));
 
 /** 出厂皮肤的直播卡,几处正文换成认得出来的记号。 */
 function fixture(): CardSkinManifest {
-	const m = structuredClone(DEFAULT_CARD_SKIN) as CardSkinManifest;
+	const m = structuredClone(BLOCK_CARD_SKIN) as CardSkinManifest;
 	const live = m.cards.live;
 	if (!live) throw new Error("出厂皮肤没有直播卡");
 	live.css = '[data-bn="frame"]{padding:3px}/* FRAME_MARK */';
@@ -167,7 +167,7 @@ describe("提示词拼装", () => {
 		expect(user).toContain("FRAME_MARK");
 		// 整卡轮廓:出厂皮肤直播卡的每一块(块怎么拆归默认皮肤,这里不抄名单)+ 夹具加的两块。
 		const ids = [
-			...(DEFAULT_CARD_SKIN.cards.live?.blocks ?? []).map((b) => b.id),
+			...(BLOCK_CARD_SKIN.cards.live?.blocks ?? []).map((b) => b.id),
 			"note-a",
 			"note-b",
 		];

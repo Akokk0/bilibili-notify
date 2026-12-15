@@ -3,7 +3,11 @@
  * hex 解析、字体栈文本互转、补缺失模式套。
  */
 
-import { SKIN_COLOR_TOKEN_MAP, type SkinManifest } from "@bilibili-notify/contract";
+import {
+	SKIN_COLOR_TOKEN_MAP,
+	type SkinManifest,
+	splitSkinAssets,
+} from "@bilibili-notify/contract";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	addMissingMode,
@@ -14,7 +18,6 @@ import {
 	missingModeOf,
 	setManifestText,
 	setModeSection,
-	splitSkinAssets,
 	syncModeTo,
 	textToFonts,
 	toHex6,
@@ -30,6 +33,13 @@ function makeManifest(): SkinManifest {
 }
 
 describe("colorAlphaOf / withColorAlpha(玻璃片透明度滑杆的解析层)", () => {
+	it("遮罩的三位和四位短色值和长色值等价，更换不透明度时保留颜色", () => {
+		expect(toHex6("#12a8")).toBe("#1122aa");
+		expect(colorAlphaOf("#12a")).toBe(1);
+		expect(colorAlphaOf("#12a8")).toBeCloseTo(0x88 / 255);
+		expect(withColorAlpha("#12A8", 0.35, "0, 0, 0")).toBe("rgba(17, 34, 170, 0.35)");
+	});
+
 	it("colorAlphaOf:rgba/rgb/hex6/hex8 都解析;认不出与缺省 → null", () => {
 		expect(colorAlphaOf("rgba(255, 255, 255, 0.5)")).toBe(0.5);
 		expect(colorAlphaOf("rgb(10, 20, 30)")).toBe(1);
@@ -195,6 +205,21 @@ describe("splitSkinAssets", () => {
 		});
 	});
 
+	it("不把包外路径、无效文件名和不支持的格式列为可选素材", () => {
+		expect(
+			splitSkinAssets([
+				"logo.jpg",
+				"assets/a..b.woff2",
+				"assets/a.svg",
+				"assets/sub/name.png",
+				"assets/sunset.JPEG",
+			]),
+		).toEqual({
+			images: ["assets/sunset.JPEG"],
+			fonts: [],
+		});
+	});
+
 	it("空清单 → 两个空数组", () => {
 		expect(splitSkinAssets([])).toEqual({ images: [], fonts: [] });
 	});
@@ -214,6 +239,8 @@ describe("syncModeTo:把一套的调整套到另一套", () => {
 					glass: { background: "rgba(255, 255, 255, 0.7)", blur: 18, strongBlur: 24 },
 					radius: { card: 20 },
 					railWidth: 280,
+					statValueFirst: true,
+					controls: { pressScale: 0.95 },
 					fonts: { body: ["霞鹜文楷"] },
 					shadows: { card: "0 1px 2px rgba(0,0,0,0.04)" },
 					css: '[data-bn="btn"]{opacity:0.9}',
@@ -254,6 +281,8 @@ describe("syncModeTo:把一套的调整套到另一套", () => {
 		// 之后两套模式在这一个数上永远对不上,而 `all` 那档(整份克隆)是对的,
 		// 于是主人更难发现是哪儿在作怪。
 		expect(d?.railWidth).toBe(280);
+		expect(d?.statValueFirst).toBe(true);
+		expect(d?.controls?.pressScale).toBe(0.95);
 		expect(d?.fonts).toEqual({ body: ["霞鹜文楷"] });
 		expect(d?.glass?.blur).toBe(18);
 		expect(d?.glass?.strongBlur).toBe(24);

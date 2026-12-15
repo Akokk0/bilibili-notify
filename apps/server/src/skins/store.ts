@@ -13,15 +13,14 @@ import { t as serverText } from "../i18n/index.js";
 import { randomBytes } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { SkinListEntry, SkinManifest } from "@bilibili-notify/contract";
+import { isSkinAssetName, type SkinListEntry, type SkinManifest } from "@bilibili-notify/contract";
 import { type Failure, type FailureCode, fail, ok } from "@bilibili-notify/internal";
 import { atomicWriteFile } from "@bilibili-notify/storage";
 import { parseAssetNames, sanitizeAssetLabel } from "../runtime/asset-labels.js";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
-import { EXT_TO_MIME } from "../runtime/image-mime.js";
+import { UPLOAD_EXT_TO_MIME } from "../runtime/image-mime.js";
 import { ASSET_NAMES_FILE } from "./asset-names.js";
 import { MAX_ASSET_BYTES, MAX_FONT_BYTES, MAX_SKIN_ASSETS } from "./package.js";
-import { isSkinAssetName } from "./schema.js";
 import { createSkinStore, type ManifestResult, type SkinPackageStore } from "./skin-store.js";
 
 /** 皮肤包目录读盘时的解析:不做 schema 校验(手改的清单照样进索引)。 */
@@ -68,7 +67,7 @@ export { MAX_SKIN_ASSETS };
  * 就得改两处,而漏掉这一处的症状很别扭:**路由收下了上传,`addAsset` 转头抛
  * 「不支持的文件类型」** —— 一个 400,却没有半个字提示是两张表不同意。
  */
-const SKIN_ASSET_EXTS = new Set(Object.keys(EXT_TO_MIME));
+const SKIN_ASSET_EXTS = new Set(Object.keys(UPLOAD_EXT_TO_MIME));
 const SKIN_FONT_EXTS = new Set(Object.keys(FONT_EXT_TO_MIME));
 
 /**
@@ -133,7 +132,7 @@ export class SkinStore {
 			parse: parseSkinManifest,
 			serialize: serializeJson,
 			assets: {
-				formats: { ...EXT_TO_MIME, ...FONT_EXT_TO_MIME },
+				formats: { ...UPLOAD_EXT_TO_MIME, ...FONT_EXT_TO_MIME },
 				maxBytes: (ext) => (SKIN_FONT_EXTS.has(ext) ? MAX_FONT_BYTES : MAX_ASSET_BYTES),
 				naming: { kind: "given", isValidName: (name) => isSkinAssetName(`assets/${name}`) },
 			},

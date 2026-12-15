@@ -98,6 +98,131 @@ describe("选择器白名单", () => {
 			expect(res.warnings.join()).not.toContain("token=private");
 		},
 	);
+	it("keeps the original dashboard selectors usable in version 1 skins", () => {
+		const selectors = [
+			"page",
+			"glass",
+			"glass-strong",
+			"btn",
+			"btn-primary",
+			"btn-danger",
+			"input",
+			"header",
+			"nav",
+			"avatar",
+			"modal",
+			"badge",
+			"nav-item",
+			"nav-item-active",
+			"tab",
+			"tab-active",
+			"option",
+			"option-active",
+			"note",
+			"note-danger",
+			"note-warn",
+			"note-empty",
+			"add-slot",
+			"switch",
+			"switch-on",
+			"switch-dot",
+			"chip",
+			"chip-active",
+		].map((name) => `[data-bn="${name}"]:hover`);
+		const { css, warnings } = ok(`${selectors.join(",")}{color:#123456}`);
+		expect(warnings).toEqual([]);
+		for (const selector of selectors) expect(css).toContain(selector);
+	});
+
+	it("控件、浮层和状态可独立换肤，仍拒绝任意类名和伪造的状态", () => {
+		const selectors = [
+			'[data-bn="btn"][data-bn="btn-icon"]',
+			'[data-bn="btn-ghost"]:hover',
+			'[data-bn="btn-accent"]:disabled',
+			'[data-bn="picker"] [data-bn="picker-item"][data-bn="picker-active"]',
+			'[data-bn="field"] [data-bn="field-code"]',
+			'[data-bn="field-description"]',
+			'[data-bn="field-control"] [data-bn="select"][data-bn="select-open"]',
+			'[data-bn="textarea"]',
+			'[data-bn="checkbox"][data-bn="checkbox-checked"]',
+			'[data-bn="slider"]:focus-visible',
+			'[data-bn="modal-header"] [data-bn="modal-close"]',
+			'[data-bn="modal-body"]',
+			'[data-bn="modal-footer"][data-bn="confirm-actions"]',
+			'[data-bn="popover"][data-bn="dropdown"]',
+			'[data-bn="drawer"]',
+			'[data-bn="toast"]',
+			'[data-bn="list"] [data-bn="list-header"]',
+			'[data-bn="list-row"][data-bn="list-row-active"] [data-bn="list-detail"]',
+			'[data-bn="subscription-card"][data-bn="subscription-paused"]',
+			'[data-bn="subscription-selected"][data-bn="subscription-disabled"]',
+		];
+		const { css, warnings } = ok(
+			selectors.map((s) => `${s}{color:blue}`).join("") +
+				'[data-bn="field"] .internal{color:red}[data-bn="subscription-private"]{opacity:0}',
+		);
+		expect(warnings).toHaveLength(2);
+		for (const selector of selectors) expect(css).toContain(selector);
+		expect(css).not.toMatch(/internal|subscription-private/);
+	});
+
+	it("资源库条目、标题和操作可以分开换肤，内部类名不能当挂点", () => {
+		const selectors = [
+			'[data-bn="library"] [data-bn="hero"] [data-bn="hero-title"]::after',
+			'[data-bn="resource-item"][data-bn="resource-image"] [data-bn="option"]',
+			'[data-bn="resource-font"] [data-bn="resource-title"]',
+			'[data-bn="resource-skin"] [data-bn="resource-description"]',
+			'[data-bn="resource-actions"] [data-bn="btn"]',
+			'[data-bn="resource-actions"] [data-bn="btn-danger"]',
+		];
+		const { css, warnings } = ok(
+			selectors.map((selector) => `${selector}{color:blue}`).join("") +
+				'[data-bn="library"] .bn-library-image-card{color:red}',
+		);
+		expect(warnings).toHaveLength(1);
+		for (const selector of selectors) expect(css).toContain(selector);
+		expect(css).not.toContain("bn-library-image-card");
+	});
+
+	it("次按钮的禁用样式和标题装饰只对相应挂点生效", () => {
+		const selectors = [
+			'[data-bn="btn-secondary"]:disabled::before',
+			'[data-bn="panel-title"]::before',
+			'[data-bn="field-label"]::after',
+		];
+		const valid = ok(selectors.map((selector) => `${selector}{background:#abcdef}`).join(""));
+		expect(valid.warnings).toEqual([]);
+		for (const selector of selectors) expect(valid.css).toContain(selector);
+		const unsafe = ok(
+			'[data-bn="page"] :disabled{color:blue}[data-bn="btn-primary"]:disabled{color:gray}',
+		);
+		expect(unsafe.css).toBe('[data-bn="btn-primary"]:disabled{color:gray}');
+		expect(unsafe.warnings).toHaveLength(1);
+	});
+
+	it("新挂点可与旧挂点组合，仍拒收外链和宿主定位", () => {
+		const rules = [
+			'[data-bn="stat-card"] [data-bn="stat-label"]',
+			'[data-bn="stat-card"] [data-bn="stat-value"] [data-bn="stat-unit"]',
+			'[data-bn="header"] [data-bn="header-title"]',
+			'[data-bn="tab-active"] [data-bn="nav-indicator"]',
+			'[data-bn="subscription-card"] [data-bn="subscription-cover"]',
+			'[data-bn="subscription-card"] [data-bn="subscription-title"]',
+			'[data-bn="modal"] [data-bn="modal-title"]',
+			'[data-bn="confirm-actions"] [data-bn="btn-primary"]',
+		];
+		const { css, warnings } = ok(
+			rules.map((selector) => `${selector}{color:var(--bn-tint,#136698)}`).join(""),
+		);
+		expect(warnings).toEqual([]);
+		for (const selector of rules) expect(css).toContain(selector);
+		const unsafe = ok(
+			'[data-bn="subscription-cover"]{color:blue;position:fixed;background:url(https://external.test/a.png)}',
+		);
+		expect(unsafe.css).toBe('[data-bn="subscription-cover"]{color:blue}');
+		expect(unsafe.warnings).toHaveLength(2);
+	});
+
 	it("hook 属性选择器 + 伪类/伪元素/组合器放行,产物保留 hook 形式", () => {
 		const { css, warnings } = ok(
 			`[data-bn="glass"]:hover { box-shadow: 0 0 24px rgba(251,114,153,0.5); }

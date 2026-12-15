@@ -29,6 +29,7 @@ import {
 } from "@bilibili-notify/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useActivateCardSkin, useCardSkinList } from "../../pages/cards/card-skins-query";
 import { SkinHtmlFrame, useStageWidth } from "../../pages/cards/SkinHtmlFrame";
 import { api } from "../../services/api";
@@ -51,6 +52,7 @@ export function CardSkinPreviews({ touches }: { touches: readonly AiCardSkinTouc
 
 function CardSkinPreviewBlock({ touch }: { touch: AiCardSkinTouchView }) {
 	const tx = useT();
+	const navigate = useNavigate();
 	const { locale, voice } = useTextOptions();
 	const kindTabs = CARD_KINDS.map((id) => ({ id, label: CARD_KIND_NAMES[id] }));
 
@@ -92,7 +94,7 @@ function CardSkinPreviewBlock({ touch }: { touch: AiCardSkinTouchView }) {
 			data-testid="card-skin-preview"
 			className="bn-glass flex flex-col gap-2.5 rounded-bn-card p-3.5 shadow-bn-card"
 		>
-			<div className="flex items-center justify-between gap-2">
+			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
 					<span className="flex text-bn-text-tertiary" aria-hidden="true">
 						<Icon.image size={14} />
@@ -104,20 +106,35 @@ function CardSkinPreviewBlock({ touch }: { touch: AiCardSkinTouchView }) {
 						{tx("panelUi.components.ai-chat.card-skin-preview.1")}
 					</span>
 				</div>
-				{gone ? null : inUse ? (
-					<Pill subtle size="sm">
-						{tx("panelUi.components.ai-chat.card-skin-preview.2")}
-					</Pill>
-				) : (
-					<Btn
-						size="sm"
-						variant="primary"
-						disabled={skin === undefined || activate.isPending}
-						onClick={() => activate.mutate(touch.id)}
-					>
-						{tx("panelUi.components.ai-chat.card-skin-preview.3")}
-					</Btn>
-				)}
+				<div className="flex flex-wrap items-center gap-2">
+					{skin ? (
+						<Btn
+							size="sm"
+							variant="outline"
+							onClick={() =>
+								navigate(`/cards/skins/${encodeURIComponent(touch.id)}?kind=${kind}`, {
+									state: { fromWorkshop: true },
+								})
+							}
+						>
+							{tx("studio.tune")}
+						</Btn>
+					) : null}
+					{gone ? null : inUse ? (
+						<Pill subtle size="sm">
+							{tx("panelUi.components.ai-chat.card-skin-preview.2")}
+						</Pill>
+					) : (
+						<Btn
+							size="sm"
+							variant="primary"
+							disabled={skin === undefined || activate.isPending}
+							onClick={() => activate.mutate(touch.id)}
+						>
+							{tx("panelUi.components.ai-chat.card-skin-preview.3")}
+						</Btn>
+					)}
+				</div>
 			</div>
 
 			{gone ? (

@@ -59,7 +59,7 @@ export function Toast({ children, tone = "neutral" }: ToastProps) {
 			role="status"
 			// polite:提示该被念出来,但不该打断读屏器当前在念的东西。
 			aria-live="polite"
-			data-bn="glass-strong"
+			data-bn="glass-strong toast"
 			style={style}
 			className="bn-anim-toast bn-glass-strong fixed bottom-5 left-1/2 z-bn-toast-base -translate-x-1/2 rounded-md px-3 py-1.5 text-bn-sm font-medium text-bn-text-primary shadow-bn-elev"
 		>

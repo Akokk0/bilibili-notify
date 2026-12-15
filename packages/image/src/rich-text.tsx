@@ -24,28 +24,12 @@ import { escapeHtml } from "./html-escape";
 /** 图库引用 → 可画的地址;解析不到回 `undefined`(调用方预先解析好的表,同步查)。 */
 export type ImageUrlOf = (ref: ImageRef) => string | undefined;
 
-/**
- * 正文片段 → 富文本 VNode(`Post.richText` 就是它的输入)。普通正文九行截断、专栏五行截断;片段只认
- * 五种:`mention` 与 `link` 画成 B 站蓝的字,`topic` 画成粉色的字,`emoji` 与 `text` 画成普通文字。
- * `link.icon` 与 `emoji.image` 经 `imageUrl` 解析,解析得到才画图(见文件头)。
- */
-export function renderRichText(
-	rt: RichText,
-	title?: string,
-	isArticle = false,
-	imageUrl?: ImageUrlOf,
-	maxLines?: number,
-) {
-	if (isArticle) {
-		return parseRichTextArticle(rt, title, imageUrl, maxLines);
-	}
-
-	const limit = maxLines === undefined ? DEFAULT_POST_MAX_LINES : maxLines;
-
+/** 样式无关的分段、换行与截断，供两代皮肤共用。 */
+export function splitRichText(rt: RichText, limit: number, imageUrl?: ImageUrlOf) {
 	type Seg =
 		| { kind: "text"; text: string }
 		| { kind: "break" }
-		| { kind: "emojiImage"; src: string }
+		| { kind: "emojiImage"; src: string; alt: string }
 		| { kind: "at"; text: string }
 		| { kind: "topic"; text: string }
 		| { kind: "link"; text: string; icon?: string };
@@ -59,7 +43,7 @@ export function renderRichText(
 		if (node.kind === "emoji" && node.image !== undefined) {
 			const src = imageUrl?.(node.image);
 			if (src !== undefined) {
-				segs.push({ kind: "emojiImage", src });
+				segs.push({ kind: "emojiImage", src, alt: node.text });
 				continue;
 			}
 		}
@@ -92,6 +76,29 @@ export function renderRichText(
 			}
 		}
 	}
+
+	return { segs, truncated };
+}
+
+/**
+ * 正文片段 → 富文本 VNode(`Post.richText` 就是它的输入)。普通正文九行截断、专栏五行截断;片段只认
+ * 五种:`mention` 与 `link` 画成 B 站蓝的字,`topic` 画成粉色的字,`emoji` 与 `text` 画成普通文字。
+ * `link.icon` 与 `emoji.image` 经 `imageUrl` 解析,解析得到才画图(见文件头)。
+ */
+export function renderRichText(
+	rt: RichText,
+	title?: string,
+	isArticle = false,
+	imageUrl?: ImageUrlOf,
+	maxLines?: number,
+) {
+	if (isArticle) {
+		return parseRichTextArticle(rt, title, imageUrl, maxLines);
+	}
+
+	const limit = maxLines === undefined ? DEFAULT_POST_MAX_LINES : maxLines;
+
+	const { segs, truncated } = splitRichText(rt, limit, imageUrl);
 
 	return (
 		<div data-bn="body" class="text-[16px] text-[#18191C] leading-[1.6] break-words">

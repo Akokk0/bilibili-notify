@@ -11,6 +11,9 @@ import { i18n } from "../i18n";
 import type {
 	CardSkinAiCssEvent,
 	CardSkinAiCssRequest,
+	CardSkinChatDone,
+	CardSkinChatEvent,
+	CardSkinChatRequest,
 	ErrorResponse,
 } from "@bilibili-notify/contract";
 import { createSseParser } from "./aiChat";
@@ -36,6 +39,36 @@ export async function streamCardSkinAiCss(
 	handlers: CardSkinAiHandlers,
 	signal: AbortSignal | undefined,
 ): Promise<CardSkinAiDone> {
+	let done: CardSkinAiDone | undefined;
+	for await (const e of streamCardAi<CardSkinAiCssEvent>(skinId, body, signal)) {
+		if (e.event === "rule") handlers.onRule(e.data.text);
+		else if (e.event === "retry") handlers.onRetry(e.data.issues.map((i) => i.message));
+		else if (e.event === "done") done = e.data;
+	}
+	if (!done) throw new Error(i18n.t("panelUi.services.cardSkinAi.2"));
+	return done;
+}
+
+export async function streamCardSkinChat(
+	skinId: string,
+	body: CardSkinChatRequest,
+	progress: (event: Exclude<CardSkinChatEvent, { event: "done" | "error" }>) => void,
+	signal: AbortSignal,
+): Promise<CardSkinChatDone> {
+	let done: CardSkinChatDone | undefined;
+	for await (const event of streamCardAi<CardSkinChatEvent>(skinId, body, signal)) {
+		if (event.event === "done") done = event.data;
+		else if (event.event !== "error") progress(event);
+	}
+	if (!done) throw new Error(i18n.t("panelUi.services.cardSkinAi.2"));
+	return done;
+}
+
+async function* streamCardAi<E extends CardSkinAiCssEvent | CardSkinChatEvent>(
+	skinId: string,
+	body: CardSkinAiCssRequest | CardSkinChatRequest,
+	signal?: AbortSignal,
+): AsyncGenerator<E> {
 	const res = await fetch(`/api/cards/skins/${encodeURIComponent(skinId)}/ai`, {
 		method: "POST",
 		headers: withDesktopTokenHeader({ "content-type": "application/json" }),
@@ -55,7 +88,6 @@ export async function streamCardSkinAiCss(
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder();
 	const parse = createSseParser();
-	let done: CardSkinAiDone | null = null;
 	let failure: ErrorResponse | null = null;
 
 	while (true) {
@@ -63,16 +95,11 @@ export async function streamCardSkinAiCss(
 		if (finished) break;
 		// stream:true —— 一个多字节汉字可能横跨两块。
 		for (const frame of parse(decoder.decode(value, { stream: true }))) {
-			const e = { event: frame.event, data: JSON.parse(frame.data) } as CardSkinAiCssEvent;
-			if (e.event === "rule") handlers.onRule(e.data.text);
-			else if (e.event === "retry") handlers.onRetry(e.data.issues.map((issue) => issue.message));
-			else if (e.event === "done") done = e.data;
-			else if (e.event === "error") failure = e.data;
+			const e = { event: frame.event, data: JSON.parse(frame.data) } as E;
+			if (e.event === "error") failure = e.data;
+			else if (!failure) yield e;
 		}
 	}
 
 	if (failure !== null) throw apiErrorOf(res.status, failure, failure.message);
-	// 既没 done 也没 error:服务端进程被掐了、或反代掐了连接。当成写完的话,框里会留下半截。
-	if (!done) throw new Error(i18n.t("panelUi.services.cardSkinAi.2"));
-	return done;
 }

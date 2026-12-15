@@ -1,16 +1,10 @@
-/**
- * **夹具走皮肤那条路** —— 基准门与结构门共用的一份装配(ADR-0014 决策 24 的 2026-09-18 🔗)。
- *
- * 从前这两道门是拿「旧版式折成皮肤」当入口的,而那条折叠(以及它服务的一次性迁移)已经
- * 退役。现在一律用**出厂默认皮肤**画;另有四份夹具专测「非默认版式也画得对」,各配一张
- * 手写的皮肤卡 —— 默认皮肤只有一种摆法,分割线的抑制与弹出这些规矩得靠别的摆法才照得出。
- */
+/** 保留旧块布局的逐字快照和结构断言。v3 默认模板另由实际安装、预览和出图覆盖。 */
 
 import {
+	BLOCK_CARD_SKIN,
 	type CardKind,
 	type CardSkinBlock,
 	type CardSkinCard,
-	DEFAULT_CARD_SKIN,
 } from "@bilibili-notify/internal";
 import type { VNode } from "vue";
 import { renderCard } from "../../render";
@@ -19,7 +13,7 @@ import { CARD_FIXTURES, type CardFixture, type CardRenderInput } from "./card-fi
 
 /** 出厂默认皮肤里那张卡,拿来改一改。 */
 function base(kind: CardKind): CardSkinCard {
-	const card = DEFAULT_CARD_SKIN.cards[kind];
+	const card = BLOCK_CARD_SKIN.cards[kind];
 	if (!card) throw new Error(`出厂默认皮肤缺 ${kind} 卡`);
 	return card;
 }

@@ -130,14 +130,26 @@ export interface BtnProps
  * 加一档要记得改两处,漏掉第二处的症状是**按钮在皮肤下整个隐形、而构建全绿** ——
  * 那正是 About 爱发电按钮当年的车祸。同一张表就没有漏的余地。
  */
-const VARIANTS: Record<BtnVariant, { cls: string; solid?: true; danger?: true }> = {
-	primary: { cls: "bg-bn-pink text-bn-on-solid border-transparent hover:opacity-90", solid: true },
-	blue: { cls: "bg-bn-blue text-bn-on-solid border-transparent hover:opacity-90", solid: true },
+const VARIANTS: Record<
+	BtnVariant,
+	{ cls: string; solid?: true; hook?: "btn-secondary" | "btn-ghost" | "btn-accent"; danger?: true }
+> = {
+	primary: {
+		cls: "bg-bn-pink text-bn-on-solid border-transparent hover:opacity-90",
+		solid: true,
+	},
+	blue: {
+		cls: "bg-bn-blue text-bn-on-solid border-transparent hover:opacity-90",
+		solid: true,
+		hook: "btn-accent",
+	},
 	ghost: {
+		hook: "btn-ghost",
 		cls: "bg-transparent text-bn-text-tertiary border-transparent hover:bg-bn-hover-muted",
 	},
 	outline: {
 		cls: "bg-bn-surface text-bn-text-primary border-bn-border hover:bg-bn-surface-muted",
+		hook: "btn-secondary",
 	},
 	danger: {
 		cls: "bg-transparent text-bn-danger border-transparent hover:bg-bn-danger/10",
@@ -210,6 +222,7 @@ export function Btn({
 			data-bn={[
 				"btn",
 				VARIANTS[variant].solid ? "btn-primary" : "",
+				VARIANTS[variant].hook,
 				VARIANTS[variant].danger ? "btn-danger" : "",
 			]
 				.filter(Boolean)
@@ -274,6 +287,8 @@ export interface IconButtonProps
 	 *   tailwind-merge,两个 `text-*` 同时出现只会由生成顺序决定谁赢。
 	 */
 	surface?: "filled" | "scrim";
+	/** Existing close control on a custom modal header. */
+	modalClose?: boolean;
 	disabled?: boolean;
 	/** 下拉/弹层触发器的无障碍标注,同 {@link BtnProps}。 */
 	ariaHasPopup?: boolean;
@@ -326,6 +341,7 @@ export function IconButton({
 	tone = "neutral",
 	shape = "square",
 	surface,
+	modalClose,
 	disabled,
 	ariaHasPopup,
 	ariaExpanded,
@@ -348,7 +364,15 @@ export function IconButton({
 			// btn 底 #FCFEFF 对 `--color-bn-on-solid` #ffffff)。皮肤没有别的出路 ——
 			// 纱与图标色都是 class,想救只能给 btn 写 color,那又会连 danger 红一起抹平。
 			// 同豁免名单里「盖在图片上的透明选取层」那条口径:浮在图片上的东西不吃按钮的皮。
-			data-bn={surface === "scrim" ? undefined : "btn"}
+			data-bn={
+				surface === "scrim"
+					? modalClose
+						? "modal-close"
+						: undefined
+					: modalClose
+						? "btn btn-icon modal-close"
+						: "btn btn-icon"
+			}
 			className={`bn-press grid shrink-0 cursor-pointer place-items-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
 				shape === "pill" ? "rounded-bn-pill" : "rounded-bn-xs"
 			} ${ICON_BUTTON_SIZE[size]} ${
@@ -1008,6 +1032,7 @@ export function CheckRow({ checked, onChange, children }: CheckRowProps) {
 				className="sr-only"
 			/>
 			<span
+				data-bn={checked ? "checkbox checkbox-checked" : "checkbox"}
 				className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition ${
 					checked ? "border-bn-pink bg-bn-pink text-bn-on-solid" : "border-bn-border bg-bn-surface"
 				}`}
@@ -1678,8 +1703,11 @@ export function StatsBar({
 
 export function Section({ label, children }: { label: string; children: ReactNode }) {
 	return (
-		<div>
-			<div className="mb-2 text-bn-xs font-bold uppercase tracking-wider text-bn-text-secondary">
+		<div data-bn="list">
+			<div
+				data-bn="list-header"
+				className="mb-2 text-bn-xs font-bold uppercase tracking-wider text-bn-text-secondary"
+			>
 				{label}
 			</div>
 			<div className="rounded-lg border border-bn-border bg-bn-surface-muted/80">{children}</div>
@@ -1699,7 +1727,10 @@ export function Row({
 	children?: ReactNode;
 }) {
 	return (
-		<div className="flex items-center gap-2.5 border-b border-bn-border-subtle px-3 py-2.5 last:border-b-0">
+		<div
+			data-bn="list-row"
+			className="flex items-center gap-2.5 border-b border-bn-border-subtle px-3 py-2.5 last:border-b-0"
+		>
 			{icon ? <span className="shrink-0">{icon}</span> : null}
 			<div className="min-w-0 flex-1">
 				<div className="text-bn-sm font-semibold text-bn-text-primary">{label}</div>

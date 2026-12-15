@@ -6,9 +6,13 @@
 
 import {
 	SKIN_COLOR_TOKEN_MAP,
+	SKIN_CONTROL_KEYS,
+	SKIN_CONTROL_RANGES,
 	SKIN_CSS_HOOK_MAP,
+	SKIN_EASINGS,
 	SKIN_FONT_FAMILY,
 	SKIN_FONT_FORMATS,
+	type SkinControlKey,
 	type SkinManifest,
 	type SkinMode,
 	type SkinWallpaper,
@@ -58,6 +62,15 @@ function buildWallpaperLayers(
 	);
 	return layers.join(", ");
 }
+
+const CONTROL_VARS = {
+	titleWeight: "--bn-title-weight",
+	titleSpacing: "--bn-title-spacing",
+	descriptionLineHeight: "--bn-description-leading",
+	pressScale: "--bn-press-scale",
+	pressMs: "--bn-press-duration",
+	popupMs: "--bn-popup-duration",
+} as const satisfies Record<SkinControlKey, string>;
 
 export function composeSkinVars(
 	mode: SkinMode,
@@ -109,6 +122,20 @@ export function composeSkinVars(
 
 	if (mode.radius?.card !== undefined) vars["--radius-bn-card"] = `${mode.radius.card}px`;
 	if (mode.radius?.pill !== undefined) vars["--radius-bn-pill"] = `${mode.radius.pill}px`;
+	for (const key of ["button", "input", "popup"] as const) {
+		const radius = mode.radius?.[key];
+		if (radius !== undefined) vars[`--bn-radius-${key}`] = `${radius}px`;
+	}
+	if (mode.controls) {
+		for (const key of SKIN_CONTROL_KEYS) {
+			const value = mode.controls[key];
+			if (value !== undefined)
+				vars[CONTROL_VARS[key]] = String(value) + SKIN_CONTROL_RANGES[key].unit;
+		}
+		const easing = mode.controls.easing;
+		if (easing && SKIN_EASINGS.includes(easing)) vars["--bn-control-easing"] = easing;
+	}
+	if (mode.statValueFirst) vars["--bn-stat-value-order"] = "-1";
 	if (mode.railWidth !== undefined) vars["--bn-rail-width"] = `${mode.railWidth}px`;
 
 	if (mode.shadows?.card) vars["--shadow-bn-card"] = mode.shadows.card;

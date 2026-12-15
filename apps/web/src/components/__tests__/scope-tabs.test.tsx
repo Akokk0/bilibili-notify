@@ -148,7 +148,7 @@ describe("ScopeTabs 的两种 tab 说同一句选中语汇", () => {
 		unmount();
 		renderTabs("__global");
 		const closeIdle = screen.getByLabelText(/移除 UP甲/);
-		expect(closeIdle.getAttribute("data-bn")).toBe("btn");
+		expect(closeIdle.getAttribute("data-bn")).toBe("btn btn-icon");
 	});
 });
 

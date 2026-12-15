@@ -102,7 +102,12 @@ describe("GalleryPicker", () => {
 		try {
 			renderWithQuery(<GalleryPicker value={[]} onChange={onChange} />);
 			fireEvent.click(screen.getByRole("button", { name: "选择图片" }));
-			fireEvent.click(await screen.findByRole("button", { name: "选择图片 1" }));
+			const image = await screen.findByRole("button", { name: "选择图片 1" });
+			const card = image.closest('[data-bn~="resource-image"]');
+			expect(card).toBeTruthy();
+			expect(card?.querySelector('[data-bn~="resource-actions"]')).toBeNull();
+			fireEvent.click(image);
+			expect(image.getAttribute("aria-pressed")).toBe("true");
 			fireEvent.click(screen.getByRole("button", { name: "管理资源" }));
 			expect(screen.getByLabelText("当前位置").textContent).toBe("/library?category=images");
 			expect(open).not.toHaveBeenCalled();

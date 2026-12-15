@@ -107,6 +107,12 @@ describe("GlassHeader 一级导航挂点", () => {
 			(el.getAttribute("data-bn") ?? "").split(/\s+/).includes("tab-active"),
 		);
 		expect(actives.map((el) => el.textContent)).toEqual(["概览"]);
+		expect(
+			document.querySelector('[data-bn~="header"] [data-bn~="header-title"]')?.textContent,
+		).toBeTruthy();
+		const indicators = nav?.querySelectorAll('[data-bn~="nav-indicator"]');
+		expect(indicators).toHaveLength(1);
+		expect(indicators?.[0].closest('[data-bn~="tab"]')).toBe(actives[0]);
 	});
 });
 

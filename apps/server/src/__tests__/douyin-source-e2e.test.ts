@@ -25,6 +25,7 @@ import { type ServerHandle, startServer } from "../index.js";
 import { JPEG_BYTES, PNG_BYTES } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
 import { activeGeneration } from "./support/generation.js";
+import { postCardIcons } from "./support/post-card.js";
 
 const cards = vi.hoisted(() => [] as string[]);
 vi.mock("../runtime/puppeteer.js", async (importOriginal) => {
@@ -442,14 +443,12 @@ it("官方抖音包解析博主、同步资料，再把图文、视频和开下�
 				{ subscriptionId: base.id, identity, isLive: true, title: room.title },
 			]);
 			const photoCard = cards.find((c) => c.includes(note.desc));
-			for (const [block, count] of [
-				["likeCount", "1507"],
-				["commentCount", "974"],
-				["shareCount", "69"],
-				["saveCount", "201"],
-			]) {
-				expect(photoCard).toMatch(new RegExp(`data-block="${block}"[^]*?<span>${count}</span>`));
-			}
+			expect(postCardIcons(photoCard, "stats")).toEqual([
+				{ title: "转发数 69", text: "69" },
+				{ title: "评论数 974", text: "974" },
+				{ title: "点赞数 1507", text: "1507" },
+				{ title: "收藏数 201", text: "201" },
+			]);
 			expect(cards.some((c) => c.includes(video.desc))).toBe(true);
 		},
 		{ timeout: 10_000 },

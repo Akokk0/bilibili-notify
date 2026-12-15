@@ -300,7 +300,7 @@ export function ItemDialog({
 					</ErrorNote>
 				) : null}
 
-				<div className="flex justify-end gap-2 pt-1">
+				<div data-bn="modal-footer" className="flex justify-end gap-2 pt-1">
 					<Btn variant="outline" size="md" onClick={onCancel}>
 						{tx("panelUi.pages.extensions.declarative.list-new-item.14")}
 					</Btn>

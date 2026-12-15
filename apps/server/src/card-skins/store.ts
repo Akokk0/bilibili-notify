@@ -19,6 +19,7 @@ import { t as serverText } from "../i18n/index.js";
 import type { CardSkinSummary } from "@bilibili-notify/contract";
 import {
 	CARD_SKIN_LIMITS,
+	CARD_SKIN_SCHEMA_VERSION,
 	type CardKind,
 	type CardSkinManifest,
 	DEFAULT_CARD_SKIN,
@@ -29,7 +30,7 @@ import {
 	ok,
 	parseCardSkin,
 } from "@bilibili-notify/internal";
-import { strToU8, zipSync } from "fflate";
+import { zipSync } from "fflate";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
 import { EXT_TO_MIME } from "../runtime/image-mime.js";
 import {
@@ -40,6 +41,7 @@ import {
 import { failureOfChecks } from "../util/failure-text.js";
 import {
 	CARD_SKIN_MANIFEST_FILE,
+	cardSkinFiles,
 	checkCardSkinPackage,
 	isCardSkinAssetName,
 	openCardSkinPackage,
@@ -94,7 +96,12 @@ const ASSET_PREFIX_LEN = `${ASSET_DIR}/`.length;
 /** 卡片皮肤在代里的位置。 */
 export const CARD_SKINS_DIR = ["skins", "card"] as const;
 
+/** 只在内存中为最近编辑的几套皮肤各保留一轮。资产文件不进入历史。 */
+const WORKSHOP_HISTORY_LIMIT = 8;
+
 export class CardSkinStore {
+	private readonly workshopHistory = new Map<string, { turn: symbol; before: CardSkinManifest }>();
+
 	/** 盘上那一层:id → 清单的内存索引、整包落盘、按 id 串行的写道。内置那份**不在**里面。 */
 	private readonly pkg: SkinPackageStore<CardSkinManifest>;
 	private initWarnings: string[] = [];
@@ -144,6 +151,7 @@ export class CardSkinStore {
 	 */
 	async init(): Promise<void> {
 		this.initWarnings = [];
+		this.workshopHistory.clear();
 		const run = this.pkg.init();
 		this.ready = run;
 		await run;
@@ -180,6 +188,12 @@ export class CardSkinStore {
 		if (id === DEFAULT_CARD_SKIN_ID) return structuredClone(DEFAULT_CARD_SKIN);
 		const manifest = this.pkg.get(id);
 		return manifest ? structuredClone(manifest) : null;
+	}
+
+	/** 这轮工坊可能写了好几次。只把首次写入前的清单交给微调页当撤销起点。 */
+	beforeWorkshop(id: string): CardSkinManifest | undefined {
+		const saved = this.workshopHistory.get(id);
+		return saved && structuredClone(saved.before);
 	}
 
 	has(id: string): boolean {
@@ -223,12 +237,13 @@ export class CardSkinStore {
 	 * `checkCardSkinPackage`,只有复制没过。源清单本来就是洗过的,这一趟是幂等的;
 	 * 它挡的是「将来有人往这儿塞一个没洗过的清单」。
 	 */
-	async duplicate(id: string, name?: string): Promise<{ id: string }> {
+	async duplicate(id: string, name?: string, upgrade = false): Promise<{ id: string }> {
 		const source = this.get(id);
 		if (!source) throw new Error(serverText("service.card-skins.store.text.2", { value0: id }));
 		const asked = name?.trim();
 		const manifest: CardSkinManifest = {
 			...source,
+			schemaVersion: upgrade ? CARD_SKIN_SCHEMA_VERSION : source.schemaVersion,
 			name: (asked === undefined || asked === ""
 				? serverText("service.card-skins.store.text.3", { value0: source.name })
 				: asked
@@ -262,15 +277,14 @@ export class CardSkinStore {
 		// 开机扫描认得出不是皮肤,由开机清扫收。
 		if (!(await this.pkg.remove(id)))
 			throw new Error(serverText("service.card-skins.store.text.5", { value0: id }));
+		this.workshopHistory.delete(id);
 	}
 
 	/** 打回一个标准包(manifest + 全部资产),和装包收的是同一种 zip(往返闭环)。 */
 	async exportZip(id: string): Promise<Uint8Array> {
 		const manifest = this.get(id);
 		if (!manifest) throw new Error(serverText("service.card-skins.store.text.6", { value0: id }));
-		const files: Record<string, Uint8Array> = {
-			[CARD_SKIN_MANIFEST_FILE]: strToU8(serialize(manifest)),
-		};
+		const files = cardSkinFiles(manifest);
 		// 各张资产之间没有先后关系,一张最大 5MB、最多 12 张 —— 串行读等于把几十次
 		// 系统调用排成一条队,而主人在等一个 zip。
 		const assets = await Promise.all(
@@ -396,6 +410,8 @@ export class CardSkinStore {
 			}
 			// 文件本来就不在也算删好了,不抛。
 			await this.pkg.assetsOf(id).remove(name.slice(ASSET_PREFIX_LEN));
+			const previous = this.workshopHistory.get(id);
+			if (previous && assetUsers(previous.before, name).length > 0) this.workshopHistory.delete(id);
 		});
 	}
 
@@ -414,7 +430,11 @@ export class CardSkinStore {
 	 * 「读盘上有哪些资产」与写清单排在同一条写道里:资产清单是校验的依据,校验完到落盘
 	 * 之间不许有加 / 删资产的请求钻进来,否则清单可能引用一份刚被删掉的资产。
 	 */
-	async save(id: string, manifestRaw: unknown): Promise<{ warnings: string[] }> {
+	async save(
+		id: string,
+		manifestRaw: unknown,
+		workshopTurn?: symbol,
+	): Promise<{ warnings: string[] }> {
 		if (id === DEFAULT_CARD_SKIN_ID) {
 			throw new Error(serverText("service.card-skins.store.text.19"));
 		}
@@ -424,7 +444,22 @@ export class CardSkinStore {
 			const checked = checkCardSkinPackage(manifestRaw, new Set(await this.listAssets(id)));
 			if (!checked.ok)
 				throw new CardSkinPackageError((checked.issues ?? [checked]).map((issue) => issue.message));
+			// 和写入排在同一条写道，校验或写盘失败时保留上次可撤销的状态。
+			const before =
+				workshopTurn && this.workshopHistory.get(id)?.turn !== workshopTurn
+					? this.get(id)
+					: undefined;
 			await saveManifest(checked.manifest);
+			if (!workshopTurn) {
+				this.workshopHistory.delete(id);
+			} else if (before) {
+				this.workshopHistory.delete(id);
+				this.workshopHistory.set(id, { turn: workshopTurn, before });
+				if (this.workshopHistory.size > WORKSHOP_HISTORY_LIMIT) {
+					const oldest = this.workshopHistory.keys().next().value;
+					if (oldest !== undefined) this.workshopHistory.delete(oldest);
+				}
+			}
 			return { warnings: checked.warnings };
 		});
 	}
@@ -501,6 +536,9 @@ function assetUsers(manifest: CardSkinManifest | null, name: string): string[] {
 	const ref = `asset:${name}`;
 	const users: string[] = [];
 
+	for (const [key, html] of Object.entries(manifest.partials ?? {})) {
+		if (html.includes(ref)) users.push(`partials/${key}.html`);
+	}
 	for (const f of manifest.fonts ?? []) {
 		if (f.asset === ref)
 			users.push(serverText("service.card-skins.store.text.24", { value0: f.family }));
@@ -509,7 +547,7 @@ function assetUsers(manifest: CardSkinManifest | null, name: string): string[] {
 		Object.values(vars ?? {}).includes(ref);
 	for (const [kind, card] of Object.entries(manifest.cards)) {
 		if (!card) continue;
-		if (inVars(card.assets))
+		if (inVars(card.assets) || card.template?.includes(ref))
 			users.push(serverText("service.card-skins.store.text.25", { value0: kind }));
 		for (const block of card.blocks) {
 			if (inVars(block.assets))

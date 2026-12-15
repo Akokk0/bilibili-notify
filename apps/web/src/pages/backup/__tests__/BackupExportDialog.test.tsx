@@ -19,6 +19,8 @@ describe("BackupExportDialog", () => {
 
 		// default kind = full
 		expect(screen.getByText(/切勿外发/)).toBeTruthy();
+		expect(screen.getByText("导出").closest('[data-bn~="modal-footer"]')).toBeTruthy();
+		expect(screen.getByPlaceholderText(/6 位/).closest('[data-bn~="modal-body"]')).toBeTruthy();
 		expect((screen.getByText("导出") as HTMLButtonElement).disabled).toBe(true);
 
 		fireEvent.change(screen.getByPlaceholderText(/6 位/), { target: { value: "123456" } });

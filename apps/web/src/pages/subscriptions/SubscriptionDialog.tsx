@@ -607,9 +607,11 @@ export function SubscriptionDialog({
 			onCancel={requestClose}
 			width={560}
 			bodyClassName="flex max-h-[90vh] flex-col overflow-hidden"
+			customSections
 		>
 			{/* Cover header */}
 			<div
+				data-bn="modal-header"
 				className="relative h-35 px-5 pb-4 pt-4"
 				style={{
 					background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 67%, transparent))`,
@@ -617,6 +619,7 @@ export function SubscriptionDialog({
 			>
 				<IconButton
 					icon={<Icon.close size={14} />}
+					modalClose
 					label={tx("subs.new.close")}
 					onClick={requestClose}
 					size="lg"
@@ -668,7 +671,10 @@ export function SubscriptionDialog({
 			</div>
 
 			{/* Body */}
-			<div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-5 pt-10">
+			<div
+				data-bn="modal-body"
+				className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-5 pt-10"
+			>
 				{/* 基础 */}
 				<section>
 					<SectionHeader label={tx("sourceUi.pages.up.UpDialog.label.16")} />
@@ -882,7 +888,10 @@ export function SubscriptionDialog({
 			</div>
 
 			{/* Footer */}
-			<div className="flex flex-col gap-1.5 border-t border-bn-border px-3.5 py-3">
+			<div
+				data-bn="modal-footer"
+				className="flex flex-col gap-1.5 border-t border-bn-border px-3.5 py-3"
+			>
 				{attachedTargets.length === 0 && targets.length > 0 ? (
 					<div className="flex items-start gap-1.5 rounded-md border border-bn-warning-border bg-bn-warning-soft px-2.5 py-1.5 text-bn-xs text-bn-warning-text">
 						<Icon.warning size={12} className="mt-0.5 shrink-0" />

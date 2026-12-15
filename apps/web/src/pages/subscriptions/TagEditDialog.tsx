@@ -103,7 +103,7 @@ export function TagEditDialog({ tags, current, onConfirm, onCancel, saving }: Ta
 					{error}
 				</ErrorNote>
 			) : null}
-			<div className="mt-4 flex justify-end gap-2">
+			<div data-bn="modal-footer" className="mt-4 flex justify-end gap-2">
 				<Btn variant="outline" size="sm" onClick={onCancel} disabled={busy}>
 					{tx("panelUi.pages.up.TagEditDialog.6")}
 				</Btn>

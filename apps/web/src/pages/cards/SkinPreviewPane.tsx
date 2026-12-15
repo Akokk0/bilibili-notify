@@ -14,7 +14,7 @@ import { useT } from "../../i18n";
  * 张图撤掉 —— 一边改一边闪白比慢半拍难受得多,所以旧图留着、只在角上标一句。
  */
 
-import type { CardSkinShotResponse } from "@bilibili-notify/contract";
+import type { CardSkinPreviewRequest, CardSkinShotResponse } from "@bilibili-notify/contract";
 import type { CardKind } from "@bilibili-notify/internal";
 import {
 	Btn,
@@ -23,24 +23,16 @@ import {
 	HintNote,
 	Icon,
 	LoadingBlock,
-	Picker,
 	WarnNote,
 } from "@bilibili-notify/ui";
 import { useEffect, useRef, useState } from "react";
 import { errorTextOf } from "../../services/error-text";
-import { type GridMetrics, readGridMetrics } from "./canvas-tracks";
-import {
-	CELL_DEBUG_LABELS,
-	CELL_DEBUG_MODES,
-	type CellDebugMode,
-	withCellDebug,
-} from "./cell-debug";
 import { serverErrors } from "./preview-error";
 import { SkinHtmlFrame, useStageWidth } from "./SkinHtmlFrame";
 import { usePreviewCardSkin, useRenderSource, useShotCardSkin } from "./skin-editor-query";
 
 /** 防抖窗口。改一个旋钮到看见新图之间的等待,与「别把 server 打满」之间的折中。 */
-const DEBOUNCE_MS = 400;
+const DEBOUNCE_MS = 150;
 
 /** 量到卡高之前(以及万一量不到时)预览框先占的高度 px。量到了框就跟着卡走。 */
 const VIEW_H = 560;
@@ -54,10 +46,16 @@ export function SkinPreviewPane({
 	scene,
 	manifest,
 	boxWidth,
-	onMetrics,
-	hotCell,
+	sourceKey,
+	sample,
+	onPreviewDocument,
+	compact,
 }: {
 	skinId: string;
+	sourceKey?: string;
+	sample?: CardSkinPreviewRequest["sample"];
+	onPreviewDocument?: (doc: Document) => void;
+	compact?: boolean;
 	kind: CardKind;
 	scene: string;
 	/** 当前草稿。`null` = 清单还没到。 */
@@ -69,20 +67,6 @@ export function SkinPreviewPane({
 	 * 切掉,而缩放至少比例是对的。
 	 */
 	boxWidth: number;
-	/**
-	 * 把预览框里**量到的**网格交出去(ADR-0018 决策 3):十二条列轨道给画布画列线,
-	 * 每条行轨道多高给它印在行号旁。量不到(预览还没画完、jsdom 里没有布局引擎)各交
-	 * `null`,画布退回按清单估、行高不印。
-	 *
-	 * ⚠️ 这条线**断了是静默的**:画布照旧画得出来,只是列线又开始凭清单猜,而那个偏差
-	 * 只有拿尺子量才看得见。所以它自己有一条守卫(剪断必红),见测试。
-	 */
-	onMetrics?: (metrics: GridMetrics) => void;
-	/**
-	 * 画布指到的那个块(块 id;`null` = 指走了)。真卡里对应的格子会亮起来 —— 亮成什么样
-	 * 归注进去的那段调试 CSS,所以**调试关着时点了也没反应**,正是主人说的「打开格子显示后」。
-	 */
-	hotCell?: string | null;
 }) {
 	const tx = useT();
 
@@ -98,11 +82,6 @@ export function SkinPreviewPane({
 	const [html, setHtml] = useState<string | null>(null);
 	const [width, setWidth] = useState(600);
 	const [warnings, setWarnings] = useState<string[]>([]);
-	/**
-	 * 格子的调试叠层开到哪一档(ADR-0018 决策 5)。默认关着 —— 常显会把卡看花,而这块地方
-	 * 平时是用来看卡好不好看的。
-	 */
-	const [cells, setCells] = useState<CellDebugMode>("off");
 	// mutate 的引用每次渲染都在变,进 deps 会让这条 effect 每帧重跑一遍防抖。
 	const run = useRef(preview.mutate);
 	run.current = preview.mutate;
@@ -111,7 +90,7 @@ export function SkinPreviewPane({
 		if (manifest === null) return;
 		const timer = setTimeout(() => {
 			run.current(
-				{ kind, scene, manifest },
+				{ kind, scene, manifest, sourceKey, sample },
 				{
 					onSuccess: (r) => {
 						setHtml(r.html);
@@ -122,7 +101,7 @@ export function SkinPreviewPane({
 			);
 		}, DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [kind, scene, manifest]);
+	}, [kind, scene, manifest, sourceKey, sample]);
 
 	/** 量不到就退回 `boxWidth`(首帧、以及 jsdom 里根本没有 `ResizeObserver`)。 */
 	const [stageRef, measured] = useStageWidth();
@@ -150,94 +129,84 @@ export function SkinPreviewPane({
 
 	return (
 		<div className="space-y-3.5">
-			<GlassBox
-				title={tx("skinUi.SkinPreviewPane.1")}
-				subtitle={tx("skinUi.SkinPreviewPane.2")}
-				accent="var(--color-bn-purple)"
-				icon={<Icon.eye size={14} />}
-			>
-				<div className="flex flex-col gap-2">
-					<div className="flex w-full flex-wrap items-center justify-between gap-2">
-						<span className="text-bn-2xs text-bn-text-tertiary">
-							{snap === null ? tx("skinUi.SkinPreviewPane.3") : tx("skinUi.SkinPreviewPane.4")}
-						</span>
-						<div className="flex max-w-full flex-wrap items-center gap-1.5">
-							{snap === null ? null : (
-								<Btn size="sm" variant="ghost" onClick={() => setSnap(null)}>
-									{tx("skinUi.SkinPreviewPane.5")}
-								</Btn>
-							)}
-							<Btn
-								size="sm"
-								variant="outline"
-								disabled={noChrome || manifest === null || shot.isPending}
-								onClick={() => {
-									if (manifest === null) return;
-									const of = manifest;
-									shot.mutate(
-										{ skinId, kind, scene, manifest },
-										{ onSuccess: (r) => r.ok && setSnap({ res: r, of }) },
-									);
-								}}
-							>
-								{shot.isPending ? tx("skinUi.SkinPreviewPane.6") : tx("skinUi.SkinPreviewPane.7")}
-							</Btn>
-						</div>
-					</div>
-
-					{/* 格子的调试叠层。摆在这儿而不是画布那边:看不见格子的是**真卡**,这个钮
-					    就该长在真卡旁边。截的那张「最终效果」是 server 出的图,描不上去 ——
-					    所以只在实时预览这一档给。 */}
-					{snap === null ? (
-						<div className="flex w-full items-center gap-2">
-							<span className="shrink-0 text-bn-2xs text-bn-text-tertiary">
-								{tx("skinUi.SkinPreviewPane.8")}
+			{compact ? (
+				errors.length ? (
+					<ErrorNote>{errors.join(" · ")}</ErrorNote>
+				) : null
+			) : (
+				<GlassBox
+					title={tx("skinUi.SkinPreviewPane.1")}
+					subtitle={tx("skinUi.SkinPreviewPane.2")}
+					accent="var(--color-bn-purple)"
+					icon={<Icon.eye size={14} />}
+				>
+					<div className="flex flex-col gap-2">
+						<div className="flex w-full flex-wrap items-center justify-between gap-2">
+							<span className="text-bn-2xs text-bn-text-tertiary">
+								{snap === null ? tx("skinUi.SkinPreviewPane.3") : tx("skinUi.SkinPreviewPane.4")}
 							</span>
-							<Picker
-								value={cells}
-								onChange={setCells}
-								options={CELL_DEBUG_MODES.map((m) => ({ value: m, label: CELL_DEBUG_LABELS[m] }))}
-							/>
+							<div className="flex max-w-full flex-wrap items-center gap-1.5">
+								{snap === null ? null : (
+									<Btn size="sm" variant="ghost" onClick={() => setSnap(null)}>
+										{tx("skinUi.SkinPreviewPane.5")}
+									</Btn>
+								)}
+								<Btn
+									size="sm"
+									variant="outline"
+									disabled={noChrome || manifest === null || shot.isPending}
+									onClick={() => {
+										if (manifest === null) return;
+										const of = manifest;
+										shot.mutate(
+											{ skinId, kind, scene, manifest, sourceKey, sample },
+											{ onSuccess: (r) => r.ok && setSnap({ res: r, of }) },
+										);
+									}}
+								>
+									{shot.isPending ? tx("skinUi.SkinPreviewPane.6") : tx("skinUi.SkinPreviewPane.7")}
+								</Btn>
+							</div>
 						</div>
-					) : null}
 
-					{noChrome ? (
-						<HintNote className="w-full">{tx("skinUi.SkinPreviewPane.9")}</HintNote>
-					) : null}
+						{noChrome ? (
+							<HintNote className="w-full">{tx("skinUi.SkinPreviewPane.9")}</HintNote>
+						) : null}
 
-					{shotFailure !== null ? (
-						<ErrorNote className="w-full" size="sm">
-							{tx("skinUi.SkinPreviewPane.10", { reason: shotFailure })}
-						</ErrorNote>
-					) : null}
+						{shotFailure !== null ? (
+							<ErrorNote className="w-full" size="sm">
+								{tx("skinUi.SkinPreviewPane.10", { reason: shotFailure })}
+							</ErrorNote>
+						) : null}
 
-					{errors.length > 0 ? (
-						<ErrorNote className="w-full" size="sm">
-							<div className="space-y-0.5">
-								<div className="font-semibold">{tx("skinUi.SkinPreviewPane.11")}</div>
-								{errors.map((e) => (
-									<div key={e}>{e}</div>
-								))}
-							</div>
-						</ErrorNote>
-					) : null}
+						{errors.length > 0 ? (
+							<ErrorNote className="w-full" size="sm">
+								<div className="space-y-0.5">
+									<div className="font-semibold">{tx("skinUi.SkinPreviewPane.11")}</div>
+									{errors.map((e) => (
+										<div key={e}>{e}</div>
+									))}
+								</div>
+							</ErrorNote>
+						) : null}
 
-					{warnings.length > 0 ? (
-						<WarnNote className="w-full leading-5" size="sm">
-							<div className="space-y-0.5">
-								{/* 不全是「清洗掉」:还混着装包时的提醒(用了没声明的旋钮之类),
+						{warnings.length > 0 ? (
+							<WarnNote className="w-full leading-5" size="sm">
+								<div className="space-y-0.5">
+									{/* 不全是「清洗掉」:还混着装包时的提醒(用了没声明的旋钮之类),
 								    那些什么都没删。每条自己会说清是哪一种。 */}
-								<div className="font-semibold">{tx("skinUi.SkinPreviewPane.12")}</div>
-								{warnings.map((w) => (
-									<div key={w}>{w}</div>
-								))}
-							</div>
-						</WarnNote>
-					) : null}
+									<div className="font-semibold">{tx("skinUi.SkinPreviewPane.12")}</div>
+									{warnings.map((w) => (
+										<div key={w}>{w}</div>
+									))}
+								</div>
+							</WarnNote>
+						) : null}
 
-					<HintNote className="w-full">{tx("skinUi.SkinPreviewPane.13")}</HintNote>
-				</div>
-			</GlassBox>
+						<HintNote className="w-full">{tx("skinUi.SkinPreviewPane.13")}</HintNote>
+					</div>
+				</GlassBox>
+			)}
 
 			{/* **卡片自己一块地方**(2026-09-14 主人拍板):从上面那张小卡里拿出来,单独一个
 			    线框,卡摆在里面。说明与注记归小卡,这一块只管「这张卡长什么样」。
@@ -268,14 +237,12 @@ export function SkinPreviewPane({
 					)
 				) : (
 					<SkinHtmlFrame
-						html={withCellDebug(html, cells)}
+						html={html}
+						onDocument={onPreviewDocument}
 						width={width}
 						usable={usable}
 						fallbackHeight={VIEW_H}
 						title={tx("skinUi.SkinPreviewPane.16")}
-						// 画好了就量一次交给画布。只在 `load` 那一刻量 —— 与量卡高同一个时机。
-						onDocument={onMetrics ? (doc) => onMetrics(readGridMetrics(doc)) : undefined}
-						hotCell={hotCell}
 					/>
 				)}
 			</div>

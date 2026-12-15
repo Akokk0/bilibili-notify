@@ -1,7 +1,7 @@
 import { creatorAccountLabel } from "@bilibili-notify/contract";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { Avatar, ErrorNote, Icon, Pill, Toggle, WarnNote } from "@bilibili-notify/ui";
-import { type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { DescriptorIcon } from "../../components/platform-meta";
 import { PUSH_TONE } from "../../config/push-features";
 import { useLongPress } from "../../hooks/useLongPress";
@@ -95,6 +95,14 @@ export function SubscriptionCard({
 		// biome-ignore lint/a11y/useSemanticElements: outer card holds inner <button>s (select / enabled toggle); nested HTML <button> is invalid, so a div + role=button is the right escape.
 		<div
 			role="button"
+			data-bn={[
+				"subscription-card",
+				selected && "subscription-selected",
+				paused && "subscription-paused",
+				!sub.enabled && "subscription-disabled",
+			]
+				.filter(Boolean)
+				.join(" ")}
 			tabIndex={0}
 			onClick={onClick}
 			onClickCapture={longPress.onClickCapture}
@@ -123,10 +131,9 @@ export function SubscriptionCard({
 		>
 			{/* cover band */}
 			<div
-				className="relative h-14 shrink-0"
-				style={{
-					background: `linear-gradient(135deg, color-mix(in srgb, ${color} 40%, transparent), color-mix(in srgb, ${color} 20%, transparent))`,
-				}}
+				data-bn="subscription-cover"
+				className="bn-subscription-cover relative h-14 shrink-0"
+				style={{ "--bn-tint": color } as CSSProperties}
 			>
 				<div className="absolute right-2 top-2 flex items-center gap-1">
 					<button
@@ -186,6 +193,7 @@ export function SubscriptionCard({
 							</span>
 						) : null}
 						<span
+							data-bn="subscription-title"
 							className="max-w-40 truncate text-bn-base font-bold text-bn-text-primary"
 							title={displayName(sub, ext)}
 						>

@@ -1,14 +1,22 @@
 import {
-	SKIN_CSS_HOOK_MAP,
+	SKIN_CONTROL_KEYS,
+	SKIN_CONTROL_RANGES,
 	SKIN_CSS_HOOK_NOTES,
+	SKIN_CSS_HOOKS,
+	SKIN_EASINGS,
 	SKIN_LIMITS,
+	SKIN_MOTION,
 	type SkinAiEditResponse,
-	type SkinCssHook,
+	type SkinControlKey,
 	type SkinDefaultResponse,
 	type SkinEffects,
 	type SkinManifest,
 	type SkinManifestUpdateResponse,
 	type SkinMode,
+	type SkinMotionKey,
+	type SkinMotionSpec,
+	skinAssetKind,
+	splitSkinAssets,
 } from "@bilibili-notify/contract";
 import {
 	Btn,
@@ -21,6 +29,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { Picker, TSelect } from "../../components/forms";
+import { useSkinMotion } from "../../components/skin-motion";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
@@ -37,7 +46,6 @@ import {
 	type SyncScope,
 	setManifestText,
 	setModeSection,
-	splitSkinAssets,
 	syncModeTo,
 	textToFonts,
 	toHex6,
@@ -63,13 +71,10 @@ import {
 const inputCls =
 	"w-full rounded-lg border border-bn-border bg-bn-field px-2 py-1 text-bn-sm text-bn-text-primary outline-none focus:border-bn-pink";
 
-/** 挂点名单跟着契约那张表走 —— 表里加一个,这里自动多一颗。 */
-const SKIN_CSS_HOOKS = Object.keys(SKIN_CSS_HOOK_MAP) as SkinCssHook[];
-
 /**
  * 值是**对象**的那些段 —— `patchSection` 只对它们成立。
  *
- * `railWidth`(数字)与 `css`(字符串)整个替换就行,没有「合并几个键」这回事;
+ * `railWidth`、`statValueFirst`、`css` 这些标量整个替换就行,没有「合并几个键」这回事;
  * 靠类型把它们挡在外面,而不是靠调用方记得。
  */
 type ObjectSection = {
@@ -92,6 +97,21 @@ export function SkinEditor(props: {
 }) {
 	const { id, manifest, assets, assetNames, onClose } = props;
 	const t = useT();
+	const controlLabels = {
+		titleWeight: t("skins.controls.titleWeight"),
+		titleSpacing: t("skins.controls.titleSpacing"),
+		descriptionLineHeight: t("skins.controls.descriptionLineHeight"),
+		pressScale: t("skins.controls.pressScale"),
+		pressMs: t("skins.controls.pressMs"),
+		popupMs: t("skins.controls.popupMs"),
+	} as const satisfies Record<SkinControlKey, string>;
+	const radiusLabels = {
+		button: t("skins.controls.button"),
+		input: t("skins.controls.input"),
+		popup: t("skins.controls.popup"),
+	} as const;
+
+	const play = useSkinMotion();
 	const qc = useQueryClient();
 	const [draft, setDraft] = useState<SkinManifest>(manifest);
 	/**
@@ -161,7 +181,7 @@ export function SkinEditor(props: {
 		// 要发的东西必须走 variables(react-query 回调时序下闭包靠不住)。
 		mutationFn: (m: SkinManifest) =>
 			api.put<SkinManifestUpdateResponse>(`/api/dashboard/skins/${id}/manifest`, m),
-		onSuccess: (_res, m) => {
+		onSuccess: (result, m) => {
 			const st = useSkinStore.getState();
 			// 正被哪个槽启用就同步哪个槽的 manifest,编辑保存立即生效
 			if (st.active.light?.id === id || st.active.dark?.id === id) {
@@ -172,7 +192,9 @@ export function SkinEditor(props: {
 			}
 			void qc.invalidateQueries({ queryKey: ["dashboard", "skins"] });
 			setFeedback(null);
+			if (st.editing && st.preview?.id === id) st.setPreview(null);
 			onClose();
+			if (result.ok) play({ event: "success", id });
 		},
 		// 校验没过时 `message` 只是一句概括,逐条意见在 `issues` —— 一起给主人。
 		onError: (e) => setFeedback({ tone: "err", text: errorTextOf(e) }),
@@ -276,7 +298,7 @@ export function SkinEditor(props: {
 			setAssetList((prev) => (prev.includes(res.name) ? prev : [...prev, res.name]));
 			// 服务端也记了一份(过了清洗),下次打开抽屉以那份为准;这里是乐观回填。
 			setNameMap((prev) => ({ ...prev, [res.name]: file.name }));
-			const isFont = splitSkinAssets([res.name]).fonts.length > 0;
+			const isFont = skinAssetKind(res.name) === "font";
 			if (isFont) {
 				// 字体栈原样留着:自带字体排在它前面,拉不下来时还有家族名兜底。
 				updateSection("fonts", (prev) => ({ ...(prev ?? {}), asset: res.name }));
@@ -337,6 +359,8 @@ export function SkinEditor(props: {
 	/** 透明度滑杆的兜底色相 = 默认装当前模式的玻璃色相。 */
 	const glassBaseRgb = modeKey === "dark" ? "30, 41, 59" : "255, 255, 255";
 	const colors = mode.colors ?? {};
+	const overlayAlpha = colors.overlay === "transparent" ? 0 : colorAlphaOf(colors.overlay);
+	const overlayDefault = modeKey === "dark" ? 0.62 : 0.35;
 	const chat = mode.chat ?? {};
 	const chatWp = chat.wallpaper ?? {};
 	const radius = mode.radius ?? {};
@@ -378,7 +402,7 @@ export function SkinEditor(props: {
 
 			<div className="space-y-1.5 border-b border-bn-border-subtle px-4 py-3">
 				<textarea
-					data-bn="input"
+					data-bn="input textarea"
 					aria-label={t("skinUi.SkinEditor.7")}
 					value={aiInstruction}
 					onChange={(e) => setAiInstruction(e.target.value)}
@@ -473,7 +497,7 @@ export function SkinEditor(props: {
 				<Fold title={t("skinUi.SkinEditor.23")} defaultOpen>
 					<FieldRow label={t("skinUi.SkinEditor.24")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.25")}
 							value={mode.page?.background ?? ""}
 							onChange={(e) =>
@@ -619,13 +643,33 @@ export function SkinEditor(props: {
 							))}
 						</div>
 					))}
+					<RangeField
+						label={t("skins.controls.overlayAlpha")}
+						min={0}
+						max={1}
+						step={0.01}
+						fallback={overlayDefault}
+						value={overlayAlpha ?? undefined}
+						clearable={false}
+						disabled={Boolean(colors.overlay) && overlayAlpha === null}
+						isDefault={isDef(colors.overlay, dm.colors?.overlay)}
+						onChange={(v) =>
+							patchSection("colors", {
+								overlay: withColorAlpha(
+									colors.overlay,
+									v ?? overlayDefault,
+									modeKey === "dark" ? "2, 6, 23" : "0, 0, 0",
+								),
+							})
+						}
+					/>
 				</Fold>
 
 				<Fold title={t("skinUi.SkinEditor.39")}>
 					<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skinUi.SkinEditor.40")}</p>
 					<FieldRow label={t("skinUi.SkinEditor.41")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.42")}
 							value={chat.background ?? ""}
 							onChange={(e) => setChat({ background: e.target.value || undefined })}
@@ -644,6 +688,43 @@ export function SkinEditor(props: {
 						isDef={isDef}
 						onChange={(next) => setChat({ wallpaper: next })}
 					/>
+				</Fold>
+
+				<Fold title={t("skins.controls.title")}>
+					{(["button", "input", "popup"] as const).map((key) => (
+						<NumberField
+							key={key}
+							label={radiusLabels[key]}
+							value={radius[key]}
+							isDefault={isDef(radius[key], dm.radius?.[key])}
+							placeholder={t("skinUi.SkinEditor.47", {
+								value0: SKIN_LIMITS.radiusControl.min,
+								value1: SKIN_LIMITS.radiusControl.max,
+							})}
+							{...SKIN_LIMITS.radiusControl}
+							onChange={(v) => patchSection("radius", { [key]: v })}
+						/>
+					))}
+					{SKIN_CONTROL_KEYS.map((key) => (
+						<RangeField
+							key={key}
+							label={controlLabels[key]}
+							{...SKIN_CONTROL_RANGES[key]}
+							value={mode.controls?.[key]}
+							isDefault={isDef(mode.controls?.[key], dm.controls?.[key])}
+							onChange={(v) => patchSection("controls", { [key]: v })}
+						/>
+					))}
+					<FieldRow label={t("skins.controls.easing")}>
+						<Picker<"" | (typeof SKIN_EASINGS)[number]>
+							value={mode.controls?.easing ?? ""}
+							options={[
+								{ value: "", label: t("skins.controls.inherit") },
+								...SKIN_EASINGS.map((value) => ({ value, label: value })),
+							]}
+							onChange={(value) => patchSection("controls", { easing: value || undefined })}
+						/>
+					</FieldRow>
 				</Fold>
 
 				<Fold title={t("skinUi.SkinEditor.44")}>
@@ -681,6 +762,14 @@ export function SkinEditor(props: {
 						isDefault={isDef(mode.railWidth, dm.railWidth)}
 						onChange={(v) => setSection("railWidth", v)}
 					/>
+					<FieldRow label={t("skins.statValueFirst")}>
+						<Toggle
+							ariaLabel={t("skins.statValueFirst")}
+							value={mode.statValueFirst ?? false}
+							onChange={(checked) => setSection("statValueFirst", checked || undefined)}
+							size="sm"
+						/>
+					</FieldRow>
 					<TextField
 						label={t("skinUi.SkinEditor.49")}
 						mono
@@ -764,6 +853,12 @@ export function SkinEditor(props: {
 							setEffects({ bokeh: colors.length > 0 ? { colors } : undefined });
 						}}
 					/>
+					<MotionFields
+						effects={effects}
+						defaults={dm.effects}
+						isDef={isDef}
+						onChange={setEffects}
+					/>
 					<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skinUi.SkinEditor.64")}</p>
 				</Fold>
 
@@ -787,7 +882,7 @@ export function SkinEditor(props: {
 					</ul>
 					<FieldRow label={t("skinUi.SkinEditor.70")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.71")}
 							value={draft.css ?? ""}
 							onChange={(e) => setDraft(withOptional(draft, "css", e.target.value))}
@@ -800,7 +895,7 @@ export function SkinEditor(props: {
 					</FieldRow>
 					<FieldRow label={t("skinUi.SkinEditor.73")}>
 						<textarea
-							data-bn="input"
+							data-bn="input textarea"
 							aria-label={t("skinUi.SkinEditor.74")}
 							value={mode.css ?? ""}
 							onChange={(e) => setSection("css", e.target.value || undefined)}
@@ -1080,6 +1175,96 @@ function SyncModeDialog(props: {
 	);
 }
 
+function MotionFields({
+	effects,
+	defaults,
+	isDef,
+	onChange,
+}: {
+	effects: SkinEffects;
+	defaults?: SkinEffects;
+	isDef: (cur: string | number | undefined, def: string | number | undefined) => boolean;
+	onChange: (patch: Partial<SkinEffects>) => void;
+}) {
+	const t = useT();
+	const labels = {
+		click: t("skins.motion.click"),
+		startup: t("skins.motion.startup"),
+		chat: t("skins.motion.chat"),
+		success: t("skins.motion.success"),
+		ripple: t("skins.motion.ripple"),
+		shards: t("skins.motion.shards"),
+		sweep: t("skins.motion.sweep"),
+		flight: t("skins.motion.flight"),
+		check: t("skins.motion.check"),
+		burst: t("skins.motion.burst"),
+	};
+	const play = useSkinMotion();
+	return (
+		<>
+			{(Object.keys(SKIN_MOTION) as SkinMotionKey[]).map((key) => {
+				const spec = SKIN_MOTION[key];
+				const value = effects[key];
+				const label = labels[key];
+				const change = (next?: SkinMotionSpec) => onChange({ [key]: next && cleanSection(next) });
+				return (
+					<fieldset
+						key={key}
+						aria-label={label}
+						className="min-w-0 space-y-2 border-t border-bn-border-subtle pt-2"
+					>
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="w-20 text-bn-sm text-bn-text-secondary">{label}</span>
+							<Picker<SkinMotionSpec["kind"] | "off">
+								value={value?.kind ?? "off"}
+								options={[
+									{ value: "off", label: t("skins.motion.off") },
+									...spec.kinds.map((kind) => ({ value: kind, label: labels[kind] })),
+								]}
+								onChange={(kind) => {
+									if (kind !== (value?.kind ?? "off"))
+										change(kind === "off" ? undefined : { ...value, kind });
+								}}
+							/>
+							{value && key !== "click" && (
+								<Btn
+									size="sm"
+									variant="outline"
+									onClick={() => play({ event: "preview", target: key })}
+								>
+									{t("skins.motion.preview")}
+								</Btn>
+							)}
+						</div>
+						{value && (
+							<>
+								<ColorField
+									label={t("skins.motion.color", { label })}
+									value={value.color}
+									isDefault={isDef(value.color, defaults?.[key]?.color)}
+									onChange={(color) => change({ ...value, color })}
+								/>
+								<RangeField
+									label={t("skins.motion.duration", { label })}
+									min={spec.min}
+									max={spec.max}
+									step={1}
+									unit="ms"
+									value={value.durationMs}
+									fallback={spec.durationMs}
+									isDefault={isDef(value.durationMs, defaults?.[key]?.durationMs)}
+									onChange={(durationMs) => change({ ...value, durationMs })}
+								/>
+							</>
+						)}
+					</fieldset>
+				);
+			})}
+			<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skins.motion.hint")}</p>
+		</>
+	);
+}
+
 function Fold(props: { title: string; defaultOpen?: boolean; children: ReactNode }) {
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
 	return (
@@ -1199,6 +1384,7 @@ function RangeField(props: {
 			<div className="flex items-center gap-2">
 				<input
 					aria-label={props.label}
+					data-bn="slider"
 					type="range"
 					min={props.min}
 					max={props.max}

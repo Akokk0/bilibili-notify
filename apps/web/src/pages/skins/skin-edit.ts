@@ -7,7 +7,6 @@ import { i18n } from "../../i18n";
 
 import {
 	SKIN_COLOR_FUNCTIONS,
-	SKIN_FONT_FORMATS,
 	type SkinColorKey,
 	type SkinManifest,
 	type SkinMode,
@@ -205,6 +204,18 @@ export const COLOR_GROUPS: ReadonlyArray<{
 					return i18n.t("skinUi.skin-edit.24");
 				},
 			},
+			{
+				key: "sliderTrack",
+				get label() {
+					return i18n.t("skins.controls.sliderTrack");
+				},
+			},
+			{
+				key: "sliderThumb",
+				get label() {
+					return i18n.t("skins.controls.sliderThumb");
+				},
+			},
 			// 主强调色 / 状态色的实底上压着的字。调深了强调色就该跟着调它,
 			// 否则主按钮上的字会整片消失。
 			{
@@ -296,17 +307,17 @@ export const COLOR_GROUPS: ReadonlyArray<{
 	},
 ];
 
-/** #rgb / #rrggbb / #rrggbbaa → #rrggbb(原生取色器只认 6 位);其他写法 → null。 */
-export function toHex6(value: string): string | null {
+/** 原生取色器和透明度滑杆共用解析，短色值的每位要重复一次，包括 alpha。 */
+function parseHex(value: string) {
 	const t = value.trim().toLowerCase();
-	if (/^#[0-9a-f]{3}$/.test(t)) {
-		return `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}`;
-	}
-	if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(t)) return t.slice(0, 7);
-	return null;
+	const hex = /^#[0-9a-f]{3,4}$/.test(t) ? t.replace(/[0-9a-f]/g, "$&$&") : t;
+	return /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(hex);
 }
 
-const HEX_ALPHA_RE = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i;
+export function toHex6(value: string): string | null {
+	const h = parseHex(value);
+	return h ? `#${h[1]}` : null;
+}
 
 /**
  * 服务端放行的函数色,一个不少 —— 名单直接读契约那份,不再手抄。
@@ -355,13 +366,13 @@ function splitColorBody(body: string): { coords: string; alpha: number | null; c
 
 /**
  * 颜色的 alpha 通道 ——「玻璃片透明度」滑杆(与推送卡片/AI 聊天那对同名同义)
- * 的读端。支持 #rrggbb(aa) 与 {@link COLOR_FN_RE} 那几个函数色的两套语法;
+ * 的读端。支持 #rgb(a)、#rrggbb(aa) 与 {@link COLOR_FN_RE} 那几个函数色的两套语法;
  * 别的写法(如 color-mix)认不出 → null。
  */
 export function colorAlphaOf(color: string | undefined): number | null {
 	if (!color) return null;
 	const t = color.trim();
-	const h = HEX_ALPHA_RE.exec(t);
+	const h = parseHex(t);
 	if (h) return h[2] !== undefined ? Number.parseInt(h[2], 16) / 255 : 1;
 	const fn = COLOR_FN_RE.exec(t);
 	if (fn) return splitColorBody(fn[2] ?? "").alpha;
@@ -379,7 +390,7 @@ export function withColorAlpha(
 ): string {
 	const a = Math.round(alpha * 100) / 100;
 	const t = color?.trim() ?? "";
-	const h = HEX_ALPHA_RE.exec(t);
+	const h = parseHex(t);
 	if (h) {
 		const n = Number.parseInt(h[1] ?? "0", 16);
 		return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
@@ -397,28 +408,6 @@ export function withColorAlpha(
 		}
 	}
 	return `rgba(${fallbackRgb}, ${a})`;
-}
-
-/**
- * 包内资产清单 → 分成图与字体两拨。
- *
- * 服务端的 `listAssets` 给的是**一份全集**(壁纸图 + 自带字体),因为它的四个调用方
- * (编辑器、AI 改皮肤、保存时的引用校验、导出 zip)要的都是「盘上有什么」。分流是
- * 用的时候的事,而编辑器有两个下拉,不分就会在「壁纸图片」里选出个 woff2 —— 保存
- * 那一刻才被服务端拒收,而主人已经调了半天。
- *
- * 判据是**后缀**,不是名字前缀:前缀(img- / font-)只是落盘时的可读性,而包是可以
- * 手工压出来再传进来的,里头的名字什么样都有。
- */
-export function splitSkinAssets(assets: string[]): { images: string[]; fonts: string[] } {
-	const images: string[] = [];
-	const fonts: string[] = [];
-	for (const a of assets) {
-		const ext = a.toLowerCase().split(".").pop() ?? "";
-		if (SKIN_FONT_FORMATS[ext]) fonts.push(a);
-		else images.push(a);
-	}
-	return { images, fonts };
 }
 
 export function fontsToText(fonts: string[] | undefined): string {
@@ -443,24 +432,16 @@ export function missingModeOf(manifest: SkinManifest): "light" | "dark" | null {
 /** 套用范围:整套原样过去,还是只过「不分明暗」的那半。 */
 export type SyncScope = "all" | "layout";
 
-/** 「只套版式」这一档里,一个字段的归属。 */
-type SyncKind =
-	/** 整段过去(源没配就把目标那段也删掉 —— 套用是替换)。 */
-	| "layout"
-	/** 一概不过 —— 分明暗的那半。 */
-	| "themed"
-	/** 段里只过点名的这几个子字段,其余留目标那套自己的。 */
-	| { readonly only: readonly string[] };
+/** 每个模式字段必须声明如何同步。部分同步时，子字段也要属于该段。 */
+type ModeSync = {
+	[K in keyof SkinMode]-?:
+		| "layout"
+		| "themed"
+		| (NonNullable<SkinMode[K]> extends object
+				? { readonly only: readonly (keyof NonNullable<SkinMode[K]>)[] }
+				: never);
+};
 
-/**
- * 每个 mode 字段各归哪一类。
- *
- * `satisfies Record<keyof SkinMode, SyncKind>` 就是这张表存在的**全部理由**:
- * SkinMode 加一个字段,这里编译期立刻红。从前这份分类是手抄在 syncModeTo 里的三段
- * 代码,于是 railWidth 落地(76d379f)时 schema、编辑器、注入层都接上了,唯独这里
- * 漏掉 —— 而漏的症状极静:「只套版式」之后两套模式在那一个数上永远对不上,`all`
- * 那档(整份克隆)却是对的,更难看出是哪儿在作怪。
- */
 const SYNC_KIND = {
 	// 分明暗的那半。把浅色的文字色盖到深色上,字就变成深色系,在深底上直接看不见。
 	colors: "themed",
@@ -475,11 +456,15 @@ const SYNC_KIND = {
 	radius: "layout",
 	// 左栏宽度是个纯数字,窄屏那条栏根本不用它。
 	railWidth: "layout",
+	statValueFirst: "layout",
+	controls: "layout",
 	// 玻璃只过模糊两档,底色与描边分明暗。
 	glass: { only: ["blur", "strongBlur"] },
 	// 聊天段同理:只过壁纸,背景色留着。
 	chat: { only: ["wallpaper"] },
-} satisfies Record<keyof SkinMode, SyncKind>;
+} as const satisfies ModeSync;
+
+const SYNC_KEYS = Object.keys(SYNC_KIND) as (keyof SkinMode)[];
 
 /**
  * 把一套模式的调整套到另一套上。**单向**,源那套一个字不动。
@@ -511,7 +496,8 @@ export function syncModeTo(
 	}
 
 	const next: SkinMode = { ...dst };
-	for (const [key, kind] of Object.entries(SYNC_KIND) as Array<[keyof SkinMode, SyncKind]>) {
+	for (const key of SYNC_KEYS) {
+		const kind = SYNC_KIND[key];
 		if (kind === "themed") continue;
 		if (kind === "layout") {
 			copyField(next, src, key);

@@ -12,16 +12,20 @@ import { t as serverText } from "../i18n/index.js";
 import {
 	SKIN_BEST_PRACTICES,
 	SKIN_COLOR_TOKEN_MAP,
+	SKIN_CONTROL_RANGES,
 	SKIN_CSS_MODEL_HOOK_NOTES,
 	SKIN_CSS_PROP_NOTES,
+	SKIN_EASINGS,
 	SKIN_LIMITS,
+	SKIN_MOTION,
 	SKIN_PSEUDO_NOTES,
 	SKIN_RADIUS_NOTES,
 	SKIN_STATE_NOTES,
 	type SkinManifest,
+	splitSkinAssets,
 } from "@bilibili-notify/contract";
-import { referencedAssets } from "./package.js";
-import { parseSkinManifest, SKIN_FONT_FILE_RE, WALLPAPER_IMAGE_RE } from "./schema.js";
+import { checkSkinAssets } from "./assets.js";
+import { parseSkinManifest } from "./schema.js";
 
 /** 单次调用里 AI 生成器的最小面;pipeline.commentary 的 generateRaw 即是。 */
 export interface SkinAiGenerator {
@@ -77,8 +81,7 @@ export function buildSkinAiSystemPrompt(
 	// 包里有图 = 主人指定的,不是备选。
 	// 图与字体**必须分开讲**:listAssets 给的是一份全集,混在同一句「必须用上、
 	// 写进 wallpaper.image」里,设计师就会拿 woff2 去当壁纸 —— 产物必被拒收。
-	const images = assets.filter((a) => WALLPAPER_IMAGE_RE.test(a));
-	const fonts = assets.filter((a) => SKIN_FONT_FILE_RE.test(a));
+	const { images, fonts } = splitSkinAssets(assets);
 	const listOf = (items: string[]): string =>
 		items.map((a) => (names[a] ? `- ${a} —— 原文件名「${names[a]}」` : `- ${a}`)).join("\n");
 	// 只在真有原名时才加这句 —— 一行只有一个字符串的时候,消歧是纯噪音。
@@ -110,9 +113,21 @@ export function buildSkinAiSystemPrompt(
 
 - schemaVersion 固定 1;没被要求改的字段一律原样保留,不要顺手删改
 - colors 的可用键(只收这些,别的键会被静默忽略):${COLOR_KEY_LIST};值只收 hex / rgb() / hsl() / oklch() / transparent(禁 url()、var()、分号)
-- modes: { light?, dark? },每套里可用 colors / page.background / wallpaper(image·fit·position·overlay ${SKIN_LIMITS.wallpaperOverlay.min}~${SKIN_LIMITS.wallpaperOverlay.max}·blur ${SKIN_LIMITS.wallpaperBlur.min}~${SKIN_LIMITS.wallpaperBlur.max})/ chat(background·wallpaper 同构 —— AI 聊天页专属背景,只管背景:强调色跟随 colors.accent、玻璃件直用 glass 段,background 缺省透出整页皮肤底,通常不用写)/ glass(background·border·strongBackground·strongBorder·blur ${SKIN_LIMITS.glassBlur.min}~${SKIN_LIMITS.glassBlur.max}·strongBlur;默认装无描边,border 对只在刻意要描边风格(如暗色霓虹边)时才配,亮色/玻璃感皮肤不配)/ fonts.body(**最多 ${SKIN_LIMITS.maxFonts} 个**字体名的数组,只准字母/数字/空格/点/连字符,别加引号;拿不准就整个不写)· fonts.asset(主人自己传进包里的字体文件,见下方清单;设了就排在 fonts.body 之前)/ radius(card ${SKIN_LIMITS.radiusCard.min}~${SKIN_LIMITS.radiusCard.max}·pill ${SKIN_LIMITS.radiusPill.min}~${SKIN_LIMITS.radiusPill.max})/ railWidth(${SKIN_LIMITS.railWidth.min}~${SKIN_LIMITS.railWidth.max} px,五个带左侧分区栏的页面那条栏有多宽;窄屏那条栏会变成横条,写了也不生效 —— 没特别理由就别写)/ shadows(card·elev)/ css / effects
+- modes: { light?, dark? },每套里可用 colors / page.background / wallpaper(image·fit·position·overlay ${SKIN_LIMITS.wallpaperOverlay.min}~${SKIN_LIMITS.wallpaperOverlay.max}·blur ${SKIN_LIMITS.wallpaperBlur.min}~${SKIN_LIMITS.wallpaperBlur.max})/ chat(background·wallpaper 同构 —— AI 聊天页专属背景,只管背景:强调色跟随 colors.accent、玻璃件直用 glass 段,background 缺省透出整页皮肤底,通常不用写)/ glass(background·border·strongBackground·strongBorder·blur ${SKIN_LIMITS.glassBlur.min}~${SKIN_LIMITS.glassBlur.max}·strongBlur;默认装无描边,border 对只在刻意要描边风格(如暗色霓虹边)时才配,亮色/玻璃感皮肤不配)/ fonts.body(**最多 ${SKIN_LIMITS.maxFonts} 个**字体名的数组,只准字母/数字/空格/点/连字符,别加引号;拿不准就整个不写)· fonts.asset(主人自己传进包里的字体文件,见下方清单;设了就排在 fonts.body 之前)/ radius(card ${SKIN_LIMITS.radiusCard.min}~${SKIN_LIMITS.radiusCard.max}·pill ${SKIN_LIMITS.radiusPill.min}~${SKIN_LIMITS.radiusPill.max})/ railWidth(${SKIN_LIMITS.railWidth.min}~${SKIN_LIMITS.railWidth.max} px,五个带左侧分区栏的页面那条栏有多宽;窄屏那条栏会变成横条,写了也不生效 —— 没特别理由就别写)/ statValueFirst(布尔值，true 时概览和统计卡先显示数字，标签放在下方)/ shadows(card·elev)/ css / effects
+- radius 可单设 button / input / popup（${SKIN_LIMITS.radiusControl.min}~${SKIN_LIMITS.radiusControl.max} px）。colors.sliderTrack 与 sliderThumb 设滑杆颜色，colors.overlay 的透明度控制弹窗遮罩。
+- controls 全部可选，数字不带单位。titleWeight / titleSpacing 用于标题，descriptionLineHeight 用于说明，pressScale / pressMs 用于按压，popupMs 用于弹窗入场。easing 只接受 ${SKIN_EASINGS.join(" / ")}。
+${Object.entries(SKIN_CONTROL_RANGES)
+	.map(([key, r]) => `  - ${key} ${r.min}~${r.max}${r.unit}`)
+	.join("\n")}
 - wallpaper.overlay 是遮罩纱,纱色自动跟模式(亮=白纱/暗=黑纱);wallpaper.blur 是壁纸自身高斯模糊。亮色+高饱和壁纸的配方:overlay 0.3~0.4 + blur 8~16。卡内列表行默认全透明(内容直接画在玻璃上,别在玻璃卡里叠第二层),只有刻意要行条底/描边时才配 colors.listRow / colors.listRowBorder
-- effects 动效预设两道可选:glassShine { color? } / bokeh { colors: [1~${SKIN_LIMITS.maxBokehColors} 色] }
+- effects 环境动效可选 glassShine { color? } / bokeh { colors: [1~${SKIN_LIMITS.maxBokehColors} 色] }
+- 仅按要求在明暗任一套的 effects 中增加交互动效。每项都是 { kind, color?, durationMs? }，颜色默认主强调色，时长为毫秒。点击、面板启动、点右下角入口打开聊天（chat）、皮肤保存或应用成功由面板触发，未配的项关闭。只用下列内置样式，不写脚本。
+${Object.entries(SKIN_MOTION)
+	.map(
+		([key, spec]) =>
+			`  - ${key} 的 kind 选 ${spec.kinds.join(" / ")}，durationMs ${spec.min}~${spec.max}，默认 ${spec.durationMs}`,
+	)
+	.join("\n")}
 - 顶层可给 texts: { headerTitle, chatPlaceholder }(≤${SKIN_LIMITS.maxTextChars} 字)与 css(明暗共用)
 - ${assetNote}
 
@@ -159,7 +174,7 @@ function tryParse(
 	}
 	const parsed = parseSkinManifest(json);
 	if (!parsed.ok) return parsed;
-	const missing = [...referencedAssets(parsed.skin)].filter((name) => !assets.has(name));
+	const { missing } = checkSkinAssets(parsed.skin, assets);
 	if (missing.length > 0) {
 		return invalid(missing.map((m) => serverText("service.skins.ai-edit.text.2", { value0: m })));
 	}

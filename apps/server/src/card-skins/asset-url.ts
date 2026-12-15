@@ -53,10 +53,12 @@ export async function prefetchCardSkinAssets(
 ): Promise<Map<string, string>> {
 	const out = new Map<string, string>();
 	await Promise.all(
-		skinAssetRefs(cardOfManifest(manifest, kind), manifest.fonts).map(async (name) => {
-			const url = await readCardSkinAssetDataUrl(store, skinId, name);
-			if (url) out.set(name, url);
-		}),
+		skinAssetRefs(cardOfManifest(manifest, kind), manifest.fonts, manifest.partials).map(
+			async (name) => {
+				const url = await readCardSkinAssetDataUrl(store, skinId, name);
+				if (url) out.set(name, url);
+			},
+		),
 	);
 	return out;
 }

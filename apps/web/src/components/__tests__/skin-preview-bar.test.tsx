@@ -13,6 +13,7 @@ import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import { EMPTY_SLOTS, useSkinStore } from "../../store/skin";
 import { SkinPreviewBar } from "../skin-preview-bar";
+import { SkinRoot } from "../skin-root";
 
 const H = vi.hoisted(() => ({
 	putCalls: [] as unknown[],
@@ -62,6 +63,48 @@ afterEach(() => {
 });
 
 describe("SkinPreviewBar", () => {
+	it("only celebrates an applied skin after a successful write and confirmed active slot", async () => {
+		const preview = {
+			id: "new",
+			manifest: {
+				...manifest,
+				modes: {
+					light: {
+						effects: {
+							startup: { kind: "flight" },
+							success: { kind: "burst", durationMs: 650 },
+						},
+					},
+				},
+			},
+		} as const;
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const { container } = render(
+			<QueryClientProvider client={qc}>
+				<SkinRoot>
+					<SkinPreviewBar />
+				</SkinRoot>
+			</QueryClientProvider>,
+		);
+		const scene = () => container.querySelector<HTMLElement>("[data-skin-motion]");
+		await act(async () => useSkinStore.getState().setPreview(preview));
+		expect(scene()).toBeNull();
+		vi.spyOn(api, "put").mockRejectedValueOnce(new Error("not saved"));
+		fireEvent.click(screen.getByText("应用"));
+		await screen.findByText("not saved");
+		expect(scene()).toBeNull();
+		fireEvent.click(screen.getByText("应用"));
+		await waitFor(() => expect(useSkinStore.getState().preview).toBeNull());
+		expect(scene()).toBeNull();
+		act(() => useSkinStore.getState().setPreview(preview));
+		H.activeResponse = { active: { light: preview, dark: null } };
+		fireEvent.click(screen.getByText("应用"));
+		await waitFor(() => expect(scene()?.dataset.kind).toBe("burst"));
+		expect(scene()?.style.animationDuration).toBe("650ms");
+		fireEvent.pointerDown(document);
+		expect(scene()).toBeNull();
+	});
+
 	it.each([
 		[
 			"en",

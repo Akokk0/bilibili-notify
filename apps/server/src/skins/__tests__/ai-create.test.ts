@@ -17,7 +17,6 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { runSkinAiCreate } from "../ai-create.js";
-import { WALLPAPER_IMAGE_RE } from "../schema.js";
 
 const SKIN = {
 	schemaVersion: 1,
@@ -147,7 +146,7 @@ describe("runSkinAiCreate", () => {
 			expect(res.ok).toBe(true);
 			if (!res.ok) return;
 			const wp = res.manifest.modes.light?.wallpaper;
-			expect(WALLPAPER_IMAGE_RE.test(wp?.image ?? "")).toBe(true);
+			expect(wp?.image).toBe("assets/wallpaper.jpg");
 			expect(wp?.overlay).toBeGreaterThanOrEqual(0);
 			expect(wp?.overlay).toBeLessThanOrEqual(0.8);
 			expect(wp?.blur).toBeGreaterThanOrEqual(0);

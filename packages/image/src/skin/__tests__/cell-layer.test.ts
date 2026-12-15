@@ -25,7 +25,7 @@
  * 验红:把外层那一层删掉、或把网格坐标注回内层,这一组必须整片红。
  */
 
-import { type CardSkinCard, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type CardSkinCard } from "@bilibili-notify/internal";
 import { renderToString } from "@vue/server-renderer";
 import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
@@ -190,7 +190,7 @@ describe("格子层 — 自带 data-block 的块", () => {
 	it("上舰徽章:外层是 data-cell,DOM 里仍只有一个 [data-block]", async () => {
 		const { vnode } = renderSkinnedCard({
 			kind: "membership",
-			card: DEFAULT_CARD_SKIN.cards.membership as CardSkinCard,
+			card: BLOCK_CARD_SKIN.cards.membership as CardSkinCard,
 			props: guardProps,
 		});
 		const doc = new JSDOM(await renderToString(createSSRApp({ render: () => vnode }))).window
@@ -206,7 +206,7 @@ describe("格子层 — 自带 data-block 的块", () => {
 	it("出厂上舰卡的五个块,一块一个格子层", async () => {
 		const { vnode } = renderSkinnedCard({
 			kind: "membership",
-			card: DEFAULT_CARD_SKIN.cards.membership as CardSkinCard,
+			card: BLOCK_CARD_SKIN.cards.membership as CardSkinCard,
 			props: guardProps,
 		});
 		const doc = new JSDOM(await renderToString(createSSRApp({ render: () => vnode }))).window

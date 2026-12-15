@@ -20,12 +20,16 @@ import {
 	Input,
 	MenuItem,
 	Pill,
+	Row,
+	Section,
 	Toggle,
 	WarnNote,
 } from "../atoms";
-import { ModalShell } from "../dialog";
+import { ConfirmDialog, ModalShell } from "../dialog";
 import { DockPanel, DockPill } from "../dock";
-import { ArrayEditor } from "../form-controls";
+import { ArrayEditor, Picker } from "../form-controls";
+import { GlassPanel, GlassStatCard } from "../glass";
+import { GlassBox } from "../glass-box";
 import { SectionNav } from "../section-nav";
 import { TabBarShell, TabButton } from "../tab-bar";
 
@@ -36,6 +40,82 @@ function hooksOf(el: Element | null): string[] {
 }
 
 describe("skin css hooks", () => {
+	it("分区列表区分标题与内容行", () => {
+		const { container } = render(
+			<Section label="概况">
+				<Row label="名称">测试</Row>
+			</Section>,
+		);
+		const list = container.querySelector('[data-bn~="list"]');
+		expect(list?.querySelector('[data-bn~="list-header"]')?.textContent).toBe("概况");
+		expect(list?.querySelector('[data-bn~="list-row"]')?.textContent).toBe("名称测试");
+	});
+
+	it("Picker 选中项保留旧 chip 挂点，切换后只标记当前选项", () => {
+		const view = (value: string) => (
+			<Picker
+				value={value}
+				onChange={() => {}}
+				options={[
+					{ value: "a", label: "甲" },
+					{ value: "b", label: "乙" },
+				]}
+			/>
+		);
+		const { container, rerender } = render(view("a"));
+		const active = () =>
+			container.querySelectorAll('[data-bn~="picker"] [data-bn~="picker-active"]');
+		expect(Array.from(active(), (el) => el.textContent)).toEqual(["甲"]);
+		expect(hooksOf(screen.getByText("甲"))).toEqual([
+			"chip",
+			"chip-active",
+			"picker-item",
+			"picker-active",
+		]);
+		rerender(view("b"));
+		expect(hooksOf(screen.getByText("甲"))).toEqual(["chip", "picker-item"]);
+		expect(Array.from(active(), (el) => el.textContent)).toEqual(["乙"]);
+	});
+
+	it("面板标题挂点只包含标题，不带副标题、徽章或操作", () => {
+		const { container } = render(
+			<>
+				<GlassPanel title="近期推送" subtitle="今天" right={<Btn>查看</Btn>}>
+					列表
+				</GlassPanel>
+				<GlassBox title="订阅选项" subtitle="提示" badge="可用">
+					选项
+				</GlassBox>
+			</>,
+		);
+		const titles = container.querySelectorAll('[data-bn~="panel-title"]');
+		expect(Array.from(titles, (node) => node.textContent)).toEqual(["近期推送", "订阅选项"]);
+	});
+
+	it("数字卡单独开放卡面、标签、数值行和单位，趋势不跟着换位", () => {
+		const { container } = render(
+			<>
+				<GlassPanel title="工作节选">正文</GlassPanel>
+				<GlassStatCard
+					label="今日推送"
+					value={23}
+					suffix="次"
+					color="var(--color-bn-blue)"
+					pulse
+					footer={<span>较昨日</span>}
+				/>
+			</>,
+		);
+		const card = container.querySelector('[data-bn~="stat-card"]');
+		expect(card).toBe(screen.getByText("今日推送").closest(".bn-glass"));
+		expect(container.querySelectorAll('[data-bn~="stat-card"]')).toHaveLength(1);
+		expect(card?.querySelector('[data-bn~="stat-label"]')?.textContent).toBe("今日推送");
+		const value = card?.querySelector('[data-bn~="stat-value"]');
+		expect(value?.textContent).toBe("23次");
+		expect(value?.querySelector('[data-bn~="stat-unit"]')?.textContent).toBe("次");
+		expect(card?.contains(screen.getByText("较昨日"))).toBe(true);
+		expect(value?.contains(screen.getByText("较昨日"))).toBe(false);
+	});
 	/**
 	 * 危险档**额外挂 `btn-danger`** —— 加挂,不是改挂。
 	 *
@@ -72,15 +152,17 @@ describe("skin css hooks", () => {
 		expect(hooksOf(screen.getByText("次"))).not.toContain("btn-danger");
 	});
 
-	it("Btn 挂 btn;primary 变体额外挂 btn-primary", () => {
+	it("主次按钮分别挂 btn-primary 和 btn-secondary，纯文字按钮保留 btn 并有独立挂点", () => {
 		render(
 			<>
 				<Btn>主</Btn>
 				<Btn variant="outline">次</Btn>
+				<Btn variant="ghost">文字</Btn>
 			</>,
 		);
 		expect(hooksOf(screen.getByText("主"))).toEqual(["btn", "btn-primary"]);
-		expect(hooksOf(screen.getByText("次"))).toEqual(["btn"]);
+		expect(hooksOf(screen.getByText("次"))).toEqual(["btn", "btn-secondary"]);
+		expect(hooksOf(screen.getByText("文字"))).toEqual(["btn", "btn-ghost"]);
 	});
 
 	/**
@@ -124,6 +206,26 @@ describe("skin css hooks", () => {
 			</ModalShell>,
 		);
 		expect(hooksOf(screen.getByRole("dialog"))).toContain("modal");
+	});
+
+	it.each([false, true])("确认区区分普通确认与危险操作，danger=%s", (danger) => {
+		render(
+			<ConfirmDialog
+				title="标题"
+				message="说明"
+				onConfirm={() => {}}
+				onCancel={() => {}}
+				confirmLabel="继续"
+				cancelLabel="返回"
+				danger={danger}
+			/>,
+		);
+		expect(hooksOf(screen.getByText("标题"))).toContain("modal-title");
+		const confirm = screen.getByRole("button", { name: "继续" });
+		const actions = confirm.closest('[data-bn~="confirm-actions"]');
+		expect(actions?.contains(screen.getByRole("button", { name: "返回" }))).toBe(true);
+		expect(hooksOf(confirm)).toContain(danger ? "btn-danger" : "btn-primary");
+		expect(hooksOf(confirm)).not.toContain(danger ? "btn-primary" : "btn-danger");
 	});
 
 	it("TabBarShell 根挂 nav,且带圆角(皮肤描边不许画出直角框)", () => {
@@ -448,10 +550,7 @@ describe("开关挂 switch 族", () => {
 /**
  * CheckRow —— 多选列表的选项行。它是 `<label>`(覆盖守卫只扫 `<button>` / `<a>`,
  * 看不见它),但形态上就是**候选行**:一列里挑若干个,选中的那几行换底换边。
- * 所以走 `option` / `option-active`,不新造词。
- *
- * 里面那颗勾选方块不挂 —— 它是「选中了没有」的指示物,不是可点控件,同 Toggle
- * 那颗滑块的分工。
+ * 行与可见的方块分别换肤，原生隐藏输入框只负责交互。
  */
 describe("CheckRow 挂 option 族", () => {
 	it("选项行挂 option;勾上的那行额外挂 option-active", () => {
@@ -462,6 +561,8 @@ describe("CheckRow 挂 option 族", () => {
 		);
 		const row = () => screen.getByText("某一项").closest("[data-bn]");
 		expect(hooksOf(row())).toEqual(["option"]);
+		const box = () => row()?.querySelector('[data-bn~="checkbox"]') ?? null;
+		expect(hooksOf(box())).toEqual(["checkbox"]);
 
 		rerender(
 			<CheckRow checked onChange={() => {}}>
@@ -469,6 +570,7 @@ describe("CheckRow 挂 option 族", () => {
 			</CheckRow>,
 		);
 		expect(hooksOf(row())).toEqual(["option", "option-active"]);
+		expect(hooksOf(box())).toEqual(["checkbox", "checkbox-checked"]);
 	});
 });
 

@@ -364,3 +364,16 @@ it.each([
 	expect(H.lastInit).toMatchObject({ mode: "skin", skinTarget: "card" });
 	expect(vi.mocked(sendChatMessage).mock.calls[0]?.[1]).toBe("Original draft 原文");
 });
+
+it("卡片工坊接收一次可编辑的需求，只在主人发送时创建卡片会话", async () => {
+	const brief = "为 neon 的 post 卡设计一套副本";
+	useAiChatStore.getState().startCardWorkshop(brief);
+	mountFresh();
+	const input = (await screen.findByLabelText("聊天输入")) as HTMLTextAreaElement;
+	expect(input.value).toBe(brief);
+	expect(tab("推送卡片")?.getAttribute("aria-selected")).toBe("true");
+	expect(useAiChatStore.getState().cardBrief).toBeUndefined();
+	expect(H.lastInit).toBeUndefined();
+	await send(`${brief}，请保留封面`);
+	await waitFor(() => expect(H.lastInit).toMatchObject({ mode: "skin", skinTarget: "card" }));
+});

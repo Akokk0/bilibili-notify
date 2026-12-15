@@ -21,6 +21,7 @@ import type {
 	ServiceContext,
 } from "@bilibili-notify/internal";
 import {
+	BLOCK_CARD_SKIN,
 	CARD_SKIN_LIMITS,
 	DEFAULT_CARD_SKIN,
 	DEFAULT_CARD_SKIN_ID,
@@ -116,8 +117,12 @@ function liveCard(renderer: ImageRenderer, cardSkin?: string): Promise<Buffer> {
 	});
 }
 
-async function postWithStats(cardSkin: string, stats: NonNullable<Post["stats"]>) {
-	const h = makeHarness({ resolveCardSkin: () => structuredClone(DEFAULT_CARD_SKIN) });
+async function postWithStats(
+	cardSkin: string,
+	stats: NonNullable<Post["stats"]>,
+	manifest = BLOCK_CARD_SKIN,
+) {
+	const h = makeHarness({ resolveCardSkin: () => structuredClone(manifest) });
 	await h.renderer.generatePostCard(
 		{ creator: { name: "创作者" }, publishedAt: "2026-11-23T02:38:42Z", text: "图文", stats },
 		{ cardSkin },
@@ -132,7 +137,7 @@ it.each([
 		stats: { shares: 0, comments: 0, likes: 0 },
 		cells: ["share-count", "comment-count", "like-count"],
 	},
-])("从皮肤库加载出厂作品卡时，实际显示的互动项平分整行 $cells", async ({ stats, cells }) => {
+])("从皮肤库加载旧版块布局作品卡时，实际显示的互动项平分整行 $cells", async ({ stats, cells }) => {
 	const doc = await postWithStats(DEFAULT_CARD_SKIN_ID, stats);
 	const visible = doc.querySelectorAll<HTMLElement>('[data-cell$="-count"]');
 	expect(Array.from(visible, (cell) => cell.dataset.cell)).toEqual(cells);
@@ -145,8 +150,20 @@ it.each([
 	}
 });
 
+it("复制旧版块布局后，只有评论和点赞时仍然各占一半，零值保留", async () => {
+	const doc = await postWithStats("copy", { comments: 0, likes: 32 });
+	const cells = Array.from(doc.querySelectorAll<HTMLElement>('[data-cell$="-count"]'));
+	expect(cells.map((cell) => [cell.textContent, cell.style.width])).toEqual([
+		["0", "50%"],
+		["32", "50%"],
+	]);
+});
+
 it("自定义皮肤按清单摆放三项互动数", async () => {
-	const doc = await postWithStats("custom", { shares: 0, comments: 0, likes: 0 });
+	const fixed = structuredClone(BLOCK_CARD_SKIN);
+	fixed.schemaVersion = 2;
+	if (fixed.cards.post) delete fixed.cards.post.groups;
+	const doc = await postWithStats("custom", { shares: 0, comments: 0, likes: 0 }, fixed);
 	const columns = ["share-count", "comment-count", "like-count"].map(
 		(key) => doc.querySelector<HTMLElement>(`[data-cell="${key}"]`)?.style.gridColumn,
 	);
@@ -190,8 +207,8 @@ function blockLabels(html: string): string[] {
 vi.setConfig({ testTimeout: 20_000 });
 
 describe("ImageRenderer 一律按皮肤出图", () => {
-	it("默认皮肤:出的 HTML 带网格 wrapper 与根块挂点,块序列就是出厂默认皮肤那一份", async () => {
-		const h = makeHarness();
+	it("旧版块皮肤:出的 HTML 带网格 wrapper 与根块挂点,块序列就是出厂默认皮肤那一份", async () => {
+		const h = makeHarness({ resolveCardSkin: () => BLOCK_CARD_SKIN });
 		await liveCard(h.renderer);
 		const html = h.captured[0] ?? "";
 
@@ -204,7 +221,7 @@ describe("ImageRenderer 一律按皮肤出图", () => {
 		// 画的是**出厂默认皮肤**这一份(2026-09-18 起用原子块拼),不是冻住的旧默认 ——
 		// 与旧模板逐块相同那件事只对旧默认成立,归 skin-gate 的验收门 A。
 		// 验红:把渲染器的默认回落换成任何一套别的皮肤(块序不同即可),这条红。
-		const expected = (DEFAULT_CARD_SKIN.cards.live?.blocks ?? []).map((b) =>
+		const expected = (BLOCK_CARD_SKIN.cards.live?.blocks ?? []).map((b) =>
 			b.kind === "builtin" ? b.builtin : "custom",
 		);
 		expect(expected).toContain("creatorAvatar");
@@ -216,7 +233,7 @@ describe("ImageRenderer 一律按皮肤出图", () => {
 	});
 
 	it("上舰卡:皮肤的根块 CSS 被翻成挂点选择器拼进样式表", async () => {
-		const h = makeHarness();
+		const h = makeHarness({ resolveCardSkin: () => BLOCK_CARD_SKIN });
 		await h.renderer.generateMembershipCard({
 			viewer: { name: "新舰长" },
 			creator: { name: "示例UP" },
@@ -508,7 +525,7 @@ describe("ImageRenderer 皮肤回落", () => {
 		expect(buf).toBeInstanceOf(Buffer);
 		// 图照出(推送不能因为换皮肤而丢),而且出的是默认皮肤那一副。
 		expect(h.captured).toHaveLength(1);
-		expect(h.captured[0]).toContain("bn-blk-cover");
+		expect(h.captured[0]).toContain('bn-hook="cover"');
 		// 验红:把 fallback() 里那句 onCardSkinFallback?.(…) 删掉,这条红。
 		expect(h.fallbacks).toEqual([{ skinId: "ghost-skin", kind: "live", reason: "皮肤不存在" }]);
 	});

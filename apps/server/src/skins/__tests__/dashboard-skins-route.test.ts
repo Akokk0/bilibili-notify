@@ -588,6 +588,58 @@ describe("PUT /:id/manifest(编辑器保存)", () => {
 		});
 	}
 
+	it("v1 两套模式共用壁纸和字体，拒绝缺失引用后导出再导入仍保留上次编辑", async () => {
+		const wallpaper = { image: "assets/scene.png" };
+		const fonts = { asset: "assets/text.woff2" };
+		const manifest = {
+			schemaVersion: 1,
+			name: "Sky",
+			modes: { light: { wallpaper, fonts }, dark: { chat: { wallpaper }, fonts } },
+		};
+		const bytes = zipSync({
+			"skin.json": strToU8(JSON.stringify(manifest)),
+			[wallpaper.image]: PNG,
+			[fonts.asset]: new Uint8Array([0x77, 0x4f, 0x46, 0x32]),
+		});
+		const zip = (data: Uint8Array | ArrayBuffer) =>
+			new File([Buffer.from(new Uint8Array(data))], "skin.zip", { type: "application/zip" });
+		const { id } = (await (await upload(app, zip(bytes))).json()) as { id: string };
+		const edited = {
+			...manifest,
+			name: "Sky II",
+			modes: {
+				...manifest.modes,
+				light: {
+					...manifest.modes.light,
+					colors: { sliderThumb: "#12a", sliderTrack: "#ccddff", overlay: "#12a8" },
+					controls: { titleSpacing: 0.02, pressMs: 0, easing: "ease-out" },
+					radius: { button: 0, input: 6, popup: 12 },
+				},
+			},
+		};
+		expect((await putManifest(id, edited)).status).toBe(200);
+		expect(
+			(
+				await putManifest(id, {
+					...manifest,
+					modes: {
+						...manifest.modes,
+						dark: { chat: { wallpaper: { image: "assets/missing.png" } } },
+					},
+				})
+			).status,
+		).toBe(400);
+		const exported = await app.request(`/${id}/export`);
+		const again = await upload(app, zip(await exported.arrayBuffer()));
+		expect(again.status).toBe(201);
+		const copy = (await again.json()) as { id: string };
+		const result = await (await app.request(`/${copy.id}/manifest`)).json();
+		expect(result).toMatchObject({
+			manifest: edited,
+			assets: expect.arrayContaining([wallpaper.image, fonts.asset]),
+		});
+	});
+
 	it("合法 manifest → 200,后续 GET 读到新值,列表条目同步", async () => {
 		const { id } = (await (await upload(app, makeZipFile(true))).json()) as any;
 		const res = await putManifest(id, {

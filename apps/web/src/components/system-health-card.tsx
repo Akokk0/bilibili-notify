@@ -915,7 +915,10 @@ function HealthDialog({
 		<ModalShell title={title} width={480} onCancel={onClose}>
 			<div ref={body} tabIndex={-1} role="document" aria-label={title} className="outline-none">
 				{children}
-				<div className="mt-6 flex justify-end border-t border-bn-border-subtle pt-3.5">
+				<div
+					data-bn="modal-footer"
+					className="mt-6 flex justify-end border-t border-bn-border-subtle pt-3.5"
+				>
 					<Btn size="sm" variant="outline" onClick={onClose}>
 						{t("healthCard.close")}
 					</Btn>

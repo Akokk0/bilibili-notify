@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { api } from "../services/api";
 import { syncActiveSkinToStore } from "../services/skin-active";
 import { useSkinStore } from "../store/skin";
+import { useSkinMotion } from "./skin-motion";
 
 /**
  * 试穿浮条:preview 非空时悬在页面顶部中央。「应用」把预览按皮肤具备的模式
@@ -12,6 +13,7 @@ import { useSkinStore } from "../store/skin";
  */
 export function SkinPreviewBar() {
 	const tx = useT();
+	const play = useSkinMotion();
 
 	const preview = useSkinStore((s) => s.preview);
 	// 编辑器开着时 preview 是它的实时画布,「应用/取消」由编辑器自己的「保存/取消」承接。
@@ -22,10 +24,11 @@ export function SkinPreviewBar() {
 	const apply = useMutation({
 		// 要发的东西必须走 variables —— preview 闭包在 onMutate/onSuccess 时序下靠不住。
 		mutationFn: (id: string) => api.put<{ ok: boolean }>("/api/dashboard/skins/active", { id }),
-		onSuccess: async () => {
+		onSuccess: async (result, id) => {
 			// 服务端双槽是权威(单模皮肤只占一个槽),回拉而不是本地拼
 			await syncActiveSkinToStore();
 			useSkinStore.getState().setPreview(null);
+			if (result.ok) play({ event: "success", id });
 			setError(null);
 			void qc.invalidateQueries({ queryKey: ["dashboard", "skins"] });
 		},

@@ -10,10 +10,11 @@ import { logMessage } from "../../__tests__/support/log-message.js";
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { LoginPanelEvent } from "@bilibili-notify/contract";
 import type { ExtensionManifest, Logger, ServiceContext } from "@bilibili-notify/internal";
 import { Hono } from "hono";
 import puppeteer, { type Page } from "puppeteer-core";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { noExtensionI18n } from "../../__tests__/support/extension-locales.js";
 import { integrationIo } from "../../__tests__/support/integration-io.js";
 import { memoryStores } from "../../__tests__/support/memory-key-value-store.js";
@@ -262,6 +263,190 @@ describe.skipIf(!chromium)("拓展 ctx · 官网扫码会话导入", () => {
 			await h.runtime.dispose();
 		}
 	}, 12000);
+});
+
+// Only the login protocol and geometry are simulated. No browser or network access.
+describe("短信操作模拟", () => {
+	async function startSms({ scale = 1, countdown = false, covered = false } = {}) {
+		const controller = new AbortController();
+		const clicks: number[][] = [];
+		let scanned = false;
+		function element(tagName: string, x: number, y: number, width: number, height: number) {
+			const node = {
+				tagName,
+				textContent: tagName === "P" ? "请点击发送验证码以验证身份" : "发送验证码",
+				offsetWidth: width,
+				offsetHeight: height,
+				clientLeft: 0,
+				clientTop: 0,
+				contains: (target: unknown) => target === node,
+				checkVisibility: () => true,
+				closest: (css: string) => (tagName === "BUTTON" && css.includes("button") ? node : null),
+				getBoundingClientRect: () =>
+					tagName === "IFRAME"
+						? { x, y, width: width * scale, height: height * scale }
+						: { x, y, width, height },
+				ownerDocument: {
+					elementFromPoint: (px: number) =>
+						tagName === "IFRAME" && covered && px > 340 ? null : node,
+					defaultView: {
+						getComputedStyle: () => ({ cursor: "auto", paddingLeft: "0", paddingTop: "0" }),
+					},
+				},
+			};
+			return {
+				evaluate: (fn: (el: unknown, arg: unknown) => unknown, arg: unknown) => fn(node, arg),
+				dispose: async () => {},
+				contentFrame: async () => child,
+				get frame() {
+					return child;
+				},
+				clickablePoint: async () => ({ x: 100 + x + width / 2, y: 50 + y + height / 2 }),
+			};
+		}
+		const iframe = element("IFRAME", 100, 50, 400, 300);
+		const child = {
+			url: () => "https://verify.example.com/",
+			page: () => page,
+			frameElement: async () => iframe,
+			$$: async (s: string) => {
+				if (s === "input") return [element("INPUT", 30, 120, 180, 40)];
+				if (s === "::-p-text(发送验证码)") {
+					const hint = element("P", 10, 20, 300, 40);
+					return countdown && clicks.length ? [hint] : [hint, element("BUTTON", 220, 120, 100, 40)];
+				}
+				return [];
+			},
+		};
+		const page = {
+			on() {},
+			off() {},
+			setBypassServiceWorker() {},
+			setRequestInterception() {},
+			emulateFocusedPage() {},
+			goto() {},
+			isClosed: () => false,
+			url: () => loginRequest.url,
+			mainFrame: () => page,
+			mouse: { click: (x: number, y: number) => clicks.push([x, y]) },
+			createCDPSession: async () => ({
+				send: async () => ({ data: "AAAA" }),
+				detach: async () => {},
+			}),
+			$$: async (s: string) => {
+				if (!scanned && s === ".code") return [element("CANVAS", 0, 0, 120, 120)];
+				if (scanned && s === "#check") return [iframe];
+				return [];
+			},
+		};
+		const h = makeRuntime("sample", undefined, undefined, async () => ({
+			newPage: async () => page as unknown as Page,
+			close: async () => {},
+		}));
+		const events: LoginPanelEvent[] = [];
+		const panel = createLoginPanel("https://login.example.com", controller.signal, (event) => {
+			events.push(event);
+			if (event.type === "qr") scanned = true;
+		});
+		const dispose = async () => {
+			controller.abort();
+			await h.runtime.dispose();
+		};
+		try {
+			const started = await h.ctx.beginBrowserLogin(
+				{
+					...loginRequest,
+					verificationSelector: "#check",
+					verificationOrigins: ["https://verify.example.com"],
+					sms: { input: "input", send: "::-p-text(发送验证码)", submit: ".ok" },
+				},
+				h.ctx.signal,
+				panel.request,
+			);
+			if (!started.ok) throw Error(started.code);
+			const sms = await vi.waitUntil(() => events.find((e) => e.type === "sms"));
+			if (sms?.type !== "sms") throw Error("Missing SMS form");
+			return { clicks, events, dispose, send: () => panel.input({ type: "send", view: sms.view }) };
+		} catch (e) {
+			await dispose();
+			throw e;
+		}
+	}
+	it("发送验证码的说明文字和按钮同时匹配时，只点真正的按钮", async () => {
+		const session = await startSms();
+		try {
+			session.send();
+			await vi.waitFor(() => expect(session.clicks).toHaveLength(1));
+			expect(session.clicks).toEqual([[370, 190]]);
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("验证子页面缩放后，发码仍命中按钮中心", async () => {
+		const session = await startSms({ scale: 0.5 });
+		try {
+			session.send();
+			await vi.waitFor(() => expect(session.clicks).toHaveLength(1));
+			expect(session.clicks).toEqual([[235, 120]]);
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("验证框中心可见但发码按钮被外层遮住时，面板不提供发码", async () => {
+		const session = await startSms({ covered: true });
+		try {
+			expect(session.events.at(-1)).toMatchObject({ type: "sms", canSend: false });
+			expect(session.clicks).toHaveLength(0);
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("官网开始倒计时后，只剩说明文字时不会误判按钮仍然可用", async () => {
+		const session = await startSms({ countdown: true });
+		try {
+			session.send();
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({ type: "sms", canSend: false }),
+			);
+			expect(session.events.at(-1)).not.toHaveProperty("sendState", "waiting");
+			expect(session.clicks).toHaveLength(1);
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("官网按钮保持可用时提示发码未确认，冷却期间不重复点击，到期也不自动重发", async () => {
+		const session = await startSms();
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		try {
+			session.send();
+			session.send();
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({
+					type: "sms",
+					canSend: false,
+					sendState: "waiting",
+				}),
+			);
+			clock.mockReturnValue(now + 6000);
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({
+					type: "sms",
+					canSend: false,
+					sendState: "unconfirmed",
+				}),
+			);
+			clock.mockReturnValue(now + 31000);
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({ type: "sms", canSend: true }),
+			);
+			expect(session.events.at(-1)).not.toHaveProperty("sendState", "unconfirmed");
+			expect(session.clicks).toHaveLength(1);
+		} finally {
+			clock.mockRestore();
+			await session.dispose();
+		}
+	});
 });
 
 describe("拓展 ctx", () => {

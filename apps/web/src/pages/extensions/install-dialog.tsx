@@ -115,7 +115,7 @@ export function ExtensionInstallDialog({
 					</HintNote>
 				) : null}
 
-				<div className="flex justify-end pt-1">
+				<div data-bn="modal-footer" className="flex justify-end pt-1">
 					<Btn variant="outline" size="md" onClick={onClose}>
 						{t("extensions.dialog.close")}
 					</Btn>

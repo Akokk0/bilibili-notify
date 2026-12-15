@@ -48,7 +48,7 @@ describe("PopoverShell", () => {
 
 	it("挂 glass-strong —— 弹层归强玻璃档,不是轻玻璃卡片", () => {
 		render(<PopoverShell>内容</PopoverShell>);
-		expect(shellOf("内容").getAttribute("data-bn")).toBe("glass-strong");
+		expect(shellOf("内容").getAttribute("data-bn")).toBe("glass-strong popover");
 	});
 
 	it("align 决定贴哪边,两档不能相同", () => {
@@ -129,7 +129,7 @@ describe("PopoverShell 的底", () => {
 			</>,
 		);
 		for (const t of ["a", "b"]) {
-			expect(shellOf(t).getAttribute("data-bn")).toBe("glass-strong");
+			expect(shellOf(t).getAttribute("data-bn")).toBe("glass-strong popover");
 		}
 	});
 });

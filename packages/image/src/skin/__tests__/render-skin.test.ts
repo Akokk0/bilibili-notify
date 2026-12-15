@@ -10,7 +10,7 @@
  * 与真实形状漂移的假数据。
  */
 
-import { type CardSkinCard, type CardSkinKnob, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN, type CardSkinCard, type CardSkinKnob } from "@bilibili-notify/internal";
 import { renderToString } from "@vue/server-renderer";
 import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
@@ -552,7 +552,7 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 		const fixture = CARD_FIXTURES.find((f) => f.name === "wordcloud");
 		if (!fixture) throw new Error("夹具表里没有 wordcloud");
 		const input = await fixture.build();
-		const wc = DEFAULT_CARD_SKIN.cards.wordcloud;
+		const wc = BLOCK_CARD_SKIN.cards.wordcloud;
 		if (!wc) throw new Error("默认皮肤缺词云卡");
 		const { vnode } = renderSkinnedCard({
 			kind: "wordcloud",
@@ -566,7 +566,7 @@ describe("皮肤渲染器 — 整张一个块的卡种", () => {
 	});
 
 	it("词云:传入直播标题、时长、发言统计与热词时渲染头部元信息与底部摘要条", async () => {
-		const wc = DEFAULT_CARD_SKIN.cards.wordcloud;
+		const wc = BLOCK_CARD_SKIN.cards.wordcloud;
 		if (!wc) throw new Error("默认皮肤缺词云卡");
 		const { vnode } = renderSkinnedCard({
 			kind: "wordcloud",
@@ -686,7 +686,7 @@ describe("皮肤渲染器 — 资产变量与皮肤字体(ADR-0014 决策 13 的
 describe("皮肤渲染器 — 出血(辉光的那圈余量)", () => {
 	/** 一份只有 live 一种卡的清单,好让 `renderCardWithSkin` 吃得下。 */
 	const manifestWith = (card: CardSkinCard) =>
-		({ ...DEFAULT_CARD_SKIN, cards: { ...DEFAULT_CARD_SKIN.cards, live: card } }) as never;
+		({ ...BLOCK_CARD_SKIN, cards: { ...BLOCK_CARD_SKIN.cards, live: card } }) as never;
 
 	const fullHtml = async (over: Partial<CardSkinCard> = {}) =>
 		await renderCardWithSkin(
@@ -793,4 +793,280 @@ describe("皮肤渲染器 — 块的层次", () => {
 		expect(at(doc, "a")).toContain("z-index:1");
 		expect(at(doc, "b")).not.toContain("z-index");
 	});
+});
+
+it("挂点按属性继承，卡种覆盖只改作者名，分组缺数据收起", async () => {
+	const grid = { row: 1, column: 1, span: 4 };
+	const card = liveCard(
+		[
+			builtin("name", "creatorName", grid),
+			builtin("optional", "likes", { ...grid, column: 5 }),
+			builtin("clock", "time", { ...grid, column: 9 }),
+		],
+		{ groups: [{ members: ["name", "optional", "clock"], layout: "even" }] },
+	);
+	const { css, doc } = await render(card, {
+		styles: {
+			all: { author: { color: "#223344", size: 19 } },
+			live: { author: { color: "#778899" } },
+		},
+	});
+	const sheet = doc.createElement("style");
+	sheet.textContent = css;
+	doc.head.append(sheet);
+	const style = (selector: string) =>
+		doc.defaultView?.getComputedStyle(doc.querySelector(selector) as Element);
+	expect(style('[data-block="creatorName"] span')?.color).toBe("rgb(119, 136, 153)");
+	expect(style('[data-block="creatorName"] span')?.fontSize).toBe("19px");
+	expect(style('[data-block="time"] span')?.color).not.toBe("rgb(119, 136, 153)");
+	expect(doc.querySelector<HTMLElement>('[data-cell="clock"]')?.style.width).toBe("50%");
+});
+
+it("对齐只作用于格内内容，描边不改变占列，字族可以单独继承", async () => {
+	const card = liveCard([
+		builtin(
+			"name",
+			"creatorName",
+			{ row: 1, column: 2, span: 7 },
+			{ align: { x: "center", y: "end" } },
+		),
+	]);
+	const { css, doc } = await render(card, {
+		styles: {
+			all: { author: { font: "serif" }, glass: { stroke: "#dd3311" } },
+			live: { author: { weight: 600 } },
+		},
+	});
+	const block = doc.querySelector<HTMLElement>('[data-block="creatorName"]');
+	expect(block?.style.justifySelf).toBe("center");
+	expect(block?.style.alignSelf).toBe("end");
+	expect(block?.parentElement?.style.gridColumn).toBe("2 / span 7");
+	expect(css).toContain("font-family:serif");
+	expect(css).toContain("outline:1px solid #dd3311");
+});
+
+it("直播卡按网格居中时去掉原来的左右偏移，未调整的竖向留白和头像样式不动", async () => {
+	const skin = structuredClone(BLOCK_CARD_SKIN);
+	for (const b of skin.cards.live?.blocks ?? []) {
+		if (b.kind === "builtin" && (b.builtin === "creatorAvatar" || b.builtin === "status")) {
+			b.align = { x: "center" };
+		}
+	}
+	const { window } = new JSDOM(await renderCardWithSkin("live", liveProps, skin));
+	const style = (selector: string) =>
+		window.getComputedStyle(window.document.querySelector(selector) as Element);
+	const status = style('[data-block="status"]');
+	expect(status.justifySelf).toBe("center");
+	expect(status.marginRight).toBe("0px");
+	expect(status.marginTop).toBe("12px");
+	const avatar = style('[data-block="creatorAvatar"]');
+	expect(avatar.paddingLeft).toBe("0px");
+	expect(avatar.paddingTop).toBe("14px");
+	expect(style('[data-block="creatorAvatar"] img').width).toBe("44px");
+	expect(style('[data-block="cover"]').paddingLeft).toBe("16px");
+});
+
+it("分区、标题向左上对齐时文字贴齐格线，状态胶囊仍保留内部留白", async () => {
+	const skin = structuredClone(BLOCK_CARD_SKIN);
+	for (const b of skin.cards.live?.blocks ?? []) {
+		b.align = { x: "start", y: "start" };
+	}
+	const { window } = new JSDOM(await renderCardWithSkin("live", liveProps, skin));
+	const style = (selector: string) =>
+		window.getComputedStyle(window.document.querySelector(selector) as Element);
+	for (const name of ["category", "title"]) {
+		const block = `[data-block="${name}"]`;
+		expect(style(block).paddingTop).toBe("0px");
+		expect(style(block).textAlign).toBe("start");
+		expect(style(`${block} [data-bn="text"]`).paddingLeft).toBe("0px");
+	}
+	expect(style('[data-block="status"]').marginTop).toBe("0px");
+	expect(style('[data-block="status"] [data-bn="pill"]').paddingLeft).toBe("10px");
+});
+
+it("旧样式的定位和定宽不会把对齐后的块拖离格子，封面仍按跨行高度裁切", async () => {
+	const css =
+		'[data-bn="self"]{position:absolute;left:20px;top:10px;transform:translateX(16px);width:560px;max-height:48px;color:#768594}';
+	const grid = { row: 1, column: 3, span: 4, rowSpan: 2 };
+	const { doc, css: sheet } = await render(
+		liveCard([
+			builtin("cover", "cover", grid, { css, align: { x: "stretch", y: "center" } }),
+			builtin("sibling", "title", { row: 3, column: 1, span: 12 }, { css }),
+			builtin(
+				"author",
+				"creatorName",
+				{ row: 4, column: 1, span: 12 },
+				{
+					css: '[data-bn="self"] [data-bn="text"]{text-align:right;width:100%;margin-left:10px}',
+					align: { x: "center" },
+				},
+			),
+		]),
+	);
+	const el = doc.createElement("style");
+	el.textContent = sheet;
+	doc.head.append(el);
+	const style = (id: string) =>
+		doc.defaultView?.getComputedStyle(
+			doc.querySelector(`[data-cell="${id}"] > [data-block]`) as Element,
+		);
+	const cover = style("cover");
+	expect(cover?.position).not.toBe("absolute");
+	expect(cover?.left).toBe("auto");
+	expect(cover?.top).toBe("auto");
+	expect(cover?.transform).toBe("none");
+	expect(cover?.width).toBe("auto");
+	expect(cover?.maxHeight).toBe("none");
+	expect(cover?.height).toBe("112px");
+	expect(cover?.color).toBe("rgb(118, 133, 148)");
+	const author = doc.querySelector('[data-block="creatorName"] [data-bn="text"]') as Element;
+	expect(doc.defaultView?.getComputedStyle(author).textAlign).toBe("center");
+	expect(doc.defaultView?.getComputedStyle(author).marginLeft).toBe("0px");
+	expect(style("sibling")?.width).toBe("560px");
+	expect(style("sibling")?.transform).toBe("translateX(16px)");
+});
+
+it("嵌套画布让标题自然增高，头像悬在封面边界，不给缺失的作者栏留下格子", async () => {
+	const g = { row: 1, column: 1, span: 12 };
+	const card = liveCard(
+		[
+			builtin("img", "cover", g),
+			builtin("face", "creatorAvatar", g),
+			builtin("who", "creatorName", g),
+			builtin("title", "title", g),
+		],
+		{
+			canvas: {
+				layout: { mode: "column", gap: 10 },
+				layers: [
+					{ id: "hero", layout: { mode: "column" } },
+					{ id: "img", parent: "hero", height: 260 },
+					{ id: "face", parent: "hero", pin: { x: 16, y: -22, v: "bottom" } },
+					{ id: "who" },
+					{ id: "title" },
+				],
+			},
+		},
+	);
+	const { doc } = await render(card);
+	const face = doc.querySelector<HTMLElement>('[data-cell="face"]');
+	expect(face?.style.position).toBe("absolute");
+	expect(face?.style.bottom).toBe("-22px");
+	expect(face?.style.left).toBe("16px");
+	expect(face?.parentElement).toBe(doc.querySelector('[data-cell="img"]')?.parentElement);
+	expect(face?.parentElement?.style.position).toBe("relative");
+	// 跨出封面的下半张头像需要给下一行作者名留出空间。
+	expect(face?.parentElement?.style.marginBottom).toBe("22px");
+	expect(doc.querySelector<HTMLElement>('[data-cell="img"]')?.style.height).toBe("260px");
+	const who = doc.querySelector<HTMLElement>('[data-cell="who"]');
+	expect(who?.style.gridColumn).toBe("");
+	expect(who?.parentElement?.style.flexDirection).toBe("column");
+	expect(doc.querySelector<HTMLElement>('[data-cell="title"]')?.style.height).toBe("");
+	const hidden = await render(card, { props: { ...liveProps, creatorAvatarUrl: "" } });
+	expect(hidden.doc.querySelector('[data-cell="face"]')).toBeNull();
+	expect(hidden.doc.querySelector<HTMLElement>('[data-container="hero"]')?.style.marginBottom).toBe(
+		"",
+	);
+});
+
+it("同挂点按全局、卡种、单块继承，空容器不占均分列", async () => {
+	const g = { row: 1, column: 1, span: 12 };
+	const card = liveCard(
+		[
+			builtin("one", "title", g, { styles: { title: { size: 24 } } }),
+			builtin("two", "title", g),
+			builtin("absent", "creatorAvatar", g),
+		],
+		{
+			canvas: {
+				layout: { mode: "grid", columns: 3 },
+				layers: [
+					{ id: "one" },
+					{ id: "two" },
+					{ id: "empty", layout: { mode: "row" } },
+					{ id: "absent", parent: "empty" },
+				],
+			},
+		},
+	);
+	const { doc, css } = await render(card, {
+		props: { ...liveProps, creatorAvatarUrl: "" },
+		styles: { all: { title: { weight: 600, size: 14 } }, live: { title: { color: "#114477" } } },
+	});
+	const s = doc.createElement("style");
+	s.textContent = css;
+	doc.head.append(s);
+	const text = (id: string) =>
+		doc.defaultView?.getComputedStyle(
+			doc.querySelector(`[data-cell="${id}"] [data-bn="text"]`) as HTMLElement,
+		);
+	expect(text("one")?.fontSize).toBe("24px");
+	expect(text("one")?.fontWeight).toBe("600");
+	expect(text("one")?.color).toBe("rgb(17, 68, 119)");
+	expect(text("two")?.fontSize).toBe("14px");
+	expect(
+		doc.querySelector<HTMLElement>('[data-cell="one"]')?.parentElement?.style.gridTemplateColumns,
+	).toMatch(/^repeat\(2,/);
+});
+
+it("画布缩放头像时，主动指定的尺寸覆盖皮肤直径，按内容排版仍继承挂点", async () => {
+	const g = { row: 1, column: 1, span: 1 };
+	const card = liveCard(
+		[builtin("first", "creatorAvatar", g), builtin("next", "creatorAvatar", g)],
+		{
+			canvas: {
+				layout: { mode: "row" },
+				layers: [
+					{ id: "first", width: 64 },
+					{ id: "next", width: "hug" },
+				],
+			},
+		},
+	);
+	const { doc, css } = await render(card, {
+		styles: { all: { avatar: { radius: 16, diameter: 44 } } },
+	});
+	const style = doc.createElement("style");
+	style.textContent = css;
+	doc.head.append(style);
+	const image = (id: string) =>
+		doc.defaultView?.getComputedStyle(doc.querySelector(`[data-cell="${id}"] img`) as HTMLElement);
+	expect(image("first")?.width).toBe("64px");
+	expect(image("first")?.height).toBe("64px");
+	expect(image("first")?.borderRadius).toBe("16px");
+	expect(image("next")?.width).toBe("44px");
+});
+
+it("画布自动排版按实际可见的图层收起连续和末尾分割线，保留自由图层", async () => {
+	const g = { row: 1, column: 1, span: 1 };
+	const blocks = [
+		builtin("before", "divider", g),
+		builtin("name", "creatorName", g),
+		builtin("a", "divider", g),
+		builtin("face", "creatorAvatar", g),
+		builtin("b", "divider", g),
+		builtin("title", "title", g),
+		builtin("end", "divider", g),
+		builtin("pinned", "divider", g),
+	];
+	const card = liveCard(blocks, {
+		canvas: {
+			layout: { mode: "column" },
+			layers: [
+				{ id: "before" },
+				{ id: "name" },
+				{ id: "a" },
+				{ id: "byline", layout: { mode: "row" } },
+				{ id: "face", parent: "byline" },
+				{ id: "b" },
+				{ id: "title" },
+				{ id: "end" },
+				{ id: "pinned", pin: { x: 0, y: 0 } },
+			],
+		},
+	});
+	const { doc } = await render(card, { props: { ...liveProps, creatorAvatarUrl: "" } });
+	expect(
+		Array.from(doc.querySelectorAll<HTMLElement>("[data-cell]"), (el) => el.dataset.cell),
+	).toEqual(["name", "a", "title", "pinned"]);
 });

@@ -207,6 +207,7 @@ function KnobControl({
 			return (
 				<>
 					<input
+						data-bn="slider"
 						type="range"
 						min={knob.min}
 						max={knob.max}

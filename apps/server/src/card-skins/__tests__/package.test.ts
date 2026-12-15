@@ -15,6 +15,7 @@ import { i18n } from "../../i18n/index.js";
 import { openZipEntries } from "../../zip-junk.js";
 import {
 	CARD_SKIN_MANIFEST_FILE,
+	cardSkinFiles,
 	checkCardSkinPackage,
 	MAX_CARD_SKIN_MANIFEST_BYTES,
 	parseCardSkinPackage,
@@ -851,5 +852,158 @@ describe("跨块的 svg id 重名", () => {
 		expect(r.ok).toBe(true);
 		if (!r.ok) return;
 		expect(r.warnings.filter((w) => w.includes("「g」")).length).toBe(1);
+	});
+});
+
+it("v3 样式只能写挂点允许的属性，v2 不接受新键", () => {
+	const m = { schemaVersion: 3, dataVersion: 2, name: "Test", cards: {} };
+	const styles = { all: { author: { color: "#abcdef" } } };
+	expect(checkCardSkinPackage({ ...m, styles }, new Set()).ok).toBe(true);
+	expect(checkCardSkinPackage({ ...m, schemaVersion: 2, styles }, new Set()).ok).toBe(false);
+	for (const author of [
+		{ color: "#000000}body{display:none" },
+		{ radius: 5 },
+		{ gridColumn: "1" },
+		{ size: 800 },
+	]) {
+		expect(checkCardSkinPackage({ ...m, styles: { all: { author } } }, new Set()).ok).toBe(false);
+	}
+});
+
+it("对齐与字族按字段校验，旧包不会静默接受新布局", () => {
+	const block = {
+		kind: "builtin",
+		builtin: "creatorName",
+		id: "author",
+		grid: { row: 1, column: 1, span: 4 },
+	};
+	function allowed(schemaVersion: number, x: string, font: string) {
+		return checkCardSkinPackage(
+			{
+				schemaVersion,
+				name: "Test",
+				dataVersion: 2,
+				cards: { live: { width: 600, blocks: [{ ...block, align: { x } }] } },
+				...(font ? { styles: { all: { author: { font } } } } : {}),
+			},
+			new Set(),
+		).ok;
+	}
+	expect(allowed(3, "end", "serif")).toBe(true);
+	expect(allowed(2, "end", "")).toBe(false);
+	expect(allowed(3, "end;display:none", "")).toBe(false);
+	expect(allowed(3, "end", "x;display:none")).toBe(false);
+});
+
+it("画布的层次、定位和单块样式经装包及再次导出保留，越界样式不能夹带 CSS", () => {
+	const canvas = {
+		layout: { mode: "free" },
+		height: 420,
+		layers: [{ id: "cover", width: 400, height: 250, pin: { x: 12, y: 20, h: "right" } }],
+	};
+	const cover = {
+		id: "cover",
+		kind: "builtin",
+		builtin: "cover",
+		grid: { row: 1, column: 1, span: 12 },
+		styles: { media: { radius: 8 } },
+	};
+	const skin = manifest({
+		schemaVersion: 3,
+		cards: { live: { width: 600, blocks: [cover], canvas } },
+	});
+	const checked = open(pack({ [CARD_SKIN_MANIFEST_FILE]: skin }));
+	if (!checked.ok) throw new Error(checked.message);
+	expect(checked.manifest).toEqual(skin);
+	expect(
+		open(pack({ [CARD_SKIN_MANIFEST_FILE]: JSON.parse(JSON.stringify(checked.manifest)) })),
+	).toEqual(checked);
+	Object.assign(canvas.layers[0] ?? {}, { background: "url(https://example.test)" });
+	expect(open(pack({ [CARD_SKIN_MANIFEST_FILE]: skin })).ok).toBe(false);
+});
+
+it("拒绝两份清单、没有对应卡的源码、模板和布局冲突、未升级的旧卡及越界的挂点值", () => {
+	const plain = manifest({ schemaVersion: 3, cards: { live: { width: 600 } } });
+	const html = strToU8('<p bn-hook="主播">{creator.name}</p>');
+	const invalidCases: Parameters<typeof pack>[0][] = [
+		{ "manifest.json": plain, "card-skin.json": plain, "live.html": html },
+		{ "manifest.json": plain, "post.html": html },
+		{ "manifest.json": plain, "live.css": strToU8("p{color:red}") },
+		{ "manifest.json": manifest({ schemaVersion: 3 }), "live.html": html },
+		{ "manifest.json": manifest({ cards: { live: { width: 600 } } }), "live.html": html },
+		{
+			"manifest.json": manifest({
+				schemaVersion: 3,
+				cards: { live: { width: 600, templateStyles: { 主播: { size: 888 } } } },
+			}),
+			"live.html": html,
+		},
+	];
+	for (const files of invalidCases) expect(open(pack(files)).ok).toBe(false);
+});
+
+describe("整卡模板包的导入提示", () => {
+	const cases: Parameters<typeof pack>[0][] = [
+		{ "live.html": strToU8("<p>hi</p>") },
+		{ "manifest.json": strToU8("{") },
+		{ "extra.html": strToU8("no"), "manifest.json": manifest() },
+	];
+	it.each(cases)("按新包的文件名提示遗漏、解析错误及不支持的文件", (files) => {
+		const result = parseCardSkinPackage(pack(files));
+		if (result.ok) throw Error("unexpected success");
+		expect(result.message).toContain("manifest.json");
+		expect(result.message).not.toContain("card-skin.json");
+	});
+	it.each([
+		["live.html", CARD_SKIN_LIMITS.maxTemplateBytes],
+		["live.css", CARD_SKIN_LIMITS.maxCssBytes],
+		["shared.css", CARD_SKIN_LIMITS.maxCssBytes],
+	] as const)("超限时指出 %s 的实际大小限制", (file, limit) => {
+		const result = parseCardSkinPackage(
+			pack({ "manifest.json": manifest(), [file]: new Uint8Array(limit + 1) }),
+		);
+		if (result.ok) throw Error("unexpected success");
+		expect(result.message).toContain(file);
+		expect(result.message).toContain(String(limit / 1024));
+	});
+});
+
+describe("模板片段与数据绑定", () => {
+	const files = (html: string, partial = '<strong onclick="unsafe()">{creator.name}</strong>') =>
+		pack({
+			"manifest.json": manifest({ schemaVersion: 3, cards: { post: { width: 600, blocks: [] } } }),
+			"post.html": strToU8(html),
+			"partials/byline.html": strToU8(partial),
+		});
+	const use = '<div bn-include="byline"></div>';
+	it("按引用卡种清洗共享片段并保留分文件往返", () => {
+		const first = open(
+			files(
+				use +
+					'<div bn-if="post.isLocked">{locked.hint}</div><div bn-else><p bn-rich="post.text"></p><div bn-state="attachment.state" bn-for="attachment.goods"><img src="{item.cover}">{item.title}</div></div>',
+			),
+		);
+		if (!first.ok) throw Error(first.message);
+		expect(first.manifest.partials?.byline).toBe("<strong>{creator.name}</strong>");
+		const split = cardSkinFiles(first.manifest);
+		expect(split["partials/byline.html"]).toBeDefined();
+		const second = open(zipSync(split));
+		if (!second.ok) throw Error(second.message);
+		expect(second.manifest).toEqual(first.manifest);
+	});
+	it.each([
+		use,
+		'<div bn-include="absent"></div>',
+		'<p bn-rich="post.text"></p><p bn-rich="post.text"></p>',
+		"<div bn-else>x</div>",
+		'<div bn-state="creator.name"></div>',
+		'<p bn-rich="creator.name"></p>',
+		"<p bn-cloud></p>",
+		'<b bn-for="attachment.goods">{item.src}</b>',
+		'<div bn-for="board.rows"></div>',
+		"<div>{live.title}</div>",
+		'<div bn-block="attachment"></div>',
+	])("拒绝循环、错误上下文和带样式的旧指令 %s", (fragment) => {
+		expect(open(files(use, fragment)).ok).toBe(false);
 	});
 });

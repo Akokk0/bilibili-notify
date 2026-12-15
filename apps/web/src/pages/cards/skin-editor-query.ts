@@ -8,19 +8,21 @@
  */
 
 import type {
+	CardSkinDuplicateResponse,
 	CardSkinManifestResponse,
+	CardSkinPreviewRequest,
 	CardSkinPreviewResponse,
 	CardSkinSaveResponse,
 	CardSkinShotResponse,
 } from "@bilibili-notify/contract";
-import type { CardKind } from "@bilibili-notify/internal";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTextOptions } from "../../i18n";
 import { api } from "../../services/api";
-import { CARD_SKINS_KEY, useCardSkinList } from "./card-skins-query";
+import { CARD_SKIN_MANIFEST_KEY, CARD_SKINS_KEY, useCardSkinList } from "./card-skins-query";
 
 /** 某一套皮肤完整清单的 react-query 键。 */
-const cardSkinManifestKey = (id: string) => ["card-skin-manifest", id] as const;
+const cardSkinManifestKey = (id: string) => [...CARD_SKIN_MANIFEST_KEY, id] as const;
 
 /**
  * 某一套皮肤的完整清单。`enabled` 是给**出厂那份**留的口:接管一种卡时要抄它,而多数
@@ -121,15 +123,7 @@ export function useRenderSource() {
  */
 export function useShotCardSkin() {
 	return useMutation({
-		mutationFn: ({
-			skinId,
-			...body
-		}: {
-			skinId: string;
-			kind: CardKind;
-			scene?: string;
-			manifest: unknown;
-		}) =>
+		mutationFn: ({ skinId, ...body }: CardSkinPreviewRequest & { skinId: string }) =>
 			api.post<CardSkinShotResponse>(
 				`/api/cards/skins/${encodeURIComponent(skinId)}/screenshot`,
 				body,
@@ -145,7 +139,18 @@ export function useShotCardSkin() {
  */
 export function usePreviewCardSkin(id: string) {
 	return useMutation({
-		mutationFn: (v: { kind: CardKind; scene?: string; manifest: unknown }) =>
+		mutationFn: (v: CardSkinPreviewRequest) =>
 			api.post<CardSkinPreviewResponse>(`/api/cards/skins/${id}/preview`, v),
+	});
+}
+
+export function useStudioCopy(id: string) {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: () =>
+			api.post<CardSkinDuplicateResponse>(`/api/cards/skins/${encodeURIComponent(id)}/duplicate`, {
+				upgrade: true,
+			}),
+		onSuccess: () => client.invalidateQueries({ queryKey: CARD_SKINS_KEY }),
 	});
 }

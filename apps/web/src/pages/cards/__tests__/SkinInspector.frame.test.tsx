@@ -9,7 +9,7 @@
  * 只有主人开着面板才看出来。所以这里钉的是那条线本身。
  */
 
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
@@ -23,16 +23,14 @@ function mount(over: Record<string, unknown> = {}) {
 	const onFrame = vi.fn();
 	render(
 		<SkinInspector
-			manifest={structuredClone(DEFAULT_CARD_SKIN)}
+			manifest={structuredClone(BLOCK_CARD_SKIN)}
 			kind="live"
 			selection={{ kind: "frame" }}
-			onGrid={vi.fn()}
 			onCss={vi.fn()}
 			onHtml={vi.fn()}
 			onShowIf={vi.fn()}
 			onFrame={onFrame}
 			onFrameCss={vi.fn()}
-			onColumns={vi.fn()}
 			{...over}
 		/>,
 	);
@@ -42,7 +40,7 @@ function mount(over: Record<string, unknown> = {}) {
 describe("常用旋钮接在哪一层", () => {
 	/** 外框那一节读的必须是 `[data-bn="frame"]`,块那一节读的必须是 `[data-bn="self"]`。 */
 	function withCss(frameCss: string, selection: { kind: "frame" } | { kind: "block"; id: string }) {
-		const m = structuredClone(DEFAULT_CARD_SKIN) as unknown as {
+		const m = structuredClone(BLOCK_CARD_SKIN) as unknown as {
 			cards: Record<string, Record<string, unknown>>;
 		};
 		m.cards.live = { ...m.cards.live, css: frameCss };
@@ -52,13 +50,11 @@ describe("常用旋钮接在哪一层", () => {
 				manifest={m as never}
 				kind="live"
 				selection={selection}
-				onGrid={vi.fn()}
 				onCss={vi.fn()}
 				onHtml={vi.fn()}
 				onShowIf={vi.fn()}
 				onFrame={vi.fn()}
 				onFrameCss={onFrameCss}
-				onColumns={vi.fn()}
 			/>,
 		);
 		return { onFrameCss };
@@ -85,19 +81,19 @@ describe("卡片外框 — 出血", () => {
 	it.each([
 		[
 			"en",
-			"Select a block in the canvas or choose Card frame at the bottom. Select the skin name in the header to edit its details.",
+			"Select a block in the preview or list, or choose Card frame. Select the skin name above to edit its details.",
 			"This skin does not define this card type.",
 			"This card does not contain this block.",
 		],
 		[
 			"ja",
-			"キャンバスのブロックか、下部の「カードの外枠」を選んでください。スキン自体の情報を編集するには、ヘッダーのスキン名を選びます。",
+			"プレビューか一覧でブロックまたは「カードの外枠」を選択してください。上部のスキン名から情報を編集できます。",
 			"このスキンにはこの種類のカードがありません。",
 			"このカードにはこのブロックがありません。",
 		],
 		[
 			"zh-TW",
-			"請選取畫布中的區塊，或底部的「卡片外框」；若要編輯外觀資料，請點選頂欄的外觀名稱。",
+			"在預覽或清單中選取區塊，或選取「卡片外框」。點選頂部的外觀名稱可修改外觀資訊。",
 			"此外觀未定義此類型的卡片。",
 			"此卡片沒有這個區塊。",
 		],
@@ -109,7 +105,7 @@ describe("卡片外框 — 出血", () => {
 			expect(screen.getByText(empty)).toBeTruthy();
 			expect(none.onFrame).not.toHaveBeenCalled();
 			cleanup();
-			const absent = mount({ manifest: { ...structuredClone(DEFAULT_CARD_SKIN), cards: {} } });
+			const absent = mount({ manifest: { ...structuredClone(BLOCK_CARD_SKIN), cards: {} } });
 			expect(screen.getByText(missingCard)).toBeTruthy();
 			expect(absent.onFrame).not.toHaveBeenCalled();
 			cleanup();
@@ -193,9 +189,8 @@ describe("卡片外框 — 出血", () => {
 it.each([
 	[
 		"ja",
-		"ご主人様、中央のキャンバスでブロックか、一番下の「カードの外枠」を選んでくださいね。スキン自体の名前を変えるときは、ヘッダーの名前を選びますよ。",
+		"ご主人様、プレビューか一覧でブロックまたは「カードの外枠」を選んでくださいね。上部のスキン名から情報を編集できますよ。",
 		"ご主人様、塗り足しはカードの外に光彩を描くための余白ですよ。画像はカードの外接矩形で切り取るので、レイアウトの幅や高さに含まれない影や光彩は、この余白がないと切れてしまいます。",
-		"ご主人様、サイズを正確に合わせたいバッジには固定幅の列が使えますよ。12等分では、ぴったり収まらないことがあります。",
 		"ご主人様、この種類のカードのブロック・配置・CSSを、このスキンからすべて取り除きます。描画は内蔵の既定スキンに戻りますよ。もう一度編集するには、改めてこのスキンで設定してくださいね。",
 		"既定スキンに戻す",
 		"キャンセル",
@@ -203,9 +198,8 @@ it.each([
 	],
 	[
 		"zh-TW",
-		"主人，請在中央畫布選一個區塊，或最下面的「卡片外框」喔；要改外觀本身的名稱，請點頂欄的名稱。",
+		"主人，請在預覽或清單中選取區塊，或選取「卡片外框」喔。點選頂部的外觀名稱可修改外觀資訊。",
 		"主人，出血是留給卡片外圍光暈的空間喔。出圖會沿卡片的外接矩形裁切，陰影和光暈不占排版空間；沒留出血的話，超出外框的部分就會被裁掉。",
-		"主人，要精確控制徽章尺寸，可以使用固定寬度的欄喔；12 等分不一定剛好放得下。",
 		"主人，這類卡片的區塊、位置和 CSS 會整份從這套外觀移除，出圖時改用內建預設外觀喔。想再編輯，就得重新接管一次。",
 		"恢復預設外觀",
 		"取消",
@@ -213,18 +207,17 @@ it.each([
 	],
 ] as const)(
 	"%s 女仆选择、出血与交还说明切语不修改草稿，取消不交还",
-	(locale, empty, bleed, fixed, dropping, reset, cancel, bleedLabel) => {
+	(locale, empty, bleed, dropping, reset, cancel, bleedLabel) => {
 		const none = mount({ selection: null });
 		act(() => i18n.set({ locale, voice: "maid" }));
 		expect(screen.getByText(empty)).toBeTruthy();
 		expect(none.onFrame).not.toHaveBeenCalled();
 		cleanup();
 		const onDropCard = vi.fn();
-		const manifest = structuredClone(DEFAULT_CARD_SKIN);
+		const manifest = structuredClone(BLOCK_CARD_SKIN);
 		delete manifest.cards.live?.columns;
 		const { onFrame } = mount({ manifest, onDropCard });
 		expect(screen.getByText(bleed)).toBeTruthy();
-		expect(screen.getByText(fixed)).toBeTruthy();
 		expect(onFrame).not.toHaveBeenCalled();
 		fireEvent.change(screen.getByLabelText(`${bleedLabel}(`, { exact: false }), {
 			target: { value: "24" },
@@ -241,28 +234,22 @@ it.each([
 it.each([
 	[
 		"ja",
-		"ご主人様、このブロックの高さは行の占有数で決まりますよ。1行は56pxで、画像は縦横比を保ちながら領域いっぱいに切り抜かれます。",
-		"ご主人様、このブロックは内容に合わせて高くなりますよ。行の占有数はキャンバス上の配置にだけ使います。実際の高さを変えたいときは、下のCSSで指定してくださいね。",
 		"ご主人様、選んだフィールドが真の場合だけ、このブロックを描きますよ。この種類のカードで使えるフィールドだけが候補になり、ほかの種類のフィールドを指定したパッケージは取り込めません。",
-		"ご主人様、このブロックは「original-title」と重なっていますよ。重なり順が大きい方が前面になり、同じならブロックの並び順で前後が決まります。",
 		"ご主人様、このブロックには独自の内容（カスタムHTML・ブロックのCSS・アセット変数）があります。削除すると元に戻せませんよ。内蔵ブロックは「ブロックを追加」から置き直せますが、これらの内容は戻りません。",
 		"ブロックを削除",
 		"キャンセル",
 	],
 	[
 		"zh-TW",
-		"主人，跨列數就是這個區塊的高度喔，每列 56px，圖片會維持比例裁切並填滿空間。",
-		"主人，這個區塊的高度由內容撐開，文字越多就越高喔；跨列數只影響畫布上占用的格數。要改實際高度，請在下方 CSS 指定。",
 		"主人，所選欄位為真時才會繪製這個區塊喔。候選項目只列出此類型卡片支援的欄位；套件若使用其他類型的欄位，匯入時會遭拒。",
-		"主人，這個區塊與 「original-title」 重疊了喔；堆疊順序較大者會顯示在上方，相同時則由區塊排列順序決定前後。",
 		"主人，這個區塊帶有自己的內容（自訂 HTML、區塊 CSS 與素材變數），刪除後就找不回來了喔。內建區塊能從「新增區塊」重新放回，但這些內容無法還原。",
 		"刪除此區塊",
 		"取消",
 	],
 ] as const)(
-	"%s 女仆块高度、条件与重叠说明保留原块，取消删除不回调",
-	(locale, imageHeight, contentHeight, condition, overlap, warning, remove, cancel) => {
-		const manifest = structuredClone(DEFAULT_CARD_SKIN);
+	"%s 女仆显示条件说明保留原块，取消删除不回调",
+	(locale, condition, warning, remove, cancel) => {
+		const manifest = structuredClone(BLOCK_CARD_SKIN);
 		const live = manifest.cards.live;
 		if (!live) throw new Error("Default live card missing");
 		live.blocks = [
@@ -281,21 +268,13 @@ it.each([
 			},
 		];
 		const onRemove = vi.fn();
-		const onGrid = vi.fn();
-		mount({ manifest, selection: { kind: "block", id: "cover" }, onRemove, onGrid });
+		mount({ manifest, selection: { kind: "block", id: "cover" }, onRemove });
 		act(() => i18n.set({ locale, voice: "maid" }));
-		expect(screen.getByText(imageHeight)).toBeTruthy();
 		expect(screen.getByText(condition)).toBeTruthy();
-		expect(screen.getByText(overlap)).toBeTruthy();
-		expect(onGrid).not.toHaveBeenCalled();
 		fireEvent.click(screen.getByRole("button", { name: remove }));
 		expect(screen.getByText(warning)).toBeTruthy();
 		fireEvent.click(screen.getByRole("button", { name: cancel }));
 		expect(onRemove).not.toHaveBeenCalled();
-		cleanup();
-		mount({ manifest, selection: { kind: "block", id: "original-title" }, onGrid });
-		expect(screen.getByText(contentHeight)).toBeTruthy();
-		expect(onGrid).not.toHaveBeenCalled();
 		expect(manifest.cards.live?.blocks[0]?.css).toBe("/* Original 原文 */");
 	},
 );
@@ -330,7 +309,7 @@ it.each([
 ] as const)(
 	"%s 女仆元信息、资源与旋钮说明保留原名，满额不再添加",
 	(locale, meta, knobs, empty, assets, upload, knobLimit, fontLimit, name, addKnob, addFont) => {
-		const manifest = structuredClone(DEFAULT_CARD_SKIN);
+		const manifest = structuredClone(BLOCK_CARD_SKIN);
 		manifest.name = "Original skin 原文";
 		manifest.knobs = [];
 		manifest.fonts = [{ family: "Original Font 原文", asset: "asset:assets/original.woff2" }];

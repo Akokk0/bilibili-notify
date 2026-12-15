@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { useAiChatStore } from "../../../store/aiChat";
 import { CardSkinSection } from "../CardSkinSection";
 
 const { FakeApiError } = vi.hoisted(() => {
@@ -360,7 +361,7 @@ describe("卡片皮肤库", () => {
 				"en",
 				{
 					title: "Card skins · card-skin",
-					hint: "Import and manage notification card skins. Choose one in card settings. Built-in skins are read-only; copy them before editing.",
+					hint: "Import a skin or describe your layout and colors to AI. You can attach a reference image and preview the design before applying it.",
 					applied: "Skin applied",
 					builtin: "Built-in",
 					used: "In use",
@@ -377,7 +378,7 @@ describe("卡片皮肤库", () => {
 				"ja",
 				{
 					title: "カードスキン · card-skin",
-					hint: "通知カードのスキンをインポート・管理します。使用するスキンはカード設定で選びます。内蔵スキンは読み取り専用のため、編集前にコピーしてください。",
+					hint: "スキンを読み込むか、希望のレイアウトや配色を AI に伝えます。参考画像も添付できます。プレビューで確認してから適用できます。",
 					applied: "スキン適用中",
 					builtin: "内蔵",
 					used: "使用中",
@@ -394,7 +395,7 @@ describe("卡片皮肤库", () => {
 				"zh-TW",
 				{
 					title: "卡片外觀 · card-skin",
-					hint: "匯入與管理通知卡片的外觀；選用請到卡片設定。內建外觀為唯讀，修改前請先複製。",
+					hint: "匯入外觀包，或向 AI 描述想要的排版和配色。也可以附上參考圖，預覽滿意後再啟用。",
 					applied: "已套用外觀",
 					builtin: "內建",
 					used: "使用中",
@@ -575,12 +576,12 @@ describe("卡片皮肤库", () => {
 it.each([
 	[
 		"ja",
-		"ご主人様、ここで通知カードのスキンをインポート・管理し、カード設定で選んで使ってくださいね。内蔵スキンは読み取り専用なので、編集するなら先に複製しましょう。",
+		"ご主人様、スキンを読み込むか、お好みのレイアウトや配色をメイドに教えてくださいね。参考画像も添えられます。プレビューを見てから適用できますよ。",
 		"ご主人様、スキンライブラリーは空です。スキンパッケージをアップロードしてみてくださいね。",
 	],
 	[
 		"zh-TW",
-		"主人，在這裡匯入和管理卡片外觀，再到卡片設定選用喔。內建外觀是唯讀的，想修改請先複製一份。",
+		"主人，可以匯入外觀包，也可以告訴女僕想要的排版和配色，附上參考圖也行。看過預覽再決定要不要換上喔。",
 		"主人，外觀資源庫是空的，試著上傳一個外觀套件吧。",
 	],
 ] as const)("%s 女仆资源库说明不自动导入或选用", async (locale, intro, empty) => {
@@ -703,4 +704,15 @@ it.each([
 	await waitFor(() =>
 		expect(api.put).toHaveBeenCalledExactlyOnceWith("/api/cards/skins/active", { id: "default" }),
 	);
+});
+
+it("从资源库进入卡片工坊，不发送或切换皮肤", async () => {
+	useAiChatStore.setState({ activeId: "older" });
+	renderSection();
+	fireEvent.click(await screen.findByRole("button", { name: "AI 创作" }));
+	expect(screen.getByLabelText("当前位置").textContent).toBe("/chat");
+	expect(useAiChatStore.getState().activeId).toBeNull();
+	expect(useAiChatStore.getState().cardBrief).toContain("推送卡片");
+	expect(api.put).not.toHaveBeenCalled();
+	expect(api.post).not.toHaveBeenCalled();
 });

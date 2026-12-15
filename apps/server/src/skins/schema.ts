@@ -13,11 +13,17 @@ import {
 	SKIN_LIMITS as L,
 	SKIN_COLOR_FUNCTIONS,
 	SKIN_COLOR_TOKEN_MAP,
+	SKIN_CONTROL_KEYS,
+	SKIN_CONTROL_RANGES,
+	SKIN_EASINGS,
+	SKIN_MOTION,
 	SKIN_SCHEMA_VERSION,
 	SKIN_TEXT_SLOTS,
+	type SkinControls,
 	type SkinEffects,
 	type SkinManifest,
 	type SkinMode,
+	skinAssetKind,
 } from "@bilibili-notify/contract";
 import { z } from "zod";
 import { sanitizeSkinCss } from "./css-sanitizer.js";
@@ -60,46 +66,11 @@ function isBackground(v: string): boolean {
 // ---- mode 解析 ------------------------------------------------------------
 
 const KNOWN_COLOR_KEYS = new Set(Object.keys(SKIN_COLOR_TOKEN_MAP));
-const KNOWN_MODE_KEYS = new Set([
-	"colors",
-	"page",
-	"wallpaper",
-	"chat",
-	"glass",
-	"fonts",
-	"radius",
-	"railWidth",
-	"shadows",
-	"css",
-	"effects",
-]);
 const MAX_BOKEH_COLORS = L.maxBokehColors;
 /** 阴影语法:与渐变同一把安全尺(数字/px/颜色函数/逗号),再叠 FORBIDDEN 黑名单。 */
 const SHADOW_RE = /^[a-z0-9#%.,()\s/-]{1,200}$/i;
 
-/** 只认包内 assets 一级目录下的图片文件;路径穿越连正则都进不来。zip 层复用同一把尺。 */
-export const WALLPAPER_IMAGE_RE = /^assets\/[A-Za-z0-9._-]+\.(webp|jpe?g|png)$/i;
-
-/**
- * 包内字体文件。与 {@link WALLPAPER_IMAGE_RE} 同一个形状 —— 一级 `assets/` 目录 +
- * 后缀白名单,`/` 与 `..` 连正则都进不来。zip 层、store 层复用同一把尺。
- *
- * 四种后缀跟卡片字体图廊收的一致(见 `runtime/font-assets.ts`):同一款字在两处
- * 传得进传不进,不该看是给卡片还是给皮肤。
- */
-export const SKIN_FONT_FILE_RE = /^assets\/[A-Za-z0-9._-]+\.(woff2|woff|ttf|otf)$/i;
-
-/**
- * 这个名字能不能作为包内资产落盘 / 回读。图与字体的并集,外加 `..` 那道兜底。
- *
- * 存在的理由是**三道闸别各写各的**:`save()` 写盘、`listAssets()` 列清单、
- * `assetPath()` 回读,漏掉哪一道的症状都不一样却同样难查 —— 字体只在写盘那道
- * 被滤掉,就是「装上去不报错、字就是不生效,导出的包还少一个文件」。
- */
-export function isSkinAssetName(name: string): boolean {
-	if (name.includes("..")) return false;
-	return WALLPAPER_IMAGE_RE.test(name) || SKIN_FONT_FILE_RE.test(name);
-}
+export { isSkinAssetName } from "@bilibili-notify/contract";
 
 const WALLPAPER_FITS = new Set(["cover", "contain", "tile"]);
 const POSITION_RE = /^[a-z0-9%\s]{1,40}$/i;
@@ -216,11 +187,7 @@ function parseWallpaper(
 	}
 	const out: NonNullable<SkinMode["wallpaper"]> = {};
 	if (wp.image !== undefined) {
-		if (
-			typeof wp.image !== "string" ||
-			wp.image.includes("..") ||
-			!WALLPAPER_IMAGE_RE.test(wp.image)
-		) {
+		if (typeof wp.image !== "string" || skinAssetKind(wp.image) !== "image") {
 			errors.push(serverText("service.skins.schema.text.5", { value0: path }));
 		} else {
 			out.image = wp.image;
@@ -263,16 +230,21 @@ function parseWallpaper(
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function parseMode(
-	raw: Record<string, unknown>,
-	path: string,
-	errors: string[],
-	warnings: string[],
-): SkinMode {
-	const mode: SkinMode = {};
+// Every declared mode field must have a reader. The same keys decide which
+// unknown fields deserve a compatibility warning, including retired sections.
+type ModeReaders = {
+	[K in keyof SkinMode]-?: (
+		raw: Record<string, unknown>,
+		path: string,
+		errors: string[],
+		warnings: string[],
+	) => SkinMode[K];
+};
 
-	const rawColors = takeRecord(raw, "colors", path, errors);
-	if (rawColors) {
+const MODE_READERS: ModeReaders = {
+	colors(raw, path, errors, warnings) {
+		const rawColors = takeRecord(raw, "colors", path, errors);
+		if (!rawColors) return;
 		const colors: Record<string, string> = {};
 		for (const [key, value] of Object.entries(rawColors)) {
 			if (!KNOWN_COLOR_KEYS.has(key)) {
@@ -285,25 +257,23 @@ function parseMode(
 			}
 			colors[key] = value.trim();
 		}
-		if (Object.keys(colors).length > 0) mode.colors = colors as SkinMode["colors"];
-	}
-
-	const page = takeRecord(raw, "page", path, errors);
-	if (page?.background !== undefined) {
+		return Object.keys(colors).length > 0 ? colors : undefined;
+	},
+	page(raw, path, errors) {
+		const page = takeRecord(raw, "page", path, errors);
+		if (page?.background === undefined) return;
 		if (typeof page.background !== "string" || !isBackground(page.background)) {
 			errors.push(serverText("service.skins.schema.text.10", { value0: path }));
-		} else {
-			mode.page = { background: page.background.trim() };
+			return;
 		}
-	}
-
-	if (raw.wallpaper !== undefined) {
-		const wp = parseWallpaper(raw.wallpaper, `${path}.wallpaper`, errors);
-		if (wp) mode.wallpaper = wp;
-	}
-
-	const chat = takeRecord(raw, "chat", path, errors);
-	if (chat) {
+		return { background: page.background.trim() };
+	},
+	wallpaper(raw, path, errors) {
+		return parseWallpaper(raw.wallpaper, `${path}.wallpaper`, errors);
+	},
+	chat(raw, path, errors) {
+		const chat = takeRecord(raw, "chat", path, errors);
+		if (!chat) return;
 		// chat 段只管背景:强调色派生自 colors.accent、玻璃件直用 glass 段,
 		// 不另设一套参数。老包里的 accent/accentSecondary 静默忽略。
 		const out: NonNullable<SkinMode["chat"]> = {};
@@ -318,11 +288,11 @@ function parseMode(
 			const wp = parseWallpaper(chat.wallpaper, `${path}.chat.wallpaper`, errors);
 			if (wp) out.wallpaper = wp;
 		}
-		if (Object.keys(out).length > 0) mode.chat = out;
-	}
-
-	const glass = takeRecord(raw, "glass", path, errors);
-	if (glass) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	glass(raw, path, errors) {
+		const glass = takeRecord(raw, "glass", path, errors);
+		if (!glass) return;
 		const out: NonNullable<SkinMode["glass"]> = {};
 		for (const key of ["background", "border", "strongBackground", "strongBorder"] as const) {
 			const v = glass[key];
@@ -345,14 +315,14 @@ function parseMode(
 			);
 			if (v !== undefined) out[key] = v;
 		}
-		if (Object.keys(out).length > 0) mode.glass = out;
-	}
-
-	const fonts = takeRecord(raw, "fonts", path, errors);
-	if (fonts) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	fonts(raw, path, errors, warnings) {
+		const fonts = takeRecord(raw, "fonts", path, errors);
+		if (!fonts) return;
 		const out: NonNullable<SkinMode["fonts"]> = {};
 		if (fonts.asset !== undefined) {
-			if (typeof fonts.asset !== "string" || !SKIN_FONT_FILE_RE.test(fonts.asset)) {
+			if (typeof fonts.asset !== "string" || skinAssetKind(fonts.asset) !== "font") {
 				errors.push(serverText("service.skins.schema.text.13", { value0: path }));
 			} else {
 				out.asset = fonts.asset;
@@ -388,40 +358,63 @@ function parseMode(
 			}
 		}
 		// 两栏各自成立:只传了字体文件、或只写了字体栈,都算数。全空 = 与没写同构。
-		if (Object.keys(out).length > 0) mode.fonts = out;
-	}
-
-	const radius = takeRecord(raw, "radius", path, errors);
-	if (radius) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	radius(raw, path, errors) {
+		const radius = takeRecord(raw, "radius", path, errors);
+		if (!radius) return;
 		const out: NonNullable<SkinMode["radius"]> = {};
 		// 与 glass 段同形,只是两档圆角各有各的范围 —— 范围跟着键一起走在表里。
 		for (const [key, range] of [
 			["card", L.radiusCard],
 			["pill", L.radiusPill],
+			["button", L.radiusControl],
+			["input", L.radiusControl],
+			["popup", L.radiusControl],
 		] as const) {
 			const v = takeNumber(radius, key, range.min, range.max, `${path}.radius`, "(px)", errors);
 			if (v !== undefined) out[key] = v;
 		}
-		if (Object.keys(out).length > 0) mode.radius = out;
-	}
-
-	// 栏宽是个裸数字,不像 radius 那样成组 —— 只有这一个布局量,不为它造一层对象。
-	const railWidth = takeNumber(
-		raw,
-		"railWidth",
-		L.railWidth.min,
-		L.railWidth.max,
-		path,
-		"(px)",
-		errors,
-	);
-	if (railWidth !== undefined) mode.railWidth = railWidth;
-
-	// decorations(贴纸装饰层)已下线(主人真机验收后砍掉):存量皮肤里的它
-	// 走 KNOWN_MODE_KEYS 的未知字段告警 + 忽略,优雅降级。
-
-	const shadows = takeRecord(raw, "shadows", path, errors);
-	if (shadows) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	controls(raw, path, errors, warnings) {
+		const values = takeRecord(raw, "controls", path, errors);
+		if (!values) return;
+		const out: SkinControls = {};
+		const base = `${path}.controls`;
+		for (const key of SKIN_CONTROL_KEYS) {
+			const { min, max, unit } = SKIN_CONTROL_RANGES[key];
+			const value = takeNumber(values, key, min, max, base, unit, errors);
+			if (value !== undefined) out[key] = value;
+		}
+		if (values.easing !== undefined) {
+			const easing = SKIN_EASINGS.find((name) => name === values.easing);
+			if (easing) out.easing = easing;
+			else
+				errors.push(
+					serverText("service.skins.schema.easing", {
+						value0: base,
+						value1: SKIN_EASINGS.join(" / "),
+					}),
+				);
+		}
+		for (const key of Object.keys(values)) {
+			if (key !== "easing" && !Object.hasOwn(SKIN_CONTROL_RANGES, key)) {
+				warnings.push(serverText("service.skins.schema.text.21", { value0: base, value1: key }));
+			}
+		}
+		return Object.keys(out).length ? out : undefined;
+	},
+	railWidth(raw, path, errors) {
+		return takeNumber(raw, "railWidth", L.railWidth.min, L.railWidth.max, path, "(px)", errors);
+	},
+	statValueFirst(raw, path, errors) {
+		if (typeof raw.statValueFirst === "boolean") return raw.statValueFirst;
+		errors.push(serverText("service.skins.schema.statValueFirst", { value0: path }));
+	},
+	shadows(raw, path, errors) {
+		const shadows = takeRecord(raw, "shadows", path, errors);
+		if (!shadows) return;
 		const out: NonNullable<SkinMode["shadows"]> = {};
 		for (const key of ["card", "elev"] as const) {
 			const v = shadows[key];
@@ -432,19 +425,14 @@ function parseMode(
 				out[key] = v.trim();
 			}
 		}
-		if (Object.keys(out).length > 0) mode.shadows = out;
-	}
-
-	// banner(首页 hero 横幅)已下线(主人拍板不要这个入口):存量皮肤里的它
-	// 走下方 KNOWN_MODE_KEYS 的未知字段告警 + 忽略,优雅降级。
-
-	if (raw.css !== undefined) {
-		const css = parseCssField(raw.css, `${path}.css`, errors, warnings);
-		if (css !== undefined) mode.css = css;
-	}
-
-	const fx = takeRecord(raw, "effects", path, errors);
-	if (fx) {
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+	css(raw, path, errors, warnings) {
+		return parseCssField(raw.css, `${path}.css`, errors, warnings);
+	},
+	effects(raw, path, errors, warnings) {
+		const fx = takeRecord(raw, "effects", path, errors);
+		if (!fx) return;
 		const out: SkinEffects = {};
 
 		const g = takeRecord(
@@ -479,21 +467,63 @@ function parseMode(
 			}
 		}
 
+		for (const [key, spec] of Object.entries(SKIN_MOTION)) {
+			const item = takeRecord(fx, key, `${path}.effects`, errors);
+			if (!item) continue;
+			const field = `${path}.effects.${key}`;
+			const kind = spec.kinds.find((value) => value === item.kind);
+			if (!kind) {
+				errors.push(
+					serverText("service.skins.schema.motionKind", { field, kinds: spec.kinds.join(" / ") }),
+				);
+			}
+			const durationMs = takeNumber(item, "durationMs", spec.min, spec.max, field, "ms", errors);
+			const color = typeof item.color === "string" ? item.color.trim() : undefined;
+			if (item.color !== undefined && (!color || !isColor(color))) {
+				errors.push(serverText("service.skins.schema.motionColor", { field }));
+			}
+			for (const name of Object.keys(item)) {
+				if (!["kind", "durationMs", "color"].includes(name)) {
+					warnings.push(
+						serverText("service.skins.schema.text.21", { value0: field, value1: name }),
+					);
+				}
+			}
+			if (kind)
+				Object.assign(out, {
+					[key]: { kind, ...(color && { color }), ...(durationMs && { durationMs }) },
+				});
+		}
 		for (const key of Object.keys(fx)) {
 			// backgroundFlow(卡顿)与 particles(主人砍掉)均已移除:存量皮肤里的它们
 			// 走这里的未知字段告警 + 忽略,优雅降级。
-			if (!["glassShine", "bokeh"].includes(key)) {
+			if (!Object.hasOwn(SKIN_MOTION, key) && !["glassShine", "bokeh"].includes(key)) {
 				warnings.push(serverText("service.skins.schema.text.20", { value0: path, value1: key }));
 			}
 		}
-		if (Object.keys(out).length > 0) mode.effects = out;
-	}
+		return Object.keys(out).length > 0 ? out : undefined;
+	},
+};
 
+const MODE_KEYS = Object.keys(MODE_READERS) as (keyof SkinMode)[];
+
+function parseMode(
+	raw: Record<string, unknown>,
+	path: string,
+	errors: string[],
+	warnings: string[],
+): SkinMode {
+	const mode: SkinMode = {};
+
+	for (const key of MODE_KEYS) {
+		if (raw[key] === undefined) continue;
+		const value = MODE_READERS[key](raw, path, errors, warnings);
+		if (value !== undefined) Object.assign(mode, { [key]: value });
+	}
 	for (const key of Object.keys(raw)) {
-		if (!KNOWN_MODE_KEYS.has(key))
+		if (!Object.hasOwn(MODE_READERS, key))
 			warnings.push(serverText("service.skins.schema.text.21", { value0: path, value1: key }));
 	}
-
 	return mode;
 }
 

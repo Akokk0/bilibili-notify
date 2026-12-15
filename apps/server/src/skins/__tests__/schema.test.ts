@@ -379,7 +379,7 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 
 	it("fonts.asset 引用包内字体文件 → ok;非字体后缀 / 路径穿越 → 拒绝", () => {
 		// 字体与壁纸同构:字段里只存包内名字,拼 URL 是注入层的事。所以这把尺
-		// 与 WALLPAPER_IMAGE_RE 同一个形状 —— 一级 assets/ 目录 + 后缀白名单。
+		// 与壁纸使用同一份资产规则 —— 一级 assets/ 目录 + 后缀白名单。
 		const ok = parseSkinManifest({
 			schemaVersion: 1,
 			name: "t",
@@ -392,6 +392,7 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 			"assets/../../etc/passwd",
 			"assets/evil.svg",
 			"font.woff2",
+			"assets/a..b.woff2",
 			"assets/sub/dir/f.woff2",
 		]) {
 			const res = parseSkinManifest({
@@ -466,6 +467,63 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 		expect(res.skin.modes.light?.fonts?.body).toEqual(["PingFang SC", "Segoe UI", "sans-serif"]);
 	});
 
+	it("控件样式按模式保留，零时长和零圆角有效，旧包不会写入缺省值", () => {
+		const modes = {
+			light: {
+				controls: {
+					titleWeight: 800,
+					titleSpacing: -0.02,
+					descriptionLineHeight: 1.65,
+					pressScale: 0.95,
+					pressMs: 0,
+					popupMs: 333,
+					easing: "ease-out",
+				},
+				radius: { button: 0, input: 8, popup: 14 },
+				colors: { sliderThumb: "#72daff", sliderTrack: "#eaf4ff", overlay: "rgba(0,0,0,0.42)" },
+			},
+			dark: {},
+		};
+		const parsed = parseSkinManifest({ ...minimal(), modes });
+		expect(parsed.ok && parsed.skin.modes).toEqual(modes);
+		expect(parsed.ok && parsed.warnings).toEqual([]);
+	});
+	it.each([
+		{ controls: { pressScale: 0 } },
+		{ controls: { pressMs: -1 } },
+		{ controls: { popupMs: 10000 } },
+		{ controls: { titleSpacing: "1em" } },
+		{ controls: { titleWeight: 0 } },
+		{ controls: { descriptionLineHeight: 12 } },
+		{ controls: { easing: "ease;position:fixed" } },
+		{ colors: { sliderThumb: "url(https://example.org/)" } },
+		{ radius: { button: -1 } },
+		{ radius: { popup: 999 } },
+		{ radius: { input: 200 } },
+	])("拒绝越界或未许可的控件值 %j", (light) => {
+		expect(parseSkinManifest({ ...minimal(), modes: { light } }).ok).toBe(false);
+	});
+	it("忽略并指出未知的控件键", () => {
+		const result = parseSkinManifest({
+			...minimal(),
+			modes: { light: { controls: { pressMs: 167, extra: 42 } } },
+		});
+		expect(result.ok && result.skin.modes.light?.controls).toEqual({ pressMs: 167 });
+		expect(result.ok && result.warnings.join(" ")).toContain("extra");
+	});
+
+	it("数字卡的数值优先按明暗分别保留，不把字符串当成开关", () => {
+		const modes = { light: { statValueFirst: true }, dark: { statValueFirst: false } };
+		const result = parseSkinManifest({ ...minimal(), modes });
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.skin.modes).toEqual(modes);
+		expect(result.warnings).toEqual([]);
+		expect(
+			parseSkinManifest({ ...minimal(), modes: { light: { statValueFirst: "false" } } }).ok,
+		).toBe(false);
+	});
+
 	it("radius card 0~32 / pill 0~999 → ok;越界 → 拒绝", () => {
 		const ok = parseSkinManifest({
 			schemaVersion: 1,
@@ -483,6 +541,38 @@ describe("parseSkinManifest / glass · fonts · radius", () => {
 });
 
 describe("parseSkinManifest / 未知字段告警(向前兼容)", () => {
+	it("v1 各段并存时都保留，仅对未知段告警", () => {
+		const fields = {
+			colors: { accent: "#149bbc" },
+			page: { background: "#fff" },
+			wallpaper: { image: "assets/sky.png" },
+			chat: { background: "#aabbcc" },
+			glass: { blur: 12, strongBlur: 16 },
+			fonts: { body: ["Lato"] },
+			radius: { card: 12 },
+			railWidth: 220,
+			shadows: { card: "0 1px 3px #aaa" },
+			effects: { glassShine: {} },
+		};
+		const result = parseSkinManifest({
+			...minimal(),
+			modes: {
+				light: {
+					...fields,
+					css: '[data-bn="btn"]{color:#fff}',
+					extra: "ignore",
+				},
+			},
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.warnings).toEqual([expect.stringContaining("extra")]);
+		expect(result.skin.modes.light).toEqual({
+			...fields,
+			css: expect.stringContaining('[data-bn="btn"]'),
+		});
+	});
+
 	it("manifest 顶层与 mode 顶层的未知键 → 忽略 + 告警,不拒绝", () => {
 		const r = parseSkinManifest({
 			schemaVersion: 1,
@@ -630,6 +720,32 @@ describe("parseSkinManifest / effects(动效预设)", () => {
 	function withEffects(effects: unknown) {
 		return { schemaVersion: 1, name: "t", modes: { light: { effects } } };
 	}
+
+	it("rejects an unrelated preset, unsafe color and excessive duration at the matching paths", () => {
+		const result = parseSkinManifest(
+			withEffects({
+				click: { kind: "flight" },
+				startup: { kind: "flight", durationMs: 1001 },
+				success: { kind: "check", color: "url(https://example.org)" },
+			}),
+		);
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		const issues = result.issues?.map((issue) => issue.message).join();
+		for (const key of ["click.kind", "startup.durationMs", "success.color"]) {
+			expect(issues).toContain(`modes.light.effects.${key}`);
+		}
+	});
+
+	it("drops unexpected motion fields without passing any handler through", () => {
+		const result = parseSkinManifest(
+			withEffects({ click: { kind: "shards", onClick: "alert(1)" } }),
+		);
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.skin.modes.light?.effects).toEqual({ click: { kind: "shards" } });
+		expect(result.warnings[0]).toContain("effects.click.onClick");
+	});
 
 	it("两道全开的合法 effects → 原样收下", () => {
 		const r = parseSkinManifest(

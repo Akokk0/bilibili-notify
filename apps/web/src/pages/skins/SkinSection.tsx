@@ -24,6 +24,7 @@ import { Picker } from "../../components/forms";
 import { ManageResourcesButton } from "../../components/library/manage-resources-button";
 import { ResourceImportDialog } from "../../components/library/resource-import-dialog";
 import { useResourceImport } from "../../components/library/use-resource-import";
+import { useSkinMotion } from "../../components/skin-motion";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
@@ -315,6 +316,7 @@ function SkinManagement() {
 }
 
 function SkinSelection() {
+	const play = useSkinMotion();
 	const tx = useT(),
 		qc = useQueryClient();
 	const [error, setError] = useState<string | null>(null);
@@ -328,10 +330,11 @@ function SkinSelection() {
 		// 深浅槽各自设置;id:null = 该槽回默认装。
 		mutationFn: (req: { id: string | null; theme: "light" | "dark" }) =>
 			api.put<{ ok: boolean }>("/api/dashboard/skins/active", req),
-		onSuccess: async () => {
+		onSuccess: async (result, { id, theme }) => {
 			setError(null);
 			await syncActiveSkinToStore();
 			useSkinStore.getState().setPreview(null);
+			if (result.ok && id) play({ event: "success", id, theme });
 			refresh();
 		},
 		onError: (e) => setError(String((e as Error).message)),
@@ -451,10 +454,16 @@ function SkinRow(props: {
 	const tx = useT();
 
 	return (
-		<div className="flex flex-col gap-3 rounded-bn-sm border border-bn-border-subtle bg-bn-surface-muted/60 px-3 py-2.5 sm:flex-row sm:items-center">
+		<div
+			data-bn="resource-item resource-skin"
+			className="flex flex-col gap-3 rounded-bn-sm border border-bn-border-subtle bg-bn-surface-muted/60 px-3 py-2.5 sm:flex-row sm:items-center"
+		>
 			<div className="min-w-0 flex-1">
 				<div className="flex flex-wrap items-center gap-1.5">
-					<span className="min-w-0 break-words text-bn-base font-semibold text-bn-text-primary">
+					<span
+						data-bn="resource-title"
+						className="min-w-0 break-words text-bn-base font-semibold text-bn-text-primary"
+					>
 						{props.name}
 					</span>
 					{props.tags}
@@ -467,10 +476,15 @@ function SkinRow(props: {
 					) : null}
 				</div>
 				{props.desc ? (
-					<div className="mt-0.5 truncate text-bn-xs text-bn-text-secondary">{props.desc}</div>
+					<div
+						data-bn="resource-description"
+						className="mt-0.5 truncate text-bn-xs text-bn-text-secondary"
+					>
+						{props.desc}
+					</div>
 				) : null}
 			</div>
-			<div className="flex shrink-0 flex-wrap items-center gap-1.5">
+			<div data-bn="resource-actions" className="flex shrink-0 flex-wrap items-center gap-1.5">
 				<Btn size="sm" variant="ghost" onClick={props.onTryOn}>
 					{tx("skinUi.SkinSection.26")}
 				</Btn>

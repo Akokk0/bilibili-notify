@@ -7,11 +7,15 @@
  */
 
 import type { ActiveSkinResponse, SkinManifest } from "@bilibili-notify/contract";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { api } from "../../services/api";
+import { useDraftStore } from "../../store/draft";
 import { useSessionStore } from "../../store/session";
 import { useSkinStore } from "../../store/skin";
 import { useThemeStore } from "../../store/theme";
+import { AiChatDock, CHAT_PATH } from "../ai-chat";
 import { SkinRoot } from "../skin-root";
 import { ThemeRoot } from "../theme-root";
 
@@ -151,6 +155,37 @@ describe("SkinRoot", () => {
 		await waitFor(() => expect(rootVar("--color-bn-pink")).toBe("#111111"));
 	});
 
+	it("关闭皮肤时也能试穿，撤销后主题、注入样式和光斑一起恢复默认", async () => {
+		window.history.replaceState({}, "", "/?skin=off");
+		H.activeResponse = { active: slotsOf(makeSkin({ light: { colors: { accent: "#999999" } } })) };
+		const { container } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		useSkinStore.getState().setPreview(
+			makeSkin(
+				{
+					dark: {
+						colors: { accent: "#1267ab" },
+						fonts: { asset: "assets/heading.woff2" },
+						chat: { wallpaper: { image: "assets/chat.png", blur: 3 } },
+						effects: { bokeh: { colors: ["#2277aa"] } },
+					},
+				},
+				"try-on",
+			),
+		);
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+		expect(rootVar("--color-bn-pink")).toBe("#1267ab");
+		const css = document.getElementById("bn-skin-css")?.textContent;
+		expect(css).toContain("/try-on/assets/heading.woff2");
+		expect(css).toContain("/try-on/assets/chat.png");
+		expect(container.querySelector("[data-skin-bokeh]")).toBeTruthy();
+		useSkinStore.getState().setPreview(null);
+		await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+		expect(rootVar("--color-bn-pink")).toBe("");
+		expect(document.getElementById("bn-skin-css")).toBeNull();
+		expect(container.querySelector("[data-skin-effects]")).toBeNull();
+	});
+
 	it("试穿纯 dark 皮肤 + 用户 light → 锁到 dark 看效果(lockedTheme=dark)", async () => {
 		renderRoots();
 		useSkinStore.getState().setPreview(makeSkin({ dark: { colors: { accent: "#bbb222" } } }, "p1"));
@@ -182,6 +217,53 @@ describe("SkinRoot", () => {
 		// 编哪套就按哪套的主题渲染整页,否则浅色皮肤画在暗色底上,看到的仍不是成品。
 		expect(document.documentElement.dataset.theme).toBe("light");
 		expect(useSkinStore.getState().lockedTheme).toBe("light");
+	});
+
+	it("控件试穿有独立轨道与按压规则，切到旧皮肤不残留，动效遵守减少动态效果", async () => {
+		renderRoots();
+		const css = () => document.getElementById("bn-skin-css")?.textContent ?? "";
+		useSkinStore.getState().setPreview(
+			makeSkin({
+				light: {
+					controls: { pressScale: 0.95, popupMs: 333 },
+					radius: { button: 8 },
+					colors: { sliderThumb: "#aaa" },
+					css: '[data-bn="btn"]{border-radius:2px}',
+				},
+			}),
+		);
+		await waitFor(() => expect(rootVar("--bn-press-scale")).toBe("0.95"));
+		expect(css()).toContain("::-webkit-slider-thumb");
+		expect(css()).toContain("::-moz-range-thumb");
+		expect(css()).toContain("prefers-reduced-motion: no-preference");
+		expect(css()).toContain("var(--bn-popup-duration)");
+		expect(css()).toContain("var(--bn-radius-button)");
+		expect(css().indexOf("var(--bn-radius-button)")).toBeLessThan(
+			css().indexOf("border-radius:2px"),
+		);
+		useSkinStore.getState().setPreview(makeSkin({ light: { colors: { accent: "#123456" } } }));
+		await waitFor(() => expect(rootVar("--bn-press-scale")).toBe(""));
+		expect(css()).not.toContain("slider-thumb");
+		expect(rootVar("--bn-slider-thumb")).toBe("");
+	});
+
+	it("卸载皮肤根时释放预览锁和样式，保留其他模块写入的属性", async () => {
+		const { unmount } = renderRoots();
+		const root = document.documentElement;
+		root.style.setProperty("--other-module", "10px");
+		useSkinStore.getState().setPreview(
+			makeSkin({
+				dark: { colors: { accent: "#215ada" }, css: '[data-bn="btn"]{color:#215ada}' },
+			}),
+		);
+		await waitFor(() => expect(rootVar("--color-bn-pink")).toBe("#215ada"));
+		expect(document.getElementById("bn-skin-css")).not.toBeNull();
+		expect(useSkinStore.getState().lockedTheme).toBe("dark");
+		unmount();
+		expect(rootVar("--color-bn-pink")).toBe("");
+		expect(document.getElementById("bn-skin-css")).toBeNull();
+		expect(useSkinStore.getState().lockedTheme).toBeNull();
+		expect(rootVar("--other-module")).toBe("10px");
 	});
 
 	it("双套皮肤占两槽:主题跟随用户,两模式各取所配", async () => {
@@ -249,7 +331,206 @@ describe("SkinRoot / 自带字体", () => {
 	});
 });
 
+function delayActiveResponse() {
+	let complete: (value: ActiveSkinResponse) => void = () => {
+		throw new Error("request not started");
+	};
+	vi.mocked(api.get).mockReturnValueOnce(
+		new Promise<ActiveSkinResponse>((resolve) => {
+			complete = resolve;
+		}),
+	);
+	return complete;
+}
+
 describe("SkinRoot / 动效预设层", () => {
+	it("ignores an old startup response after the panel reopens with a different skin", async () => {
+		const stale = makeSkin({ light: { effects: { startup: { kind: "sweep" } } } }, "stale");
+		const active = makeSkin({ light: { effects: { startup: { kind: "flight" } } } }, "active");
+		const complete = delayActiveResponse();
+		renderRoots().unmount();
+		H.activeResponse = { active: slotsOf(active) };
+		const { container } = renderRoots();
+		const scene = () => container.querySelector<HTMLElement>('[data-skin-motion="startup"]');
+		await waitFor(() => expect(scene()?.dataset.kind).toBe("flight"));
+		await act(async () => complete({ active: slotsOf(stale) }));
+		expect(useSkinStore.getState().active.light?.id).toBe("active");
+		expect(scene()?.dataset.kind).toBe("flight");
+	});
+
+	it("keeps a newer selection if it takes effect during startup", async () => {
+		const complete = delayActiveResponse();
+		const { container } = renderRoots();
+		const newer = makeSkin({ light: { effects: { startup: { kind: "sweep" } } } }, "newer");
+		act(() => useSkinStore.getState().setActive(slotsOf(newer)));
+		await act(async () => complete({ active: { light: null, dark: null } }));
+		expect(useSkinStore.getState().active.light?.id).toBe("newer");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+	});
+
+	it("still applies the skin but skips a late startup once the user has begun working", async () => {
+		const skin = makeSkin({
+			light: { effects: { startup: { kind: "sweep" } }, colors: { accent: "#77bbff" } },
+		});
+		const complete = delayActiveResponse();
+		const { container, getByText } = renderRoots();
+		fireEvent.pointerDown(getByText("ok"));
+		await act(async () => complete({ active: slotsOf(skin) }));
+		expect(rootVar("--color-bn-pink")).toBe("#77bbff");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+	});
+
+	it("celebrates a completed settings save once, never a pending or failed save", async () => {
+		H.activeResponse = {
+			active: slotsOf(makeSkin({ light: { effects: { success: { kind: "check" } } } })),
+		};
+		const { container } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		const scene = () => container.querySelector<HTMLElement>('[data-skin-motion="success"]');
+		const draft = useDraftStore.getState();
+		try {
+			act(() => draft.setUiState("saving"));
+			expect(scene()).toBeNull();
+			act(() => draft.setUiState("error"));
+			expect(scene()).toBeNull();
+			act(() => draft.setUiState("saving"));
+			act(() => draft.setUiState("saved"));
+			expect(scene()?.dataset.kind).toBe("check");
+			fireEvent.keyDown(document, { key: "Escape" });
+			act(() => draft.setUiState("saved"));
+			expect(scene()).toBeNull();
+		} finally {
+			act(() => draft.unregister());
+		}
+	});
+
+	it("plays startup after the first authenticated load only, and dismisses it on interaction", async () => {
+		const skin = makeSkin({
+			light: { effects: { startup: { kind: "flight", durationMs: 800 } } },
+			dark: { effects: { startup: { kind: "sweep" } } },
+		});
+		H.activeResponse = { active: slotsOf(skin) };
+		useSessionStore.setState({ authRequired: true, authed: false });
+		const { container } = renderRoots();
+		const startup = () => container.querySelector<HTMLElement>('[data-skin-motion="startup"]');
+		expect(startup()).toBeNull();
+		act(() => useSessionStore.getState().markAuthed());
+		await waitFor(() => expect(startup()?.dataset.kind).toBe("flight"));
+		expect(startup()?.style.animationDuration).toBe("800ms");
+		expect(startup()?.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(startup()).toBeNull();
+		act(() => useThemeStore.getState().setPreference("dark"));
+		act(() => useSkinStore.getState().setPreview(skin));
+		act(() => useSkinStore.getState().setPreview(null));
+		expect(startup()).toBeNull();
+	});
+
+	it.each([
+		["enabled", true],
+		["trying on", true],
+		["startup only", false],
+		["keyboard", false],
+		["reduced motion", false],
+	] as const)("opens chat without waiting for its optional transition (%s)", async (mode, show) => {
+		const skin = makeSkin({ light: { effects: { chat: { kind: "flight", durationMs: 500 } } } });
+		const startup = makeSkin({ light: { effects: { startup: { kind: "flight" } } } }, "other");
+		H.activeResponse = {
+			active: slotsOf(mode === "startup only" || mode === "trying on" ? startup : skin),
+		};
+		if (mode === "reduced motion")
+			vi.stubGlobal("matchMedia", (q: string) => ({
+				matches: q.includes("prefers-reduced-motion"),
+			}));
+		const { container, getByRole, findByText } = render(
+			<SkinRoot>
+				<MemoryRouter>
+					<AiChatDock />
+					<Routes>
+						<Route path="/" element={null} />
+						<Route path={CHAT_PATH} element={<div>chat page</div>} />
+					</Routes>
+				</MemoryRouter>
+			</SkinRoot>,
+		);
+		const scene = () => container.querySelector<HTMLElement>('[data-skin-motion="chat"]');
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		expect(scene()).toBeNull();
+		if (mode === "trying on") act(() => useSkinStore.getState().setPreview(skin));
+		const dock = getByRole("button");
+		fireEvent.pointerDown(dock);
+		expect(scene()).toBeNull();
+		fireEvent.click(dock, { detail: mode === "keyboard" ? 0 : 1 });
+		await findByText("chat page");
+		if (!show) {
+			expect(container.querySelector("[data-skin-motion]")).toBeNull();
+			return;
+		}
+		expect(scene()?.dataset.kind).toBe("flight");
+		expect(scene()?.style.animationDuration).toBe("500ms");
+		expect(scene()?.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
+		fireEvent.keyDown(document, { key: "a" });
+		expect(scene()).toBeNull();
+	});
+
+	it("suppresses click and startup motion for reduced motion", async () => {
+		H.activeResponse = {
+			active: slotsOf(
+				makeSkin({
+					light: {
+						effects: {
+							startup: { kind: "flight" },
+							click: { kind: "ripple" },
+						},
+					},
+				}),
+			),
+		};
+		vi.stubGlobal("matchMedia", (q: string) => ({
+			matches: q.includes("prefers-reduced-motion"),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		const { container, getByText } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		fireEvent.click(getByText("ok"), { detail: 1, clientX: 22 });
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+	});
+
+	it("renders bounded pointer feedback at the click location and cleans it up without animation events", async () => {
+		H.activeResponse = {
+			active: slotsOf(
+				makeSkin({
+					light: {
+						effects: {
+							click: { kind: "shards", color: "#00bbaa", durationMs: 200 },
+						},
+					},
+				}),
+			),
+		};
+		const { getByText, container } = renderRoots();
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		const clicks = () => container.querySelectorAll<HTMLElement>('[data-skin-motion="click"]');
+		const target = getByText("ok");
+		fireEvent.click(target, { detail: 0 });
+		expect(clicks()).toHaveLength(0);
+		vi.useFakeTimers();
+		try {
+			for (let i = 0; i < 6; i++)
+				fireEvent.click(target, { detail: 1, clientX: 40 + i, clientY: 28 });
+			expect(clicks()).toHaveLength(4);
+			expect(clicks()[3].style.left).toBe("45px");
+			expect(clicks()[3].style.top).toBe("28px");
+			expect(clicks()[3].dataset.kind).toBe("shards");
+			expect(clicks()[3].closest("[aria-hidden=true]")?.className).toContain("pointer-events-none");
+			act(() => vi.advanceTimersByTime(300));
+			expect(clicks()).toHaveLength(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("bokeh → 渲染穿透点击的效果层;effects CSS 拼进 style 标签", async () => {
 		H.activeResponse = {
 			active: slotsOf(

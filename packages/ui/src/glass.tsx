@@ -62,7 +62,9 @@ export function GlassPanel({
 					) : null}
 					<div className="min-w-0 flex-1">
 						{title ? (
-							<div className="text-bn-base font-bold text-bn-text-primary">{title}</div>
+							<div data-bn="panel-title" className="text-bn-base font-bold text-bn-text-primary">
+								{title}
+							</div>
 						) : null}
 						{subtitle ? (
 							<div className="mt-0.5 text-bn-sm text-bn-text-secondary">{subtitle}</div>
@@ -104,20 +106,28 @@ export interface GlassStatCardProps {
 export function GlassStatCard({ label, value, suffix, color, pulse, footer }: GlassStatCardProps) {
 	// 染色渐变叠在完整玻璃底(--bn-glass-bg)之上,而不是渐变「渐到」玻璃底 ——
 	// 后者会让渐变起点侧几乎全透明,花壁纸(皮肤)一透进来数字就没法读了。
-	// blur 交给 .bn-glass(随皮肤变量),这里只覆盖染色。
-	const bg: CSSProperties = {
-		background: `linear-gradient(135deg, color-mix(in srgb, ${color} 12%, transparent), color-mix(in srgb, ${color} 4%, transparent)), var(--bn-glass-bg)`,
-	};
+	// 卡底走变量，皮肤可以单独改 stat-card 的背景，不影响数值和呼吸点的语义色。
+	const bg = {
+		"--bn-tint": color,
+		"--bn-stat-bg": `linear-gradient(135deg, color-mix(in srgb, ${color} 12%, transparent), color-mix(in srgb, ${color} 4%, transparent)), var(--bn-glass-bg)`,
+	} as CSSProperties;
 	return (
 		<div
-			className="bn-glass relative overflow-hidden rounded-bn-card px-4 py-3.5 shadow-bn-card"
+			data-bn="stat-card"
+			className="bn-glass relative flex flex-col gap-1.5 overflow-hidden rounded-bn-card px-4 py-3.5 shadow-bn-card"
 			style={bg}
 		>
-			<div className="mb-1.5 flex items-center gap-1.5 text-bn-sm font-semibold text-bn-text-tertiary">
+			<div
+				data-bn="stat-label"
+				className="flex items-center gap-1.5 text-bn-sm font-semibold text-bn-text-tertiary"
+			>
 				{pulse ? <PulseDot color={color} /> : null}
 				{label}
 			</div>
-			<div className="flex items-baseline gap-1">
+			<div
+				data-bn="stat-value"
+				className="order-[var(--bn-stat-value-order,0)] flex items-baseline gap-1"
+			>
 				<span
 					// `tabular-nums` 而不是 `font-mono`:要的一直是**数字等宽**(几张卡并排,
 					// 位数一变宽度就跳),而不是等宽**字体**。写成 font-mono 的代价是这些数字
@@ -129,9 +139,13 @@ export function GlassStatCard({ label, value, suffix, color, pulse, footer }: Gl
 				>
 					{value}
 				</span>
-				{suffix ? <span className="text-bn-sm text-bn-text-secondary">{suffix}</span> : null}
+				{suffix ? (
+					<span data-bn="stat-unit" className="text-bn-sm text-bn-text-secondary">
+						{suffix}
+					</span>
+				) : null}
 			</div>
-			{footer ? <div className="mt-2 flex items-center gap-1.5">{footer}</div> : null}
+			{footer ? <div className="mt-0.5 flex items-center gap-1.5">{footer}</div> : null}
 		</div>
 	);
 }

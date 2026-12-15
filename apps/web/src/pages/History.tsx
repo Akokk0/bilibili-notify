@@ -208,9 +208,10 @@ function HistoryTable({
 }) {
 	const tx = useT();
 	return (
-		<div className="bn-glass overflow-x-auto rounded-bn-sm shadow-bn-card">
+		<div data-bn="list" className="bn-glass overflow-x-auto rounded-bn-sm shadow-bn-card">
 			<div className="min-w-[800px]">
 				<div
+					data-bn="list-header"
 					className="grid items-center gap-2.5 border-b border-bn-border-subtle bg-bn-surface-muted/70 px-4 py-2.5 text-bn-xs font-bold tracking-wide text-bn-text-tertiary"
 					style={{ gridTemplateColumns: HISTORY_GRID }}
 				>
@@ -311,7 +312,10 @@ function HistoryRow({
 	const repushCounts = repush?.can ? repush : null;
 
 	return (
-		<div className={isLast ? "" : "border-b border-bn-border-subtle"}>
+		<div
+			data-bn={open || (repushOpen && repushCounts) ? "list-row list-row-active" : "list-row"}
+			className={isLast ? "" : "border-b border-bn-border-subtle"}
+		>
 			<div
 				className="grid items-center gap-2.5 px-4 py-3 text-bn-sm"
 				style={{ gridTemplateColumns: HISTORY_GRID }}
@@ -503,7 +507,10 @@ function RepushBar({
  */
 function MessageList({ entry }: { entry: HistoryEntryView }) {
 	return (
-		<ol className="space-y-1.5 border-t border-bn-border-subtle bg-bn-surface-muted/50 px-4 py-2.5 pl-38">
+		<ol
+			data-bn="list-detail"
+			className="space-y-1.5 border-t border-bn-border-subtle bg-bn-surface-muted/50 px-4 py-2.5 pl-38"
+		>
 			{entry.messages.map((m, i) => {
 				const no = m.repushOf ?? i;
 				return (

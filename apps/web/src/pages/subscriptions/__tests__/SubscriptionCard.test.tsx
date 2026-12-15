@@ -43,6 +43,26 @@ function props(overrides: Partial<SubscriptionCardProps> = {}): SubscriptionCard
 	};
 }
 
+it("选中、来源暂停与手动停用可叠加，恢复后保留原订阅卡挂点", () => {
+	const base = props();
+	const active = { ...base, sub: { ...base.sub, enabled: true } };
+	const view = render(<SubscriptionCard {...active} />);
+	const hooks = () =>
+		view.container
+			.querySelector('[data-bn~="subscription-card"]')
+			?.getAttribute("data-bn")
+			?.split(" ");
+	expect(hooks()).toEqual(["subscription-card"]);
+	view.rerender(
+		<SubscriptionCard {...active} selected platform={{ ...base.platform, absent: true }} />,
+	);
+	expect(hooks()).toEqual(["subscription-card", "subscription-selected", "subscription-paused"]);
+	view.rerender(<SubscriptionCard {...active} selected sub={{ ...base.sub, enabled: false }} />);
+	expect(hooks()).toEqual(["subscription-card", "subscription-selected", "subscription-disabled"]);
+	view.rerender(<SubscriptionCard {...active} />);
+	expect(hooks()).toEqual(["subscription-card"]);
+});
+
 it.each([
 	[
 		"ja",

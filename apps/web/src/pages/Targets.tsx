@@ -614,7 +614,7 @@ function ConnectionEditorModal({
 
 			{error ? <ErrorNote className="mt-3">{error}</ErrorNote> : null}
 
-			<div className="mt-4 flex items-center justify-end gap-2">
+			<div data-bn="modal-footer" className="mt-4 flex items-center justify-end gap-2">
 				{invalidHint ? (
 					<span className="mr-auto text-bn-xs text-bn-text-tertiary">{invalidHint}</span>
 				) : null}
@@ -1311,7 +1311,7 @@ function TargetEditorModal({
 
 			{error ? <ErrorNote className="mt-3">{error}</ErrorNote> : null}
 
-			<div className="mt-4 flex items-center justify-end gap-2">
+			<div data-bn="modal-footer" className="mt-4 flex items-center justify-end gap-2">
 				<Btn variant="outline" onClick={onCancel} disabled={saving}>
 					{tx("targets.connectionEditorModal.text16")}
 				</Btn>
@@ -1458,7 +1458,7 @@ function DeleteModal({
 			}
 		>
 			{error ? <ErrorNote className="mb-3">{error}</ErrorNote> : null}
-			<div className="flex justify-end gap-2">
+			<div data-bn="modal-footer" className="flex justify-end gap-2">
 				<Btn variant="outline" onClick={onCancel} disabled={deleting}>
 					{tx("targets.connectionEditorModal.text16")}
 				</Btn>

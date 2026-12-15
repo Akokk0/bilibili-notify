@@ -139,7 +139,7 @@ function MountDialog({ onClose }: { onClose: () => void }) {
 					</CheckRow>
 					<HintNote>{t("developmentExtensions.lifecycle")}</HintNote>
 					{mount.isError ? <ErrorNote>{reasonOf(mount.error)}</ErrorNote> : null}
-					<div className="flex justify-end gap-2">
+					<div data-bn="modal-footer" className="flex justify-end gap-2">
 						<Btn variant="outline" onClick={onClose} disabled={mount.isPending}>
 							{t("developmentExtensions.cancel")}
 						</Btn>

@@ -76,6 +76,8 @@ export interface CardSkinFallback {
 
 /** GET /api/cards/skins/:id —— `assets` 是包内资产清单(`assets/<名>`),编辑器背景图那一栏的可选项。 */
 export interface CardSkinManifestResponse {
+	/** 最近一轮工坊改动之前的清单，只供编辑器撤销，不随皮肤导出。 */
+	beforeWorkshop?: CardSkinManifest;
 	manifest: CardSkinManifest;
 	assets: string[];
 }
@@ -89,6 +91,7 @@ export interface CardSkinInstallResponse {
 /** POST /api/cards/skins/:id/duplicate —— 名字缺省「<原名> 副本」。 */
 export interface CardSkinDuplicateRequest {
 	name?: string;
+	upgrade?: boolean;
 }
 
 /** POST /api/cards/skins/:id/duplicate 的回值。 */
@@ -112,6 +115,8 @@ export interface CardSkinSaveResponse {
  * 原样 —— 两边各走各的,作者就会看着一个能用的预览、存出一套被清洗器削过的皮肤。
  */
 export interface CardSkinPreviewRequest {
+	sourceKey?: string;
+	sample?: "standard" | "full" | "sparse" | "long" | "locked";
 	kind: CardKind;
 	/** 场景 id(`CARD_PREVIEW_SCENES`);缺省 / 不认识 = 该卡种的第一个。 */
 	scene?: string;
@@ -164,6 +169,31 @@ export type CardSkinAiCssEvent =
 	| { event: "retry"; data: { issues: Issue[] } }
 	| { event: "done"; data: { css: string; warnings: string[] } }
 	| { event: "error"; data: ErrorResponse };
+
+/** 编辑器内的会话只发当前草稿和最近几轮文字。不接工坊的持久会话和写盘工具。 */
+export const CARD_SKIN_CHAT_TURNS = 6;
+export interface CardSkinChatTurn {
+	instruction: string;
+	reply: string;
+}
+
+export interface CardSkinChatRequest extends Omit<CardSkinAiCssRequest, "blockId"> {
+	mode: "chat";
+	history: CardSkinChatTurn[];
+}
+
+export interface CardSkinChatDone {
+	reply: string;
+	/** 纯对话没有改动。返回值只包含当前卡种，不能替换整套清单。 */
+	card?: NonNullable<CardSkinManifest["cards"][CardKind]>;
+	warnings: string[];
+}
+
+export type CardSkinChatEvent =
+	| { event: "reply"; data: { text: string } }
+	| { event: "preview"; data: { card: NonNullable<CardSkinChatDone["card"]> } }
+	| { event: "done"; data: CardSkinChatDone }
+	| Extract<CardSkinAiCssEvent, { event: "error" | "retry" }>;
 
 /**
  * POST /api/cards/skins/:id/screenshot —— 编辑器那颗「最终效果」(皮肤 id 在路径里,ADR-0036)。

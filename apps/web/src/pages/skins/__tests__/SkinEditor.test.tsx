@@ -15,6 +15,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { SkinRoot } from "../../../components/skin-root";
 import { i18n } from "../../../i18n";
 import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
 import { useThemeStore } from "../../../store/theme";
@@ -143,6 +144,56 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SkinEditor", () => {
+	it("edits motion per mode, replays the actual draft and saves only enabled presets", async () => {
+		const manifest = makeManifest();
+		manifest.modes.dark = { effects: { click: { kind: "ripple" } } };
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const { container } = render(
+			<QueryClientProvider client={qc}>
+				<SkinRoot>
+					<SkinEditor id="s1" manifest={manifest} assets={[]} assetNames={{}} onClose={() => {}} />
+				</SkinRoot>
+			</QueryClientProvider>,
+		);
+		fireEvent.click(screen.getByText("动效"));
+		const select = (group: string, name: string) =>
+			fireEvent.click(
+				within(screen.getByRole("group", { name: group })).getByRole("button", { name }),
+			);
+		select("点击光效", "碎光");
+		fireEvent.change(screen.getByLabelText("点击光效颜色"), { target: { value: "#319cff" } });
+		fireEvent.change(screen.getByLabelText("点击光效时长"), { target: { value: "220" } });
+		select("启动转场", "纸飞机");
+		select("聊天转场", "纸飞机");
+		fireEvent.change(screen.getByLabelText("聊天转场时长"), { target: { value: "500" } });
+		select("完成动画", "绽放");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+		select("启动转场", "预览");
+		expect(container.querySelector('[data-skin-motion="startup"]')?.getAttribute("data-kind")).toBe(
+			"flight",
+		);
+		select("聊天转场", "预览");
+		const chat = container.querySelector<HTMLElement>('[data-skin-motion="chat"]');
+		expect(chat?.dataset.kind).toBe("flight");
+		expect(chat?.style.animationDuration).toBe("500ms");
+		select("完成动画", "预览");
+		expect(container.querySelector('[data-skin-motion="success"]')?.getAttribute("data-kind")).toBe(
+			"burst",
+		);
+		select("完成动画", "关闭");
+		expect(container.querySelector("[data-skin-motion]")).toBeNull();
+		expect(H.putCalls).toHaveLength(0);
+		fireEvent.click(screen.getByText("保存"));
+		await waitFor(() => expect(H.putCalls).toHaveLength(1));
+		const saved = H.putCalls[0].body as SkinManifest;
+		expect(saved.modes.light?.effects).toEqual({
+			click: { kind: "shards", color: "#319cff", durationMs: 220 },
+			startup: { kind: "flight" },
+			chat: { kind: "flight", durationMs: 500 },
+		});
+		expect(saved.modes.dark).toEqual({ effects: { click: { kind: "ripple" } } });
+	});
+
 	it("semantic color labels translate while edited accent and success colors stay in their original fields", () => {
 		renderEditor();
 		fireEvent.click(screen.getByText("语义颜色"));
@@ -851,6 +902,66 @@ describe("SkinEditor", () => {
 		}
 		expect(H.putCalls).toEqual([]);
 		expect(H.postCalls).toEqual([]);
+	});
+
+	it("控件参数只改试穿，允许零值、单项清除和恢复系统缓动", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("控件 · 排版与动效"));
+		const current = () => useSkinStore.getState().preview?.manifest.modes.light;
+		const change = (label: string, value: string) =>
+			fireEvent.change(screen.getByLabelText(label), { target: { value } });
+		change("按钮圆角", "0");
+		change("按钮按压比例", "0.95");
+		change("弹层时长", "0");
+		fireEvent.click(screen.getByText("ease-out"));
+		await waitFor(() =>
+			expect(current()?.controls).toEqual({ pressScale: 0.95, popupMs: 0, easing: "ease-out" }),
+		);
+		expect(current()?.radius?.button).toBe(0);
+		change("按钮圆角", "");
+		fireEvent.click(screen.getByText("跟随组件"));
+		await waitFor(() => expect(current()?.controls).toEqual({ pressScale: 0.95, popupMs: 0 }));
+		expect(current()?.radius?.button).toBeUndefined();
+		expect(H.putCalls).toEqual([]);
+	});
+
+	it("滑块颜色与遮罩透明度可单独预览，调透明度保留已有遮罩颜色", async () => {
+		renderEditor({
+			manifest: {
+				schemaVersion: 1,
+				name: "预览",
+				modes: { light: { colors: { overlay: "#123456" } } },
+			},
+		});
+		fireEvent.click(screen.getByText("语义颜色"));
+		for (const [label, value] of [
+			["滑块轨道", "#fedcba"],
+			["滑块手柄", "#aaaabb"],
+			["遮罩不透明度", "0.45"],
+		] as const) {
+			fireEvent.change(screen.getByLabelText(label), { target: { value } });
+		}
+		await waitFor(() =>
+			expect(useSkinStore.getState().preview?.manifest.modes.light?.colors).toMatchObject({
+				sliderTrack: "#fedcba",
+				sliderThumb: "#aaaabb",
+				overlay: "rgba(18, 52, 86, 0.45)",
+			}),
+		);
+		expect(H.putCalls).toEqual([]);
+	});
+
+	it("数字卡可预览数值优先，也能还原标签优先", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("圆角 · 阴影 · 版式"));
+		const toggle = screen.getByLabelText("数字卡优先显示数值");
+		const current = () => useSkinStore.getState().preview?.manifest.modes.light?.statValueFirst;
+		expect(current()).toBeUndefined();
+		fireEvent.click(toggle);
+		await waitFor(() => expect(current()).toBe(true));
+		fireEvent.click(toggle);
+		await waitFor(() => expect(current()).toBeUndefined());
+		expect(H.putCalls).toEqual([]);
 	});
 
 	it("layout section labels translate without resetting corner, sidebar or shadow edits", async () => {
