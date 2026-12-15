@@ -50,6 +50,17 @@ const MANIFEST = {
 
 function mockApi(manifest: unknown = MANIFEST, builtin = false, beforeWorkshop?: unknown): void {
 	vi.mocked(api.get).mockImplementation((url: string) => {
+		if (url === "/api/settings")
+			return Promise.resolve({
+				core: {
+					ai: {
+						activeProfile: "p",
+						providers: {
+							p: { provider: "custom", apiKey: "***", baseUrl: "https://example.test", model: "m" },
+						},
+					},
+				},
+			});
 		if (url === "/api/sources")
 			return Promise.resolve({
 				sources: ["alpha", "beta", "paused"].map((key) => ({
@@ -379,7 +390,7 @@ it("从工坊打开作品卡，撤销未保存的微调后才能交给 AI 改副
 	mockApi({ ...MANIFEST, schemaVersion: 3 });
 	renderEditor("/cards/skins/neon?kind=post");
 	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
-	const open = () => screen.getByRole("button", { name: "用 AI 改这张卡" });
+	const open = () => screen.getByRole("button", { name: "在工坊改副本" });
 	fireEvent.change(screen.getByRole("spinbutton", { name: "圆角" }), { target: { value: "12" } });
 	expect(open().matches(":disabled")).toBe(true);
 	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
@@ -504,4 +515,115 @@ it("手动从旧布局开始一张整卡模板只改当前草稿，清空源码�
 	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
 	expect(screen.getByRole("button", { name: "使用整卡模板" })).toBeTruthy();
 	expect(api.put).not.toHaveBeenCalled();
+});
+
+describe("编辑器 AI Chat", () => {
+	const card = { width: 600, template: "<h2>{post.title}</h2>", blocks: [], css: "h2{color:blue}" };
+	const open = () => {
+		mockApi({
+			...MANIFEST,
+			schemaVersion: 3,
+			cards: { post: card, live: { width: 520, template: "<p>Live</p>", blocks: [] } },
+		});
+		renderEditor("/cards/skins/neon?kind=post");
+	};
+	function send(value: string) {
+		fireEvent.change(screen.getByLabelText("修改要求"), { target: { value } });
+		fireEvent.click(screen.getByRole("button", { name: "发送" }));
+	}
+	const event = (name: string, data: unknown) =>
+		new TextEncoder().encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+	afterEach(() => vi.unstubAllGlobals());
+	it("未保存的源码可以直接交给 AI，对话进行中预览草图，完整一轮只撤销一次", async () => {
+		let stream!: ReadableStreamDefaultController<Uint8Array>;
+		const fetcher = vi.fn(
+			async (_url: string, _init: RequestInit) =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						start(c) {
+							stream = c;
+						},
+					}),
+				),
+		);
+		vi.stubGlobal("fetch", fetcher);
+		open();
+		fireEvent.click(await screen.findByText("内容与源码"));
+		const mine = "<h2>My draft</h2>";
+		fireEvent.change(screen.getByLabelText("post.html"), { target: { value: mine } });
+		fireEvent.click(screen.getByRole("button", { name: "AI Chat" }));
+		send("改为粉色");
+		await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+		const body = (i: number) => JSON.parse(String(fetcher.mock.calls[i]?.[1].body));
+		expect(body(0)).toMatchObject({
+			mode: "chat",
+			kind: "post",
+			manifest: { cards: { post: { template: mine } } },
+			history: [],
+		});
+		const temp = { ...card, template: mine, css: "h2{color:pink}" };
+		stream.enqueue(event("preview", { card: temp }));
+		await waitFor(() =>
+			expect(api.post).toHaveBeenCalledWith(
+				"/api/cards/skins/neon/preview",
+				expect.objectContaining({
+					manifest: expect.objectContaining({ cards: expect.objectContaining({ post: temp }) }),
+				}),
+			),
+		);
+		const result = { ...temp, width: 540 };
+		stream.enqueue(event("done", { reply: "粉色已应用", card: result, warnings: [] }));
+		stream.close();
+		await screen.findByText("粉色已应用");
+		fireEvent.click(screen.getByText("内容与源码"));
+		expect(screen.getByLabelText<HTMLTextAreaElement>("post.css").value).toBe(result.css);
+		fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+		expect(screen.getByLabelText<HTMLTextAreaElement>("post.html").value).toBe(mine);
+		expect(screen.getByLabelText<HTMLTextAreaElement>("post.css").value).toBe(card.css);
+		fireEvent.click(screen.getByRole("button", { name: "AI Chat" }));
+		send("换个配色");
+		await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+		expect(body(1)).toMatchObject({
+			history: [{ instruction: "改为粉色", reply: "粉色已应用" }],
+			manifest: { cards: { post: { css: card.css, template: mine } } },
+		});
+		stream.enqueue(event("done", { reply: "试试紫色", warnings: [] }));
+		stream.close();
+		await screen.findByText("试试紫色");
+		expect(api.put).not.toHaveBeenCalled();
+	});
+	it("停止生成时还原草稿并丢弃迟到的结果，保留修改要求供重试", async () => {
+		let stream!: ReadableStreamDefaultController<Uint8Array>;
+		let signal: AbortSignal | undefined;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				signal = init.signal ?? undefined;
+				return new Response(
+					new ReadableStream<Uint8Array>({
+						start(c) {
+							stream = c;
+						},
+					}),
+				);
+			}),
+		);
+		open();
+		fireEvent.click(await screen.findByRole("button", { name: "AI Chat" }));
+		send("改成红色");
+		await waitFor(() => expect(signal).toBeTruthy());
+		fireEvent.click(screen.getByRole("button", { name: "停止生成" }));
+		expect(signal?.aborted).toBe(true);
+		await act(async () => {
+			stream.enqueue(
+				event("done", { reply: "已变红", card: { ...card, css: "h2{color:red}" }, warnings: [] }),
+			);
+			stream.close();
+		});
+		expect(screen.queryByText("已变红")).toBeNull();
+		expect(screen.getByLabelText<HTMLTextAreaElement>("修改要求").value).toBe("改成红色");
+		fireEvent.click(screen.getByText("内容与源码"));
+		expect(screen.getByLabelText<HTMLTextAreaElement>("post.css").value).toBe(card.css);
+		expect(api.put).not.toHaveBeenCalled();
+	});
 });

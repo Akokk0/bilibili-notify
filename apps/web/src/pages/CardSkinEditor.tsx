@@ -32,8 +32,8 @@ import { useCardSkinList } from "./cards/card-skins-query";
 import { serverErrors } from "./cards/preview-error";
 import { SkinBlocks, type SkinSelection } from "./cards/SkinBlocks";
 import { type InspectorAi, SkinInspector } from "./cards/SkinInspector";
-
 import { SkinStudio } from "./cards/SkinStudio";
+import { useStudioChat } from "./cards/StudioChat";
 import {
 	addBlock,
 	addCustomBlock,
@@ -160,6 +160,7 @@ export default function CardSkinEditor() {
 			),
 	};
 
+	const chat = useStudioChat(id, kind, draft, edit, ai.readiness);
 	// 存不下去的草稿不许按保存:装包门那头只回一句「name: 太短」或「knobs[3]: …」,
 	// 序号对不上界面上第几行,主人根本不知道说的是哪一个。
 	const draftError =
@@ -392,7 +393,7 @@ export default function CardSkinEditor() {
 					<Btn
 						size="sm"
 						variant="primary"
-						disabled={!dirty || readOnly || save.isPending || draftError !== null}
+						disabled={!dirty || readOnly || save.isPending || !!chat.pending || draftError !== null}
 						onClick={() => draft && save.mutate(draft)}
 					>
 						{save.isPending ? tx("skinUi.CardSkinEditor.7") : tx("skinUi.CardSkinEditor.8")}
@@ -452,6 +453,7 @@ export default function CardSkinEditor() {
 					</ErrorNote>
 				) : draft ? (
 					<SkinStudio
+						chat={chat}
 						key={`${id}:${kind}`}
 						id={id}
 						draft={draft}
