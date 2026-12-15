@@ -170,6 +170,31 @@ export type CardSkinAiCssEvent =
 	| { event: "done"; data: { css: string; warnings: string[] } }
 	| { event: "error"; data: ErrorResponse };
 
+/** 编辑器内的会话只发当前草稿和最近几轮文字。不接工坊的持久会话和写盘工具。 */
+export const CARD_SKIN_CHAT_TURNS = 6;
+export interface CardSkinChatTurn {
+	instruction: string;
+	reply: string;
+}
+
+export interface CardSkinChatRequest extends Omit<CardSkinAiCssRequest, "blockId"> {
+	mode: "chat";
+	history: CardSkinChatTurn[];
+}
+
+export interface CardSkinChatDone {
+	reply: string;
+	/** 纯对话没有改动。返回值只包含当前卡种，不能替换整套清单。 */
+	card?: NonNullable<CardSkinManifest["cards"][CardKind]>;
+	warnings: string[];
+}
+
+export type CardSkinChatEvent =
+	| { event: "reply"; data: { text: string } }
+	| { event: "preview"; data: { card: NonNullable<CardSkinChatDone["card"]> } }
+	| { event: "done"; data: CardSkinChatDone }
+	| Extract<CardSkinAiCssEvent, { event: "error" | "retry" }>;
+
 /**
  * POST /api/cards/skins/:id/screenshot —— 编辑器那颗「最终效果」(皮肤 id 在路径里,ADR-0036)。
  *

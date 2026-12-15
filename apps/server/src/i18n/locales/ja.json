@@ -1,4 +1,5 @@
 {
+	"studio.invalidChat": "AI の変更内容を読み取れませんでした。指示を変えて再試行してください。",
 	"cardSkin.templateDirective": "カードテンプレートの指示または構造が不正です（{value0}）",
 	"cardSkin.templateFiles": "テンプレートファイルの不足、重複、またはマニフェストとの不一致があります",
 	"deepseek.network": "設定した DeepSeek エンドポイントに接続できませんでした。",

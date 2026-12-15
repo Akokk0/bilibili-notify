@@ -19,7 +19,9 @@ import { logText, t as serverText } from "../i18n/index.js";
 import type { CommentaryGenerator } from "@bilibili-notify/ai";
 import {
 	CARD_SKIN_AI_INSTRUCTION_MAX,
+	CARD_SKIN_CHAT_TURNS,
 	type CardSkinAiCssEvent,
+	type CardSkinChatEvent,
 	type CardSkinDuplicateResponse,
 	type CardSkinFallback,
 	type CardSkinInstallResponse,
@@ -45,6 +47,7 @@ import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { buildCardCssAiSystem, prepareCardCssAi, runCardCssAiRound } from "../card-skins/ai-css.js";
+import { runStudioChat } from "../card-skins/ai-studio.js";
 import { MAX_CARD_SKIN_TOTAL_BYTES, openCardSkinPackage } from "../card-skins/package.js";
 import {
 	membershipTierUnavailable,
@@ -76,6 +79,23 @@ const AiCssBodySchema = z.object({
 	instruction: z.string().trim().min(1).max(CARD_SKIN_AI_INSTRUCTION_MAX),
 	manifest: z.unknown(),
 });
+
+const AiBodySchema = z.discriminatedUnion("mode", [
+	AiCssBodySchema.extend({ mode: z.undefined().optional() }),
+	AiCssBodySchema.omit({ blockId: true })
+		.extend({
+			mode: z.literal("chat"),
+			history: z
+				.array(
+					z.strictObject({
+						instruction: AiCssBodySchema.shape.instruction,
+						reply: z.string().max(CARD_SKIN_AI_INSTRUCTION_MAX),
+					}),
+				)
+				.max(CARD_SKIN_CHAT_TURNS),
+		})
+		.strict(),
+]);
 
 /** 「这个 id 没有皮肤」。失败只有一种形状(ADR-0026):`{ code: "not_found", message }`。 */
 function notFound(c: Context) {
@@ -387,7 +407,7 @@ export function createCardsSkinsRoute(deps: {
 			return respondFailure(c, fail("conflict", serverText("service.routes.cards-skins.text.15")));
 		}
 		if (!store.has(id)) return notFound(c);
-		const parsed = AiCssBodySchema.safeParse(await c.req.json().catch(() => null));
+		const parsed = AiBodySchema.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success) {
 			return respondFailure(
 				c,
@@ -418,7 +438,9 @@ export function createCardsSkinsRoute(deps: {
 					(draft.issues ?? [draft]).map((issue) => issue.message),
 				),
 			);
-		const { kind, blockId, instruction } = parsed.data;
+		const request = parsed.data;
+		const { kind, instruction } = request;
+		const blockId = request.mode === "chat" ? undefined : request.blockId;
 		const prepared = prepareCardCssAi(draft.manifest, { kind, blockId });
 		if (!prepared.ok) return respondFailure(c, fail("invalid", prepared.message));
 
@@ -428,9 +450,29 @@ export function createCardsSkinsRoute(deps: {
 
 		return streamSSE(c, async (sse) => {
 			sse.onAbort(stop);
-			const send = (e: CardSkinAiCssEvent) =>
+			const send = (e: CardSkinAiCssEvent | CardSkinChatEvent) =>
 				sse.writeSSE({ event: e.event, data: JSON.stringify(e.data) });
 			try {
+				if (request.mode === "chat") {
+					const outcome = await runStudioChat({
+						request,
+						manifest: draft.manifest,
+						assets: new Set(await store.listAssets(id)),
+						signal: abort.signal,
+						generate: (system, user, stream) => engine.generateRaw(system, user, undefined, stream),
+						send: (e) => void send(e),
+					});
+					if (!abort.signal.aborted)
+						await send(
+							outcome.ok
+								? {
+										event: "done",
+										data: { reply: outcome.reply, card: outcome.card, warnings: outcome.warnings },
+									}
+								: { event: "error", data: errorBodyOf(outcome) },
+						);
+					return;
+				}
 				const res = await runCardCssAiRound({
 					generate: (system, user, stream) => engine.generateRaw(system, user, undefined, stream),
 					system: cssAiSystem,
