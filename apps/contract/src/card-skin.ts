@@ -76,6 +76,8 @@ export interface CardSkinFallback {
 
 /** GET /api/cards/skins/:id —— `assets` 是包内资产清单(`assets/<名>`),编辑器背景图那一栏的可选项。 */
 export interface CardSkinManifestResponse {
+	/** 最近一轮工坊改动之前的清单，只供编辑器撤销，不随皮肤导出。 */
+	beforeWorkshop?: CardSkinManifest;
 	manifest: CardSkinManifest;
 	assets: string[];
 }

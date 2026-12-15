@@ -199,7 +199,11 @@ export function createCardsSkinsRoute(deps: {
 		if (!CardSkinIdSchema.safeParse(id).success) return badId(c);
 		const manifest = store.get(id);
 		if (!manifest) return notFound(c);
-		const body: CardSkinManifestResponse = { manifest, assets: await store.listAssets(id) };
+		const body: CardSkinManifestResponse = {
+			manifest,
+			beforeWorkshop: store.beforeWorkshop(id),
+			assets: await store.listAssets(id),
+		};
 		return c.json(body);
 	});
 

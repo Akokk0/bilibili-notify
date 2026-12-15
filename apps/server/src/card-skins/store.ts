@@ -95,7 +95,12 @@ const ASSET_PREFIX_LEN = `${ASSET_DIR}/`.length;
 /** 卡片皮肤在代里的位置。 */
 export const CARD_SKINS_DIR = ["skins", "card"] as const;
 
+/** 只在内存中为最近编辑的几套皮肤各保留一轮。资产文件不进入历史。 */
+const WORKSHOP_HISTORY_LIMIT = 8;
+
 export class CardSkinStore {
+	private readonly workshopHistory = new Map<string, { turn: symbol; before: CardSkinManifest }>();
+
 	/** 盘上那一层:id → 清单的内存索引、整包落盘、按 id 串行的写道。内置那份**不在**里面。 */
 	private readonly pkg: SkinPackageStore<CardSkinManifest>;
 	private initWarnings: string[] = [];
@@ -145,6 +150,7 @@ export class CardSkinStore {
 	 */
 	async init(): Promise<void> {
 		this.initWarnings = [];
+		this.workshopHistory.clear();
 		const run = this.pkg.init();
 		this.ready = run;
 		await run;
@@ -181,6 +187,12 @@ export class CardSkinStore {
 		if (id === DEFAULT_CARD_SKIN_ID) return structuredClone(DEFAULT_CARD_SKIN);
 		const manifest = this.pkg.get(id);
 		return manifest ? structuredClone(manifest) : null;
+	}
+
+	/** 这轮工坊可能写了好几次。只把首次写入前的清单交给微调页当撤销起点。 */
+	beforeWorkshop(id: string): CardSkinManifest | undefined {
+		const saved = this.workshopHistory.get(id);
+		return saved && structuredClone(saved.before);
 	}
 
 	has(id: string): boolean {
@@ -264,6 +276,7 @@ export class CardSkinStore {
 		// 开机扫描认得出不是皮肤,由开机清扫收。
 		if (!(await this.pkg.remove(id)))
 			throw new Error(serverText("service.card-skins.store.text.5", { value0: id }));
+		this.workshopHistory.delete(id);
 	}
 
 	/** 打回一个标准包(manifest + 全部资产),和装包收的是同一种 zip(往返闭环)。 */
@@ -398,6 +411,8 @@ export class CardSkinStore {
 			}
 			// 文件本来就不在也算删好了,不抛。
 			await this.pkg.assetsOf(id).remove(name.slice(ASSET_PREFIX_LEN));
+			const previous = this.workshopHistory.get(id);
+			if (previous && assetUsers(previous.before, name).length > 0) this.workshopHistory.delete(id);
 		});
 	}
 
@@ -416,7 +431,11 @@ export class CardSkinStore {
 	 * 「读盘上有哪些资产」与写清单排在同一条写道里:资产清单是校验的依据,校验完到落盘
 	 * 之间不许有加 / 删资产的请求钻进来,否则清单可能引用一份刚被删掉的资产。
 	 */
-	async save(id: string, manifestRaw: unknown): Promise<{ warnings: string[] }> {
+	async save(
+		id: string,
+		manifestRaw: unknown,
+		workshopTurn?: symbol,
+	): Promise<{ warnings: string[] }> {
 		if (id === DEFAULT_CARD_SKIN_ID) {
 			throw new Error(serverText("service.card-skins.store.text.19"));
 		}
@@ -426,7 +445,22 @@ export class CardSkinStore {
 			const checked = checkCardSkinPackage(manifestRaw, new Set(await this.listAssets(id)));
 			if (!checked.ok)
 				throw new CardSkinPackageError((checked.issues ?? [checked]).map((issue) => issue.message));
+			// 和写入排在同一条写道，校验或写盘失败时保留上次可撤销的状态。
+			const before =
+				workshopTurn && this.workshopHistory.get(id)?.turn !== workshopTurn
+					? this.get(id)
+					: undefined;
 			await saveManifest(checked.manifest);
+			if (!workshopTurn) {
+				this.workshopHistory.delete(id);
+			} else if (before) {
+				this.workshopHistory.delete(id);
+				this.workshopHistory.set(id, { turn: workshopTurn, before });
+				if (this.workshopHistory.size > WORKSHOP_HISTORY_LIMIT) {
+					const oldest = this.workshopHistory.keys().next().value;
+					if (oldest !== undefined) this.workshopHistory.delete(oldest);
+				}
+			}
 			return { warnings: checked.warnings };
 		});
 	}

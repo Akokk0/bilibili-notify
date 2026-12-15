@@ -2,14 +2,18 @@ import type { CardSkinManifest as Manifest } from "@bilibili-notify/contract";
 import { useCallback, useEffect, useState } from "react";
 
 type History = { past: Manifest[]; draft: Manifest | null; future: Manifest[] };
-const initial = (draft: Manifest | null): History => ({ past: [], draft, future: [] });
+const initial = (draft: Manifest | null, beforeWorkshop?: Manifest): History => ({
+	past: beforeWorkshop ? [beforeWorkshop] : [],
+	draft,
+	future: [],
+});
 
 /** 历史只跟随清单，切卡种、样例和选区不写入。各次编辑共享未变动的子树。 */
-export function useSkinHistory(baseline: Manifest | undefined) {
-	const [history, setHistory] = useState<History>(() => initial(baseline ?? null));
+export function useSkinHistory(baseline: Manifest | undefined, beforeWorkshop?: Manifest) {
+	const [history, setHistory] = useState<History>(() => initial(baseline ?? null, beforeWorkshop));
 	useEffect(() => {
-		setHistory(initial(baseline ?? null));
-	}, [baseline]);
+		setHistory(initial(baseline ?? null, beforeWorkshop));
+	}, [baseline, beforeWorkshop]);
 	const edit = useCallback(
 		(change: (draft: Manifest) => Manifest) =>
 			setHistory((h) => {
@@ -62,6 +66,7 @@ export function useSkinHistory(baseline: Manifest | undefined) {
 		undo,
 		redo,
 		canUndo: history.past.length > 0,
+		undoWorkshop: beforeWorkshop !== undefined && history.past.at(-1) === beforeWorkshop,
 		canRedo: history.future.length > 0,
 	};
 }

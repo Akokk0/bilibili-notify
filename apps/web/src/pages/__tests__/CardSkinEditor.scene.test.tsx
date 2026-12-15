@@ -48,7 +48,7 @@ const MANIFEST = {
 	},
 };
 
-function mockApi(manifest: unknown = MANIFEST, builtin = false): void {
+function mockApi(manifest: unknown = MANIFEST, builtin = false, beforeWorkshop?: unknown): void {
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		if (url === "/api/sources")
 			return Promise.resolve({
@@ -66,7 +66,7 @@ function mockApi(manifest: unknown = MANIFEST, builtin = false): void {
 			});
 		}
 		if (url === "/api/cards/skins/neon")
-			return Promise.resolve({ manifest: structuredClone(manifest) });
+			return Promise.resolve({ manifest: structuredClone(manifest), beforeWorkshop });
 		return Promise.resolve({});
 	});
 	vi.mocked(api.post).mockResolvedValue({
@@ -402,4 +402,21 @@ it("长文预览保留来源与场景，也不产生需要保存或撤销的修�
 	);
 	expect(screen.getByRole("button", { name: "撤销" }).matches(":disabled")).toBe(true);
 	expect(screen.getByRole("button", { name: "保存" }).matches(":disabled")).toBe(true);
+});
+
+it("一次撤销整轮 AI 改动只回到本地草稿，可以重做或手动保存", async () => {
+	const original = { ...MANIFEST, schemaVersion: 3, styles: { all: { avatar: { radius: 8 } } } };
+	mockApi({ ...original, styles: { all: { avatar: { radius: 24 } } } }, false, original);
+	renderEditor("/cards/skins/neon?kind=post");
+	fireEvent.click(await screen.findByRole("button", { name: "头像" }));
+	const radius = () => (screen.getByRole("spinbutton", { name: "圆角" }) as HTMLInputElement).value;
+	expect(radius()).toBe("24");
+	fireEvent.click(screen.getByRole("button", { name: "撤销上轮 AI 修改" }));
+	expect(radius()).toBe("8");
+	expect(api.put).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("button", { name: "重做" }));
+	expect(radius()).toBe("24");
+	fireEvent.click(screen.getByRole("button", { name: "撤销上轮 AI 修改" }));
+	fireEvent.click(screen.getByRole("button", { name: "保存" }));
+	await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/cards/skins/neon", original));
 });

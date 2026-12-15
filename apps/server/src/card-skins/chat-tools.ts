@@ -110,6 +110,9 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 } {
 	const { store } = deps;
 	const owned = new Set(deps.ledger.owned);
+	const turn = Symbol();
+	// 新建的第一轮没有可恢复的原件，避免把初始空壳当作上一个版本。
+	const createdThisTurn = new Set<string>();
 	const forks = new Map(Object.entries(deps.ledger.forks));
 	const touched = new Map<string, CardKind[]>();
 
@@ -185,7 +188,10 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 	async function save(id: string, manifest: unknown): Promise<Result<{ warnings: string[] }>> {
 		try {
 			if (id === deps.activeId()) return fail("invalid", "这套皮肤刚刚被启用了，请重试以改副本");
-			return ok({ warnings: (await store.save(id, manifest)).warnings });
+			return ok({
+				warnings: (await store.save(id, manifest, createdThisTurn.has(id) ? undefined : turn))
+					.warnings,
+			});
 		} catch (e) {
 			if (e instanceof CardSkinPackageError) {
 				return fail("invalid", `没存上,校验没过:${e.errors.join(";")}`);
@@ -684,6 +690,7 @@ export function createCardWorkshopTools(deps: CardWorkshopDeps): {
 					throw e;
 				}
 				owned.add(id);
+				createdThisTurn.add(id);
 				await deps.record({ owned: id });
 				touch(id);
 				return ok({

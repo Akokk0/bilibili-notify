@@ -1014,3 +1014,21 @@ describe("资产:POST /:id/assets · GET /:id/assets · DELETE /:id/assets/:name
 		).toBe(404);
 	});
 });
+
+it("微调页只读取最后一轮工坊改动前的清单，导出的皮肤不带历史", async () => {
+	const id = await install();
+	const original = store.get(id);
+	await store.save(id, { ...original, name: "第二版" }, Symbol());
+	const response = await app.request(`/${id}`);
+	expect(await response.json()).toMatchObject({
+		manifest: { name: "第二版" },
+		beforeWorkshop: original,
+	});
+	expect(
+		JSON.parse(
+			new TextDecoder().decode(unzipSync(await store.exportZip(id))[CARD_SKIN_MANIFEST_FILE]),
+		),
+	).toEqual(store.get(id));
+	await store.remove(id);
+	expect(store.beforeWorkshop(id)).toBeUndefined();
+});

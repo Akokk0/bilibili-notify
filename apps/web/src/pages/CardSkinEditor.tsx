@@ -97,7 +97,10 @@ export default function CardSkinEditor() {
 
 	/** 正在编的那份草稿。`null` = 清单还没到。 */
 	const baseline = manifestQuery.data?.manifest;
-	const { draft, edit, undo, redo, canUndo, canRedo } = useSkinHistory(baseline);
+	const { draft, edit, undo, redo, canUndo, canRedo, undoWorkshop } = useSkinHistory(
+		baseline,
+		manifestQuery.data?.beforeWorkshop,
+	);
 	const copy = useStudioCopy(id);
 	const [params] = useSearchParams();
 	const location = useLocation();
@@ -425,7 +428,7 @@ export default function CardSkinEditor() {
 						{!readOnly ? (
 							<div className="ml-auto flex items-center gap-1">
 								<Btn size="sm" variant="outline" disabled={!canUndo} onClick={undo}>
-									{tx("studio.undo")}
+									{undoWorkshop ? tx("studio.undoWorkshop") : tx("studio.undo")}
 								</Btn>
 								<Btn size="sm" variant="outline" disabled={!canRedo} onClick={redo}>
 									{tx("studio.redo")}

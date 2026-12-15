@@ -181,6 +181,7 @@ describe("新建与写卡", () => {
 		const id = idIn(out);
 		expect(store.get(id)?.name).toBe("樱花粉");
 		expect(store.get(id)?.description).toBe("春天");
+		expect(store.beforeWorkshop(id)).toBeUndefined();
 		expect(h.record).toHaveBeenCalledWith({ owned: id });
 		expect(h.touched()).toEqual([{ id, kinds: [] }]);
 	});
@@ -205,6 +206,7 @@ describe("新建与写卡", () => {
 		});
 		const card = store.get(id)?.cards.live;
 		expect(card?.width).toBe(520);
+		expect(store.beforeWorkshop(id)).toBeUndefined();
 		expect(card?.blocks.map((b) => b.id)).toEqual(["cover"]);
 		expect(card?.css).toContain("border-radius");
 		expect(out).toContain(id);
@@ -810,4 +812,25 @@ it("keeps model catalogue guidance Chinese when human labels change", () => {
 	} finally {
 		binding.dispose();
 	}
+});
+
+it("同轮多次改卡只记录一次撤销，下一轮保留上一版的挂点和布局", async () => {
+	const skin = await installForeign();
+	const first = harness();
+	const args = { skin, kind: "live" };
+	await first.text(T.writeCard, { ...args, width: 510, styles: { title: { color: "#abcdef" } } });
+	const id = first.ledger.forks[skin] as string;
+	await first.text(T.writeCard, { ...args, width: 520 });
+	expect(store.beforeWorkshop(id)?.cards.live).toEqual(store.get(skin)?.cards.live);
+	expect(store.beforeWorkshop(skin)).toBeUndefined();
+	const before = store.get(id);
+	const next = harness(first.ledger);
+	await next.text(T.writeCard, { ...args, width: 530 });
+	await next.text(T.writeCard, { ...args, width: 540 });
+	expect(store.beforeWorkshop(id)).toEqual(before);
+	expect(store.get(id)?.cards.live?.width).toBe(540);
+	await expect(store.save(id, {})).rejects.toThrow();
+	expect(store.beforeWorkshop(id)).toEqual(before);
+	await store.save(id, before);
+	expect(store.beforeWorkshop(id)).toBeUndefined();
 });
