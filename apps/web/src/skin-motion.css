@@ -65,8 +65,8 @@
 }
 
 /* Both leaves use the same background so the grid lines meet at the seam. */
-[data-skin-motion="startup"]::before,
-[data-skin-motion="startup"]::after {
+:is([data-skin-motion="startup"], [data-skin-motion="chat"])::before,
+:is([data-skin-motion="startup"], [data-skin-motion="chat"])::after {
 	content: "";
 	position: absolute;
 	inset: 0;
@@ -87,7 +87,7 @@
 	animation: bn-motion-open var(--ease-in-out) both;
 	animation-duration: inherit;
 }
-[data-skin-motion="startup"]::after {
+:is([data-skin-motion="startup"], [data-skin-motion="chat"])::after {
 	--bn-motion-shift: 51%;
 	clip-path: inset(0 0 0 50%);
 }

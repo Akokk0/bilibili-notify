@@ -273,6 +273,7 @@ export const SKIN_PSEUDO_NOTES = `- position **只准写在伪元素上**(值限
 export const SKIN_MOTION = {
 	click: { kinds: ["ripple", "shards"], min: 100, max: 280, durationMs: 160 },
 	startup: { kinds: ["sweep", "flight"], min: 250, max: 1000, durationMs: 700 },
+	chat: { kinds: ["sweep", "flight"], min: 200, max: 500, durationMs: 280 },
 	success: { kinds: ["check", "burst"], min: 200, max: 800, durationMs: 500 },
 } as const;
 

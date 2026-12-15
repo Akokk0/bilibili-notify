@@ -8,12 +8,14 @@
 
 import type { ActiveSkinResponse, SkinManifest } from "@bilibili-notify/contract";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { api } from "../../services/api";
 import { useDraftStore } from "../../store/draft";
 import { useSessionStore } from "../../store/session";
 import { useSkinStore } from "../../store/skin";
 import { useThemeStore } from "../../store/theme";
+import { AiChatDock, CHAT_PATH } from "../ai-chat";
 import { SkinRoot } from "../skin-root";
 import { ThemeRoot } from "../theme-root";
 
@@ -421,6 +423,52 @@ describe("SkinRoot / 动效预设层", () => {
 		act(() => useSkinStore.getState().setPreview(skin));
 		act(() => useSkinStore.getState().setPreview(null));
 		expect(startup()).toBeNull();
+	});
+
+	it.each([
+		["enabled", true],
+		["trying on", true],
+		["startup only", false],
+		["keyboard", false],
+		["reduced motion", false],
+	] as const)("opens chat without waiting for its optional transition (%s)", async (mode, show) => {
+		const skin = makeSkin({ light: { effects: { chat: { kind: "flight", durationMs: 500 } } } });
+		const startup = makeSkin({ light: { effects: { startup: { kind: "flight" } } } }, "other");
+		H.activeResponse = {
+			active: slotsOf(mode === "startup only" || mode === "trying on" ? startup : skin),
+		};
+		if (mode === "reduced motion")
+			vi.stubGlobal("matchMedia", (q: string) => ({
+				matches: q.includes("prefers-reduced-motion"),
+			}));
+		const { container, getByRole, findByText } = render(
+			<SkinRoot>
+				<MemoryRouter>
+					<AiChatDock />
+					<Routes>
+						<Route path="/" element={null} />
+						<Route path={CHAT_PATH} element={<div>chat page</div>} />
+					</Routes>
+				</MemoryRouter>
+			</SkinRoot>,
+		);
+		const scene = () => container.querySelector<HTMLElement>('[data-skin-motion="chat"]');
+		await waitFor(() => expect(useSkinStore.getState().active.light).toBeTruthy());
+		expect(scene()).toBeNull();
+		if (mode === "trying on") act(() => useSkinStore.getState().setPreview(skin));
+		const dock = getByRole("button");
+		fireEvent.pointerDown(dock);
+		expect(scene()).toBeNull();
+		fireEvent.click(dock, { detail: mode === "keyboard" ? 0 : 1 });
+		await findByText("chat page");
+		if (!show) {
+			expect(container.querySelector("[data-skin-motion]")).toBeNull();
+			return;
+		}
+		expect(scene()?.dataset.kind).toBe("flight");
+		expect(scene()?.style.animationDuration).toBe("500ms");
+		fireEvent.keyDown(document, { key: "a" });
+		expect(scene()).toBeNull();
 	});
 
 	it("suppresses click and startup motion for reduced motion", async () => {

@@ -137,7 +137,9 @@ export function SkinRoot({ children }: { children: ReactNode }) {
 		});
 	}, [activeMotion, play]);
 
-	const previewScene = playback.request?.event === "preview";
+	// An explicit dock tap follows the skin on screen, including a try-on.
+	const event = playback.request?.event;
+	const canPlay = allowed && (event === "chat" || Boolean(preview) === (event === "preview"));
 	return (
 		<>
 			<SkinMotionContext.Provider value={play}>{children}</SkinMotionContext.Provider>
@@ -145,7 +147,7 @@ export function SkinRoot({ children }: { children: ReactNode }) {
 				<SkinScene
 					key={playback.sequence}
 					request={playback.request}
-					skin={allowed && Boolean(preview) === previewScene ? skin : null}
+					skin={canPlay ? skin : null}
 				/>
 			)}
 			<SkinEffectsLayer colors={skin?.effects?.bokeh?.colors} />
