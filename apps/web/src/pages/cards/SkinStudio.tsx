@@ -9,6 +9,8 @@ import { SkinPreviewPane } from "./SkinPreviewPane";
 import { StudioHooks, StudioProperties } from "./StudioStyle";
 import { blockOf } from "./skin-draft-ops";
 import { hookForSelection, hooksOf, type StudioEdit } from "./studio-hooks";
+import { StartTemplate, TemplateProperties, TemplateSource } from "./TemplateStudio";
+import { useStudioLabels } from "./use-studio-labels";
 import { useStudioPreview } from "./use-studio-preview";
 
 type Mode = "style" | "source" | "compare";
@@ -37,10 +39,24 @@ export function SkinStudio({
 	inspector,
 }: Props) {
 	const tx = useT();
+	const labels = useStudioLabels();
+	const modeLabels = {
+		style: tx("studio.style"),
+		compare: tx("studio.compare"),
+		source: tx("studio.source"),
+	} satisfies Record<Mode, string>;
+	const sampleLabels = {
+		standard: tx("studio.standard"),
+		full: tx("studio.full"),
+		sparse: tx("studio.sparse"),
+		long: tx("studio.long"),
+		locked: tx("studio.locked"),
+	} satisfies Record<Sample, string>;
 	const card = draft.cards[kind];
 	const dynamic = kind === "post" || kind === "live";
+	const template = card?.template !== undefined;
 	const styled = dynamic && draft.schemaVersion === 3;
-	const [mode, setMode] = useState<Mode>(styled ? "style" : "source");
+	const [mode, setMode] = useState<Mode>(template || styled ? "style" : "source");
 	const [scope, setScope] = useState<"all" | "card" | "block">("all");
 	const [chosen, setChosen] = useState<CardStyleHook>("glass");
 	const [clean, setClean] = useState(false);
@@ -78,16 +94,19 @@ export function SkinStudio({
 		[card, onSelect],
 	);
 	const { defaults, missing } = useStudioPreview({
-		doc: clean || selection?.kind === "skin" ? undefined : previewDoc,
+		doc: template || clean || selection?.kind === "skin" ? undefined : previewDoc,
 		selection,
 		hook: mode === "style" ? hook : undefined,
 		onPick: pick,
 	});
-	const modes: Mode[] = styled
-		? ["style", "source", "compare"]
-		: dynamic
-			? ["source", "compare"]
-			: ["source"];
+	const modes: Mode[] =
+		template && !dynamic
+			? ["style", "source"]
+			: styled
+				? ["style", "source", "compare"]
+				: dynamic
+					? ["source", "compare"]
+					: ["source"];
 	const samples: Sample[] =
 		kind === "post"
 			? ["standard", "full", "sparse", "long", "locked"]
@@ -100,7 +119,7 @@ export function SkinStudio({
 	return (
 		<div className="space-y-3.5">
 			<div className="flex flex-wrap items-center gap-3">
-				{(dynamic || viewingMeta) && (
+				{(template || dynamic || viewingMeta) && (
 					<Picker<Mode>
 						value={mode}
 						onChange={(next) => {
@@ -110,10 +129,18 @@ export function SkinStudio({
 						}}
 						options={modes.map((value) => ({
 							value,
-							label: tx(`studio.${value}`),
+							label: modeLabels[value],
 						}))}
 					/>
 				)}
+				{!template && draft.schemaVersion === 3 && edit && !viewingMeta && mode === "source" ? (
+					<StartTemplate
+						kind={kind}
+						card={card}
+						edit={edit}
+						onStart={() => onSelect({ kind: "frame" })}
+					/>
+				) : null}
 				{!comparing && dynamic ? (
 					<>
 						{sourceKey ? (
@@ -126,7 +153,7 @@ export function SkinStudio({
 						<Picker<Sample>
 							value={example}
 							onChange={setSample}
-							options={samples.map((value) => ({ value, label: tx(`studio.${value}`) }))}
+							options={samples.map((value) => ({ value, label: sampleLabels[value] }))}
 						/>
 						<div className="ml-auto flex items-center gap-2 text-bn-text-secondary text-bn-xs">
 							{tx("studio.clean")}
@@ -143,7 +170,7 @@ export function SkinStudio({
 							(["full", "sparse"] as const).map((variant) => (
 								<GlassBox
 									key={JSON.stringify([entry.key, variant])}
-									title={`${entry.label} · ${tx(`studio.${variant}`)}`}
+									title={`${entry.label} · ${sampleLabels[variant]}`}
 								>
 									<SkinPreviewPane
 										compact
@@ -196,6 +223,22 @@ export function SkinStudio({
 					<div className="min-w-0 space-y-3">
 						{viewingMeta ? (
 							inspector
+						) : template && card ? (
+							mode === "style" ? (
+								<TemplateProperties
+									kind={kind}
+									card={card}
+									draft={draft}
+									edit={edit}
+									doc={previewDoc}
+									clean={clean}
+								/>
+							) : (
+								<>
+									<TemplateSource card={card} draft={draft} edit={edit} kind={kind} />
+									{inspector}
+								</>
+							)
 						) : mode === "style" && styled ? (
 							<>
 								<GlassBox title={tx("studio.hooks")}>
@@ -211,7 +254,7 @@ export function SkinStudio({
 									</div>
 								</GlassBox>
 								{card ? (
-									<GlassBox title={tx(`studio.${hook}`)}>
+									<GlassBox title={labels[hook]}>
 										<div className="space-y-3">
 											{missing ? <HintNote>{tx("studio.noData")}</HintNote> : null}
 											<StudioProperties

@@ -44,7 +44,7 @@ function color(css: string) {
 		: undefined;
 }
 
-function readDefaults(node?: Element) {
+export function readDefaults(node?: Element) {
 	if (!node) return;
 	const s = node.ownerDocument.defaultView?.getComputedStyle(node);
 	if (!s) return;
@@ -63,7 +63,9 @@ function readDefaults(node?: Element) {
 		radius: px(s.borderTopLeftRadius),
 		diameter: px(s.width),
 		size: px(s.fontSize),
-		shadow: s.boxShadow !== "none",
+		shadow: !!s.boxShadow && s.boxShadow !== "none",
+		opacity: s.opacity ? Math.round(Number(s.opacity) * 100) : 100,
+		blur: px(s.backdropFilter?.match(/blur\(([\d.]+px)\)/)?.[1] ?? ""),
 	};
 }
 

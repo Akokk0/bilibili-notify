@@ -24,7 +24,11 @@ export function CardWorkshopButton({
 		}
 		start(
 			target
-				? tx("studio.editPrompt", { ...target, label: CARD_KIND_SHORT_NAMES[target.kind] })
+				? tx("studio.editPrompt", {
+						id: target.id,
+						kind: target.kind,
+						label: CARD_KIND_SHORT_NAMES[target.kind],
+					})
 				: tx("studio.newPrompt"),
 		);
 		navigate("/chat");

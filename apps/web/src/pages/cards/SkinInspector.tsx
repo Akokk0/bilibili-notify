@@ -11,6 +11,7 @@ import {
 	CARD_SKIN_SELF_HOOK,
 	cardSkinBytes,
 	cardSkinRankGuide,
+	cardTemplateFields,
 } from "@bilibili-notify/internal/card-skin";
 import {
 	AddFileButton,
@@ -269,7 +270,11 @@ function FrameInspector({
 	const [dropping, setDropping] = useState(false);
 	return (
 		<div className="flex flex-col gap-3.5">
-			<Section label={tx("skinUi.SkinInspector.25")}>
+			<Section
+				label={
+					card.template !== undefined ? tx("studio.dimensions") : tx("skinUi.SkinInspector.25")
+				}
+			>
 				<div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 p-2.5">
 					<GridNum
 						label={tx("skinUi.SkinInspector.26")}
@@ -277,7 +282,7 @@ function FrameInspector({
 						lim={CARD_SKIN_LIMITS.width}
 						onChange={(width) => onFrame({ width })}
 					/>
-					{!card?.canvas ? (
+					{card.template !== undefined ? null : !card.canvas ? (
 						<>
 							<GridNum
 								label={tx("skinUi.SkinInspector.27")}
@@ -333,15 +338,17 @@ function FrameInspector({
 				<HintNote className="mx-2.5 mb-2.5">{tx("skinUi.SkinInspector.32")}</HintNote>
 			</Section>
 
-			<CssSection
-				label={tx("skinUi.SkinInspector.37")}
-				hooksLabel={tx("skinUi.SkinInspector.38")}
-				hooks={Object.entries(CARD_SKIN_FRAME_HOOKS)}
-				value={card.css ?? ""}
-				onChange={onFrameCss}
-				ai={bindAi(ai, {})}
-				note={rankNote(kind)}
-			/>
+			{card.template === undefined && (
+				<CssSection
+					label={tx("skinUi.SkinInspector.37")}
+					hooksLabel={tx("skinUi.SkinInspector.38")}
+					hooks={Object.entries(CARD_SKIN_FRAME_HOOKS)}
+					value={card.css ?? ""}
+					onChange={onFrameCss}
+					ai={bindAi(ai, {})}
+					note={rankNote(kind)}
+				/>
+			)}
 
 			{onDropCard ? (
 				<div className="flex justify-end">
@@ -379,13 +386,15 @@ function FrameInspector({
  * 字段点一下补进去,`image` 类型补的是一整个 `<img src="{…}">` —— 占位符只有坐在 `src`
  * 上才是图,单写一个 `{creator.avatar}` 出来的是一串 URL 文本(清洗器认的就是这条规矩)。
  */
-function HtmlSection({
+export function HtmlSection({
+	template = false,
 	kind,
 	value,
 	onChange,
 }: {
 	kind: CardKind;
 	value: string;
+	template?: boolean;
 	onChange: (html: string) => void;
 }) {
 	const tx = useT();
@@ -393,16 +402,17 @@ function HtmlSection({
 	// 量 **UTF-8 字节**,不是 `value.length` —— 退这份包的清洗器量的就是字节,
 	// 两把尺不一样的话面板会一路显示「没超」,存下去才被退回来(汉字占 3 个)。
 	const bytes = cardSkinBytes(value);
-	const over = bytes > CARD_SKIN_LIMITS.maxHtmlBytes;
+	const max = template ? CARD_SKIN_LIMITS.maxTemplateBytes : CARD_SKIN_LIMITS.maxHtmlBytes;
+	const over = bytes > max;
 	const empty = value.trim() === "";
 	return (
-		<Section label={tx("skinUi.SkinInspector.43")}>
+		<Section label={template ? `${kind}.html` : tx("skinUi.SkinInspector.43")}>
 			<div className="flex flex-col gap-2 p-2.5">
 				<fieldset
 					aria-label={tx("skinUi.SkinInspector.44")}
 					className="flex max-h-28 min-w-0 flex-wrap gap-1 overflow-y-auto"
 				>
-					{CARD_SKIN_FIELDS[kind].map((f) => (
+					{(template ? cardTemplateFields(kind) : CARD_SKIN_FIELDS[kind]).map((f) => (
 						<button
 							key={f.path}
 							type="button"
@@ -420,9 +430,9 @@ function HtmlSection({
 				<TArea
 					value={value}
 					onChange={onChange}
-					rows={6}
+					rows={template ? 13 : 6}
 					mono
-					ariaLabel={tx("skinUi.SkinInspector.45")}
+					ariaLabel={template ? `${kind}.html` : tx("skinUi.SkinInspector.45")}
 					placeholder="<div>{creator.name}</div>"
 				/>
 
@@ -432,12 +442,12 @@ function HtmlSection({
 					<ErrorNote size="sm">
 						{tx("skinUi.SkinInspector.byteLimit47", {
 							count: bytes,
-							max: CARD_SKIN_LIMITS.maxHtmlBytes,
+							max,
 						})}
 					</ErrorNote>
 				) : (
 					<span className="text-right font-mono text-bn-2xs text-bn-text-tertiary">
-						{bytes} / {CARD_SKIN_LIMITS.maxHtmlBytes}
+						{bytes} / {max}
 					</span>
 				)}
 			</div>

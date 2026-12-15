@@ -9,7 +9,7 @@
  * 只有主人开着面板才看出来。所以这里钉的是那条线本身。
  */
 
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
@@ -23,7 +23,7 @@ function mount(over: Record<string, unknown> = {}) {
 	const onFrame = vi.fn();
 	render(
 		<SkinInspector
-			manifest={structuredClone(DEFAULT_CARD_SKIN)}
+			manifest={structuredClone(BLOCK_CARD_SKIN)}
 			kind="live"
 			selection={{ kind: "frame" }}
 			onCss={vi.fn()}
@@ -40,7 +40,7 @@ function mount(over: Record<string, unknown> = {}) {
 describe("常用旋钮接在哪一层", () => {
 	/** 外框那一节读的必须是 `[data-bn="frame"]`,块那一节读的必须是 `[data-bn="self"]`。 */
 	function withCss(frameCss: string, selection: { kind: "frame" } | { kind: "block"; id: string }) {
-		const m = structuredClone(DEFAULT_CARD_SKIN) as unknown as {
+		const m = structuredClone(BLOCK_CARD_SKIN) as unknown as {
 			cards: Record<string, Record<string, unknown>>;
 		};
 		m.cards.live = { ...m.cards.live, css: frameCss };
@@ -105,7 +105,7 @@ describe("卡片外框 — 出血", () => {
 			expect(screen.getByText(empty)).toBeTruthy();
 			expect(none.onFrame).not.toHaveBeenCalled();
 			cleanup();
-			const absent = mount({ manifest: { ...structuredClone(DEFAULT_CARD_SKIN), cards: {} } });
+			const absent = mount({ manifest: { ...structuredClone(BLOCK_CARD_SKIN), cards: {} } });
 			expect(screen.getByText(missingCard)).toBeTruthy();
 			expect(absent.onFrame).not.toHaveBeenCalled();
 			cleanup();
@@ -214,7 +214,7 @@ it.each([
 		expect(none.onFrame).not.toHaveBeenCalled();
 		cleanup();
 		const onDropCard = vi.fn();
-		const manifest = structuredClone(DEFAULT_CARD_SKIN);
+		const manifest = structuredClone(BLOCK_CARD_SKIN);
 		delete manifest.cards.live?.columns;
 		const { onFrame } = mount({ manifest, onDropCard });
 		expect(screen.getByText(bleed)).toBeTruthy();
@@ -249,7 +249,7 @@ it.each([
 ] as const)(
 	"%s 女仆显示条件说明保留原块，取消删除不回调",
 	(locale, condition, warning, remove, cancel) => {
-		const manifest = structuredClone(DEFAULT_CARD_SKIN);
+		const manifest = structuredClone(BLOCK_CARD_SKIN);
 		const live = manifest.cards.live;
 		if (!live) throw new Error("Default live card missing");
 		live.blocks = [
@@ -309,7 +309,7 @@ it.each([
 ] as const)(
 	"%s 女仆元信息、资源与旋钮说明保留原名，满额不再添加",
 	(locale, meta, knobs, empty, assets, upload, knobLimit, fontLimit, name, addKnob, addFont) => {
-		const manifest = structuredClone(DEFAULT_CARD_SKIN);
+		const manifest = structuredClone(BLOCK_CARD_SKIN);
 		manifest.name = "Original skin 原文";
 		manifest.knobs = [];
 		manifest.fonts = [{ family: "Original Font 原文", asset: "asset:assets/original.woff2" }];
