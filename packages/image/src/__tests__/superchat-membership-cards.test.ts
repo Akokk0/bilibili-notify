@@ -12,54 +12,13 @@
  * 做法:截图那一步换成替身、把灌进去的 HTML 留下来,再用 jsdom 读;不开浏览器、不联网。
  */
 
-import { BLOCK_CARD_SKIN, type ImageRef, type ServiceContext } from "@bilibili-notify/internal";
+import type { ImageRef } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
-import { ImageRenderer, type ImageRendererOptions } from "../image-renderer";
-import type { PuppeteerLike } from "../puppeteer";
+import type { ImageRendererOptions } from "../image-renderer";
 import type { MembershipCardInput } from "../templates/membership-card";
 import type { SuperchatCardInput } from "../templates/superchat-card";
-
-interface Harness {
-	renderer: ImageRenderer;
-	/** 灌进截图替身的每一份 HTML。 */
-	captured: string[];
-}
-
-function makeHarness(extra: Partial<ImageRendererOptions> = {}): Harness {
-	const captured: string[] = [];
-	const page = {
-		setContent: async (html: string) => {
-			captured.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-jpeg"),
-		close: async () => {},
-	};
-	const serviceCtx: ServiceContext = {
-		logger: { debug() {}, info() {}, warn() {}, error() {} },
-		setInterval: () => ({ dispose() {} }),
-		setTimeout: () => ({ dispose() {} }),
-		onDispose: () => {},
-		signal: new AbortController().signal,
-		track: () => {},
-	};
-	const renderer = new ImageRenderer({
-		serviceCtx,
-		puppeteer: { page: async () => page } as unknown as PuppeteerLike,
-		config: { font: "sans-serif" },
-		resolveAsset: async () => "",
-		resolveFontFace: async () => "",
-		timezone: () => "Asia/Shanghai",
-		resolveCardSkin: () => BLOCK_CARD_SKIN,
-		...extra,
-	});
-	return { renderer, captured };
-}
+import { makeBlockRenderer } from "./card-renderer";
 
 const docOf = (html: string): Document => new JSDOM(html).window.document;
 
@@ -92,7 +51,7 @@ async function scOf(input: SuperchatCardInput): Promise<{
 	duration: string | undefined;
 	doc: Document;
 }> {
-	const h = makeHarness();
+	const h = makeBlockRenderer();
 	await h.renderer.generateSuperchatCard(input);
 	const doc = docOf(h.captured[0] ?? "");
 	return {
@@ -208,7 +167,7 @@ describe("醒目留言卡:头像是图库引用,解析不到就不画", () => {
 
 	// 验红:把 `image-renderer.ts` 的 `generateSuperchatCard` 里收集引用那几句去掉,这条红。
 	it("引用解析到了 → 观众头像与主播头像都画出来(地址取解析口给的)", async () => {
-		const h = makeHarness({
+		const h = makeBlockRenderer({
 			resolveImageRef: async (ref) =>
 				`data:image/png;base64,${ref === VIEWER ? "VIEWER" : "MASTER"}`,
 		});
@@ -228,9 +187,9 @@ describe("醒目留言卡:头像是图库引用,解析不到就不画", () => {
 	});
 
 	it("没有头像,或引用解析不到 → 头像块与主播小头像都不画,不抛", async () => {
-		const none = makeHarness();
+		const none = makeBlockRenderer();
 		await none.renderer.generateSuperchatCard(superchat());
-		const lost = makeHarness({ resolveImageRef: async () => undefined });
+		const lost = makeBlockRenderer({ resolveImageRef: async () => undefined });
 		await lost.renderer.generateSuperchatCard(
 			superchat({
 				viewer: { name: "某某", avatar: VIEWER },
@@ -260,7 +219,7 @@ async function memberOf(
 	input: MembershipCardInput,
 	extra: Partial<ImageRendererOptions> = {},
 ): Promise<Document> {
-	const h = makeHarness(extra);
+	const h = makeBlockRenderer(extra);
 	await h.renderer.generateMembershipCard(input);
 	return docOf(h.captured[0] ?? "");
 }
