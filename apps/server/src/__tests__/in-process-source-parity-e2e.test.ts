@@ -551,7 +551,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		body: JSON.stringify(body),
 	});
 	async function okRes(res: Response): Promise<Response> {
-		expect(res.status, await res.clone().text()).toBeLessThan(300);
+		expect(res.status, res.ok ? undefined : await res.clone().text()).toBeLessThan(300);
 		return res;
 	}
 	const patchSettings = async (body: unknown) =>
@@ -566,11 +566,20 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 	async function clearCaptures(): Promise<void> {
 		await okRes(await api("/api/dev/captures/clear", { method: "POST" }));
 	}
-	/** 等截流记录到至少 `n` 条,再多等一会儿(要是重复发了,多出来的会在这段时间里到),最后回全部。 */
+	/** 只检查内容时，拿到第 n 条就用这次读到的记录。 */
+	function waitForCaptures(n: number) {
+		return vi.waitFor(
+			async () => {
+				const entries = await captures();
+				expect(entries.length).toBeGreaterThanOrEqual(n);
+				return entries;
+			},
+			{ timeout: 10_000 },
+		);
+	}
+	/** 检查投递次数时额外留出观察时间，让迟到的重复推送也能被发现。 */
 	async function settledCaptures(n: number): Promise<DevCapturedDelivery[]> {
-		await vi.waitFor(async () => expect((await captures()).length).toBeGreaterThanOrEqual(n), {
-			timeout: 10_000,
-		});
+		await waitForCaptures(n);
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		return captures();
 	}
@@ -1267,7 +1276,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		const pushedText = async (tag: string) => {
 			await clearCaptures();
 			currentProbe().ctx?.reportPost(EXT.alice, textReport(tag, "小爱", "今天天气不错"));
-			const [hit] = await settledCaptures(1);
+			const [hit] = await waitForCaptures(1);
 			return hit?.text ?? "";
 		};
 		const factoryText = "小爱发布了一条作品"; // P04 钉过的出厂那句
@@ -1367,7 +1376,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				stats: { likes: 7, comments: 3 },
 			}),
 		);
-		const [hit] = await settledCaptures(1);
+		const [hit] = await waitForCaptures(1);
 		// 推出去的是「卡 + 文案 + 链接」:截流记录里带一张图。
 		expect(hit).toMatchObject({ kind: "composite", images: 1 });
 		const html = renderedHtml.slice(before).find((page) => page.includes("旅行第一天"));
@@ -1592,7 +1601,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			aiAsked.length = 0;
 			await clearCaptures();
 			probe.ctx?.reportPost(EXT.alice, textReport("p10a", "小爱", "声明了叫法"));
-			const [hit] = await settledCaptures(1);
+			const [hit] = await waitForCaptures(1);
 			// AI 点评替掉了模板文案。
 			expect(hit?.text).toContain(AI_REPLY);
 			expect(
@@ -1607,7 +1616,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			aiAsked.length = 0;
 			await clearCaptures();
 			probe.ctx?.reportPost(EXT.alice, textReport("p10b", "小爱", "没声明叫法"));
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			expect(
 				aiAsked.some(
 					(asked) => asked.includes("【当前创作者】小爱") && asked.includes("【作品类型】作品"),
@@ -1627,7 +1636,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			aiSystems.length = 0;
 			await clearCaptures();
 			currentProbe().ctx?.reportPost(EXT.alice, textReport("p44", "小爱", "看叫法"));
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			await vi.waitFor(() => expect(aiSystems.length).toBeGreaterThan(0));
 			const system = aiSystems.at(-1) ?? "";
 			expect(system).toContain(IN_PROCESS_LABEL);
@@ -1711,8 +1720,9 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			notify: true,
 			recoveryMessage: "已经好了",
 		});
-		const [asked] = await settledCaptures(1);
-		expect(await captures()).toHaveLength(1);
+		const questions = await settledCaptures(1);
+		expect(questions).toHaveLength(1);
+		const [asked] = questions;
 		expect(asked).toMatchObject({
 			targetId: ID.master,
 			private: true,
@@ -1722,8 +1732,9 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 		await clearCaptures();
 		probe.ctx?.resolveProblem({ code: "needs_attention" });
-		const [recovered] = await settledCaptures(1);
-		expect(await captures()).toHaveLength(1);
+		const replies = await settledCaptures(1);
+		expect(replies).toHaveLength(1);
+		const [recovered] = replies;
 		expect(recovered).toMatchObject({
 			targetId: ID.master,
 			private: true,
@@ -1771,7 +1782,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		await okRes(
 			await api("/api/dev/run/core.inbound.command", json({ params: { text: "/status" } })),
 		);
-		const [reply] = await settledCaptures(1);
+		const [reply] = await waitForCaptures(1);
 		expect(reply).toMatchObject({ private: true, kind: "text", targetName: `私聊 ${MASTER_USER}` });
 		return (reply?.text ?? "").split("\n");
 	}
@@ -2160,7 +2171,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				images: [{ ref: storedPicture.ref }],
 			}),
 		);
-		const [hit] = await settledCaptures(1);
+		const [hit] = await waitForCaptures(1);
 		expect(hit).toMatchObject({ kind: "composite", images: 1 });
 		const html = renderedHtml.slice(before).find((page) => page.includes("带图的作品正文P27"));
 		expect(html, "这条作品没画成卡").toBeDefined();
@@ -2190,7 +2201,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				EXT.alice,
 				textReport("p28", "小爱", "只有图库引用的配图P28", { images: [{ ref: stored.ref }] }),
 			);
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			const asked = aiAsked.join("\n");
 			expect(asked).toContain(`data:image/png;base64,${picture.toString("base64")}`);
 		} finally {
@@ -2234,7 +2245,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			await clearCaptures();
 			const before = renderedHtml.length;
 			currentProbe().ctx?.reportPost(EXT.alice, textReport("p48", "小爱", "按订阅的皮肤P48"));
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			const html = renderedHtml.slice(before).find((page) => page.includes("按订阅的皮肤P48"));
 			expect(html, "这条作品没画成卡").toBeDefined();
 			expect(html).toContain(SUB_COLOR);
@@ -2309,7 +2320,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				aiAsked.length = 0;
 				await clearCaptures();
 				currentProbe().ctx?.reportPost(EXT.alice, textReport("p49-ai", "小爱", BODY, fields()));
-				await settledCaptures(1);
+				await waitForCaptures(1);
 				const asked = aiAsked.join("\n");
 				for (const part of [
 					BODY,
@@ -2626,8 +2637,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 			// 人民币过门槛:出卡,档 3 取默认配色表第 3 色;观众头像经来源的懒取口取一次并画进卡。
 			superchat();
-			await settledCaptures(1);
-			const first = await captures();
+			const first = await waitForCaptures(1);
 			expect(first[0]).toMatchObject({ kind: "image", images: 1 });
 			const firstHtml = htmlOf("加油P32");
 			expect(firstHtml, "醒目留言没画成卡").toBeDefined();
@@ -2637,7 +2647,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 			// 非人民币:拿美元的 5 去比人民币的 30 没有意义,放行;换一档(1)就换一套配色。
 			superchat({ amount: 5, currency: "USD", tier: { rank: 1 }, text: "美元P32" });
-			await settledCaptures(2);
+			await waitForCaptures(2);
 			const secondHtml = htmlOf("美元P32");
 			expect(secondHtml, "非人民币的醒目留言没出卡").toBeDefined();
 			expect(secondHtml).toContain("#a8e6cf");
@@ -2646,11 +2656,12 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			// 出不了卡(出图关着):退成一句。来源给了就用来源那句;没给就用核心字典里那句中性的。
 			await patchCore({ defaults: { cards: { enabled: false } } });
 			superchat({ text: "来源兜底P32", fallbackText: "来源给的兜底P32" });
-			await settledCaptures(3);
-			expect((await captures())[2]).toMatchObject({ kind: "text", text: "来源给的兜底P32" });
+			expect((await waitForCaptures(3))[2]).toMatchObject({
+				kind: "text",
+				text: "来源给的兜底P32",
+			});
 			superchat({ text: "默认兜底P32" });
-			await settledCaptures(4);
-			const fallback = (await captures())[3];
+			const fallback = (await settledCaptures(4))[3];
 			expect(fallback?.text).toContain("观众小明P32");
 			expect(fallback?.text).toContain("默认兜底P32");
 			expect(fallback?.text).toContain("醒目留言");
@@ -2702,8 +2713,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 			// 过门槛:出卡,档名 / 档色 / 徽章都取声明的那一档;徽章在描述符里,不问懒取口。
 			membership();
-			await settledCaptures(1);
-			expect((await captures())[0]).toMatchObject({ kind: "image", images: 1 });
+			expect((await waitForCaptures(1))[0]).toMatchObject({ kind: "image", images: 1 });
 			const cardHtml = renderedHtml
 				.slice(htmlBefore)
 				.find((html) => html.includes(IN_PROCESS_TIER_ICON_BASE64));
@@ -2744,8 +2754,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			await settle();
 			expect(await captures()).toHaveLength(1);
 			custom(3);
-			await settledCaptures(2);
-			expect((await captures())[1]).toMatchObject({
+			expect((await settledCaptures(2))[1]).toMatchObject({
 				kind: "text",
 				text: "观众P33 成为了 自定义贵族",
 			});
@@ -3653,7 +3662,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				startedAt: new Date().toISOString(),
 				details: { title: "开播标题P38" },
 			});
-			const sent = await settledCaptures(1);
+			const sent = await waitForCaptures(1);
 			probe.reportLive(EXT.carol, { kind: "end", endedAt: new Date().toISOString() });
 			await vi.waitFor(async () => expect(await livePushCount(SUB.carol, "liveEnd")).toBe(round), {
 				timeout: 15_000,
@@ -3769,7 +3778,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				startedAt: new Date().toISOString(),
 				details: { title: "开播标题P39" },
 			});
-			const sent = await settledCaptures(1);
+			const sent = await waitForCaptures(1);
 			expect(sent.map((entry) => entry.text ?? "").join("\n")).toMatch(
 				/(^|\n)卡罗资料名P39 开播啦/,
 			);
@@ -3923,7 +3932,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					publishedAt: "2026-10-22T08:00:00.000Z",
 				}),
 			);
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			await vi.waitFor(async () =>
 				expect((await statsPostRows(SUB.alice)).some((row) => row.id === "p41")).toBe(true),
 			);
