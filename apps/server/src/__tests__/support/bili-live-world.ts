@@ -134,6 +134,7 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes?: number;
 		/** 周期「正在直播」的间隔(小时)。 */
 		streamingIntervalHours?: number;
+		skipRestricted?: boolean;
 		/** 醒目留言的金额门槛(元)。 */
 		minSuperchatAmount?: number;
 		/** 上舰用自定义文案(全局那份开着)。 */
@@ -158,6 +159,7 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes: opts.liveEndGraceMinutes ?? 2,
 	};
 	globals.defaults.liveStart.catchUpOnBoot = false;
+	globals.defaults.liveStart.skipRestricted = opts.skipRestricted ?? false;
 	globals.defaults.liveStreaming.streamingIntervalHours = opts.streamingIntervalHours ?? 1;
 	globals.defaults.superchat = {
 		...(opts.minSuperchatAmount === undefined ? {} : { minAmount: opts.minSuperchatAmount }),
@@ -194,6 +196,7 @@ export async function bootBiliLiveWorld(
 	const bili = {
 		/** 0 没播 / 1 在播 / 2 轮播。 */
 		liveStatus: 0,
+		fetchEncrypted: async (): Promise<boolean> => false,
 		/** 北京时间,「yyyy-MM-dd HH:mm:ss」。 */
 		liveTime: "0000-00-00 00:00:00",
 		followers: 1000,
@@ -247,7 +250,7 @@ export async function bootBiliLiveWorld(
 		fetchCachedMyself: async () => ({ code: 0, data: { mid: 1, uname: "bot", face: "" } }),
 		fetchCachedBuvid3: async () => "test-buvid",
 		openDanmakuSocket,
-		fetchLiveRoomInit: async () => ({ code: 0, data: { encrypted: false } }),
+		fetchLiveRoomInit: async () => ({ code: 0, data: { encrypted: await bili.fetchEncrypted() } }),
 		fetchLiveRoomInfo: async () => {
 			if (bili.roomInfo === "throws") throw new Error("取房间信息炸了");
 			if (bili.roomInfo === "empty") return { code: 0, data: {} };

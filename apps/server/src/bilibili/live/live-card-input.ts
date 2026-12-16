@@ -67,6 +67,6 @@ export function liveDetailsFromRoomInfo(
 		currentViewers: countOf(data?.online),
 		totalViewers: opts.totalViewers,
 		description: data ? htmlToPlain(text(data.description)) : undefined,
-		isRestricted: opts.isRestricted === true ? true : undefined,
+		isRestricted: opts.isRestricted,
 	});
 }

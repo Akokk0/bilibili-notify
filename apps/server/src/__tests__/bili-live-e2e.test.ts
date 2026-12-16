@@ -939,6 +939,30 @@ const danmaku = (uid: number, name: string, content: string) => ({
 	info: [[0, 1, 25], content, [uid, name, 0], []],
 });
 
+describe("受限直播", () => {
+	it("同场解除口令后，下一次核对恢复周期、互动和下播推送", async () => {
+		const w = await boot({
+			features: ["liveStart", "liveStreaming", "liveEnd", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+			skipRestricted: true,
+		});
+		w.bili.fetchEncrypted = async () => true;
+		await startLive(w);
+		await w.frame(danmaku(777, "观众甲", "受限弹幕"));
+		expect(w.sent).toEqual([]);
+
+		w.bili.fetchEncrypted = async () => false;
+		await w.advance(HOUR);
+		await w.frame(danmaku(777, "观众甲", "公开弹幕"));
+		await endLive(w);
+		expect(w.sent).toEqual([
+			expect.arrayContaining([expect.stringContaining("正在直播")]),
+			expect.stringContaining("公开弹幕"),
+			expect.arrayContaining([expect.stringContaining("下播啦")]),
+		]);
+	});
+});
+
 // 验红(`room-session.ts` 的 `onIncomeDanmaku`):`content: body.content` 改成 `content: ""` → 第一条红;
 // 名单判断的 `v.id === viewer.id && v.features.includes(…)` 改成 `true` → 「名单外」那条红。
 describe("特别关注的弹幕", () => {

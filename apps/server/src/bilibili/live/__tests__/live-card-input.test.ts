@@ -34,13 +34,13 @@ describe("liveDetailsFromRoomInfo", () => {
 		});
 	});
 
-	it("受限直播只在调用方说 true 时带 isRestricted", () => {
+	it("区分受限、明确公开和未知，便于同场更新", () => {
 		expect(liveDetailsFromRoomInfo(ROOM, { isRestricted: true })).toMatchObject({
 			isRestricted: true,
 		});
-		expect(liveDetailsFromRoomInfo(ROOM, { isRestricted: false })).not.toHaveProperty(
-			"isRestricted",
-		);
+		expect(liveDetailsFromRoomInfo(ROOM, { isRestricted: false })).toMatchObject({
+			isRestricted: false,
+		});
 		expect(liveDetailsFromRoomInfo(ROOM)).not.toHaveProperty("isRestricted");
 	});
 

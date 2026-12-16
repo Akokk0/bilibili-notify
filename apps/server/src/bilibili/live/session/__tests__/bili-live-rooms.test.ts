@@ -311,6 +311,7 @@ describe("BiliLiveRooms", () => {
 					kind: "start",
 					startedAt: STARTED_AT,
 					details: {
+						isRestricted: false,
 						title: "今晚直播",
 						cover: {
 							url: "https://i0.hdslb.com/bfs/live/cover.jpg",
@@ -554,10 +555,7 @@ describe("BiliLiveRooms", () => {
 		h.setEncrypted(false);
 		await expect(
 			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
-		).resolves.toMatchObject({ ok: true, kind: "live" });
-		await expect(
-			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
-		).resolves.not.toHaveProperty("details.isRestricted");
+		).resolves.toMatchObject({ ok: true, kind: "live", details: { isRestricted: false } });
 		h.rooms.stop();
 	});
 
