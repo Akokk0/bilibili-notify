@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { deferred } from "../../../../__tests__/support/track-context.js";
 import { LiveRoomPreflightBlockedError } from "../room-helpers.js";
 import { makeSessionHarness } from "./support/room-session.js";
 
@@ -168,19 +169,43 @@ describe("onLiveStart 准备期间到达的下播事件", () => {
 });
 
 describe("轮询与实时帧的先后顺序", () => {
+	it("首次核对确认在播后 LIVE 接手，旧封面返回不能提前放行互动或重复建场", async () => {
+		const cover = deferred<{ ok: true; ref: string }>();
+		const access = deferred<boolean>();
+		const h = makeSessionHarness({
+			isRestricted: false,
+			roomInfo: async () => ({ ...LIVE_ROOM, keyframe: "https://example.com/frame.jpg" }),
+			fetchImage: () => cover.promise,
+		});
+		const initial = h.bootstrap();
+		await h.settle();
+		expect(h.fetchRoomRestricted).toHaveBeenCalledTimes(1);
+		await h.dispatch({ kind: "danmu", content: "来了", user: { uid: 7, name: "观众" } });
+		h.setRoomInfo(async () => LIVE_ROOM);
+		h.fetchRoomRestricted.mockImplementationOnce(() => access.promise);
+		const start = h.dispatch({ kind: "live-start" });
+		cover.resolve({ ok: true, ref: "old.webp" });
+		await initial;
+		expect(h.reports).toEqual([]);
+		expect(h.interactions).toEqual([]);
+		access.resolve(true);
+		await start;
+		expect(h.reports).toMatchObject([
+			{ report: { kind: "start", details: { isRestricted: true } } },
+		]);
+		expect(h.interactions).toMatchObject([{ report: { kind: "viewerChat", text: "来了" } }]);
+	});
+
 	it("在播时开启过滤，权限返回前下播，暂存弹幕只上报一次，迟到的权限不再更新房态", async () => {
 		const h = makeSessionHarness({ liveStatus: 1 });
 		await h.bootstrap();
-		let release!: (restricted: boolean) => void;
-		const result = new Promise<boolean>((resolve) => {
-			release = resolve;
-		});
-		h.session.updateAccessCheck(() => result);
+		const result = deferred<boolean>();
+		h.session.updateAccessCheck(() => result.promise);
 		await h.dispatch({ kind: "danmu", content: "再见", user: { uid: 7, name: "观众" } });
 		expect(h.interactions).toEqual([]);
 		await h.dispatch({ kind: "live-end" });
 		expect(h.interactions).toMatchObject([{ report: { kind: "viewerChat", text: "再见" } }]);
-		release(true);
+		result.resolve(true);
 		await h.settle();
 		expect(h.interactions).toHaveLength(1);
 		expect(h.reports.map(({ report }) => report)).toMatchObject([
