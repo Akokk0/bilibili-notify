@@ -96,7 +96,9 @@ describe("parseIntegrationCells", () => {
 		const Obj = z.object({ box: z.object({ a: z.number() }).default({ a: 1 }) });
 		const raw = { box: { a: "坏" } };
 		const { invalid } = parseIntegrationCells(Obj, raw);
-		(invalid[0]?.raw as { a: unknown }).a = "改了";
+		const cell = invalid[0];
+		if (!cell) throw new Error("expected an invalid cell");
+		(cell.raw as { a: unknown }).a = "改了";
 		expect(raw.box.a).toBe("坏");
 	});
 

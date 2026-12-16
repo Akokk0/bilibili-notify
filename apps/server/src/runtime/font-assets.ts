@@ -16,7 +16,7 @@ import { t as serverText } from "../i18n/index.js";
  */
 
 import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { FONT_ASSET_WARN_BYTES, MAX_FONT_ASSET_BYTES } from "@bilibili-notify/internal/card-skin";
+import { MAX_FONT_ASSET_BYTES } from "@bilibili-notify/internal/card-skin";
 import {
 	AssetRejectedError,
 	type AssetStore,
@@ -30,7 +30,7 @@ import { dataPath } from "./roots.js";
  * 单款字体上限 —— 与前端共用一个数(`@bilibili-notify/internal/card-skin`),否则两边各写
  * 一个 20MB,改了一处另一处照旧,主人看到的说明和实际拒收线就对不上。
  *
- * 超过 {@link FONT_ASSET_WARN_BYTES} 的**不拒**,只在设置页提醒转 woff2:上限是按文件
+ * 超过 `FONT_ASSET_WARN_BYTES` 的**不拒**,只在设置页提醒转 woff2:上限是按文件
  * 本身多大定的,没算出图开销(base64 内联再涨三分之一,而镜像堆上限只有 512MB),但降
  * 上限会把主人已经传上去的那款挡在门外。
  */
