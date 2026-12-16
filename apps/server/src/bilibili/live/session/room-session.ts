@@ -1,10 +1,10 @@
 import type { LiveDetails } from "@bilibili-notify/internal";
 import { logText } from "../../i18n.js";
-import { IMAGE_REQUEST_HEADERS, scaledImageUrl } from "../../images.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import type { RoomAccessCheck } from "./room-access.js";
 import { RoomConnection, type RoomEvent } from "./room-connection.js";
 import type { RoomContext } from "./room-context.js";
+import { fetchRoomCover } from "./room-helpers.js";
 import { RoomInteractions } from "./room-interactions.js";
 
 const LIVE_EVENT_COOLDOWN = 10 * 1000;
@@ -245,7 +245,7 @@ export class RoomSession {
 	): Promise<LiveDetails> {
 		const access = this.checkAccess;
 		const [coverRef, restriction] = await Promise.all([
-			this.fetchCover(roomInfo, status),
+			fetchRoomCover(this.ctx.source, roomInfo, status),
 			access?.(this.room.roomId, startedAt, this.connection.signal),
 			this.interactions.refreshProfile(),
 		]);
@@ -259,20 +259,6 @@ export class RoomSession {
 			...(isRestricted === undefined ? {} : { isRestricted }),
 			status,
 		});
-	}
-
-	private async fetchCover(
-		roomInfo: Record<string, unknown>,
-		status: "start" | "streaming",
-	): Promise<string | undefined> {
-		const roomCover = typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "";
-		const keyframe = typeof roomInfo.keyframe === "string" ? roomInfo.keyframe : "";
-		const coverUrl = status === "streaming" ? keyframe || roomCover : roomCover || keyframe;
-		if (!coverUrl) return undefined;
-		const fetched = await this.ctx.source.fetchImage(scaledImageUrl(coverUrl), {
-			headers: IMAGE_REQUEST_HEADERS,
-		});
-		return fetched.ok ? fetched.ref : undefined;
 	}
 
 	private onLiveEnd(): void {

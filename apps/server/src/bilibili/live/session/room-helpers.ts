@@ -1,6 +1,8 @@
-import type { Failure } from "@bilibili-notify/internal";
+import type { Failure, SourceContext } from "@bilibili-notify/internal";
 import type { LiveRoomDanmakuResponse } from "../../api/index.js";
 import { t as serverText } from "../../i18n.js";
+import { IMAGE_REQUEST_HEADERS, scaledImageUrl } from "../../images.js";
+import type { LiveRoomFields } from "../live-card-input.js";
 
 type LiveRoomDanmaku = LiveRoomDanmakuResponse["data"];
 
@@ -34,4 +36,20 @@ export function describeLiveRoomDanmakuAccessDenied(info: LiveRoomDanmaku): stri
 		return serverText("bilibili.live.session.room-helpers.text.6");
 	}
 	return undefined;
+}
+
+/** 开播优先直播间封面，重连、轮询和预览优先关键帧。 */
+export async function fetchRoomCover(
+	source: Pick<SourceContext, "fetchImage"> | undefined,
+	roomInfo: LiveRoomFields,
+	status: "start" | "streaming",
+): Promise<string | undefined> {
+	const roomCover = typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "";
+	const keyframe = typeof roomInfo.keyframe === "string" ? roomInfo.keyframe : "";
+	const coverUrl = status === "streaming" ? keyframe || roomCover : roomCover || keyframe;
+	if (!source || !coverUrl) return undefined;
+	const fetched = await source.fetchImage(scaledImageUrl(coverUrl), {
+		headers: IMAGE_REQUEST_HEADERS,
+	});
+	return fetched.ok ? fetched.ref : undefined;
 }

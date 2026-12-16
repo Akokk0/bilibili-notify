@@ -17,12 +17,12 @@ import { errorMessageOf } from "../../../util/error-message.js";
 import type { Api } from "../../api/index.js";
 import { failureFromBili } from "../../error-codes.js";
 import { logText, t } from "../../i18n.js";
-import { IMAGE_REQUEST_HEADERS, scaledImageUrl } from "../../images.js";
 import { isLoginLost, watchLoginEdges } from "../../login-edges.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import type { RoomIds } from "../room-ids.js";
 import { type LiveProblems, RoomContext } from "./room-context.js";
+import { fetchRoomCover } from "./room-helpers.js";
 import { RoomSessionCoordinator } from "./room-session-coordinator.js";
 
 const LIVE_STATUS_UNAVAILABLE = "live_status_unavailable";
@@ -218,20 +218,10 @@ export class BiliLiveRooms implements Disposable {
 		startedAt: string | undefined,
 		restriction?: Promise<boolean | undefined>,
 	): Promise<LiveDetails> {
-		const coverUrl =
-			typeof data.keyframe === "string"
-				? data.keyframe || (typeof data.user_cover === "string" ? data.user_cover : "")
-				: typeof data.user_cover === "string"
-					? data.user_cover
-					: "";
-		let coverRef: string | undefined;
-		if (coverUrl && this.sourceCtx) {
-			const fetched = await this.sourceCtx.fetchImage(scaledImageUrl(coverUrl), {
-				headers: IMAGE_REQUEST_HEADERS,
-			});
-			if (fetched.ok) coverRef = fetched.ref;
-		}
-		const isRestricted = await restriction;
+		const [coverRef, isRestricted] = await Promise.all([
+			fetchRoomCover(this.sourceCtx, data, "streaming"),
+			restriction,
+		]);
 		return liveDetailsFromRoomInfo(data, {
 			...(coverRef === undefined ? {} : { coverRef }),
 			...(isRestricted === undefined ? {} : { isRestricted }),
