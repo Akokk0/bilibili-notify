@@ -18,6 +18,7 @@
 | 8 | 链接预览按需准备卡片图片 |
 | 9 | 观众进入直播间 |
 | 10 | 作品独立标题 `post.title` |
+| 11 | 直播上报与 `fetchLiveStatus` 的观看限制 `details.isRestricted` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
