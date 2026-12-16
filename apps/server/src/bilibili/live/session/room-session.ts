@@ -3,7 +3,7 @@ import { logText } from "../../i18n.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import type { RoomAccessCheck } from "./room-access.js";
 import { RoomConnection, type RoomEvent } from "./room-connection.js";
-import type { RoomContext } from "./room-context.js";
+import type { RoomContext, RoomIdentity } from "./room-context.js";
 import { fetchRoomCover } from "./room-helpers.js";
 import { RoomInteractions } from "./room-interactions.js";
 
@@ -32,7 +32,7 @@ export class RoomSession {
 
 	constructor(
 		private readonly ctx: RoomContext,
-		private readonly room: { externalId: string; roomId: string },
+		private readonly room: RoomIdentity,
 		private checkAccess?: RoomAccessCheck,
 	) {
 		this.connection = new RoomConnection(ctx, room, {

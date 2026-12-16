@@ -8,6 +8,7 @@ import {
 	MONITOR_STOPPED_CODE,
 	ROOM_RESTRICTED_CODE,
 	type RoomContext,
+	type RoomIdentity,
 } from "./room-context.js";
 import { LiveRoomAccessDeniedError, LiveRoomPreflightBlockedError } from "./room-helpers.js";
 
@@ -15,6 +16,7 @@ export const LIVE_WS_STALE_MS = 180_000;
 const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
 const LIVE_WS_WATCHDOG_INTERVAL_MS = 60_000;
 
+type NextAttempt = "done" | "retry" | "backoff";
 type ReconnectReason = "error" | "close" | "watchdog" | "preflight";
 type ReconnectDetails = {
 	error?: unknown;
@@ -64,9 +66,6 @@ interface RoomConnectionHandlers {
 export class RoomConnection {
 	private readonly lifetime = new AbortController();
 	private reconnecting = false;
-	private reconnectAttempts = 0;
-	private reconnectTimer?: Disposable;
-	private reconnectWake?: () => void;
 	private watchdogTimer?: Disposable;
 	private lastActivityAt = 0;
 	private lastActivityReason: ActivityReason = "connected";
@@ -74,7 +73,7 @@ export class RoomConnection {
 
 	constructor(
 		private readonly ctx: RoomContext,
-		private readonly room: { externalId: string; roomId: string },
+		private readonly room: RoomIdentity,
 		private readonly handlers: RoomConnectionHandlers,
 	) {}
 
@@ -92,10 +91,6 @@ export class RoomConnection {
 		this.reconnecting = false;
 		this.watchdogTimer?.dispose();
 		this.watchdogTimer = undefined;
-		this.reconnectTimer?.dispose();
-		this.reconnectTimer = undefined;
-		this.reconnectWake?.();
-		this.reconnectWake = undefined;
 		this.retireRisk();
 	}
 
@@ -164,50 +159,75 @@ export class RoomConnection {
 		this.cancel();
 	}
 
-	private listen(): Promise<boolean> {
-		return this.ctx.startLiveRoomListener(
-			this.room.roomId,
-			(event) => this.onEvent(event),
-			() => this.signal.aborted,
-		);
+	async bootstrap(): Promise<void> {
+		if ((await this.connect("initial")) === "backoff") void this.reconnect("preflight");
 	}
 
-	async bootstrap(): Promise<void> {
-		let listening = false;
+	/** 首连和重连共用预检与取消规则。重连失败按秒重试，风控按分钟退避，明确拒绝则停止。 */
+	private async connect(mode: "initial" | "reconnect"): Promise<NextAttempt> {
+		let connected = false;
 		try {
-			listening = await this.listen();
+			connected = await this.ctx.startLiveRoomListener(
+				this.room.roomId,
+				(event) => this.onEvent(event),
+				() => this.signal.aborted,
+			);
 		} catch (error) {
-			if (!this.alive) return;
+			if (!this.alive) return "done";
 			if (error instanceof LiveRoomAccessDeniedError) {
-				this.resolveRisk(false);
+				if (mode === "initial") this.resolveRisk(false);
 				this.reportRestricted(error.message);
 				this.stop("restricted", error);
-				return;
+				return "done";
 			}
 			if (error instanceof LiveRoomPreflightBlockedError) {
 				this.reportRisk();
-				this.ctx.logger.warn(logText("log.bilibili.live.initialPreflightBlocked"), {
-					roomId: this.room.roomId,
-					error,
-				});
-				void this.reconnect("preflight");
-				return;
+				if (mode === "initial") {
+					this.ctx.logger.warn(logText("log.bilibili.live.initialPreflightBlocked"), {
+						roomId: this.room.roomId,
+						error,
+					});
+				}
+				return "backoff";
 			}
-			this.resolveRisk(false);
-			throw error;
+			if (mode === "initial") {
+				this.resolveRisk(false);
+				throw error;
+			}
+			this.ctx.logger.warn(logText("log.bilibili.live.reconnectStartThrew"), {
+				roomId: this.room.roomId,
+				error,
+			});
 		}
 		// 等待预检时订阅可能已被替换，不能关闭新会话的监听。
-		if (!this.alive) return;
-		this.resolveRisk(listening);
-		if (!listening) {
-			this.reportStopped(PROBLEM_TEXTS.liveStopReasons.danmakuConnect);
-			this.stop("connect-failed");
-			return;
+		if (!this.alive) return "done";
+		this.resolveRisk(connected);
+		if (!connected) {
+			if (mode === "initial") {
+				this.reportStopped(PROBLEM_TEXTS.liveStopReasons.danmakuConnect);
+				this.stop("connect-failed");
+				return "done";
+			}
+			this.ctx.logger.warn(logText("log.bilibili.live.reconnectFailed"), {
+				roomId: this.room.roomId,
+			});
+			return "retry";
 		}
-		this.resolveStopped(ROOM_RESTRICTED_CODE);
+		if (mode === "initial") this.resolveStopped(ROOM_RESTRICTED_CODE);
+		else {
+			this.ctx.logger.info(logText("log.bilibili.live.reconnected"), { roomId: this.room.roomId });
+			this.markActivity("connected");
+		}
 		this.startWatchdog();
-
-		if (!(await this.handlers.onConnected()) && this.alive) this.stopForRoomInfo();
+		if ((await this.handlers.onConnected()) || !this.alive) return "done";
+		if (mode === "initial") {
+			this.stopForRoomInfo();
+			return "done";
+		}
+		this.ctx.logger.warn(logText("log.bilibili.live.reconnectedStateFailed"), {
+			roomId: this.room.roomId,
+		});
+		return "backoff";
 	}
 
 	private onEvent(event: LiveEvent): void | Promise<void> {
@@ -272,12 +292,16 @@ export class RoomConnection {
 
 	private sleep(ms: number): Promise<void> {
 		return new Promise((resolve) => {
-			this.reconnectWake = resolve;
-			this.reconnectTimer = this.ctx.liveContext.setTimeout(() => {
-				this.reconnectTimer = undefined;
-				this.reconnectWake = undefined;
+			const cancel = () => {
+				timer.dispose();
+				resolve();
+			};
+			const timer = this.ctx.liveContext.setTimeout(() => {
+				this.signal.removeEventListener("abort", cancel);
 				resolve();
 			}, ms);
+			if (this.signal.aborted) cancel();
+			else this.signal.addEventListener("abort", cancel, { once: true });
 		});
 	}
 
@@ -297,15 +321,16 @@ export class RoomConnection {
 	}
 
 	private async reconnectLoop(reason: ReconnectReason, detail?: ReconnectDetails): Promise<void> {
-		let preflightBlocked = reason === "preflight";
+		let next: NextAttempt = reason === "preflight" ? "backoff" : "retry";
+		let reconnectAttempts = 0;
 		let preflightAttempts = 0;
 		while (true) {
 			if (!this.alive) return;
 			this.ctx.closeListener(this.room.roomId);
 			let delay: number | undefined;
-			if (preflightBlocked) {
+			if (next === "backoff") {
 				delay = riskBackoffStepMs(preflightAttempts++);
-				this.reconnectAttempts = 0;
+				reconnectAttempts = 0;
 				this.ctx.logger.warn(logText("log.bilibili.live.preflightRetry"), {
 					roomId: this.room.roomId,
 					reason,
@@ -314,62 +339,28 @@ export class RoomConnection {
 					attempt: preflightAttempts,
 				});
 			} else {
-				if (this.reconnectAttempts >= RECONNECT_BACKOFF_MS.length) break;
-				delay = RECONNECT_BACKOFF_MS[this.reconnectAttempts];
-				this.reconnectAttempts++;
+				delay = RECONNECT_BACKOFF_MS[reconnectAttempts];
+				if (delay === undefined) break;
+				reconnectAttempts++;
 				this.ctx.logger.warn(logText("log.bilibili.live.reconnectScheduled"), {
 					roomId: this.room.roomId,
 					reason,
 					...detail,
 					delayMs: delay,
-					attempt: this.reconnectAttempts,
+					attempt: reconnectAttempts,
 					maxAttempts: RECONNECT_BACKOFF_MS.length,
 				});
 			}
-			if (delay === undefined) break;
 			await this.sleep(delay);
 			if (!this.alive) return;
 
-			let connected = false;
-			preflightBlocked = false;
-			try {
-				connected = await this.listen();
-			} catch (error) {
-				if (!this.alive) return;
-				if (error instanceof LiveRoomAccessDeniedError) {
-					this.reportRestricted(error.message);
-					this.stop("restricted", error);
-					return;
-				}
-				if (error instanceof LiveRoomPreflightBlockedError) {
-					this.reportRisk();
-					preflightBlocked = true;
-					continue;
-				}
-				this.ctx.logger.warn(logText("log.bilibili.live.reconnectStartThrew"), {
-					roomId: this.room.roomId,
-					error,
-				});
-			}
-			if (!this.alive) return;
-			this.resolveRisk(connected);
-			if (!connected) {
-				this.ctx.logger.warn(logText("log.bilibili.live.reconnectFailed"), {
-					roomId: this.room.roomId,
-				});
-				continue;
-			}
-			this.ctx.logger.info(logText("log.bilibili.live.reconnected"), { roomId: this.room.roomId });
-			this.markActivity("connected");
-			this.startWatchdog();
-			this.reconnectAttempts = 0;
-
-			if (await this.handlers.onConnected()) return;
-			this.ctx.logger.warn(logText("log.bilibili.live.reconnectedStateFailed"), {
-				roomId: this.room.roomId,
-			});
-			preflightBlocked = true;
+			next = await this.connect("reconnect");
+			if (next === "done") return;
 		}
+		this.giveUp(reason, detail);
+	}
+
+	private giveUp(reason: ReconnectReason, detail?: ReconnectDetails): void {
 		this.ctx.logger.error(logText("log.bilibili.live.reconnectExhausted"), {
 			roomId: this.room.roomId,
 			reason,

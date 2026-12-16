@@ -31,6 +31,11 @@ export const LIVE_ROOM_NOT_FOUND_CODE = "live_room_not_found";
 
 export const liveRiskPath = (externalId: string): string => `live:${externalId}`;
 
+export interface RoomIdentity {
+	readonly externalId: string;
+	readonly roomId: string;
+}
+
 export interface RoomContextOptions {
 	api: {
 		fetchLiveRoomInfo(roomId: string): Promise<LiveRoomResponse>;

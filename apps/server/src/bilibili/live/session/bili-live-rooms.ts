@@ -136,7 +136,7 @@ export class BiliLiveRooms implements Disposable {
 			}
 			const startedAt = liveTimeToIso(data.live_time);
 			recordStatus?.(true, startedAt);
-			const access = this.listener?.access.forCreator(externalId);
+			const access = this.listener?.accessFor(externalId);
 			const details = await this.details(
 				data,
 				externalId,

@@ -3,7 +3,7 @@ import { logText, t as serverText } from "../../i18n.js";
 import { membershipEventFromLiveEvent } from "../membership-event.js";
 import { superchatEventFromLiveEvent } from "../superchat-event.js";
 import type { RoomConnection, RoomEvent } from "./room-connection.js";
-import type { RoomContext } from "./room-context.js";
+import type { RoomContext, RoomIdentity } from "./room-context.js";
 
 type InteractionEvent = Extract<
 	RoomEvent,
@@ -18,7 +18,7 @@ export class RoomInteractions {
 
 	constructor(
 		private readonly ctx: RoomContext,
-		private readonly room: { externalId: string; roomId: string },
+		private readonly room: RoomIdentity,
 		private readonly connection: Pick<RoomConnection, "alive">,
 	) {}
 

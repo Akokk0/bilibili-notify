@@ -2,13 +2,16 @@ import type { Disposable, BuiltinSourceSubscriptionView } from "@bilibili-notify
 import { riskBackoffStepMs } from "../../api/index.js";
 import { logText } from "../../i18n.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
-import { RoomAccessChecks } from "./room-access.js";
-import { LIVE_ROOM_NOT_FOUND_CODE, liveRiskPath, type RoomContext } from "./room-context.js";
+import { type RoomAccessCheck, RoomAccessChecks } from "./room-access.js";
+import {
+	LIVE_ROOM_NOT_FOUND_CODE,
+	liveRiskPath,
+	type RoomContext,
+	type RoomIdentity,
+} from "./room-context.js";
 import { RoomSession } from "./room-session.js";
 
-interface ActiveRoom {
-	externalId: string;
-	roomId: string;
+interface ActiveRoom extends RoomIdentity {
 	session: RoomSession;
 }
 
@@ -24,7 +27,7 @@ export class RoomSessionCoordinator {
 	private readonly starting = new Set<string>();
 	private readonly notFoundRooms = new Set<string>();
 	private wanted = new Set<string>();
-	readonly access: RoomAccessChecks;
+	private readonly access: RoomAccessChecks;
 	private syncTail = Promise.resolve();
 	private disposed = false;
 
@@ -193,6 +196,10 @@ export class RoomSessionCoordinator {
 	}
 
 	/** 正在监听该主播的会话，供房间核对与卡片预览读取本场观测。 */
+	accessFor(externalId: string): RoomAccessCheck | undefined {
+		return this.access.forCreator(externalId);
+	}
+
 	sessionFor(externalId: string): RoomSession | undefined {
 		return this.active.get(externalId)?.session;
 	}
