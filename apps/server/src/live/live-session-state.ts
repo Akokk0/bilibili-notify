@@ -65,8 +65,6 @@ export class LiveSessionState {
 		details?: LiveDetails;
 		handle: Disposable;
 	};
-	/** 下一次按这一场自己的时钟问来源的计时器。 */
-	pollHandle?: Disposable;
 
 	constructor(
 		readonly subscriptionId: string,

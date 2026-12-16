@@ -213,8 +213,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		const waiting = session.pendingEnd;
 		waiting?.handle.dispose();
 		session.pendingEnd = undefined;
-		session.pollHandle?.dispose();
-		session.pollHandle = undefined;
+		pausePoll(session);
 		sessions.delete(id);
 		if (reason === "poll" || (reason === "grace-expired" && waiting?.origin === "poll")) {
 			polledEnds.set(id, {
@@ -291,20 +290,32 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		return base + k * interval;
 	}
 
+	// 一场可以断流后接续多次。重排计时器仍属同一段，进入断流等待时才让整段的核对失效。
+	interface PollCycle {
+		timer?: Disposable;
+	}
+	const cycles = new WeakMap<LiveSessionState, PollCycle>();
+	function pausePoll(session: LiveSessionState): void {
+		cycles.get(session)?.timer?.dispose();
+		cycles.delete(session);
+	}
+
 	/**
 	 * 给这一场挂(或重挂)下一次核对的计时器。来源没实现 `fetchLiveStatus`、这一场正在断流等待里(到期那一次
 	 * 另有核对)、订阅不在了,就不挂。设置变了、认出了真开播时刻都重挂一次。`dueAt` 缺省 = 按此刻现算的下一格;
 	 * 给了就挂到这一格(计时器早到、补等剩下的那一下用,不能现算 —— 补等前那一瞬墙钟可能刚跨过这一格,现算就整格跳过了)。
 	 */
 	function armPoll(session: LiveSessionState, dueAt?: number): void {
-		session.pollHandle?.dispose();
-		session.pollHandle = undefined;
+		const cycle = cycles.get(session) ?? {};
+		cycle.timer?.dispose();
+		cycle.timer = undefined;
 		const reader = opts.liveStatus;
 		if (!reader?.has(session.sourceKey) || session.pendingEnd || !isCurrent(session)) return;
 		const sub = opts.subscription(session.subscriptionId);
 		if (!sub) return;
+		cycles.set(session, cycle);
 		const at = dueAt ?? nextPollAt(session, sub);
-		session.pollHandle = opts.timers.setTimeout(() => void pollTick(session, at), at - now());
+		cycle.timer = opts.timers.setTimeout(() => void pollTick(session, at, cycle), at - now());
 	}
 
 	/**
@@ -333,14 +344,19 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	 * 重挂补等剩下的:否则来源答得比这还快时,问完重挂的那一刻仍在同一格里 —— 同一格问两次,
 	 * 核到下播时结束时刻也落在格前,时长少算成「差一秒」。
 	 */
-	async function pollTick(session: LiveSessionState, dueAt: number): Promise<void> {
-		session.pollHandle = undefined;
+	async function pollTick(
+		session: LiveSessionState,
+		dueAt: number,
+		cycle: PollCycle,
+	): Promise<void> {
+		if (cycles.get(session) !== cycle) return;
+		cycle.timer = undefined;
 		if (now() < dueAt) {
 			armPoll(session, dueAt);
 			return;
 		}
 		try {
-			await pollOnce(session);
+			await pollOnce(session, cycle);
 		} catch (err) {
 			log.error(
 				logText("log.live.sessionError"),
@@ -352,7 +368,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				err,
 			);
 		} finally {
-			armPoll(session);
+			if (cycles.get(session) === cycle) armPoll(session);
 		}
 	}
 
@@ -360,7 +376,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	 * 问来源一次。在播且开播时刻没变 → 记到这一场发 `tick`;开播时刻变了 → 上一场 `superseded`、再开一场;
 	 * 已下播 → 当漏收的下播;没取到(含被中止)→ 跳过这一轮。
 	 */
-	async function pollOnce(session: LiveSessionState): Promise<void> {
+	async function pollOnce(session: LiveSessionState, cycle = cycles.get(session)): Promise<void> {
 		const reader = opts.liveStatus;
 		const id = session.subscriptionId;
 		if (!reader || !isCurrent(session) || session.pendingEnd) return;
@@ -368,7 +384,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		if (!sub) return;
 		const result = await reader.fetch(subscriptionIdentityOf(sub), signalOf(session.sourceKey));
 		// 等回答的这段时间里这一场可能换了、结束了、进了断流等待:回答作废。
-		if (!isCurrent(session) || session.pendingEnd) return;
+		if (!isCurrent(session) || cycles.get(session) !== cycle || session.pendingEnd) return;
 		const current = trackable(id);
 		if (!current) return;
 		if (!result.ok) {
@@ -656,8 +672,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		}
 		// 断流接续(决策 58):先压着,期满这一场才结束;期间再开播就当同一场。
 		const minutes = liveEndGraceMinutes(settings.liveEndGraceMinutes);
-		session.pollHandle?.dispose();
-		session.pollHandle = undefined;
+		pausePoll(session);
 		session.pendingEnd = {
 			origin: reason,
 			endedAt,

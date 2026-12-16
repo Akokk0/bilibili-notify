@@ -514,6 +514,27 @@ describe("来源停用 / 引擎关停:撤销在途的核对", () => {
 		expect(table.get(SUB.id)?.details.title).toBe("新场");
 	});
 
+	it("断流接续前发出的周期核对不能把已经恢复的直播再判为下播", async () => {
+		settings.liveEndGrace = true;
+		signalStart();
+		const hang = hangingFetch();
+		await vi.advanceTimersByTimeAsync(2 * HOUR);
+		sessions.apply({
+			kind: "end",
+			subscriptionId: SUB.id,
+			identity: SUB.identity,
+			endedAt: iso(Date.now()),
+		});
+		signalStart(SUB, Date.now());
+		hang.release({ ok: true, kind: "offline" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(kinds()).toEqual(["start", "ending", "resume"]);
+		expect(sessions.get(SUB.id)?.pendingEnd).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(2 * HOUR);
+		expect(kinds()).toEqual(["start", "ending", "resume", "tick"]);
+		expect(fetchStatus).toHaveBeenCalledTimes(2);
+	});
+
 	it("来源停了:在途的那次收到 abort;回答回来后不改场次、不发 tick", async () => {
 		signalStart();
 		const hang = hangingFetch();
