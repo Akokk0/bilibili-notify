@@ -150,9 +150,6 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 		},
 		options.isRestricted === undefined ? undefined : fetchRoomRestricted,
 	);
-	/** 「已报在播」现在是会话自己的私有状态;夹具只在断言处读它。 */
-	const reportedLiveOf = (target: RoomSession): boolean =>
-		(target as unknown as { reportedLive: boolean }).reportedLive;
 
 	const settle = async () => {
 		for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -207,10 +204,7 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 			disposed = value;
 		},
 		setReportedLive(value: boolean) {
-			session.noteLiveStatus(value);
-		},
-		get reportedLive() {
-			return reportedLiveOf(session);
+			session.captureStatusRecorder()(value);
 		},
 	};
 }

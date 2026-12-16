@@ -89,6 +89,8 @@ describe("RoomSession 退避状态机 — codex review minor-4", () => {
 	it("退避耗尽彻底放弃 → 收口成下播,不留一个永远「在播」的僵尸", async () => {
 		const h = makeSessionHarness({ liveStatus: 1 });
 		await h.bootstrap();
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
 		h.startLiveRoomListener.mockRejectedValue(new Error("network blip"));
 
 		const reconnect = h.dispatch({ kind: "error", error: new Error("closed") });
@@ -97,7 +99,7 @@ describe("RoomSession 退避状态机 — codex review minor-4", () => {
 		await reconnect;
 
 		expect(h.problems.reportFailure).toHaveBeenCalledTimes(1);
-		expect(h.reportedLive).toBe(false);
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 		expect(h.reports.filter((entry) => (entry.report as { kind: string }).kind === "end")).toEqual([
 			{
 				externalId: "u1",
@@ -128,6 +130,8 @@ describe("RoomSession 退避状态机 — codex review minor-4", () => {
 		const h = makeSessionHarness();
 		await h.bootstrap();
 		h.setReportedLive(true);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
 		h.startLiveRoomListener.mockRejectedValue(new Error("network down"));
 		h.ctx.source.reportLive = () => {
 			throw new Error("推送层也挂了");
@@ -137,7 +141,7 @@ describe("RoomSession 退避状态机 — codex review minor-4", () => {
 		await h.settle();
 		await h.flushTimeouts();
 		await expect(reconnect).resolves.toBeUndefined();
-		expect(h.reportedLive).toBe(false);
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 	});
 
 	it("本就没在播时放弃 → 不推下播卡", async () => {
@@ -274,6 +278,8 @@ describe("RoomSession 重连成功后的直播状态", () => {
 	it("核对期间直播真的结束了 → 不把状态翻回在播", async () => {
 		const h = makeSessionHarness({ liveStatus: 1 });
 		await h.bootstrap();
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
 		h.reports.length = 0;
 		let release = () => {};
 		const gate = new Promise<void>((resolve) => {
@@ -296,7 +302,7 @@ describe("RoomSession 重连成功后的直播状态", () => {
 		await reconnect;
 
 		expect(h.reports.map((entry) => (entry.report as { kind: string }).kind)).toEqual(["end"]);
-		expect(h.reportedLive).toBe(false);
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 	});
 
 	it("抓封面期间收到 END → 只收口成下播,不再把状态翻回在播", async () => {
@@ -335,6 +341,8 @@ describe("RoomSession 重连成功后的直播状态", () => {
 	it("重连成功但房间已经下播 → 保持 idle,不伪造一次开播", async () => {
 		const h = makeSessionHarness({ liveStatus: 1 });
 		await h.bootstrap();
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
 		h.reports.length = 0;
 		h.setRoomInfo(async () => ({
 			uid: 1,
@@ -347,7 +355,7 @@ describe("RoomSession 重连成功后的直播状态", () => {
 		await h.runTimeouts();
 		await reconnect;
 
-		expect(h.reportedLive).toBe(false);
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 		expect(h.reports.at(-1)).toEqual({
 			externalId: "u1",
 			report: expect.objectContaining({ kind: "end" }),
