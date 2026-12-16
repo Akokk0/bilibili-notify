@@ -13,20 +13,14 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CommentaryGenerator } from "../commentary-generator";
 import { buildSystemPrompt as buildSystemPromptWithNouns } from "../persona-presets";
+import { oai } from "./chat-client";
 import { makeGen as baseGen, TEST_PROMPT_NOUNS } from "./harness";
 
 const buildSystemPrompt = (
 	params: Omit<Parameters<typeof buildSystemPromptWithNouns>[0], "nouns">,
 ): string => buildSystemPromptWithNouns({ ...params, nouns: TEST_PROMPT_NOUNS });
 
-const oai = vi.hoisted(() => {
-	const create = vi.fn();
-	class FakeOpenAI {
-		chat = { completions: { create } };
-	}
-	return { create, FakeOpenAI };
-});
-vi.mock("openai", () => ({ default: oai.FakeOpenAI }));
+vi.mock("openai", () => import("./chat-client"));
 vi.mock("../tools", () => ({
 	// 标签这两样不是这条测试要验的,替身里让它们什么都不带(真实现见 tool-labels.test.ts)
 	coreToolLabelOf: () => undefined,

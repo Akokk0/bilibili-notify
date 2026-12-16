@@ -6,11 +6,8 @@
  * 是**改一次得动九处,而漏改一处不会红**:那个文件只会安静地继续测另一套配置,
  * 直到某天有人发现两个测试对同一件事给出相反的结论。
  *
- * **openai 那个假客户端刻意没收进来。** `vi.mock` 会被提到文件顶端、连 import
- * 都在它之后,配套的 `vi.hoisted` 更是在一切之前跑 —— 它拿不到任何 import 进来的
- * 东西。而且各文件要的形状本来就不同:有的只要 `chat`,responses 风味那两个还要
- * `responses`,`persona-prompt-*` 另外还蒙掉 `../tools`。那八行留在各自文件里是
- * 对的,别硬收。
+ * OpenAI 的 vi.mock 留在各自用例文件里。只用 chat 的套件动态导入 chat-client，
+ * 避免 mock 提升时读取尚未初始化的导入。Responses 与构造参数用例保留专用替身。
  */
 
 import { fail, ok, type Result, type ServiceContext } from "@bilibili-notify/internal";

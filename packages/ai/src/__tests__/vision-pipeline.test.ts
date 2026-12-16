@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CommentaryGenerator, CommentaryGeneratorSettings } from "../commentary-generator";
+import { oai } from "./chat-client";
 import { makeGen as baseGen } from "./harness";
 
-const oai = vi.hoisted(() => {
-	const create = vi.fn();
-	class FakeOpenAI {
-		chat = { completions: { create } };
-	}
-	return { create, FakeOpenAI };
-});
-vi.mock("openai", () => ({ default: oai.FakeOpenAI }));
+vi.mock("openai", () => import("./chat-client"));
 interface ChatMsg {
 	role: string;
 	content: unknown;
