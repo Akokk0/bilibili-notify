@@ -58,7 +58,10 @@ export class RoomSession {
 	private bootstrapped = false;
 	private bootstrapInFlight = false;
 	private startingUp = false;
-	private pendingInteractions?: LiveInteractionReport[];
+	private pendingInteractions?: {
+		phase: "initial" | "start" | "recheck";
+		reports: LiveInteractionReport[];
+	};
 	/**
 	 * 本会话是否已经报过在播。标记属于这一个会话:会话没了(登录失效拆掉、订阅移除、放弃监听)
 	 * 它也就没了,不会像挂在 `RoomContext` 上那样带进下一个会话。
@@ -216,7 +219,7 @@ export class RoomSession {
 	}
 
 	private reportLiveEnd(now = Date.now()): void {
-		this.pendingInteractions = undefined;
+		this.finishPendingInteractions();
 		const wasLive = this.reportedLive;
 		const totalViewers = this.watchedNumber;
 		this.noteLiveStatus(false);
@@ -288,13 +291,13 @@ export class RoomSession {
 
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
 		this.bootstrapInFlight = true;
-		this.pendingInteractions ??= [];
+		this.pendingInteractions ??= { phase: reportEnd ? "recheck" : "initial", reports: [] };
 		try {
 			const ready = await this.refreshLiveStatus(reportEnd);
 			// 未开播的直播间也能发弹幕。并发收到 LIVE 时由开播流程接手。
 			if (!this.startingUp) {
 				if (ready) this.flushInteractions();
-				else this.pendingInteractions = undefined;
+				else this.finishPendingInteractions();
 			}
 			return ready;
 		} finally {
@@ -419,19 +422,25 @@ export class RoomSession {
 	private reportInteraction(report: LiveInteractionReport): void {
 		if (!this.alive) return;
 		if (this.pendingInteractions) {
-			if (this.pendingInteractions.length < MAX_PENDING_INTERACTIONS) {
-				this.pendingInteractions.push(report);
+			if (this.pendingInteractions.reports.length < MAX_PENDING_INTERACTIONS) {
+				this.pendingInteractions.reports.push(report);
 			}
 			return;
 		}
 		this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 	}
 
+	/** 核对中的旧场还有已知权限，下播前先入统计。未建场的暂存不能带到下一场。 */
+	private finishPendingInteractions(): void {
+		if (this.pendingInteractions?.phase === "recheck") this.flushInteractions();
+		else this.pendingInteractions = undefined;
+	}
+
 	private flushInteractions(): void {
 		const pending = this.pendingInteractions;
 		if (!pending) return;
 		this.pendingInteractions = undefined;
-		for (const report of pending) {
+		for (const report of pending.reports) {
 			if (!this.alive) return;
 			this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 		}
@@ -517,7 +526,7 @@ export class RoomSession {
 		}
 		this.lastLiveStart = now;
 		this.startingUp = true;
-		this.pendingInteractions ??= [];
+		this.pendingInteractions ??= { phase: "start", reports: [] };
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;
 		let info: Record<string, unknown> | undefined;
@@ -552,8 +561,8 @@ export class RoomSession {
 		const now = Date.now();
 		// 先记序号,再看冷却:落在冷却期里的那条也算数(冷却是给重复帧用的,不是给新一场用的)。
 		this.liveEndSeq++;
-		this.pendingInteractions = undefined;
 		if (now - this.lastLiveEnd < LIVE_EVENT_COOLDOWN) {
+			this.finishPendingInteractions();
 			this.ctx.logger.debug(logText("log.bilibili.live.endCooldown"), { roomId: this.room.roomId });
 			return;
 		}

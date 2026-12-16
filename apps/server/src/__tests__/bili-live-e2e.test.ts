@@ -940,6 +940,38 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	it.each([true, false])(
+		"重连核对中途下播，已在播场次的互动照常统计并按已知权限推送（受限=%s）",
+		async (isRestricted) => {
+			const w = await boot({
+				features: ["liveEnd", "viewerChat"],
+				specialViewers: [{ id: "777", features: ["viewerChat"] }],
+				isRestrictedLiveFilterEnabled: isRestricted,
+			});
+			w.bili.fetchEncrypted = async () => isRestricted;
+			await startLive(w);
+			const reply = holdRestriction(w);
+			await w.reconnect();
+			expect(w.connections()).toEqual({ opened: 2, open: 1 });
+			await w.frame(danmaku(777, "观众甲", "重连弹幕"));
+			await endLive(w);
+			reply(isRestricted);
+			await w.advance(1);
+			expect(liveSessions(w).at(-1)).toMatchObject({
+				kind: "end",
+				session: { interactions: { viewerChatCount: 1 } },
+			});
+			expect(w.sent).toEqual(
+				isRestricted
+					? []
+					: [
+							expect.stringContaining("重连弹幕"),
+							expect.arrayContaining([expect.stringContaining("下播啦")]),
+						],
+			);
+		},
+	);
+
 	it("断流窗口内重开时权限查询失败，仍按同一场的受限状态过滤互动和下播", async () => {
 		const w = await boot({
 			features: ["liveStart", "liveEnd", "viewerChat"],

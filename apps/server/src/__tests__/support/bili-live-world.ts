@@ -554,6 +554,12 @@ export async function bootBiliLiveWorld(
 			sockets.at(-1)?.fire("message", encodePacket(WsOp.Message, command));
 			await settle();
 		},
+		/** 模拟远端突然断开，等待重连到新套接字。 */
+		async reconnect(): Promise<void> {
+			sockets.at(-1)?.fire("close", 1006);
+			await vi.advanceTimersByTimeAsync(1_000);
+			await settle();
+		},
 		/** 改全局默认里的一把特性开关,并像配置仓那样发 `config-changed`(globals)。 */
 		async setGlobalFeature(key: FeatureKey, on: boolean): Promise<void> {
 			globals.defaults.features[key] = on;
