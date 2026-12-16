@@ -82,6 +82,7 @@ export function AccountChip() {
 				>
 					<div
 						ref={panel}
+						tabIndex={-1}
 						role="menu"
 						aria-label={tx("accounts.title")}
 						onKeyDown={(event) => {
