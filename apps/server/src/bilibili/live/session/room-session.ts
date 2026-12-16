@@ -7,6 +7,7 @@ import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import { membershipEventFromLiveEvent } from "../membership-event.js";
 import type { LiveEvent } from "../protocol/events.js";
 import { superchatEventFromLiveEvent } from "../superchat-event.js";
+import type { RoomAccessCheck } from "./room-access.js";
 import {
 	liveRiskPath,
 	MONITOR_STOPPED_CODE,
@@ -88,7 +89,7 @@ export class RoomSession {
 	constructor(
 		private readonly ctx: RoomContext,
 		private readonly room: { externalId: string; roomId: string },
-		private accessSignal?: AbortSignal,
+		private checkAccess?: RoomAccessCheck,
 	) {}
 
 	private get alive(): boolean {
@@ -96,9 +97,10 @@ export class RoomSession {
 	}
 
 	/** 设置变化只影响权限查询，不重建弹幕连接或重复上报开播。 */
-	updateAccessCheck(signal: AbortSignal | undefined): void {
-		this.accessSignal = signal;
-		if (!signal) {
+	updateAccessCheck(check: RoomAccessCheck | undefined): void {
+		if (this.checkAccess === check) return;
+		this.checkAccess = check;
+		if (!check) {
 			// 取消权限查询不能取消同一时间正在进行的房态核对。
 			if (this.pendingRoom?.phase === "access") this.flushInteractions();
 			else this.drainInteractions();
@@ -112,10 +114,10 @@ export class RoomSession {
 		const pending: PendingRoom = { phase: "access", reports: [] };
 		this.pendingRoom = pending;
 		const startedAt = this.startedAt;
-		void this.checkAccess(startedAt, signal).then((isRestricted) => {
+		void check(this.room.roomId, startedAt, this.lifetime.signal).then((isRestricted) => {
 			if (
 				!this.alive ||
-				signal.aborted ||
+				check !== this.checkAccess ||
 				pending !== this.pendingRoom ||
 				pending.phase !== "access"
 			)
@@ -130,14 +132,6 @@ export class RoomSession {
 			}
 			this.flushInteractions();
 		});
-	}
-
-	private checkAccess(startedAt: string | undefined, signal: AbortSignal) {
-		return this.ctx.fetchRoomRestricted(
-			this.room.roomId,
-			startedAt,
-			AbortSignal.any([this.lifetime.signal, signal]),
-		);
 	}
 
 	/** 轮询只回写发起时的会话，不能拿迟到的离线快照盖掉后来的开播。 */
@@ -232,18 +226,18 @@ export class RoomSession {
 		roomInfo: Record<string, unknown>,
 		status: "start" | "streaming" = "start",
 	): Promise<LiveDetails> {
-		const access = this.accessSignal;
+		const access = this.checkAccess;
 		const startedAt = liveTimeToIso(roomInfo);
 		const [coverRef, restriction] = await Promise.all([
 			this.fetchCover(roomInfo, status),
-			access && this.checkAccess(startedAt, access),
+			access?.(this.room.roomId, startedAt, this.lifetime.signal),
 			this.rememberFanClub(),
 		]);
 		// 拉封面或主播资料时可能切换过滤设置，不能沿用上一次的权限。
 		const isRestricted =
-			this.accessSignal === access
+			this.checkAccess === access
 				? restriction
-				: this.accessSignal && (await this.checkAccess(startedAt, this.accessSignal));
+				: await this.checkAccess?.(this.room.roomId, startedAt, this.lifetime.signal);
 		return liveDetailsFromRoomInfo(roomInfo, {
 			...(coverRef === undefined ? {} : { coverRef }),
 			...(isRestricted === undefined ? {} : { isRestricted }),
@@ -358,7 +352,7 @@ export class RoomSession {
 		if (this.pendingRoom?.phase === "access") this.pendingRoom.phase = "recheck";
 		this.pendingRoom ??= {
 			phase: reportEnd ? "recheck" : "initial",
-			reports: this.accessSignal ? [] : undefined,
+			reports: this.checkAccess ? [] : undefined,
 		};
 		let ready = false;
 		try {
@@ -611,7 +605,7 @@ export class RoomSession {
 		this.startingUp = true;
 		// 首次核对尚未确认在播时，LIVE 之前的弹幕按场外互动处理。
 		if (this.pendingRoom?.phase === "initial") this.flushInteractions();
-		this.pendingRoom ??= { phase: "start", reports: this.accessSignal ? [] : undefined };
+		this.pendingRoom ??= { phase: "start", reports: this.checkAccess ? [] : undefined };
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;
 		let info: Record<string, unknown> | undefined;

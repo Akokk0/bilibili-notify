@@ -134,7 +134,6 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 		source,
 		problems,
 		fetchRoomInfo,
-		fetchRoomRestricted,
 		fetchUpProfile,
 		startLiveRoomListener,
 		closeListener,
@@ -149,7 +148,7 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 			externalId: options.externalId ?? EXTERNAL_ID,
 			roomId: options.roomId ?? ROOM_ID,
 		},
-		options.isRestricted === undefined ? undefined : new AbortController().signal,
+		options.isRestricted === undefined ? undefined : fetchRoomRestricted,
 	);
 	/** 「已报在播」现在是会话自己的私有状态;夹具只在断言处读它。 */
 	const reportedLiveOf = (target: RoomSession): boolean =>

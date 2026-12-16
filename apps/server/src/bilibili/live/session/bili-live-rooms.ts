@@ -22,7 +22,7 @@ import { isLoginLost, watchLoginEdges } from "../../login-edges.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import type { RoomIds } from "../room-ids.js";
-import { type LiveProblems, ROOM_ACCESS_TIMEOUT_MS, RoomContext } from "./room-context.js";
+import { type LiveProblems, RoomContext } from "./room-context.js";
 import { RoomSessionCoordinator } from "./room-session-coordinator.js";
 
 const LIVE_STATUS_UNAVAILABLE = "live_status_unavailable";
@@ -107,7 +107,7 @@ export class BiliLiveRooms implements Disposable {
 		if (signal.aborted || !this.sourceCtx) {
 			return fail("unavailable", "bilibili live rooms are not running");
 		}
-		const accessDeadline = Date.now() + LOOKUP_TIMEOUT_MS - ROOM_ACCESS_TIMEOUT_MS;
+		const accessDeadline = Date.now() + LOOKUP_TIMEOUT_MS;
 		const externalId = identity.externalId;
 		const recordStatus = this.listener?.sessionFor(externalId)?.captureStatusRecorder();
 		const resolved = await this.opts.roomIds.resolve(externalId);
@@ -136,18 +136,12 @@ export class BiliLiveRooms implements Disposable {
 			}
 			const startedAt = liveTimeToIso(data.live_time);
 			recordStatus?.(true, startedAt);
-			const access = this.listener?.accessSignalFor(externalId);
+			const access = this.listener?.access.forCreator(externalId);
 			const details = await this.details(
 				data,
 				externalId,
 				startedAt,
-				access && Date.now() < accessDeadline
-					? this.roomContext?.fetchRoomRestricted(
-							roomId,
-							startedAt,
-							AbortSignal.any([signal, access]),
-						)
-					: undefined,
+				access?.(roomId, startedAt, signal, accessDeadline),
 			);
 			if (signal.aborted) return fail("indeterminate", "live status request was aborted");
 			const live: LiveStatusResult = ok<{

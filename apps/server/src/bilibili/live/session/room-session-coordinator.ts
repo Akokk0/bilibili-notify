@@ -2,6 +2,7 @@ import type { Disposable, BuiltinSourceSubscriptionView } from "@bilibili-notify
 import { riskBackoffStepMs } from "../../api/index.js";
 import { logText } from "../../i18n.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
+import { RoomAccessChecks } from "./room-access.js";
 import { LIVE_ROOM_NOT_FOUND_CODE, liveRiskPath, type RoomContext } from "./room-context.js";
 import { RoomSession } from "./room-session.js";
 
@@ -23,11 +24,13 @@ export class RoomSessionCoordinator {
 	private readonly starting = new Set<string>();
 	private readonly notFoundRooms = new Set<string>();
 	private wanted = new Set<string>();
-	private readonly accessChecks = new Map<string, AbortController>();
+	readonly access: RoomAccessChecks;
 	private syncTail = Promise.resolve();
 	private disposed = false;
 
-	constructor(private readonly ctx: RoomContext) {}
+	constructor(private readonly ctx: RoomContext) {
+		this.access = new RoomAccessChecks(ctx.liveContext, ctx.api);
+	}
 
 	sync(subscriptions: readonly BuiltinSourceSubscriptionView[]): Promise<void> {
 		if (this.disposed) return Promise.resolve();
@@ -38,17 +41,9 @@ export class RoomSessionCoordinator {
 			wanted.add(sub.externalId);
 			if (sub.needsLiveAccessCheck) checks.add(sub.externalId);
 		}
-		for (const [id, controller] of this.accessChecks) {
-			if (checks.has(id)) continue;
-			controller.abort();
-			this.accessChecks.delete(id);
-			if (wanted.has(id)) this.active.get(id)?.session.updateAccessCheck(undefined);
-		}
-		for (const id of checks) {
-			if (this.accessChecks.has(id)) continue;
-			const controller = new AbortController();
-			this.accessChecks.set(id, controller);
-			this.active.get(id)?.session.updateAccessCheck(controller.signal);
+		this.access.sync(checks);
+		for (const [id, { session }] of this.active) {
+			if (wanted.has(id)) session.updateAccessCheck(this.access.forCreator(id));
 		}
 		const made = this.syncTail.then(
 			() => this.applySubscriptions(wanted),
@@ -59,11 +54,6 @@ export class RoomSessionCoordinator {
 			() => undefined,
 		);
 		return made;
-	}
-
-	/** 开播、重连和 HTTP 核对共用一份需求；停用时一起取消权限查询。 */
-	accessSignalFor(externalId: string): AbortSignal | undefined {
-		return this.accessChecks.get(externalId)?.signal;
 	}
 
 	private async applySubscriptions(wanted: Set<string>): Promise<void> {
@@ -139,7 +129,7 @@ export class RoomSessionCoordinator {
 		const session = new RoomSession(
 			this.ctx,
 			{ externalId, roomId },
-			this.accessSignalFor(externalId),
+			this.access.forCreator(externalId),
 		);
 		this.active.set(externalId, { externalId, roomId, session });
 		session
@@ -245,8 +235,7 @@ export class RoomSessionCoordinator {
 	}
 
 	teardown(): void {
-		for (const controller of this.accessChecks.values()) controller.abort();
-		this.accessChecks.clear();
+		this.access.clear();
 		for (const externalId of new Set([
 			...this.active.keys(),
 			...this.retries.keys(),
