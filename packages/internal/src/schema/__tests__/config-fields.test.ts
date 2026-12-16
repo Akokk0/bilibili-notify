@@ -10,9 +10,8 @@
 
 import { describe, expect, it } from "vite-plus/test";
 import { type ZodType, z } from "zod";
-import { createI18n, type Locale } from "../../i18n";
+import { bindTestTexts } from "../../__tests__/package-texts";
 import type { SettingsField, SettingsScalarField } from "../../settings-field";
-import { bindPackageText, type PackageTextKey, withPackageDicts } from "../../texts";
 import { assertConfigFieldsMatchSchema } from "../config-fields";
 
 const SCHEMA = z.object({
@@ -648,18 +647,7 @@ describe("对表:漏判 —— 漂了今天对不出来", () => {
 });
 
 it("localizes a config mismatch on each check without altering matching schemas", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	try {
 		for (const [locale, message] of [
 			["en", 'extension bridge: "typoo" in the field table is not a key in the config schema.'],

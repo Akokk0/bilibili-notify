@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from "vite-plus/test";
 import { formatAgo, formatAmount, formatClock, formatCount, formatDuration } from "../format";
-import { createI18n, type Locale } from "../i18n";
-import { bindPackageText, type PackageTextKey, withPackageDicts } from "../texts";
+import { bindPackageText } from "../texts";
+import { bindTestTexts } from "./package-texts";
 
 describe("formatCount", () => {
 	it("卡片口径:万和亿都一位小数、保留「.0」、万以下原样不加千分位", () => {
@@ -203,18 +203,7 @@ it("reads translated units on each call while preserving numbers and source time
 });
 
 it("formats counts, relative time, duration and currency in the current instance language", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	try {
 		texts.set({ locale: "en" });
 		expect(formatCount(12345)).toBe("12.3K");

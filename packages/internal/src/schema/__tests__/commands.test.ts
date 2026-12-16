@@ -3,8 +3,8 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
-import { createI18n, type Locale } from "../../i18n";
-import { bindPackageText, type PackageTextKey, withPackageDicts } from "../../texts";
+import { bindTestTexts } from "../../__tests__/package-texts";
+import { bindPackageText } from "../../texts";
 import { CommandSettingsSchema } from "../commands";
 
 /** 第一条拒收的原因。 */
@@ -71,18 +71,7 @@ describe("CommandSettingsSchema", () => {
 });
 
 it("validates the same command settings after a language switch and returns localized issues", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	try {
 		for (const [locale, message] of [
 			["en", "The prefix cannot contain only whitespace."],

@@ -16,9 +16,9 @@
 
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
+import { bindTestTexts } from "../../__tests__/package-texts";
 import * as wire from "../../extension/wire";
-import { createI18n, type Locale } from "../../i18n";
-import { bindPackageText, type PackageTextKey, withPackageDicts } from "../../texts";
+import { bindPackageText } from "../../texts";
 import {
 	ActionNameSchema,
 	apiVersionAccepted,
@@ -1418,18 +1418,7 @@ it("已加载的清单schema在校验发生时取当前文案", () => {
 });
 
 it("reports contract incompatibility in the current language and keeps extension identity intact", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	try {
 		for (const [locale, message] of [
 			["en", "The extension requires contract version 99, which is incompatible with this host."],
