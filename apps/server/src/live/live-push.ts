@@ -240,6 +240,21 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		);
 	}
 
+	function skipRestricted(
+		id: string,
+		settings: LiveSettings,
+		facts: LiveDetails,
+		kind: LiveNotifyPushKind,
+	): boolean {
+		if (!settings.isRestrictedLiveFilterEnabled || facts.isRestricted !== true) return false;
+		log.debug(logText("log.live.pushSkippedRestricted"), {
+			event: "live.push_skipped_restricted",
+			subscriptionId: id,
+			kind,
+		});
+		return true;
+	}
+
 	/** 下播的附加项:此刻同步取收集器快照,内容随后各自完成；关停后才完成的那份不再发。 */
 	function recapFor(
 		sub: Subscription,
@@ -319,14 +334,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		const settings = opts.settings(sub);
 		const profile = opts.profile(id);
 		const { facts } = job;
-		if (settings.isRestrictedLiveFilterEnabled && facts.isRestricted === true) {
-			log.debug(logText("log.live.pushSkippedRestricted"), {
-				event: "live.push_skipped_restricted",
-				subscriptionId: id,
-				kind: job.pushKind,
-			});
-			return;
-		}
+		if (skipRestricted(id, settings, facts, job.pushKind)) return;
 		// 作者名按决策 54 取好(事件名 → 资料名 → 身份标签),卡上与文案里的 `{name}` 同一条链(决策 77)。
 		const authorName = displayNameOf(
 			{ eventName: facts.creator?.name, profileName: profile?.name },
@@ -551,7 +559,8 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 	): void {
 		const sub = pushable(id);
 		if (!sub) return;
-		if (!opts.settings(sub).liveEnd) {
+		const settings = opts.settings(sub);
+		if (!settings.liveEnd) {
 			log.debug(logText("log.live.endPushDisabled"), {
 				event: "live.end_push_disabled",
 				subscriptionId: id,
@@ -560,6 +569,8 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		}
 		// 信号没带的格用这一场最后一份状态补;开播时刻先认 BN 自己记着的(决策 56)。
 		const facts: LiveDetails = { ...defined(session?.lastDetails), ...defined(reported.details) };
+		// 回顾会同步读取弹幕并启动总结，必须在排队出卡之前就检查限制。
+		if (skipRestricted(id, settings, facts, LivePushKind.LiveEnd)) return;
 		const startedAt = millisOf(session?.startedAt) ?? millisOf(reported.startedAt);
 		const endedAt = Date.parse(endedAtIso);
 		const duration = startedAt === undefined ? undefined : formatDuration(startedAt, endedAt);
@@ -570,7 +581,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 				? fansNow - session.followersAtStart
 				: undefined;
 		// 收集器在另一个场次监听者里清空；这里先在结束那一刻同步取快照。
-		const extras = recapFor(sub, opts.settings(sub), facts, {
+		const extras = recapFor(sub, settings, facts, {
 			duration,
 			dateLabel,
 			followersDelta: fansChanged,

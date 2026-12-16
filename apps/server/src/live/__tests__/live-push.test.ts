@@ -340,6 +340,22 @@ describe("受限直播", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("下播未重复上报限制时也不读取回顾快照或调用总结", async () => {
+		settings = baseSettings({
+			isRestrictedLiveFilterEnabled: true,
+			extras: { atAllPost: false, atAllLiveStart: false, wordcloud: true, liveSummary: true },
+		});
+		const snapshot = vi.spyOn(chats, "snapshot");
+		start();
+		liveStart({ isRestricted: true });
+		await settle();
+		liveEnd();
+		await settle();
+		expect(summaryCalls).toHaveLength(0);
+		expect(snapshot).not.toHaveBeenCalled();
+		expect(sent).toEqual([]);
+	});
+
 	it("isRestrictedLiveFilterEnabled 关着:受限场照常推", async () => {
 		settings = baseSettings({ isRestrictedLiveFilterEnabled: false });
 		start();
