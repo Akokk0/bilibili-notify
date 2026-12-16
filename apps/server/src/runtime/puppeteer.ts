@@ -1,5 +1,5 @@
-import { logText } from "../i18n/index.js";
-import { logUrl } from "../logs/url.js";
+import { existsSync } from "node:fs";
+import type { BrowserProcessState } from "@bilibili-notify/contract";
 /**
  * The server's `PuppeteerLike` adapter — wraps `puppeteer-core` (the lean
  * variant that does NOT bundle a chromium binary) so the operator brings their
@@ -11,9 +11,6 @@ import { logUrl } from "../logs/url.js";
  * dispose() closes the shared browser. PageLike returned by `page()` resolves
  * to a fresh page each call, with `close()` releasing it back to the pool.
  */
-
-import { existsSync } from "node:fs";
-import type { BrowserProcessState } from "@bilibili-notify/contract";
 import type {
 	BlockedRequestHandler,
 	BoundingBox,
@@ -28,6 +25,8 @@ import type {
 import { isEmbeddedUrl } from "@bilibili-notify/image";
 import { createSerialGate, type Logger } from "@bilibili-notify/internal";
 import puppeteer from "puppeteer-core";
+import { logText } from "../i18n/index.js";
+import { logUrl } from "../logs/url.js";
 
 export interface ResolveChromePathOptions {
 	/** 路径存在性判定,默认 `fs.existsSync`;注入以便单测。 */
@@ -124,7 +123,7 @@ export function loginBrowserLauncher(explicit: string | undefined) {
 interface PageHandle {
 	setContent(html: string, options?: SetContentOptions): Promise<void>;
 	waitForFunction(
-		// biome-ignore lint/suspicious/noExplicitAny: mirrors puppeteer's waitForFunction overload
+		// oxlint-disable-next-line typescript/no-explicit-any -- mirrors puppeteer's waitForFunction overload
 		fn: string | ((...args: any[]) => unknown),
 		options?: WaitForFunctionOptions,
 	): Promise<unknown>;
@@ -441,7 +440,7 @@ function wrapPage(page: PageHandle, release: () => void, onClosed: () => void): 
 			await page.setContent(html, options);
 		},
 		async waitForFunction(
-			// biome-ignore lint/suspicious/noExplicitAny: matches PageLike contract
+			// oxlint-disable-next-line typescript/no-explicit-any -- matches PageLike contract
 			fn: string | ((...args: any[]) => unknown),
 			options?: WaitForFunctionOptions,
 		) {

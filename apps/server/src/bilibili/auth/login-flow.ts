@@ -454,7 +454,7 @@ export class LoginFlow {
 	 * 只有一种例外:回「确认成功」而其间没登出过 —— 登录已经成立,不能被新发起的一次盖掉。
 	 */
 	private async pollOnce(qrcodeKey: string, session: number, gen: number): Promise<void> {
-		// biome-ignore lint/suspicious/noExplicitAny: API response shape
+		// oxlint-disable-next-line typescript/no-explicit-any -- API response shape
 		let loginContent: any;
 		try {
 			loginContent = await this.api.fetchLoginStatus(qrcodeKey);

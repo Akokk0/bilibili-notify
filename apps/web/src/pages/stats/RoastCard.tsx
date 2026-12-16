@@ -43,7 +43,7 @@ export function RoastCard({ days, meta }: { days: number; meta: Map<string, UpMe
 	// 换了时间范围,上一份结论讲的是另一个窗口 —— 留在屏幕上会被 RoastShell 的副标题
 	// 和评分说明重新标成新窗口的结论,用户看到的是贴着「近7日」标签的 30 日数字。
 	const reset = roast.reset;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 就是要在 days 变化时清掉
+	// 就是要在 days 变化时清掉
 	useEffect(() => {
 		reset();
 	}, [days, reset]);

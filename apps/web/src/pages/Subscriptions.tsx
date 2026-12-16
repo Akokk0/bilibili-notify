@@ -51,14 +51,14 @@ import {
 import { copyToClipboard } from "../utils/clipboard";
 import { displayName } from "./subscriptions/helpers";
 import { computeMenuPosition } from "./subscriptions/menu-position";
-import { SUBSCRIPTION_CARD_MIN_HEIGHT, SubscriptionCard } from "./subscriptions/SubscriptionCard";
-import { SubscriptionCardMenu } from "./subscriptions/SubscriptionCardMenu";
-import { SubscriptionDialog } from "./subscriptions/SubscriptionDialog";
 import {
 	registeredSources,
 	type SubscriptionPlatform,
 	subscriptionPlatformOf,
 } from "./subscriptions/subscription-source";
+import { SUBSCRIPTION_CARD_MIN_HEIGHT, SubscriptionCard } from "./subscriptions/SubscriptionCard";
+import { SubscriptionCardMenu } from "./subscriptions/SubscriptionCardMenu";
+import { SubscriptionDialog } from "./subscriptions/SubscriptionDialog";
 import { TagEditDialog } from "./subscriptions/TagEditDialog";
 import { TagManagerDialog } from "./subscriptions/TagManagerDialog";
 
@@ -966,7 +966,7 @@ export default function Subscriptions() {
 			>
 				{/* 按订阅顺序从左到右分列。每列各自叠放，提示只会撑高所在列。 */}
 				{Array.from({ length: Math.min(cards.length, cardColumnCount) }, (_, column) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: 列的位置固定，订阅卡各自用订阅 id 做 key。
+					// 列的位置固定，订阅卡各自用订阅 id 做 key。
 					<div key={column} className="flex min-w-0 flex-col gap-3">
 						{cards.filter((_, index) => index % cardColumnCount === column)}
 					</div>

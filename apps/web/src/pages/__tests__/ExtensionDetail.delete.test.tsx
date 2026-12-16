@@ -19,7 +19,7 @@ import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import ExtensionDetail from "../ExtensionDetail";
 
-// class 表达式塞在对象字面量里 biome 的解析器过不去,搬进 vi.hoisted 的函数体。
+// 在 vi.hoisted 中创建测试替身，供模块 mock 使用。
 const { FakeApiError } = vi.hoisted(() => {
 	class FakeApiError extends Error {}
 	return { FakeApiError };

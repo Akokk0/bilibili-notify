@@ -66,7 +66,7 @@ export const WEB_SEARCH_BACKENDS: readonly WebSearchBackendMeta[] = [
 
 /** 按 id 取搜索后端元数据。id 只可能来自 zod 校验过的配置,不做兜底。 */
 export function webSearchBackendMeta(id: WebSearchBackendId): WebSearchBackendMeta {
-	// biome-ignore lint/style/noNonNullAssertion: 枚举封闭,zod 已挡住未知 id
+	// oxlint-disable-next-line typescript/no-non-null-assertion -- 枚举封闭,zod 已挡住未知 id
 	return WEB_SEARCH_BACKENDS.find((b) => b.id === id)!;
 }
 

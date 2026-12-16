@@ -112,7 +112,7 @@ vp exec node scripts/pack-extension.mjs --id douyin
 vp run test apps/server/src/__tests__/douyin-source-e2e.test.ts --reporter=dot
 ```
 
-提交前对改动的源码运行 `vp exec biome check <改动文件>`；阶段收尾沿主仓完整门禁执行 `vp run check`、`vp run build`、`vp run typecheck`、`vp run test --reporter=dot`。合成回归不访问真实平台，也不能代替扫码或自然事件的实机结论。
+提交前对改动的源码运行 `vp check <改动文件>`。改动 CSS 或 JSON 时，再运行 `vp run check:static <改动文件>`。本地全量门禁按主仓约定仅在发版前运行一次。合成回归不访问真实平台，也不能代替扫码或自然事件的实机结论。
 
 构建产物在 `extensions/douyin/dist/`，安装包默认为 `dist/douyin-<清单版本>.zip`。包内只收 `extension.json`、`index.mjs`，以及可选 `README.md`、`CHANGELOG.md` 和支持语言的 `locales/*.json`。本文不进入安装包，因此 README 对维护资料使用仓库网页链接。每份打包文档上限为 512 KiB。MIT 许可放在 `LICENSE`，第三方图形与依赖声明放在 `NOTICE`；构建时两者写入 `index.mjs` 的注释，随现有格式的安装包分发，README 不再承载许可正文。
 

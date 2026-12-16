@@ -10,13 +10,26 @@ const gate = parse(
 	await readFile(new URL("../../.github/workflows/gate.yml", import.meta.url), "utf8"),
 );
 
-it("全仓 Biome 检查只在第 1 个测试分片执行一次", () => {
+it("Vite+ 和静态文件检查只在第 1 个测试分片执行一次", () => {
 	const lint = Object.entries(gate.jobs).flatMap(([job, { steps }]) =>
-		steps
-			.filter((step) => step.run === "vp exec biome ci .")
-			.map((step) => ({ job, when: step.if })),
+		steps.filter((step) => step.run === "vp run check").map((step) => ({ job, when: step.if })),
 	);
 	expect(lint).toEqual([{ job: "test", when: "matrix.shard == 1" }]);
+});
+
+it("本地和 CI 共用检查命令，提交钩子只给检查器传暂存文件", async () => {
+	const { scripts } = JSON.parse(
+		await readFile(new URL("../../package.json", import.meta.url), "utf8"),
+	);
+	expect(scripts.check).toBe("vp check && vp run check:static");
+	expect(scripts["check:static"]).toBe("node scripts/check-static-files.mjs");
+	const hooks = parse(await readFile(new URL("../../lefthook.yml", import.meta.url), "utf8"));
+	const { lint, staticFiles } = hooks["pre-commit"].commands;
+	expect(lint.run).toBe("vp check --fix --no-error-on-unmatched-pattern {staged_files}");
+	expect(lint.stage_fixed).toBe(true);
+	expect(lint.glob).toContain("json");
+	expect(staticFiles.glob).toBe("*.{css,json}");
+	expect(staticFiles.run).toBe("node scripts/check-static-files.mjs --staged {staged_files}");
 });
 
 it("四个测试分片拿到同一次构建的库、面板、拓展和可执行的工具", async () => {

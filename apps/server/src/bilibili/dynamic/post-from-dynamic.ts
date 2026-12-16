@@ -1,4 +1,11 @@
-import { t as serverText, t } from "../i18n.js";
+import {
+	type Attachment,
+	normalizePost,
+	type Post,
+	type PostImage,
+	type RichText,
+	type RichTextSegment,
+} from "@bilibili-notify/internal";
 /**
  * B 站原始动态 → 平台中立的作品 `Post`(㉑c 第 5 步,ADR-0021 决策 19–25)。
  *
@@ -28,15 +35,7 @@ import { t as serverText, t } from "../i18n.js";
  *
  * **宽容**:接口缺什么格就少什么,不抛(唯一的例外是顶层的开播伪动态,见 {@link postFromDynamic})。
  */
-
-import {
-	type Attachment,
-	normalizePost,
-	type Post,
-	type PostImage,
-	type RichText,
-	type RichTextSegment,
-} from "@bilibili-notify/internal";
+import { t as serverText, t } from "../i18n.js";
 import { parseClock, parseCount } from "./bili-display-values";
 import type { Dynamic } from "./types";
 
@@ -85,7 +84,7 @@ const ARCHIVE_BADGE_UPLOAD = "投稿视频";
 
 // ── 接口里读到的形状(宽松:接口缺什么就读不到什么) ──────────────────────────────
 
-// biome-ignore lint/suspicious/noExplicitAny: B 站接口按类型变形,这里只按字段名读
+// oxlint-disable-next-line typescript/no-explicit-any -- B 站接口按类型变形,这里只按字段名读
 type Loose = any;
 
 type RawNode = {

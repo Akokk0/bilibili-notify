@@ -16,7 +16,7 @@ import { extractPrivateMessage } from "../../platforms/onebot-inbound.js";
 import { createCommandDispatcher } from "../command-dispatcher.js";
 
 /** 测试替身收口 —— 只填被读到的字段。 */
-// biome-ignore lint/suspicious/noExplicitAny: 见上
+// oxlint-disable-next-line typescript/no-explicit-any -- 见上
 type Any = any;
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} } as Any;
@@ -36,7 +36,7 @@ function makeDispatcher(
 		aliases?: string[];
 		signature?: string;
 		// 老用例的 run 不返回东西:当成 ok()。要测失败 / 抛错的用例自己返回 fail() 或抛。
-		// biome-ignore lint/suspicious/noConfusingVoidType: `async () => {}` 推出来的就是 Promise<void>
+		// `async () => {}` 推出来的就是 Promise<void>
 		run: (values: Any, ctx: Any) => Promise<Result | void>;
 	}[],
 	master: string | null = MASTER,

@@ -256,14 +256,14 @@ type ParamEntry<Body extends string, Req extends boolean> = Body extends `${infe
 	? Req extends true
 		? { [K in N]: TypeOfParam<TypeNameOf<T>> }
 		: { [K in N]?: TypeOfParam<TypeNameOf<T>> }
-	: // biome-ignore lint/complexity/noBannedTypes: 递归出口,空对象正是要表达的
+	: // 递归出口,空对象正是要表达的
 		{};
 
 type ParseSig<S extends string> = S extends `${string}<${infer Body}>${infer Rest}`
 	? ParamEntry<Body, true> & ParseSig<Rest>
 	: S extends `${string}[${infer Body}]${infer Rest}`
 		? ParamEntry<Body, false> & ParseSig<Rest>
-		: // biome-ignore lint/complexity/noBannedTypes: 递归出口
+		: // 递归出口
 			{};
 
 /** 展平交叉类型 —— 否则 hover 出来是 `A & B & {}` 而不是一个对象,报错也难读。 */

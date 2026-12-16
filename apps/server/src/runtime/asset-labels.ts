@@ -23,7 +23,7 @@ const MAX_LABEL_CHARS = 120;
  * 伤不到系统,但这个名字存在的**全部意义**就是「让主人认得出是哪个文件」,让它骗人就
  * 等于把这个功能反过来用了。
  */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: 剥控制字符正是这条正则的用途
+// oxlint-disable-next-line no-control-regex -- 剥控制字符正是这条正则的用途
 const UNSAFE_LABEL_CHARS = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
 
 /**

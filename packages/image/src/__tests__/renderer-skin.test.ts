@@ -201,7 +201,7 @@ describe("ImageRenderer 一律按皮肤出图", () => {
 	it("宽度取皮肤定的 card.width,不是写死的 600", async () => {
 		const wide: CardSkinManifest = {
 			...DEFAULT_CARD_SKIN,
-			// biome-ignore lint/style/noNonNullAssertion: 出厂默认皮肤七种卡齐全
+			// oxlint-disable-next-line typescript/no-non-null-assertion -- 出厂默认皮肤七种卡齐全
 			cards: { ...DEFAULT_CARD_SKIN.cards, live: { ...DEFAULT_CARD_SKIN.cards.live!, width: 880 } },
 		};
 		const h = makeHarness({ resolveCardSkin: (id) => (id === "wide" ? wide : undefined) });

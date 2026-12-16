@@ -42,7 +42,7 @@ packages:
 # is pinned by exact tag (see gate.yml).
 # Also: upgrade the global vp CLI FIRST (`vp upgrade`), then edit these
 # declarations — installing a newer vite-plus package with an older CLI has
-# corrupted the lockfile before (biome's entry took on vite-plus's resolution).
+# previously assigned vite-plus's resolution to an unrelated lockfile entry.
 # vitest is not declared at the root: vite-plus pins it exactly and brings its
 # own copy; a root declaration on a different version would install a second
 # vitest, and @vitest/spy would then have two identities (mocks stop matching,

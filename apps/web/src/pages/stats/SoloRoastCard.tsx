@@ -44,7 +44,7 @@ export function SoloRoastCard({
 	// 换时间范围要清掉上一份结论:组件的 key 只含订阅 id,切 days 不会重挂载,
 	// 30 日的评分会原样留在写着「近7日」的卡里。
 	const reset = roast.reset;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 就是要在 days 变化时清掉
+	// 就是要在 days 变化时清掉
 	useEffect(() => {
 		reset();
 	}, [days, reset]);

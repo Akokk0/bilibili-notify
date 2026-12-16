@@ -92,7 +92,7 @@ export function SubscriptionCard({
 	const cardTags = (tags ?? []).filter((tag) => sub.tagIds.includes(tag.id));
 	const warnings = sub.problems.filter((problem) => problem.warning);
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: outer card holds inner <button>s (select / enabled toggle); nested HTML <button> is invalid, so a div + role=button is the right escape.
+		// outer card holds inner <button>s (select / enabled toggle); nested HTML <button> is invalid, so a div + role=button is the right escape.
 		<div
 			role="button"
 			data-bn={[

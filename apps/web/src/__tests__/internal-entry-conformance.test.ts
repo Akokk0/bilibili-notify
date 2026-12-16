@@ -5,7 +5,7 @@
  * (或 `/patch`、`/template-defaults`、`/texts/builtin`;出厂文案与内置人格一律从 `/texts/builtin` 取,不走根入口)。
  *
  * 为什么需要静态护栏:根入口把 **zod** 拽进来,而这件事在任何门禁下都是绿的 ——
- * typecheck 绿(类型没错)、Biome 绿(import 合法)、全部组件测试绿(vitest 不打包,
+ * typecheck 绿(类型没错)、Oxlint 绿(import 合法)、全部组件测试绿(vitest 不打包,
  * 根本不在意 bundle 里有什么)。**唯一的症状是浏览器多下几十 KB**,没人会注意。
  *
  * 这不是假想:`pages/subscriptions/helpers.ts` 曾经写成

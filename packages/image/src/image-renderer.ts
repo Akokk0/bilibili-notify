@@ -223,7 +223,7 @@ export class ImageRenderer {
 	 * 渲染页一共有多少个请求被适配层的闸掐断(只增)。正常是 0:卡里的图在出卡前都已
 	 * 转成 data URL。不是 0 就是哪条路还在把远端地址交进来。只给测试断言用,没有公开的读口。
 	 */
-	// biome-ignore lint/correctness/noUnusedPrivateClassMembers: 只增不读是故意的 —— 读它的是测试(白盒)
+	// 只增不读是故意的 —— 读它的是测试(白盒)
 	private blockedRequestCount = 0;
 
 	/**

@@ -61,11 +61,12 @@ export function useDeepSeekInputs(config: DeepSeekInputs | undefined, close: () 
 	const [state, setState] = useState<"idle" | "working" | "recording">("idle");
 	const [error, setError] = useState("");
 	// Cancellation belongs to the attachment operation; a changed profile never remounts the text input.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new draft scope invalidates pending work.
+	// a new draft scope invalidates pending work.
 	useEffect(() => {
 		setState("idle");
 		setError("");
 		return () => {
+			// oxlint-disable-next-line react-hooks/exhaustive-deps -- 清理时须使当前识别请求失效，包括挂载后发起的请求。
 			session.current++;
 			request.current?.abort();
 			if (recorder.current?.state === "recording") recorder.current.stop();

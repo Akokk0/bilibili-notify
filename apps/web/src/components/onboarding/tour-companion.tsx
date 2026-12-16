@@ -218,7 +218,7 @@ export function TourCompanion() {
 	// 浏览器上收着的卡展开」那半拍 —— 不展开的话按钮点了毫无动静。
 	const reopenSeq = useOnboardingReopen((st) => st.seq);
 	const prevReopenRef = useRef(reopenSeq);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在 seq 变化时执行一次
+	// 只在 seq 变化时执行一次
 	useEffect(() => {
 		if (reopenSeq === prevReopenRef.current) return;
 		prevReopenRef.current = reopenSeq;

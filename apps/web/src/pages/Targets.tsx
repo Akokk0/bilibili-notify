@@ -1114,7 +1114,7 @@ function HeadersEditor({
 	return (
 		<div className="flex flex-col gap-1.5">
 			{entries.map(([k, v], idx) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: order-stable while editing
+				// oxlint-disable-next-line react/no-array-index-key -- order-stable while editing
 				<div key={idx} className="flex gap-1.5">
 					<TInput value={k} onChange={(nk) => update(idx, nk, v)} placeholder="Header-Name" mono />
 					<TInput value={v} onChange={(nv) => update(idx, k, nv)} placeholder="value" mono />

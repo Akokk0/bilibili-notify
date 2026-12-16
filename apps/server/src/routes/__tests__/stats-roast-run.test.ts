@@ -8,7 +8,7 @@
  *   3. 这一轮里抛出来的是 bug —— 不回原话(可能带路径),原话进错误日志。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { RoastRunResult } from "../../runtime/roast-scheduler.js";

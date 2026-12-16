@@ -502,7 +502,7 @@ describe("createExtensionSource:健康状态按外来数据收", () => {
 			() => ({ summary: " \n\t " }),
 			() => Promise.reject(new Error("late failure")),
 			() => ({
-				// biome-ignore lint/suspicious/noThenProperty: 这里故意交 thenable,验适配器的拒绝会被接住
+				// oxlint-disable-next-line unicorn/no-thenable -- 这里故意交 thenable,验适配器的拒绝会被接住
 				then(_resolve: unknown, reject: (err: Error) => void) {
 					reject(new Error("late thenable failure"));
 				},

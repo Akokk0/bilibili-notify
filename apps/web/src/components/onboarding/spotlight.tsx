@@ -318,7 +318,7 @@ export function Spotlight({ selectors }: { selectors: readonly string[] }) {
 				>
 					{blocks.map((b, i) => (
 						<div
-							// biome-ignore lint/suspicious/noArrayIndexKey: subtractRects 按 y 扫描带定序,下标就是稳定身份;用几何做 key 会让目标一动就整批拆了重建
+							// oxlint-disable-next-line react/no-array-index-key -- subtractRects 按 y 扫描带定序,下标就是稳定身份;用几何做 key 会让目标一动就整批拆了重建
 							key={i}
 							className="pointer-events-auto absolute"
 							style={{ top: b.top, left: b.left, width: b.width, height: b.height }}
@@ -336,7 +336,7 @@ export function Spotlight({ selectors }: { selectors: readonly string[] }) {
 					<rect x="0" y="0" width="100%" height="100%" fill="white" />
 					{holes.map((h, i) => (
 						<rect
-							// biome-ignore lint/suspicious/noArrayIndexKey: 洞按同名实例的文档序排,无更稳的身份
+							// oxlint-disable-next-line react/no-array-index-key -- 洞按同名实例的文档序排,无更稳的身份
 							key={i}
 							className="bn-tour-hole"
 							x={h.left}
@@ -357,7 +357,7 @@ export function Spotlight({ selectors }: { selectors: readonly string[] }) {
 				/>
 				{holes.map((h, i) => (
 					<rect
-						// biome-ignore lint/suspicious/noArrayIndexKey: 同上,与 mask 内洞一一对应
+						// oxlint-disable-next-line react/no-array-index-key -- 同上,与 mask 内洞一一对应
 						key={i}
 						data-testid="tour-spot-frame"
 						className="bn-tour-frame"

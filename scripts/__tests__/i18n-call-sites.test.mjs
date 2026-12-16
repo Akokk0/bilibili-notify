@@ -26,8 +26,8 @@ import {
  *     改成 getter 或用的时候再取;
  *   - `unsubscribed`(只查面板):组件或 hook(离调用最近的函数名是大写开头或 use 开头)里直接调 `i18n.t`
  *     不会订阅,切语言后不重画(决策 6),用 `const t = useT()`;事件回调、普通函数里调 `i18n.t` 是对的。
- *   `useT()` 放在组件的哪一层(条件里、普通函数里、回调里),交给 Biome 的 `useHookAtTopLevel`
- *   (react 域,`biome.json` 里开着,对 `.tsx` 实测会报);这里只查它不在模块顶层。
+ *   `useT()` 放在组件的哪一层(条件里、普通函数里、回调里),交给 Oxlint 的 `react/rules-of-hooks`
+ *   检查。这里只查它不在模块顶层。
  *
  * 范围:服务端与面板的源码(不含测试),各端对各端的 zh-CN 译文(平实版与女仆层合起来;两端的字典垫着
  * 包字典,所以包字典的句子也算);另有第三家「包」:各包与 contract 的 `src` 里 `packageText(…)` 的调用,
@@ -1112,7 +1112,7 @@ export function analyzeFile(source, end, sentences) {
 		}
 		if (useTNames.has(name)) {
 			if (ts.isCallExpression(p) && p.expression === id && isUseTCall(p)) {
-				// 已经由声明收集认过,这里只查时机;hook 放在组件的哪一层交给 Biome 的 useHookAtTopLevel
+				// 已经由声明收集认过,这里只查时机;hook 放在组件的哪一层交给 react/rules-of-hooks
 				const owner = p.parent;
 				if (ts.isVariableDeclaration(owner) && ts.isIdentifier(owner.name)) {
 					checkTiming(p);
@@ -1466,7 +1466,7 @@ describe("调用处守卫的判据(样例):认不出的写法一律红", () => {
 	const cases = {
 		"键不是字面量(变量)": "export const f = (k: any) => t(k);",
 		键是条件表达式: 'export const f = (c: boolean) => t(c ? "a.plain" : "a.greet");',
-		// biome-ignore lint/suspicious/noTemplateCurlyInString: 样例源码里本来就要有模板串
+		// oxlint-disable-next-line no-template-curly-in-string -- 样例源码里本来就要有模板串
 		键是带替换的模板串: "export const f = (n: string) => t(`a.${n}`);",
 		值是变量: 'export const f = (v: any) => t("a.greet", v);',
 		值带展开: 'export const f = (v: any) => t("a.greet", { ...v });',

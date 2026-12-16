@@ -593,7 +593,7 @@ export function Heatmap({
 				<div className="w-20 shrink-0" />
 				<div className="flex flex-1 justify-between tabular-nums text-bn-micro text-bn-text-secondary">
 					{heatAxisLabels(days.length).map((label, i) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: 固定 4 个刻度,位置即身份
+						// oxlint-disable-next-line react/no-array-index-key -- 固定 4 个刻度,位置即身份
 						<span key={i}>{label}</span>
 					))}
 				</div>

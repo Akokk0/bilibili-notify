@@ -515,7 +515,7 @@ function MessageList({ entry }: { entry: HistoryEntryView }) {
 				const no = m.repushOf ?? i;
 				return (
 					<MessageItem
-						// biome-ignore lint/suspicious/noArrayIndexKey: 行内消息按序追加、从不重排删除,位置就是它在这一行里的身份
+						// oxlint-disable-next-line react/no-array-index-key -- 行内消息按序追加、从不重排删除,位置就是它在这一行里的身份
 						key={`${entry.id}-${i}`}
 						no={no}
 						message={m}

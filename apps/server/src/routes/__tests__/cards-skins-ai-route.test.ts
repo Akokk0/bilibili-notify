@@ -8,7 +8,7 @@
  * - 客户端断开 = 用户点了「停」,到模型的请求跟着被掐。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON / SSE 载荷,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON / SSE 载荷,不为测试再造一遍 wire 类型 */
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

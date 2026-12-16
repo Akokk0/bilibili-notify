@@ -22,7 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createStatsRoute } from "../routes/stats.js";
 import type { RouteDeps } from "../routes/types.js";
 
-// biome-ignore lint/suspicious/noExplicitAny: 断言 mock 收到的 override 参数,不为测试再造一遍类型
+// oxlint-disable-next-line typescript/no-explicit-any -- 断言 mock 收到的 override 参数,不为测试再造一遍类型
 const comment = vi.fn(async (_p: string, _scene?: unknown, _img?: unknown, _ov?: any) => "{}");
 const chat = vi.fn(async (_prompt: string) => "{}");
 

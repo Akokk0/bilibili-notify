@@ -1,4 +1,4 @@
-import { useUiText } from "./texts";
+import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 /**
  * Dock —— 底边工作台的两件(Vue DevTools 7 / Nuxt DevTools 那种形态):
  *
@@ -15,12 +15,11 @@ import { useUiText } from "./texts";
  * 入场动画是纯位移(bn-anim-dock-in):底是玻璃面,opacity/filter 动画会让它成为 backdrop
  * root、磨砂瞬时熄灭(见 theme.css 的 bn-fade-in 注释)。
  */
-
-import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { IconButton, Pill, StatusDot } from "./atoms";
 import { Icon } from "./icons";
 import { RAIL_ITEM_LANGUAGE } from "./section-nav";
+import { useUiText } from "./texts";
 
 // ── DockPill ────────────────────────────────────────────────────────────────
 
@@ -191,7 +190,7 @@ export function DockPanel({
 			className="bn-anim-dock-in bn-glass-strong fixed inset-x-0 bottom-0 z-bn-dock flex flex-col rounded-t-2xl border-x-0 border-b-0 text-bn-text-primary shadow-bn-elev"
 			style={{ height }}
 		>
-			{/* biome-ignore lint/a11y/useSemanticElements: 拖柄是自定义 separator,原生 <hr> 没法拖 */}
+			{/* 拖柄是自定义 separator,原生 <hr> 没法拖 */}
 			<div
 				role="separator"
 				aria-orientation="horizontal"

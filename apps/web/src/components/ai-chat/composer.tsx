@@ -123,7 +123,7 @@ export function Composer({
 	useDismiss(actionsRef, () => setActionsOpen(false), { enabled: actionsOpen, escape: true });
 
 	// 内容长到这儿就不再长高,改成自己滚 —— 再长下去输入框会把整页吃掉。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 内容与占位文字变化时量高，不用改变 DOM 值来触发
+	// 内容与占位文字变化时量高，不用改变 DOM 值来触发
 	useLayoutEffect(() => {
 		fitTextarea(taRef.current);
 	}, [value, placeholder]);
@@ -286,7 +286,7 @@ export function Composer({
 				<textarea
 					ref={taRef}
 					rows={1}
-					// biome-ignore lint/a11y/noAutofocus: 聊天页是主人主动点开的整页覆盖层,打开就该能直接打字
+					// oxlint-disable-next-line jsx-a11y/no-autofocus -- 聊天页是主人主动点开的整页覆盖层,打开就该能直接打字
 					autoFocus={autoFocus}
 					value={value}
 					onChange={(e) => {

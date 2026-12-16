@@ -119,7 +119,7 @@ export default function Logs() {
 	}, [sourceEntries, levels, source, q]);
 
 	const bottomRef = useRef<HTMLDivElement>(null);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 仅在行数变化时滚动
+	// 仅在行数变化时滚动
 	useEffect(() => {
 		if (!paused && autoscroll) bottomRef.current?.scrollIntoView({ block: "end" });
 	}, [displayed.length, paused, autoscroll]);
@@ -225,7 +225,7 @@ export default function Logs() {
 						{t("panelUi.pages.Logs.15")}
 					</div>
 				) : (
-					// biome-ignore lint/suspicious/noArrayIndexKey: 日志行无稳定 id;append-only tail 视图,行不会原地重排,index 复用无状态副作用
+					// oxlint-disable-next-line react/no-array-index-key -- 日志行无稳定 id;append-only tail 视图,行不会原地重排,index 复用无状态副作用
 					displayed.map((e, i) => <LogRow key={`${e.ts}-${i}`} entry={e} />)
 				)}
 				<div ref={bottomRef} />

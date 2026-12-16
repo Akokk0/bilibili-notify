@@ -66,6 +66,7 @@ export function ConnectionCapabilitiesPanel({ connection }: { connection: Connec
 								reason ? "inline-flex cursor-help items-center" : "inline-flex items-center"
 							}
 							aria-label={`${label}：${texts[state]}`}
+							// oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- aria-description 是全局属性，为状态补充不可用的原因。
 							aria-description={reason}
 						>
 							<TriStateChip label={label} state={state} description={reason} />

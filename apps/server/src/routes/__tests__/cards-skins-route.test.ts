@@ -16,7 +16,7 @@
  * 全程在 `mkdtemp` 的临时目录里跑,一个字节都不碰真实 dataDir。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

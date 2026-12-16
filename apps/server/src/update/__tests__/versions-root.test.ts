@@ -44,7 +44,7 @@ describe("resolveDataDir 与 loadBootstrapConfig 必须算出同一个 dataDir",
 	it.each(["bn.config.yaml", "bn.config.json"])("已选文件 %s 展开 dataDir 中的环境变量", (name) => {
 		const cwd = tempCwd();
 		const path = join(cwd, name);
-		// biome-ignore lint/suspicious/noTemplateCurlyInString: the config loader expands this value
+		// oxlint-disable-next-line no-template-curly-in-string -- the config loader expands this value
 		writeFileSync(path, JSON.stringify({ dataDir: "${BN_TEST_DATA_HOME}/versions-host" }));
 		vi.stubEnv("BN_TEST_DATA_HOME", cwd);
 		const env = { BN_CONFIG: path };

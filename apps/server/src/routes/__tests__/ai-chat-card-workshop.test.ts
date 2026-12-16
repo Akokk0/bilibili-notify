@@ -11,7 +11,7 @@
  * 引擎是替身,但它**真的去调注入进来的工具** —— 皮肤库与会话存储都是真的。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 wire 载荷与替身入参,不为测试再造一遍类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 wire 载荷与替身入参,不为测试再造一遍类型 */
 
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

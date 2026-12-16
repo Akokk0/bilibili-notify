@@ -212,7 +212,7 @@ export function JevSettings({
 								<ul className="space-y-1.5">
 									{runTest.data.results.map((item, idx) => (
 										<li
-											// biome-ignore lint/suspicious/noArrayIndexKey: 试判结果与提交条件数组按序号一一对应
+											// oxlint-disable-next-line react/no-array-index-key -- 试判结果与提交条件数组按序号一一对应
 											key={idx}
 											className="flex items-center justify-between gap-3 text-bn-xs"
 										>

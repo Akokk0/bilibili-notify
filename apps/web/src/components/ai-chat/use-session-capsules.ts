@@ -24,7 +24,7 @@ export function useSessionCapsules(activeId: string | null) {
 		adoptingRef.current = true;
 	};
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 只按 activeId 归零,不读旧值
+	// 只按 activeId 归零,不读旧值
 	useEffect(() => {
 		if (adoptingRef.current) {
 			adoptingRef.current = false;

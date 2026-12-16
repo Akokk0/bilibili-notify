@@ -274,7 +274,7 @@ export function auditJsonPins(json, file) {
 
 const sample = (text, file = "sample.ts", allowed) =>
 	termHits(parseSource(file, text), allowed).length;
-/** 样例里的模板插值写成 `@{`,免得 Biome 把字符串里的 `${` 当成写错的模板。 */
+/** 样例里的模板插值写成 `@{`,免得 Oxlint 把字符串里的 `${` 当成写错的模板。 */
 const tpl = (text) => text.replaceAll("@{", "${");
 
 describe("中文叫法的判据:算", () => {

@@ -13,7 +13,7 @@
  *    否则女仆莫名换了套说法,主人不知为何。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 wire 载荷,不为测试再造一遍类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 wire 载荷,不为测试再造一遍类型 */
 
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";

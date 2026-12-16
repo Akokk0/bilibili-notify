@@ -14,7 +14,7 @@ export function useDebouncedMemo<T>(factory: () => T, delay: number, deps: Depen
 	useEffect(() => {
 		const t = window.setTimeout(() => setValue(factory()), delay);
 		return () => window.clearTimeout(t);
-		// biome-ignore lint/correctness/useExhaustiveDependencies: deps 是动态长度数组,deps 变化才是触发条件;factory 故意每次新建不算输入。
+		// oxlint-disable-next-line react-hooks/exhaustive-deps -- deps 是动态长度数组,deps 变化才是触发条件;factory 故意每次新建不算输入。
 	}, deps);
 	return value;
 }

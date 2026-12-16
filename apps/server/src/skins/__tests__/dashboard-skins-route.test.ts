@@ -7,7 +7,7 @@
  * `SkinStoreError` 自带(没这套 `not_found`、没有那个模式 `invalid`、最后一套模式 / 份数满了 `conflict`)。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";

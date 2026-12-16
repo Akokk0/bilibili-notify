@@ -10,7 +10,7 @@
  * 预览拿的都是它,子类得把上百个方法转发一遍,漏一个就是运行期 undefined。
  */
 
-// biome-ignore lint/suspicious/noExplicitAny: 方法表按名字索引,参数形状由各方法自己说
+// oxlint-disable-next-line typescript/no-explicit-any -- 方法表按名字索引,参数形状由各方法自己说
 type AnyFn = (...args: any[]) => any;
 type MethodNames<T> = { [K in keyof T]: T[K] extends AnyFn ? K : never }[keyof T];
 

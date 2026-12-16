@@ -39,7 +39,6 @@ import {
 } from "../../services/maidSkill";
 import { syncActiveSkinToStore } from "../../services/skin-active";
 import { useAiChatStore } from "../../store/aiChat";
-
 import { imageUrl } from "../../utils/image-url";
 import { useSkinMotion } from "../skin-motion";
 import { Composer, type ComposerAttachment, MAX_ATTACHMENTS } from "./composer";
@@ -429,7 +428,7 @@ export function ChatPage() {
 	const [settled, setSettled] = useState<{ conv: string; ids: readonly string[] } | null>(null);
 	// 换了会话就作废。切回来时这几条是**重新挂载**的,跟主人眼看着长出来的那次
 	// 已经没关系了,该跟其它消息一样播入场动画。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 只按 activeId 变化清,不读 settled
+	// 只按 activeId 变化清,不读 settled
 	useEffect(() => {
 		setSettled(null);
 	}, [activeId]);
@@ -734,7 +733,7 @@ export function ChatPage() {
 
 	// 换了一场对话 → 从底部看起。**要写在贴底那条 effect 前面**:同一次提交里 effect
 	// 按声明顺序跑,这一格得先归位,那条才会把新会话带到底。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: activeId 只作触发条件
+	// activeId 只作触发条件
 	useEffect(() => {
 		stickRef.current = true;
 	}, [activeId]);
@@ -742,7 +741,7 @@ export function ChatPage() {
 	// 内容一长就贴底 —— **只在主人本来就停在底部时**(见 stickRef)。依赖里带上
 	// `pending.draft.length` 是要紧的:流式回复是逐字长出来的,只盯消息数的话,整段
 	// 生成过程中视图纹丝不动,新字全长在视野之外。思考流同理 —— 它先于正文长出来。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 这几个值只作触发条件,不在函数体内读
+	// 这几个值只作触发条件,不在函数体内读
 	useEffect(() => {
 		const el = scrollRef.current;
 		if (el && stickRef.current) el.scrollTop = el.scrollHeight;

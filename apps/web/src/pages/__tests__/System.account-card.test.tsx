@@ -156,6 +156,7 @@ describe("扫码方式", () => {
 			send = vi.fn();
 			constructor(public url: string) {
 				super();
+				// oxlint-disable-next-line typescript/no-this-alias -- 测试通过当前实例模拟通道消息。
 				channel = this;
 				setTimeout(() => this.dispatchEvent(new Event("open")), 0);
 			}

@@ -767,7 +767,7 @@ export class Api {
 		return this.wbiBreaker.run(async () => {
 			const once = async () => {
 				const wbi = await this.getWbi(params);
-				// biome-ignore lint/suspicious/noExplicitAny: 保持 axios 时代的宽松返回契约,下游各自 cast 收窄
+				// oxlint-disable-next-line typescript/no-explicit-any -- 保持 axios 时代的宽松返回契约,下游各自 cast 收窄
 				return (await this.client.get(`${endpoint}?${wbi}`)) as any;
 			};
 			const data = await once();
@@ -846,7 +846,7 @@ export class Api {
 	 * 时代的宽松返回契约 —— 下游(dynamic/live/login-flow)各自 cast 收窄,
 	 * 改成 unknown 会波及全部调用方签名。
 	 */
-	// biome-ignore lint/suspicious/noExplicitAny: 见上,兼容旧返回契约
+	// oxlint-disable-next-line typescript/no-explicit-any -- 见上,兼容旧返回契约
 	private fetchJson<T = any>(url: string, label: string): Promise<T> {
 		return this.retry(async () => (await this.client.get(url)) as T, label);
 	}

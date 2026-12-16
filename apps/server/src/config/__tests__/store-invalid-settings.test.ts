@@ -26,7 +26,7 @@ import {
 } from "../store.js";
 import { ConfigValidationError } from "../validation-error.js";
 
-// biome-ignore lint/suspicious/noExplicitAny: 夹具按路径随手改盘上 JSON,不值得为它逐层写类型
+// oxlint-disable-next-line typescript/no-explicit-any -- 夹具按路径随手改盘上 JSON,不值得为它逐层写类型
 type Json = Record<string, any>;
 
 let dataDir: string;
@@ -1279,9 +1279,8 @@ describe("search scene rename preserves the raw ledger and search secrets", () =
 		"restores %s scene switches with real ConfigStore and encrypted secrets",
 		async (kind) => {
 			const { createBackupService } = await import("../../backup/service.js");
-			const { fakeIntegrationSecrets } = await import(
-				"../../__tests__/support/backup-integration-secrets.js"
-			);
+			const { fakeIntegrationSecrets } =
+				await import("../../__tests__/support/backup-integration-secrets.js");
 			const secret = mkSecretStore();
 			const store = mkStore({ secret });
 			await store.load();

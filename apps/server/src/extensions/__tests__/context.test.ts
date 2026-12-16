@@ -602,7 +602,7 @@ describe("拓展 ctx · publishView 交回的东西", () => {
 		ctx.publishView(
 			() =>
 				({
-					// biome-ignore lint/suspicious/noThenProperty: 验的就是读 then 时抛错不会把 status() 带走
+					// oxlint-disable-next-line unicorn/no-thenable -- 验的就是读 then 时抛错不会把 status() 带走
 					get then() {
 						throw new Error("boom");
 					},

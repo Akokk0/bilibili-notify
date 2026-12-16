@@ -1,4 +1,10 @@
-import { fail, ok, type Result } from "@bilibili-notify/internal/result";
+import type {
+	DevInjection,
+	DevParamField,
+	DevParamValues,
+	DevScenarioGroup,
+	DevStatusView,
+} from "@bilibili-notify/contract";
 /**
  * DevDock —— devtools 在面板里的整套:左下角药丸 + 底边面板。
  *
@@ -8,14 +14,7 @@ import { fail, ok, type Result } from "@bilibili-notify/internal/result";
  * 面板不认识任何具体场景:场景是服务端 + 前端两张表并成的一张(`registry.ts`),参数照
  * `params` 的 schema 画控件。加一个场景 = 在注册表里加一条,这里一行不改。
  */
-
-import type {
-	DevInjection,
-	DevParamField,
-	DevParamValues,
-	DevScenarioGroup,
-	DevStatusView,
-} from "@bilibili-notify/contract";
+import { fail, ok, type Result } from "@bilibili-notify/internal/result";
 import {
 	Btn,
 	DockPanel,
@@ -443,7 +442,7 @@ function ScenarioCard({
 
 /**
  * 一个字段一个控件。外层是 `div` + `span` 标题而不是 `<label>` 包裹:T 系列控件自己收
- * `ariaLabel`,名字落在控件本身上;包一层 label 反而会让 Biome 认不出里面有输入。
+ * `ariaLabel`,名字落在控件本身上;额外的 label 会让静态检查无法识别嵌套的输入控件。
  */
 function ParamControl({
 	field,

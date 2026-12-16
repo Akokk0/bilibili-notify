@@ -30,7 +30,7 @@ function BokehField({ colors }: { colors: string[] }) {
 				const size = `${34 + i * 8}vmin`;
 				return (
 					<div
-						// biome-ignore lint/suspicious/noArrayIndexKey: 光斑按位与颜色一一对应
+						// oxlint-disable-next-line react/no-array-index-key -- 光斑按位与颜色一一对应
 						key={i}
 						data-skin-bokeh
 						className="absolute rounded-full"

@@ -1,4 +1,4 @@
-// biome-ignore-all lint/suspicious/noTemplateCurlyInString: 测试 yaml `${VAR}` 字面量插值语义,不能转为 template literal
+/* oxlint-disable no-template-curly-in-string -- 测试 yaml `${VAR}` 字面量插值语义,不能转为 template literal */
 /**
  * 单元测试 — `loadBootstrapConfig`(B 模型 + legacy 12-factor 兼容)。
  *
