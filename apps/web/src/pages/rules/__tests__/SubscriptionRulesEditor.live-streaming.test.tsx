@@ -213,6 +213,17 @@ describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", (
 		expect(field("schedule.quietHours")).not.toBeNull();
 		expect(field("liveStreaming.streamingIntervalHours")).toBeNull();
 		expect(field("liveStart.catchUpOnBoot")).toBeNull();
+		expect(field("liveStart.skipRestricted")).toBeNull();
+	});
+
+	it("只报下播时可单独覆盖受限直播，快照不包含开播补报", async () => {
+		const { container, field } = renderEditor(extSub(), "schedule", platformOf(["liveEnd"]));
+		fireEvent.click(container.querySelector("button") as Element);
+		await waitFor(() => expect(diffCodes()).toContain("schedule"));
+		expect(field("liveStart.catchUpOnBoot")).toBeNull();
+		expect(field("liveStart.skipRestricted")).not.toBeNull();
+		const diff = useDraftStore.getState().current?.diff;
+		expect(diff?.find((d) => d.code === "liveStart")?.newValue).toEqual({ skipRestricted: false });
 	});
 
 	it("只报开播、没有下播的源:有补报、没有周期;开覆盖只钉画出来的那几段", async () => {

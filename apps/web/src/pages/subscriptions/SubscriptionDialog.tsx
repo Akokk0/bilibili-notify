@@ -786,7 +786,7 @@ export function SubscriptionDialog({
 											</div>
 										);
 									})}
-									{g.keys.some(({ key }) => key === "liveStart") ? (
+									{g.keys.some(({ key }) => key === "liveStart" || key === "liveEnd") ? (
 										<div className="col-span-2 border-t border-bn-border-subtle pt-2">
 											<FeatureToggleRow
 												label={tx("sourceUi.config.field.labels.label.189")}

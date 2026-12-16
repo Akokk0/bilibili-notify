@@ -155,6 +155,27 @@ describe("SubscriptionDialog · 不推送受限直播", () => {
 		return within(row).getByRole("button") as HTMLButtonElement;
 	}
 
+	it("只声明下播的来源也能单独覆盖受限直播开关", async () => {
+		const sub = makeEmptySubscription({ sourceKey: "example", externalId: "12" });
+		const platform = subscriptionPlatformOf(sub.identity, [
+			{
+				key: "example",
+				status: "running",
+				descriptor: {
+					label: "示例",
+					shortLabel: "示例",
+					color: "#161823",
+					supportedFeatures: ["liveEnd"],
+				},
+			},
+		]);
+		const { onSave } = renderDialog(sub, { platform });
+		await userEvent.click(restrictedToggle());
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+		const saved = onSave.mock.calls[0]?.[0] as Subscription;
+		expect(saved.overrides.liveStart).toEqual({ skipRestricted: true });
+	});
+
 	it("直播组里多一行「不推送受限直播」,默认关", () => {
 		renderDialog(biliSub());
 		expect(screen.getByText("不推送受限直播")).toBeTruthy();
