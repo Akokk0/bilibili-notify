@@ -14,21 +14,17 @@
 
 import {
 	type DeliveryResult,
-	FEATURE_KEYS,
-	type GlobalDefaults,
-	makeDefaultGlobalSettings,
 	makeEmptySubscription,
 	type NotificationPayload,
 	type PushTarget,
 	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it } from "vite-plus/test";
 import { PushRouter, type PushSendResult } from "../push-router";
 import {
 	type FakeDispatcher,
+	loopbackDefaults,
+	makeStore,
 	pushExtra,
 	pushMain,
 	setExtraDefault,
@@ -57,27 +53,6 @@ function makeDispatcher(): { dispatcher: FakeDispatcher; calls: string[] } {
 			}) as unknown as PushTarget,
 	};
 	return { dispatcher, calls };
-}
-
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
-}
-
-function loopbackDefaults(): GlobalDefaults {
-	const g = makeDefaultGlobalSettings();
-	for (const k of FEATURE_KEYS) g.defaults.features[k] = true;
-	g.defaults.schedule.quietHours = [];
-	return g.defaults;
 }
 
 /** 三个目标都收下播本体的订阅;附加项的三态表由各用例自己填。 */

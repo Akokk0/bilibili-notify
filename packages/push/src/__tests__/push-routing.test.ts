@@ -15,22 +15,18 @@
 import { Buffer } from "node:buffer";
 import {
 	type DeliveryResult,
-	FEATURE_KEYS,
-	type GlobalDefaults,
-	makeDefaultGlobalSettings,
 	makeEmptySubscription,
 	type NotificationPayload,
 	type PushTarget,
 	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PushRouter, type PushSendResult } from "../push-router";
 import {
 	type FakeDispatcher,
+	loopbackDefaults,
 	makeExtensionSub,
+	makeStore,
 	pushBase,
 	pushMain,
 	setExtraDefault,
@@ -67,28 +63,6 @@ function makeDispatcher(opts?: { available?: boolean; atAll?: (id: string) => bo
 			}) as unknown as PushTarget,
 	};
 	return { dispatcher, calls };
-}
-
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
-}
-
-function loopbackDefaults(): GlobalDefaults {
-	// 任意 features=true、quietHours=空,使 runtime gate 直接放行
-	const g = makeDefaultGlobalSettings();
-	for (const k of FEATURE_KEYS) g.defaults.features[k] = true;
-	g.defaults.schedule.quietHours = [];
-	return g.defaults;
 }
 
 describe("PushRouter.push — routing decision", () => {

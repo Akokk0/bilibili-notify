@@ -15,21 +15,11 @@
  * `store.findById(subscriptionId).routing[feature]` 里,不在就放弃、不再调用 dispatcher.send。
  */
 
-import type {
-	DeliveryResult,
-	PushTarget,
-	ServiceContext,
-	Subscription,
-} from "@bilibili-notify/internal";
-import {
-	makeEmptySubscription,
-	sameIdentity,
-	subscriptionIdentityOf,
-} from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
+import type { DeliveryResult, PushTarget, ServiceContext } from "@bilibili-notify/internal";
+import { makeEmptySubscription } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PushRouter } from "../push-router";
-import { type FakeDispatcher, pushBase, silentLogger } from "./helpers";
+import { type FakeDispatcher, makeStore, pushBase, silentLogger } from "./helpers";
 
 /** 受控 serviceCtx:setTimeout 只登记,不自动触发,由测试手动 fire。 */
 function makeControlledServiceCtx(): { ctx: ServiceContext; pending: Array<() => void> } {
@@ -53,23 +43,6 @@ function makeControlledServiceCtx(): { ctx: ServiceContext; pending: Array<() =>
 	return { ctx, pending };
 }
 
-function makeStore(...initial: Subscription[]): SubscriptionStore {
-	let subs = [...initial];
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: (next) => {
-			subs = [...next];
-		},
-	};
-}
-
 describe("PushRouter — 退避重试期间的路由复检", () => {
 	it("重试等待期间 target 被移出 routing → 恢复可达后不再发送(dispatcher.send 从未被调)", async () => {
 		const { ctx, pending } = makeControlledServiceCtx();
@@ -79,7 +52,7 @@ describe("PushRouter — 退避重试期间的路由复检", () => {
 			identity: { sourceKey: "bilibili", externalId: "u1" },
 		});
 		sub.routing.post = ["target-a", "target-b"];
-		const store = makeStore(sub);
+		const store = makeStore([sub]);
 
 		// target-a 起初不可达(触发 sleep 重试),之后翻可达。
 		let aAvailable = false;
@@ -141,7 +114,7 @@ describe("PushRouter — 退避重试期间的路由复检", () => {
 			identity: { sourceKey: "bilibili", externalId: "u1" },
 		});
 		sub.routing.post = ["target-a"];
-		const store = makeStore(sub);
+		const store = makeStore([sub]);
 
 		let available = false;
 		const send = vi.fn(async (): Promise<DeliveryResult> => ({ ok: true, latencyMs: 1 }));
@@ -200,7 +173,7 @@ describe("PushRouter — 退避重试期间的路由复检", () => {
 			identity: { sourceKey: "bilibili", externalId: "u1" },
 		});
 		b.routing.post = ["target-a"];
-		const store = makeStore(a, b);
+		const store = makeStore([a, b]);
 
 		let available = false;
 		const send = vi.fn(async (): Promise<DeliveryResult> => ({ ok: true, latencyMs: 1 }));

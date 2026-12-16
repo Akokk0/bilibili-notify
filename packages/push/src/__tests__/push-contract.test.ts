@@ -21,14 +21,12 @@ import {
 	type NotificationPayload,
 	type PushTarget,
 	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PushRouter, type PushSendResult } from "../push-router";
 import {
 	type FakeDispatcher,
+	makeStore,
 	pushBase,
 	pushMain,
 	setExtraDefault,
@@ -82,20 +80,6 @@ function makeDispatcher(opts: DispatcherOptions = {}) {
 			}) as unknown as PushTarget,
 	};
 	return { dispatcher, calls, isAvailable };
-}
-
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
 }
 
 function subWith(targets: string[], atAll = false): Subscription {
@@ -403,7 +387,7 @@ const QUIET = new Date(2026, 8, 6, 3, 0, 0); // 03:00,落在 2-4 点的免扰里
 const AWAKE = new Date(2026, 8, 6, 15, 0, 0);
 
 function setupPush(sub: Subscription = subWith([T1, T2])) {
-	const subs = [sub];
+	const store = makeStore([sub]);
 	const { dispatcher, calls } = makeDispatcher();
 	const seen: PushSendResult[] = [];
 	const warns: unknown[][] = [];
@@ -418,7 +402,7 @@ function setupPush(sub: Subscription = subWith([T1, T2])) {
 	const router = new PushRouter({
 		...base,
 		dispatcher,
-		store: makeStore(subs),
+		store,
 		logger: { ...silentLogger, warn: (...args: unknown[]) => void warns.push(args) },
 		onSend: (info) => seen.push(info),
 		muted: () => clock.muted,
@@ -427,7 +411,7 @@ function setupPush(sub: Subscription = subWith([T1, T2])) {
 	});
 	router.start();
 	const sent = () => calls.map((c) => [c.targetId, textOf(c.payload)]);
-	return { router, subs, sub, defaults, clock, calls, seen, sent, warns, tracked, settled };
+	return { router, store, sub, defaults, clock, calls, seen, sent, warns, tracked, settled };
 }
 
 type PushSetup = ReturnType<typeof setupPush>;
@@ -586,7 +570,7 @@ describe("一次推送只判一次", () => {
 		const s = setupPush();
 		const unhandled = watchUnhandledRejections();
 		const broken = deferred<NotificationPayload[]>();
-		s.subs.length = 0;
+		s.store.removeById(s.sub.id);
 		await s.router.push({
 			subscriptionId: "s1",
 			feature: "post",
@@ -595,7 +579,7 @@ describe("一次推送只判一次", () => {
 				{ role: "extra", messages: broken.promise },
 			],
 		});
-		s.subs.push(s.sub);
+		s.store.upsert(s.sub);
 		broken.reject(new Error("boom"));
 		await s.settled();
 		await unhandled.stop();
@@ -618,7 +602,7 @@ describe("一次推送只判一次", () => {
 			],
 		});
 		const before = { calls: s.calls.length, seen: s.seen.length };
-		s.subs.length = 0;
+		s.store.removeById(s.sub.id);
 		later.resolve([M2]);
 		await s.settled();
 		expect(s.calls).toHaveLength(before.calls);
@@ -719,7 +703,6 @@ describe("一次推送按锚点发", () => {
 
 	it("前一个锚点没发完,后一个不发", async () => {
 		const sub = liveEndSub();
-		const subs = [sub];
 		const sentTexts: string[] = [];
 		const firstExtra = deferred<DeliveryResult>();
 		const { base, settled } = trackedPushBase();
@@ -738,7 +721,7 @@ describe("一次推送按锚点发", () => {
 		const router = new PushRouter({
 			...base,
 			dispatcher,
-			store: makeStore(subs),
+			store: makeStore([sub]),
 			logger: silentLogger,
 		});
 		router.start();
@@ -924,13 +907,12 @@ describe("一次推送按锚点发", () => {
 
 	it("本体对某个目标失败,不拦它的附加项", async () => {
 		const sub = liveEndSub();
-		const subs = [sub];
 		const { dispatcher, calls } = makeDispatcher({ failOn: (_id, nth) => nth === 1 });
 		const { base, settled } = trackedPushBase();
 		const router = new PushRouter({
 			...base,
 			dispatcher,
-			store: makeStore(subs),
+			store: makeStore([sub]),
 			logger: silentLogger,
 		});
 		router.start();
@@ -1214,7 +1196,7 @@ describe("被静音 / 免扰挡下的推送照记", () => {
 		s.sub.routing.liveEnd = [T1];
 		wordcloud.resolve([WORDCLOUD]);
 		await tick();
-		s.subs.length = 0;
+		s.store.removeById(s.sub.id);
 		summary.resolve([SUMMARY]);
 		await s.settled();
 		expect(s.seen.map(silenced)).toEqual([

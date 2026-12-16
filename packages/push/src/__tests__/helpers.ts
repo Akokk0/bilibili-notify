@@ -12,17 +12,25 @@ import {
 	type ServiceContext,
 	type Subscription,
 } from "@bilibili-notify/internal";
+import { createSubscriptionStore } from "@bilibili-notify/subscription";
 import type { PushRouter } from "../push-router";
 
 /** 全部 noop 的 logger,各用例共用这一份。 */
 export const silentLogger: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 /** 全部 feature 开、无免扰时段 —— 只让 routing 说话的 defaults。 */
-function loopbackDefaults(): GlobalDefaults {
+export function loopbackDefaults(): GlobalDefaults {
 	const g = makeDefaultGlobalSettings();
 	for (const k of FEATURE_KEYS) g.defaults.features[k] = true;
 	g.defaults.schedule.quietHours = [];
 	return g.defaults;
+}
+
+/** 推送用真实的内存订阅仓。测试只观察投递，不订阅仓的变更事件。 */
+export function makeStore(subs: Subscription[]) {
+	const store = createSubscriptionStore({ emit() {}, on: () => ({ dispose() {} }) });
+	store.replaceAll(subs);
+	return store;
 }
 
 /** 真实计时器的 ServiceContext:retry backoff 照常走时钟,dispose 即 clear。 */
