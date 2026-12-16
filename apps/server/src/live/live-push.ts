@@ -134,8 +134,8 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		seen.set(id, subscriptionIdentityOf(sub).sourceKey);
 		if (change.kind === "start" && change.trigger === "start-signal") {
 			dropRun(id, "new-session");
-			attach(change.session);
-			if (settings.liveStart) delivery.start(change.session, change.details);
+			const run = attach(change.session);
+			if (settings.liveStart) delivery.start(() => run.session, change.details);
 			return;
 		}
 		if (change.kind === "resume") {

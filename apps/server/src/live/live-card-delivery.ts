@@ -112,7 +112,7 @@ interface CardJob {
 	fans?: number;
 	/** 本场粉丝数变化(下播)。 */
 	fansChanged?: number;
-	/** 「正在直播」卡属于哪一场:发送前推送这头已经不挂在它上面了(开播 / 下播事件到了)就不发。 */
+	/** 只读这次排队时的场次，避免把下一场的限制套到这张卡上。补报和周期卡换场后返回 undefined。 */
 	current?: () => LiveSession | undefined;
 	/** 下播卡后面的回顾锚点;其它卡没有。 */
 	extras?: readonly LivePushAnchor[];
@@ -159,8 +159,10 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 		settings: LiveSettings,
 		facts: LiveDetails,
 		kind: LiveNotifyPushKind,
+		session?: LiveSession,
 	): boolean {
-		if (!settings.isRestrictedLiveFilterEnabled || facts.isRestricted !== true) return false;
+		if (!settings.isRestrictedLiveFilterEnabled) return false;
+		if (facts.isRestricted !== true && session?.lastDetails?.isRestricted !== true) return false;
 		log.debug(logText("log.live.pushSkippedRestricted"), {
 			event: "live.push_skipped_restricted",
 			subscriptionId: id,
@@ -248,7 +250,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 		const settings = opts.settings(sub);
 		const profile = opts.profile(id);
 		const { facts } = job;
-		if (skipRestricted(id, settings, facts, job.pushKind)) return;
+		if (skipRestricted(id, settings, facts, job.pushKind, job.current?.())) return;
 		// 作者名按决策 54 取好(事件名 → 资料名 → 身份标签),卡上与文案里的 `{name}` 同一条链(决策 77)。
 		const authorName = displayNameOf(
 			{ eventName: facts.creator?.name, profileName: profile?.name },
@@ -290,14 +292,16 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 			{
 				renderer: opts.renderer() ?? null,
 				send: async (groups, type, extras) => {
-					if (!pushable(id)) {
+					const target = pushable(id);
+					if (!target) {
 						log.debug(logText("log.live.pushIneligible"), {
 							event: "live.push_ineligible",
 							subscriptionId: id,
 						});
 						return;
 					}
-					if (job.current && !job.current()) {
+					const current = job.current?.();
+					if (job.current && !current) {
 						log.debug(logText("log.live.pushSessionChanged"), {
 							event: "live.push_session_changed",
 							subscriptionId: id,
@@ -305,6 +309,8 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 						});
 						return;
 					}
+					// 出卡期间可能才收到观看限制，发送前按同一场的最新状态再检查一次。
+					if (skipRestricted(id, opts.settings(target), facts, job.pushKind, current)) return;
 					await send(groups, type, extras);
 				},
 				logger: log,
@@ -353,12 +359,14 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 		});
 	}
 
-	function start(session: LiveSession, details: LiveDetails): void {
+	function start(current: () => LiveSession, details: LiveDetails): void {
+		const session = current();
 		const id = session.subscriptionId;
 		const startedAt = millisOf(session.startedAt);
 		enqueue(id, LivePushKind.LiveStart, () =>
 			pushCard(id, {
 				status: "start",
+				current,
 				pushKind: LivePushKind.LiveStart,
 				textKind: "liveStart",
 				facts: details,

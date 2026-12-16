@@ -356,6 +356,34 @@ describe("受限直播", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it.each(["开播", "补报"])("%s卡渲染中才确认同场受限，发送前仍能拦下", async (kind) => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true, catchUpOnBoot: true });
+		start();
+		const rendering = deferred();
+		slowNext = rendering.promise;
+		if (kind === "开播") liveStart();
+		else liveStatus();
+		await settle();
+		expect(renderedInputs).toHaveLength(1);
+		liveStatus({ isRestricted: true });
+		rendering.resolve(undefined);
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it("新一场的限制不会拦下上一场仍在渲染的公开开播卡", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
+		start();
+		const rendering = deferred();
+		slowNext = rendering.promise;
+		liveStart({ title: "公开场" });
+		await settle();
+		liveStart({ title: "受限场", isRestricted: true });
+		rendering.resolve(undefined);
+		await settle();
+		expect(sent.map((card) => card.input?.title)).toEqual(["公开场"]);
+	});
+
 	it("isRestrictedLiveFilterEnabled 关着:受限场照常推", async () => {
 		settings = baseSettings({ isRestrictedLiveFilterEnabled: false });
 		start();
