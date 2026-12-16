@@ -6,7 +6,6 @@ import type {
 	LiveSession,
 	LiveSessionChange,
 	LiveSessionEndReason,
-	LiveSessionInteractions,
 	LiveSignal,
 	LiveStatusResult,
 	Logger,
@@ -17,6 +16,7 @@ import type {
 import { subscriptionIdentityOf } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { SourceStatusReader } from "../subscriptions/source-status.js";
+import { LiveSessionState } from "./live-session-state.js";
 import type { LiveWorkSettings } from "./live-settings.js";
 import { liveEndGraceMinutes } from "./live-settings.js";
 import type { LiveTable } from "./live-table.js";
@@ -145,191 +145,13 @@ export interface CreateLiveSessionEngineOptions {
 	now?: () => number;
 }
 
-interface SessionInteractionsState {
-	viewerChatCount: number;
-	viewerChatSenders: Set<string>;
-	giftCount: number;
-	superchatCount: number;
-	superchatTotals: Map<string, number>;
-	membershipCounts: Map<string, Map<string, number>>;
-}
-
-/** 场次在这里的样子:比对外多一个断流等待的定时器、来源此刻对这一场报的开播时刻。 */
-interface SessionState {
-	subscriptionId: string;
-	sourceKey: string;
-	startedAt?: number;
-	/**
-	 * 来源此刻对这一场报的开播时刻(毫秒)。`begin` 时等于 `startedAt`;断流接续时改成接续那份报的,
-	 * 没带就空着(= 下一份带了的直接学,不比)。只用来判「来源报了这一场没见过的开播时刻没有」——
-	 * 场次自己的 `startedAt` 始终是第一次的(决策 58),这一格不进 {@link projectSession}。
-	 */
-	sourceStartedAt?: number;
-	detectedAt: number;
-	followersAtStart?: number;
-	peakTotalViewers?: number;
-	interactions?: SessionInteractionsState;
-	lastDetails?: LiveDetails;
-	pendingEnd?: {
-		origin: "signal" | "poll";
-		endedAt: number;
-		startedAt?: number;
-		details?: LiveDetails;
-		handle: Disposable;
-	};
-	/** 下一次按这一场自己的时钟问来源的计时器。 */
-	pollHandle?: Disposable;
-}
-
-/** 内部的场次变化:场次实例仍是带计时器的状态,时刻仍是毫秒。 */
-type SessionChange =
-	| (Omit<Extract<LiveSessionChange, { kind: "start" }>, "session"> & {
-			session: SessionState;
-	  })
-	| (Omit<Extract<LiveSessionChange, { kind: "tick" }>, "session"> & {
-			session: SessionState;
-	  })
-	| (Omit<Extract<LiveSessionChange, { kind: "resume" }>, "session"> & {
-			session: SessionState;
-	  })
-	| (Omit<Extract<LiveSessionChange, { kind: "status" }>, "session"> & {
-			session: SessionState | undefined;
-	  })
-	| (Omit<Extract<LiveSessionChange, { kind: "ending" }>, "session"> & {
-			session: SessionState;
-	  })
-	| (Omit<
-			Extract<LiveSessionChange, { kind: "end" }>,
-			"session" | "endedAt" | "reportedStartedAt"
-	  > & {
-			session: SessionState;
-			endedAt: number;
-			reportedStartedAt?: number;
-	  })
-	| (Omit<
-			Extract<LiveSessionChange, { kind: "unmatched-end" }>,
-			"endedAt" | "reportedStartedAt"
-	  > & {
-			endedAt: number;
-			reportedStartedAt?: number;
-	  });
-
-/** 内部计数没收到的那一种不出现;整场一条都没记过时整格不出现。 */
-function projectInteractions(
-	interactions: SessionInteractionsState | undefined,
-): LiveSessionInteractions | undefined {
-	if (interactions === undefined) return undefined;
-	const projected: LiveSessionInteractions = {
-		...(interactions.viewerChatCount === 0
-			? {}
-			: {
-					viewerChatCount: interactions.viewerChatCount,
-					viewerChatSenderCount: interactions.viewerChatSenders.size,
-				}),
-		...(interactions.giftCount > 0 && { giftCount: interactions.giftCount }),
-		...(interactions.superchatCount === 0
-			? {}
-			: {
-					superchatCount: interactions.superchatCount,
-					...(interactions.superchatTotals.size === 0
-						? {}
-						: { superchatTotals: Object.fromEntries(interactions.superchatTotals) }),
-				}),
-		...(interactions.membershipCounts.size === 0
-			? {}
-			: {
-					membershipCounts: Object.fromEntries(
-						[...interactions.membershipCounts].map(([program, tiers]) => [
-							program,
-							Object.fromEntries(tiers),
-						]),
-					),
-				}),
-	};
-	return Object.keys(projected).length === 0 ? undefined : projected;
-}
-
-/** 只把外层可拿的纯数据交出去;计时器与总线的内部起算时刻留在 {@link SessionState} 里。 */
-function projectSession(session: SessionState): LiveSession {
-	const pendingEnd = session.pendingEnd;
-	const interactions = projectInteractions(session.interactions);
+/** 统一两种结束事件的时间与可选字段，未上报的值不出现在总线上。 */
+function endFields(endedAt: number, startedAt?: number, details?: LiveDetails) {
 	return {
-		subscriptionId: session.subscriptionId,
-		sourceKey: session.sourceKey,
-		...(session.startedAt === undefined ? {} : { startedAt: iso(session.startedAt) }),
-		detectedAt: iso(session.detectedAt),
-		...(session.followersAtStart === undefined
-			? {}
-			: { followersAtStart: session.followersAtStart }),
-		...(session.peakTotalViewers === undefined
-			? {}
-			: { peakTotalViewers: session.peakTotalViewers }),
-		...(interactions === undefined ? {} : { interactions }),
-		...(session.lastDetails === undefined ? {} : { lastDetails: session.lastDetails }),
-		...(pendingEnd === undefined
-			? {}
-			: {
-					pendingEnd: {
-						endedAt: iso(pendingEnd.endedAt),
-						...(pendingEnd.startedAt === undefined ? {} : { startedAt: iso(pendingEnd.startedAt) }),
-						...(pendingEnd.details === undefined ? {} : { details: pendingEnd.details }),
-					},
-				}),
+		endedAt: iso(endedAt),
+		...(startedAt === undefined ? {} : { reportedStartedAt: iso(startedAt) }),
+		...(details === undefined ? {} : { details }),
 	};
-}
-
-function projectChange(change: SessionChange): LiveSessionChange {
-	switch (change.kind) {
-		case "start":
-		case "tick":
-		case "resume":
-		case "ending":
-			return { ...change, session: projectSession(change.session) };
-		case "status":
-			return {
-				...change,
-				session: change.session === undefined ? undefined : projectSession(change.session),
-			};
-		case "end":
-			return {
-				kind: change.kind,
-				subscriptionId: change.subscriptionId,
-				session: projectSession(change.session),
-				reason: change.reason,
-				endedAt: iso(change.endedAt),
-				...(change.details === undefined ? {} : { details: change.details }),
-				...(change.reportedStartedAt === undefined
-					? {}
-					: { reportedStartedAt: iso(change.reportedStartedAt) }),
-			};
-		case "unmatched-end":
-			return {
-				kind: change.kind,
-				subscriptionId: change.subscriptionId,
-				endedAt: iso(change.endedAt),
-				...(change.details === undefined ? {} : { details: change.details }),
-				...(change.reportedStartedAt === undefined
-					? {}
-					: { reportedStartedAt: iso(change.reportedStartedAt) }),
-			};
-	}
-}
-
-/** 同场重建在播行时只沿用已知的观看限制。显式的 false 是解锁，新场不继承。 */
-function withKnownAccess(session: SessionState, details: LiveDetails): LiveDetails {
-	const known = session.lastDetails?.isRestricted;
-	return details.isRestricted === undefined && known !== undefined
-		? { ...details, isRestricted: known }
-		: details;
-}
-
-/** 这一份信号带的累计观看记到这一场上:只留最大的。 */
-function notePeakTotalViewers(session: SessionState, details: LiveDetails | undefined): void {
-	const total = details?.totalViewers;
-	if (total === undefined) return;
-	if (session.peakTotalViewers === undefined || total > session.peakTotalViewers) {
-		session.peakTotalViewers = total;
-	}
 }
 
 /**
@@ -337,7 +159,7 @@ function notePeakTotalViewers(session: SessionState, details: LiveDetails | unde
  * 交回前后两个毫秒时刻。这一场没记着来源报的时刻(没有开播时刻、或接续时没带)时不算变了。
  */
 function changedStartTimes(
-	session: SessionState,
+	session: LiveSessionState,
 	reportedStartedAt: number | undefined,
 ): { previous: number; reported: number } | undefined {
 	if (
@@ -353,16 +175,15 @@ function changedStartTimes(
 export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): LiveSessionEngine {
 	const log = opts.logger;
 	const now = opts.now ?? Date.now;
-	const sessions = new Map<string, SessionState>();
+	const sessions = new Map<string, LiveSessionState>();
 	// A source may confirm the same end after the host has already closed it by polling.
 	const polledEnds = new Map<string, { sourceKey: string; startedAt?: number; endedAt: number }>();
 	const listeners = new Set<(change: LiveSessionChange) => void>();
 	let disposed = false;
 
-	function announce(change: SessionChange, viewersDetails?: LiveDetails): void {
-		const projected = projectChange(change);
-		for (const listener of [...listeners]) listener(projected);
-		opts.bus.emit("live-session-changed", projected);
+	function announce(change: LiveSessionChange, viewersDetails?: LiveDetails): void {
+		for (const listener of [...listeners]) listener(change);
+		opts.bus.emit("live-session-changed", change);
 		if (viewersDetails === undefined) return;
 		const { currentViewers, totalViewers } = viewersDetails;
 		if (currentViewers === undefined && totalViewers === undefined) return;
@@ -412,11 +233,9 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		announce({
 			kind: "end",
 			subscriptionId: id,
-			session,
+			session: session.snapshot(),
 			reason,
-			endedAt: at,
-			details: reported?.details,
-			reportedStartedAt: reported?.startedAt,
+			...endFields(at, reported?.startedAt, reported?.details),
 		});
 	}
 
@@ -425,19 +244,17 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		details: LiveDetails,
 		sourceKey: string,
 		startedAt: number | undefined,
-	): SessionState {
-		const detectedAt = now();
-		const session: SessionState = {
-			subscriptionId: id,
+	): LiveSessionState {
+		const session = new LiveSessionState(
+			id,
 			sourceKey,
 			startedAt,
-			sourceStartedAt: startedAt,
-			detectedAt,
-			followersAtStart: opts.fans(id),
-			lastDetails: opts.table.get(id)?.details,
-		};
+			now(),
+			opts.fans(id),
+			opts.table.get(id)?.details,
+		);
 		// 新的一场从头取:只算认出它的这一份。
-		notePeakTotalViewers(session, details);
+		session.noteViewers(details);
 		sessions.set(id, session);
 		armPoll(session);
 		return session;
@@ -458,7 +275,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			{
 				kind: "start",
 				subscriptionId: id,
-				session,
+				session: session.snapshot(),
 				trigger,
 				details,
 			},
@@ -468,7 +285,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 
 	// ---- 拉取式:按每一场自己的时钟问来源(`fetchLiveStatus`) ----
 
-	const isCurrent = (session: SessionState): boolean =>
+	const isCurrent = (session: LiveSessionState): boolean =>
 		!disposed && sessions.get(session.subscriptionId) === session;
 
 	/**
@@ -476,7 +293,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	 * 之后**的 k。间隔:周期「正在直播」开着用设置里的 `streamingIntervalHours`,关着用默认 1 小时
 	 * (关着只核不推,漏收的下播照样兜得住)。
 	 */
-	function nextPollAt(session: SessionState, sub: Subscription): number {
+	function nextPollAt(session: LiveSessionState, sub: Subscription): number {
 		const settings = opts.settings(sub);
 		const interval = (settings.liveStreaming ? settings.streamingIntervalHours : 1) * HOUR;
 		const base = session.startedAt ?? session.detectedAt;
@@ -489,7 +306,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	 * 另有核对)、订阅不在了,就不挂。设置变了、认出了真开播时刻都重挂一次。`dueAt` 缺省 = 按此刻现算的下一格;
 	 * 给了就挂到这一格(计时器早到、补等剩下的那一下用,不能现算 —— 补等前那一瞬墙钟可能刚跨过这一格,现算就整格跳过了)。
 	 */
-	function armPoll(session: SessionState, dueAt?: number): void {
+	function armPoll(session: LiveSessionState, dueAt?: number): void {
 		session.pollHandle?.dispose();
 		session.pollHandle = undefined;
 		const reader = opts.liveStatus;
@@ -526,7 +343,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	 * 重挂补等剩下的:否则来源答得比这还快时,问完重挂的那一刻仍在同一格里 —— 同一格问两次,
 	 * 核到下播时结束时刻也落在格前,时长少算成「差一秒」。
 	 */
-	async function pollTick(session: SessionState, dueAt: number): Promise<void> {
+	async function pollTick(session: LiveSessionState, dueAt: number): Promise<void> {
 		session.pollHandle = undefined;
 		if (now() < dueAt) {
 			armPoll(session, dueAt);
@@ -553,7 +370,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	 * 问来源一次。在播且开播时刻没变 → 记到这一场发 `tick`;开播时刻变了 → 上一场 `superseded`、再开一场;
 	 * 已下播 → 当漏收的下播;没取到(含被中止)→ 跳过这一轮。
 	 */
-	async function pollOnce(session: SessionState): Promise<void> {
+	async function pollOnce(session: LiveSessionState): Promise<void> {
 		const reader = opts.liveStatus;
 		const id = session.subscriptionId;
 		if (!reader || !isCurrent(session) || session.pendingEnd) return;
@@ -591,13 +408,13 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				id,
 				session.sourceKey,
 				session.startedAt ?? startedAt,
-				withKnownAccess(session, result.details),
+				session.withKnownAccess(result.details),
 			);
 			session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
 			session.startedAt ??= startedAt;
 			session.sourceStartedAt ??= startedAt;
-			notePeakTotalViewers(session, result.details);
-			announce({ kind: "tick", subscriptionId: id, session }, result.details);
+			session.noteViewers(result.details);
+			announce({ kind: "tick", subscriptionId: id, session: session.snapshot() }, result.details);
 		} else {
 			log.info(logText("log.live.offlineDetected"), {
 				event: "live.offline_detected",
@@ -693,17 +510,20 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			current.startedAt ??= startedAt;
 			// 来源此刻对这一场报的就是这一份的开播时刻;没带就空着,下一份带了的直接学。
 			current.sourceStartedAt = startedAt;
-			const details = withKnownAccess(current, signal.details);
+			const details = current.withKnownAccess(signal.details);
 			opts.table.replace(id, sourceKey, current.startedAt, details);
 			current.pendingEnd.handle.dispose();
 			current.pendingEnd = undefined;
 			current.lastDetails = opts.table.get(id)?.details ?? current.lastDetails;
-			notePeakTotalViewers(current, signal.details);
+			current.noteViewers(signal.details);
 			log.debug(logText("log.live.sessionResumed"), {
 				event: "live.session_resumed",
 				subscriptionId: id,
 			});
-			announce({ kind: "resume", subscriptionId: id, session: current, details }, details);
+			announce(
+				{ kind: "resume", subscriptionId: id, session: current.snapshot(), details },
+				details,
+			);
 			armPoll(current);
 			return;
 		}
@@ -721,9 +541,9 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		// 报了不在播:出表;BN 不拿它猜下播(决策 53),这一场等下播信号来收。
 		if (!signal.isLive) {
 			// 手里有这一场,报的人数就是它的(不在播的那份也是 —— 这一场还没等到下播信号)。
-			if (current) notePeakTotalViewers(current, signal.details);
+			current?.noteViewers(signal.details);
 			opts.table.remove(id);
-			announce({ kind: "status", subscriptionId: id, isLive: false, session: current });
+			announce({ kind: "status", subscriptionId: id, isLive: false, session: current?.snapshot() });
 			return;
 		}
 		if (current && !current.pendingEnd && changedStart !== undefined) {
@@ -742,17 +562,17 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			id,
 			sourceKey,
 			current?.startedAt ?? startedAt,
-			current ? withKnownAccess(current, signal.details) : signal.details,
+			current ? current.withKnownAccess(signal.details) : signal.details,
 		);
 		if (current) {
-			notePeakTotalViewers(current, signal.details);
+			current.noteViewers(signal.details);
 			current.lastDetails = opts.table.get(id)?.details ?? current.lastDetails;
 			// 之前没有开播时刻、这一份带了:计时从真开播时刻重新起算。
 			const learnedStartedAt = current.startedAt === undefined && startedAt !== undefined;
 			current.startedAt ??= startedAt;
 			current.sourceStartedAt ??= startedAt;
 			announce(
-				{ kind: "status", subscriptionId: id, isLive: true, session: current },
+				{ kind: "status", subscriptionId: id, isLive: true, session: current.snapshot() },
 				signal.details,
 			);
 			if (learnedStartedAt) armPoll(current);
@@ -822,13 +642,11 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			announce({
 				kind: "unmatched-end",
 				subscriptionId: id,
-				endedAt,
-				details,
-				reportedStartedAt,
+				...endFields(endedAt, reportedStartedAt, details),
 			});
 			return;
 		}
-		notePeakTotalViewers(session, details);
+		session.noteViewers(details);
 		if (session.pendingEnd) {
 			if (reason === "signal") session.pendingEnd.origin = "signal";
 			log.debug(logText("log.live.endAlreadyPending"), {
@@ -859,14 +677,14 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			subscriptionId: id,
 			waitMinutes: minutes,
 		});
-		announce({ kind: "ending", subscriptionId: id, session });
+		announce({ kind: "ending", subscriptionId: id, session: session.snapshot() });
 	}
 
 	/**
 	 * 断流等待满了:来源实现了 `fetchLiveStatus` 就再核一次,还在播就接续成同一场(保 B 站今天的行为);
 	 * 核到下播、没取到、来源没实现,这一场结束。
 	 */
-	async function graceExpired(session: SessionState): Promise<void> {
+	async function graceExpired(session: LiveSessionState): Promise<void> {
 		try {
 			await resolveGrace(session);
 		} catch (err) {
@@ -885,7 +703,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		}
 	}
 
-	async function resolveGrace(session: SessionState): Promise<void> {
+	async function resolveGrace(session: LiveSessionState): Promise<void> {
 		const id = session.subscriptionId;
 		const pending = session.pendingEnd;
 		if (!isCurrent(session) || !pending) return;
@@ -916,16 +734,21 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 					id,
 					session.sourceKey,
 					session.startedAt,
-					withKnownAccess(session, result.details),
+					session.withKnownAccess(result.details),
 				);
 				session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
-				notePeakTotalViewers(session, result.details);
+				session.noteViewers(result.details);
 				log.info(logText("log.live.graceResumed"), {
 					event: "live.grace_resumed",
 					subscriptionId: id,
 				});
 				announce(
-					{ kind: "resume", subscriptionId: id, session, details: result.details },
+					{
+						kind: "resume",
+						subscriptionId: id,
+						session: session.snapshot(),
+						details: result.details,
+					},
 					result.details,
 				);
 				return;
@@ -997,10 +820,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	];
 
 	return {
-		get: (subscriptionId) => {
-			const session = sessions.get(subscriptionId);
-			return session === undefined ? undefined : projectSession(session);
-		},
+		get: (subscriptionId) => sessions.get(subscriptionId)?.snapshot(),
 		async tickNow(subscriptionId) {
 			const session = sessions.get(subscriptionId);
 			if (!session || session.pendingEnd || !isCurrent(session)) return false;
@@ -1021,50 +841,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			}
 		},
 		noteInteraction(subscriptionId, report) {
-			const session = sessions.get(subscriptionId);
-			if (!session || report.kind === "viewerEnter") return;
-			session.interactions ??= {
-				viewerChatCount: 0,
-				viewerChatSenders: new Set(),
-				giftCount: 0,
-				superchatCount: 0,
-				superchatTotals: new Map(),
-				membershipCounts: new Map(),
-			};
-			const interactions = session.interactions;
-			switch (report.kind) {
-				case "viewerChat":
-					interactions.viewerChatCount += 1;
-					interactions.viewerChatSenders.add(report.viewer.id);
-					return;
-				case "gift":
-					if (Number.isSafeInteger(report.count) && report.count > 0) {
-						const count = interactions.giftCount + report.count;
-						if (Number.isSafeInteger(count)) interactions.giftCount = count;
-					}
-					return;
-				case "superchat":
-					interactions.superchatCount += 1;
-					if (Number.isFinite(report.amount)) {
-						interactions.superchatTotals.set(
-							report.currency,
-							(interactions.superchatTotals.get(report.currency) ?? 0) + report.amount,
-						);
-					}
-					return;
-				case "membership": {
-					const count = report.gift?.count;
-					const added =
-						typeof count === "number" && Number.isInteger(count) && count > 0 ? count : 1;
-					let tiers = interactions.membershipCounts.get(report.program);
-					if (tiers === undefined) {
-						tiers = new Map();
-						interactions.membershipCounts.set(report.program, tiers);
-					}
-					tiers.set(report.tier.key, (tiers.get(report.tier.key) ?? 0) + added);
-					return;
-				}
-			}
+			sessions.get(subscriptionId)?.noteInteraction(report);
 		},
 		onChange(listener) {
 			listeners.add(listener);
