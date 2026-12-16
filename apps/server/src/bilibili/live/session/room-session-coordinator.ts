@@ -1,4 +1,4 @@
-import type { Disposable, SourceSubscriptionView } from "@bilibili-notify/internal";
+import type { Disposable, BuiltinSourceSubscriptionView } from "@bilibili-notify/internal";
 import { riskBackoffStepMs } from "../../api/index.js";
 import { logText } from "../../i18n.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
@@ -23,15 +23,33 @@ export class RoomSessionCoordinator {
 	private readonly starting = new Set<string>();
 	private readonly notFoundRooms = new Set<string>();
 	private wanted = new Set<string>();
+	private readonly accessChecks = new Map<string, AbortController>();
 	private syncTail = Promise.resolve();
 	private disposed = false;
 
 	constructor(private readonly ctx: RoomContext) {}
 
-	sync(subscriptions: readonly SourceSubscriptionView[]): Promise<void> {
-		const wanted = new Set(
-			subscriptions.filter((subscription) => subscription.monitorsLive).map((s) => s.externalId),
-		);
+	sync(subscriptions: readonly BuiltinSourceSubscriptionView[]): Promise<void> {
+		if (this.disposed) return Promise.resolve();
+		const wanted = new Set<string>();
+		const checks = new Set<string>();
+		for (const sub of subscriptions) {
+			if (!sub.monitorsLive) continue;
+			wanted.add(sub.externalId);
+			if (sub.needsLiveAccessCheck) checks.add(sub.externalId);
+		}
+		for (const [id, controller] of this.accessChecks) {
+			if (checks.has(id)) continue;
+			controller.abort();
+			this.accessChecks.delete(id);
+			if (wanted.has(id)) this.active.get(id)?.session.updateAccessCheck(undefined);
+		}
+		for (const id of checks) {
+			if (this.accessChecks.has(id)) continue;
+			const controller = new AbortController();
+			this.accessChecks.set(id, controller);
+			this.active.get(id)?.session.updateAccessCheck(controller.signal);
+		}
 		const made = this.syncTail.then(
 			() => this.applySubscriptions(wanted),
 			() => this.applySubscriptions(wanted),
@@ -41,6 +59,11 @@ export class RoomSessionCoordinator {
 			() => undefined,
 		);
 		return made;
+	}
+
+	/** 开播、重连和 HTTP 核对共用一份需求；停用时一起取消权限查询。 */
+	accessSignalFor(externalId: string): AbortSignal | undefined {
+		return this.accessChecks.get(externalId)?.signal;
 	}
 
 	private async applySubscriptions(wanted: Set<string>): Promise<void> {
@@ -113,7 +136,11 @@ export class RoomSessionCoordinator {
 			if (retry.riskReported) this.ctx.problems.resolveRisk(liveRiskPath(externalId));
 		}
 		const roomId = result.roomId;
-		const session = new RoomSession(this.ctx, { externalId, roomId });
+		const session = new RoomSession(
+			this.ctx,
+			{ externalId, roomId },
+			this.accessSignalFor(externalId),
+		);
 		this.active.set(externalId, { externalId, roomId, session });
 		session
 			.bootstrap()
@@ -214,16 +241,12 @@ export class RoomSessionCoordinator {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
-		for (const externalId of new Set([
-			...this.active.keys(),
-			...this.retries.keys(),
-			...this.notFoundRooms,
-		])) {
-			this.stop(externalId);
-		}
+		this.teardown();
 	}
 
 	teardown(): void {
+		for (const controller of this.accessChecks.values()) controller.abort();
+		this.accessChecks.clear();
 		for (const externalId of new Set([
 			...this.active.keys(),
 			...this.retries.keys(),

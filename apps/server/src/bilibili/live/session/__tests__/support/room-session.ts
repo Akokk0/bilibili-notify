@@ -29,7 +29,7 @@ export type SessionHarnessOptions = {
 	roomId?: string;
 	problems?: LiveProblems;
 	liveStatus?: number;
-	/** 取房间是否受限(需要密码/口令);不给 = 取不到(undefined,当普通房)。 */
+	/** 开启过滤并指定房间是否受限。省略时沿用默认设置，不查询观看限制。 */
 	isRestricted?: boolean;
 	roomInfo?: () => Promise<Record<string, unknown> | undefined>;
 	listener?: (
@@ -143,10 +143,14 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 			superchatAvatars.push({ viewerId, url });
 		},
 	};
-	const session = new RoomSession(ctx as never, {
-		externalId: options.externalId ?? EXTERNAL_ID,
-		roomId: options.roomId ?? ROOM_ID,
-	});
+	const session = new RoomSession(
+		ctx as never,
+		{
+			externalId: options.externalId ?? EXTERNAL_ID,
+			roomId: options.roomId ?? ROOM_ID,
+		},
+		options.isRestricted === undefined ? undefined : new AbortController().signal,
+	);
 	/** 「已报在播」现在是会话自己的私有状态;夹具只在断言处读它。 */
 	const reportedLiveOf = (target: RoomSession): boolean =>
 		(target as unknown as { reportedLive: boolean }).reportedLive;

@@ -21,6 +21,7 @@ import {
 	type PostReport,
 	parseExtensionManifest,
 	type SourceContext,
+	type SourceSubscriptionView,
 } from "@bilibili-notify/internal";
 import type {
 	ExtensionLinkPreview,
@@ -29,7 +30,7 @@ import type {
 	ExtensionSourceContext,
 	SourceDef,
 } from "@bilibili-notify/internal/extension";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { createLinkPreviewer } from "../../link-preview/link-previewer.js";
 import { createLinkResolverRegistry } from "../../link-preview/registry.js";
@@ -218,6 +219,23 @@ async function make(
 }
 
 describe("createExtensionSource:成员与描述符", () => {
+	it("拓展名单只保留约定的字段，不带宿主内部的观看权限查询需求", async () => {
+		const { core, source, ext } = await make({}, { start: false });
+		const view = {
+			externalId: "123",
+			features: new Set(["liveStart"] as const),
+			monitorsLive: true,
+		};
+		core.ctx.subscriptions = () => [{ ...view, needsLiveAccessCheck: true }];
+		await source.start(core.ctx);
+		expect(ext().subscriptions()).toEqual([view]);
+		expectTypeOf(ext().subscriptions()).toEqualTypeOf<readonly SourceSubscriptionView[]>();
+		expectTypeOf<keyof SourceSubscriptionView>().toEqualTypeOf<
+			"externalId" | "features" | "monitorsLive"
+		>();
+		await source.stop();
+	});
+
 	it("按清单收同一来源的弹幕和礼物数，拒收无声明、异常数据与停用后的上报", async () => {
 		const made = await make(
 			{},

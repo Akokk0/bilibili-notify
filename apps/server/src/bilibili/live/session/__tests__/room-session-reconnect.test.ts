@@ -214,7 +214,7 @@ describe("RoomSession 重连竞态 — L1/L3", () => {
 
 describe("RoomSession 重连成功后的直播状态", () => {
 	it("重连时房态查询失败，已收到的弹幕仍交给原场次一次", async () => {
-		const h = makeSessionHarness({ liveStatus: 1 });
+		const h = makeSessionHarness({ liveStatus: 1, isRestricted: false });
 		await h.bootstrap();
 		h.fetchRoomInfo.mockImplementationOnce(async () => {
 			await h.handler({ kind: "danmu", user: { uid: 7, name: "观众" }, content: "重连了" });

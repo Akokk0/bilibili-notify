@@ -190,7 +190,7 @@ export async function bootBiliLiveWorld(
 		subscription.routing[key] = opts.secondTarget ? [TARGET_ID, SECOND_TARGET_ID] : [TARGET_ID];
 	}
 	subscription.specialViewers = opts.specialViewers ?? [];
-	const subscriptions = [subscription];
+	const subscriptions: [typeof subscription] = [subscription];
 
 	// ---- 假的 B 站:房间与主播此刻的样子由用例拨 ----
 	const bili = {
@@ -358,6 +358,13 @@ export async function bootBiliLiveWorld(
 	const targets = opts.secondTarget ? [target, secondTarget] : [target];
 
 	const bus = createNodeMessageBus();
+	// 真实订阅仓按对象替换，直播设置缓存也以订阅对象为键。
+	function updateOverrides(patch: typeof subscription.overrides): void {
+		const [current] = subscriptions;
+		const sub = { ...current, overrides: { ...current.overrides, ...patch } };
+		subscriptions[0] = sub;
+		bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+	}
 	const events: Array<[string, unknown]> = [];
 	for (const name of ["live-session-changed", "live-viewers-changed", "pipeline-error"] as const) {
 		bus.on(name, (payload) => void events.push([name, payload]));
@@ -563,6 +570,15 @@ export async function bootBiliLiveWorld(
 			await vi.advanceTimersByTimeAsync(1_000);
 			await settle();
 		},
+		async setAccessFilter(scope: "globals" | "subscription", enabled: boolean): Promise<void> {
+			if (scope === "globals") {
+				globals.defaults.liveStart.isRestrictedLiveFilterEnabled = enabled;
+				bus.emit("config-changed", { scope: "globals" });
+			} else {
+				updateOverrides({ liveStart: { isRestrictedLiveFilterEnabled: enabled } });
+			}
+			await settle();
+		},
 		/** 改全局默认里的一把特性开关,并像配置仓那样发 `config-changed`(globals)。 */
 		async setGlobalFeature(key: FeatureKey, on: boolean): Promise<void> {
 			globals.defaults.features[key] = on;
@@ -571,11 +587,7 @@ export async function bootBiliLiveWorld(
 		},
 		/** 改这条订阅自己覆盖的一把特性开关,并像订阅仓那样发 `subscription-changed`(update)。 */
 		async setSubscriptionFeature(key: FeatureKey, on: boolean): Promise<void> {
-			subscription.overrides = {
-				...subscription.overrides,
-				features: { ...subscription.overrides.features, [key]: on },
-			};
-			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+			updateOverrides({ features: { ...subscriptions[0].overrides.features, [key]: on } });
 			await settle();
 		},
 		/** 时间往前走。 */

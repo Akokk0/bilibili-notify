@@ -3,7 +3,7 @@ import {
 	ok,
 	type SourceAuth,
 	type SourceContext,
-	type SourceSubscriptionView,
+	type BuiltinSourceSubscriptionView,
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { memoryKeyValueStores } from "../../../../__tests__/support/memory-key-value-store.js";
@@ -40,7 +40,7 @@ async function settle(): Promise<void> {
 	await vi.advanceTimersByTimeAsync(0);
 }
 
-function harness() {
+function harness({ filterRestricted = false } = {}) {
 	let online = false;
 	let liveTime = "2026-03-01 11:58:30";
 	let roomInfoGate: Promise<void> | undefined;
@@ -137,10 +137,11 @@ function harness() {
 		),
 	};
 
-	const subscription: SourceSubscriptionView = {
+	const subscription: BuiltinSourceSubscriptionView = {
 		externalId: EXTERNAL_ID,
 		features: new Set(["liveStart", "liveEnd", "liveStreaming"]),
 		monitorsLive: true,
+		needsLiveAccessCheck: filterRestricted,
 	};
 	let subscriptions = [subscription];
 	const ctx = {
@@ -208,7 +209,7 @@ function harness() {
 		fetched,
 		sockets,
 		roomIds,
-		setSubscriptions(value: SourceSubscriptionView[]) {
+		setSubscriptions(value: BuiltinSourceSubscriptionView[]) {
 			subscriptions = value;
 		},
 		setAuth,
@@ -226,7 +227,10 @@ function harness() {
 			if (value === undefined) await state.delete(`room:${externalId}`);
 			else await state.set(`room:${externalId}`, value);
 		},
-		async changeSubscriptions(value: SourceSubscriptionView[]) {
+		async setFilter(enabled: boolean) {
+			await this.changeSubscriptions([{ ...subscription, needsLiveAccessCheck: enabled }]);
+		},
+		async changeSubscriptions(value: BuiltinSourceSubscriptionView[]) {
 			subscriptions = value;
 			for (const fn of [...subscriptionsChanged]) fn();
 			await settle();
@@ -312,7 +316,6 @@ describe("BiliLiveRooms", () => {
 					kind: "start",
 					startedAt: STARTED_AT,
 					details: {
-						isRestricted: false,
 						title: "今晚直播",
 						cover: {
 							url: "https://i0.hdslb.com/bfs/live/cover.jpg",
@@ -327,6 +330,26 @@ describe("BiliLiveRooms", () => {
 			},
 		]);
 		expect(h.profileStates.get(`profile:${EXTERNAL_ID}`)).toEqual({ fanClubName: "测试牌" });
+		h.rooms.stop();
+	});
+
+	it("过滤关闭时开播资料还没回来，弹幕和付费互动已经上报且不会重放", async () => {
+		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		const release = h.holdRoomInfo();
+		await h.frame(LIVE);
+		await h.frame(DANMAKU);
+		await h.frame(SUPERCHAT);
+		expect(h.reports).toEqual([]);
+		expect(h.interactions.map((entry) => entry.report)).toMatchObject([
+			{ kind: "viewerChat", text: "来了" },
+			{ kind: "superchat" },
+		]);
+		release();
+		await settle();
+		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "start" });
+		expect(h.interactions).toHaveLength(2);
 		h.rooms.stop();
 	});
 
@@ -537,8 +560,75 @@ describe("BiliLiveRooms", () => {
 		h.rooms.stop();
 	});
 
-	it("移除订阅会中止无人等待的开播查询，不在旧房间发布结果", async () => {
+	it("取封面期间打开过滤，开播前按新设置核对权限", async () => {
 		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		h.setEncrypted(true);
+		let release!: () => void;
+		const cover = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		vi.spyOn(h.ctx, "fetchImage").mockImplementationOnce(async () => {
+			await cover;
+			return { ok: true, ref: COVER_REF };
+		});
+		await h.frame(LIVE);
+		await h.setFilter(true);
+		await h.frame(DANMAKU);
+		expect(h.interactions).toEqual([]);
+		release();
+		await settle();
+		expect(h.reports.at(-1)?.report).toMatchObject({
+			kind: "start",
+			details: { isRestricted: true },
+		});
+		expect(h.interactions).toHaveLength(1);
+		h.rooms.stop();
+	});
+
+	it("首次核对中关闭过滤立即放行互动，保留在播结果", async () => {
+		const h = harness({ filterRestricted: true });
+		h.setOnline(true);
+		const release = h.holdRoomInfo();
+		const init = vi.spyOn(h.api, "fetchLiveRoomInit");
+		await h.start();
+		await h.frame(DANMAKU);
+		expect(h.interactions).toEqual([]);
+		await h.setFilter(false);
+		await h.frame(DANMAKU);
+		expect(h.interactions).toHaveLength(2);
+		release();
+		await settle();
+		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "status", isLive: true });
+		expect(h.interactions).toHaveLength(2);
+		expect(init).not.toHaveBeenCalled();
+		h.rooms.stop();
+	});
+
+	it("关闭过滤同时取消开播和轮询共用的权限查询，保留正常房态", async () => {
+		const h = harness({ filterRestricted: true });
+		await h.start();
+		h.setOnline(true);
+		const init = vi
+			.spyOn(h.api, "fetchLiveRoomInit")
+			.mockImplementation(() => new Promise(() => {}));
+		await h.frame(LIVE);
+		const status = h.rooms.fetchLiveStatus(
+			{ sourceKey: "bilibili", externalId: EXTERNAL_ID },
+			new AbortController().signal,
+		);
+		await settle();
+		await h.setFilter(false);
+		expect(init).toHaveBeenCalledTimes(1);
+		expect(init.mock.calls[0]?.[1]?.aborted).toBe(true);
+		expect(await Promise.race([status, "pending"])).toMatchObject({ ok: true });
+		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "start" });
+		h.rooms.stop();
+	});
+
+	it("移除订阅会中止无人等待的开播查询，不在旧房间发布结果", async () => {
+		const h = harness({ filterRestricted: true });
 		await h.start();
 		h.setOnline(true);
 		const init = vi
@@ -552,7 +642,7 @@ describe("BiliLiveRooms", () => {
 	});
 
 	it("开播与轮询在同一场复用在途查询，取消轮询不影响开播判定", async () => {
-		const h = harness();
+		const h = harness({ filterRestricted: true });
 		await h.start();
 		h.setOnline(true);
 		let finish!: () => void;
@@ -584,7 +674,7 @@ describe("BiliLiveRooms", () => {
 	});
 
 	it("房间资料已经占用大部分查询预算时，不再等待额外的权限请求", async () => {
-		const h = harness();
+		const h = harness({ filterRestricted: true });
 		await h.start();
 		h.setOnline(true);
 		const release = h.holdRoomInfo();
@@ -604,7 +694,7 @@ describe("BiliLiveRooms", () => {
 	});
 
 	it("room_init 卡住时中止附加查询，在宿主超时前返回已知在播信息", async () => {
-		const h = harness();
+		const h = harness({ filterRestricted: true });
 		await h.start();
 		h.setOnline(true);
 		const init = vi
@@ -623,7 +713,7 @@ describe("BiliLiveRooms", () => {
 	});
 
 	it("房间设了密码(encrypted)：开播报告与拉取式详情都带 isRestricted", async () => {
-		const h = harness();
+		const h = harness({ filterRestricted: true });
 		await h.start();
 		const signal = new AbortController().signal;
 		h.setOnline(true);
@@ -646,7 +736,7 @@ describe("BiliLiveRooms", () => {
 	});
 
 	it("fetchPreview：不在播也给详情（封面退到直播间封面、没有开播时刻），失败不报问题、不上报", async () => {
-		const h = harness();
+		const h = harness({ filterRestricted: true });
 		await h.start();
 		const signal = new AbortController().signal;
 		h.setOnline(false);

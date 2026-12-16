@@ -10,7 +10,7 @@ import {
 	type ServiceContext,
 	type SourceAuth,
 	type SourceContext,
-	type SourceSubscriptionView,
+	type BuiltinSourceSubscriptionView,
 } from "@bilibili-notify/internal";
 import { LOOKUP_TIMEOUT_MS } from "../../../integrations/lookup-timeout.js";
 import { errorMessageOf } from "../../../util/error-message.js";
@@ -45,7 +45,7 @@ export class BiliLiveRooms implements Disposable {
 		},
 	) {}
 
-	start(ctx: SourceContext, subscriptions: readonly SourceSubscriptionView[]): void {
+	start(ctx: SourceContext, subscriptions: readonly BuiltinSourceSubscriptionView[]): void {
 		if (this.listener) throw new Error("bilibili live rooms are already started");
 		this.sourceCtx = ctx;
 		ctx.logger.info(logText("log.bilibili.live.started"));
@@ -85,7 +85,7 @@ export class BiliLiveRooms implements Disposable {
 	 * 登录可用才起会话。开机就是 `expired` / `logged-out`、或者掉线期间改订阅,都等恢复时整批重建 ——
 	 * 不在未登录时起一堆注定死掉、又留在 `active` 里被增量 `sync` 过滤掉的会话。
 	 */
-	private syncSessions(subscriptions: readonly SourceSubscriptionView[]): void {
+	private syncSessions(subscriptions: readonly BuiltinSourceSubscriptionView[]): void {
 		if (isLoginLost(this.opts.auth.state().status)) return;
 		void this.listener?.sync(subscriptions);
 	}
@@ -136,12 +136,17 @@ export class BiliLiveRooms implements Disposable {
 			}
 			const startedAt = liveTimeToIso(data.live_time);
 			recordStatus?.(true, startedAt);
+			const access = this.listener?.accessSignalFor(externalId);
 			const details = await this.details(
 				data,
 				externalId,
 				startedAt,
-				Date.now() < accessDeadline
-					? this.roomContext?.fetchRoomRestricted(roomId, startedAt, signal)
+				access && Date.now() < accessDeadline
+					? this.roomContext?.fetchRoomRestricted(
+							roomId,
+							startedAt,
+							AbortSignal.any([signal, access]),
+						)
 					: undefined,
 			);
 			if (signal.aborted) return fail("indeterminate", "live status request was aborted");

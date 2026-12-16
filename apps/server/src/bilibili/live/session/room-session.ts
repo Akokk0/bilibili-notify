@@ -46,6 +46,11 @@ type ActivityReason =
 	| "other"
 	| "close";
 
+interface PendingRoom {
+	phase: "initial" | "start" | "recheck" | "access";
+	reports?: LiveInteractionReport[];
+}
+
 export class RoomSession {
 	private upName = "";
 	private watchedNumber: number | undefined;
@@ -56,10 +61,8 @@ export class RoomSession {
 	private bootstrapped = false;
 	private bootstrapInFlight = false;
 	private startingUp = false;
-	private pendingInteractions?: {
-		phase: "initial" | "start" | "recheck";
-		reports: LiveInteractionReport[];
-	};
+	// 房态核对用对象身份区分并发的 LIVE。只有需要核对权限时才暂存互动。
+	private pendingRoom?: PendingRoom;
 	/**
 	 * 本会话是否已经报过在播。标记属于这一个会话:会话没了(登录失效拆掉、订阅移除、放弃监听)
 	 * 它也就没了,不会像挂在 `RoomContext` 上那样带进下一个会话。
@@ -85,10 +88,56 @@ export class RoomSession {
 	constructor(
 		private readonly ctx: RoomContext,
 		private readonly room: { externalId: string; roomId: string },
+		private accessSignal?: AbortSignal,
 	) {}
 
 	private get alive(): boolean {
 		return !this.lifetime.signal.aborted && !this.ctx.isDisposed();
+	}
+
+	/** 设置变化只影响权限查询，不重建弹幕连接或重复上报开播。 */
+	updateAccessCheck(signal: AbortSignal | undefined): void {
+		this.accessSignal = signal;
+		if (!signal) {
+			// 取消权限查询不能取消同一时间正在进行的房态核对。
+			if (this.pendingRoom?.phase === "access") this.flushInteractions();
+			else this.drainInteractions();
+			return;
+		}
+		if (this.pendingRoom) {
+			this.pendingRoom.reports ??= [];
+			return;
+		}
+		if (!this.reportedLive || !this.alive) return;
+		const pending: PendingRoom = { phase: "access", reports: [] };
+		this.pendingRoom = pending;
+		const startedAt = this.startedAt;
+		void this.checkAccess(startedAt, signal).then((isRestricted) => {
+			if (
+				!this.alive ||
+				signal.aborted ||
+				pending !== this.pendingRoom ||
+				pending.phase !== "access"
+			)
+				return;
+			if (this.reportedLive && this.startedAt === startedAt && isRestricted !== undefined) {
+				this.ctx.source.reportLive(this.room.externalId, {
+					kind: "status",
+					isLive: true,
+					...(startedAt && { startedAt }),
+					details: { isRestricted },
+				});
+			}
+			this.flushInteractions();
+		});
+	}
+
+	private checkAccess(startedAt: string | undefined, signal: AbortSignal) {
+		return this.ctx.fetchRoomRestricted(
+			this.room.roomId,
+			startedAt,
+			AbortSignal.any([this.lifetime.signal, signal]),
+		);
 	}
 
 	/** 轮询只回写发起时的会话，不能拿迟到的离线快照盖掉后来的开播。 */
@@ -118,7 +167,7 @@ export class RoomSession {
 
 	cancel(): void {
 		this.lifetime.abort();
-		this.pendingInteractions = undefined;
+		this.pendingRoom = undefined;
 		this.reconnecting = false;
 		this.watchdogTimer?.dispose();
 		this.watchdogTimer = undefined;
@@ -183,27 +232,37 @@ export class RoomSession {
 		roomInfo: Record<string, unknown>,
 		status: "start" | "streaming" = "start",
 	): Promise<LiveDetails> {
-		const restriction = this.ctx.fetchRoomRestricted(
-			this.room.roomId,
-			liveTimeToIso(roomInfo),
-			this.lifetime.signal,
-		);
-		const roomCover = typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "";
-		const keyframe = typeof roomInfo.keyframe === "string" ? roomInfo.keyframe : "";
-		const coverUrl = status === "streaming" ? keyframe || roomCover : roomCover || keyframe;
-		let coverRef: string | undefined;
-		if (coverUrl) {
-			const fetched = await this.ctx.source.fetchImage(scaledImageUrl(coverUrl), {
-				headers: IMAGE_REQUEST_HEADERS,
-			});
-			if (fetched.ok) coverRef = fetched.ref;
-		}
-		const isRestricted = await restriction;
+		const access = this.accessSignal;
+		const startedAt = liveTimeToIso(roomInfo);
+		const [coverRef, restriction] = await Promise.all([
+			this.fetchCover(roomInfo, status),
+			access && this.checkAccess(startedAt, access),
+			this.rememberFanClub(),
+		]);
+		// 拉封面或主播资料时可能切换过滤设置，不能沿用上一次的权限。
+		const isRestricted =
+			this.accessSignal === access
+				? restriction
+				: this.accessSignal && (await this.checkAccess(startedAt, this.accessSignal));
 		return liveDetailsFromRoomInfo(roomInfo, {
 			...(coverRef === undefined ? {} : { coverRef }),
 			...(isRestricted === undefined ? {} : { isRestricted }),
 			status,
 		});
+	}
+
+	private async fetchCover(
+		roomInfo: Record<string, unknown>,
+		status: "start" | "streaming",
+	): Promise<string | undefined> {
+		const roomCover = typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "";
+		const keyframe = typeof roomInfo.keyframe === "string" ? roomInfo.keyframe : "";
+		const coverUrl = status === "streaming" ? keyframe || roomCover : roomCover || keyframe;
+		if (!coverUrl) return undefined;
+		const fetched = await this.ctx.source.fetchImage(scaledImageUrl(coverUrl), {
+			headers: IMAGE_REQUEST_HEADERS,
+		});
+		return fetched.ok ? fetched.ref : undefined;
 	}
 
 	private reportLiveRoom(
@@ -296,7 +355,11 @@ export class RoomSession {
 
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
 		this.bootstrapInFlight = true;
-		this.pendingInteractions ??= { phase: reportEnd ? "recheck" : "initial", reports: [] };
+		if (this.pendingRoom?.phase === "access") this.pendingRoom.phase = "recheck";
+		this.pendingRoom ??= {
+			phase: reportEnd ? "recheck" : "initial",
+			reports: this.accessSignal ? [] : undefined,
+		};
 		let ready = false;
 		try {
 			ready = await this.refreshLiveStatus(reportEnd);
@@ -320,10 +383,10 @@ export class RoomSession {
 	 */
 	private async refreshLiveStatus(reportEnd: boolean): Promise<boolean> {
 		const endSeq = this.liveEndSeq;
-		const pending = this.pendingInteractions;
+		const pending = this.pendingRoom;
 		const info = await this.fetchState();
 		// LIVE 已接手这个房间，之前发出的查询不能替新场次发布状态或停止监听。
-		if (pending !== this.pendingInteractions && this.liveEndSeq === endSeq) {
+		if (pending !== this.pendingRoom && this.liveEndSeq === endSeq) {
 			this.bootstrapped = true;
 			return true;
 		}
@@ -342,7 +405,7 @@ export class RoomSession {
 
 		// 已确认在播后，重复 LIVE 前的互动也属于这一场，继续等权限。
 		if (pending?.phase === "initial") pending.phase = "start";
-		const [details] = await Promise.all([this.details(info, "streaming"), this.rememberFanClub()]);
+		const details = await this.details(info, "streaming");
 		if (this.liveEndSeq !== endSeq) {
 			if (reportEnd) {
 				this.ctx.logger.info(logText("log.bilibili.live.endedDuringReconnect"), {
@@ -435,9 +498,9 @@ export class RoomSession {
 
 	private reportInteraction(report: LiveInteractionReport): void {
 		if (!this.alive) return;
-		if (this.pendingInteractions) {
+		if (this.pendingRoom?.reports) {
 			// 只暂存到本次房态核对结束。按条数截断会让密集弹幕挤掉后来的付费提醒和统计。
-			this.pendingInteractions.reports.push(report);
+			this.pendingRoom.reports.push(report);
 			return;
 		}
 		this.ctx.source.reportLiveInteraction(this.room.externalId, report);
@@ -445,15 +508,22 @@ export class RoomSession {
 
 	/** 核对中的旧场还有已知权限，下播前先入统计。未建场的暂存不能带到下一场。 */
 	private finishPendingInteractions(): void {
-		if (this.pendingInteractions?.phase === "recheck") this.flushInteractions();
-		else this.pendingInteractions = undefined;
+		if (this.pendingRoom?.phase === "recheck" || this.pendingRoom?.phase === "access")
+			this.flushInteractions();
+		else this.pendingRoom = undefined;
 	}
 
 	private flushInteractions(): void {
-		const pending = this.pendingInteractions;
-		if (!pending) return;
-		this.pendingInteractions = undefined;
-		for (const report of pending.reports) {
+		this.drainInteractions();
+		this.pendingRoom = undefined;
+	}
+
+	private drainInteractions(): void {
+		const pending = this.pendingRoom;
+		if (!pending?.reports) return;
+		const reports = pending.reports;
+		pending.reports = undefined;
+		for (const report of reports) {
 			if (!this.alive) return;
 			this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 		}
@@ -540,17 +610,15 @@ export class RoomSession {
 		this.lastLiveStart = now;
 		this.startingUp = true;
 		// 首次核对尚未确认在播时，LIVE 之前的弹幕按场外互动处理。
-		if (this.pendingInteractions?.phase === "initial") this.flushInteractions();
-		this.pendingInteractions ??= { phase: "start", reports: [] };
+		if (this.pendingRoom?.phase === "initial") this.flushInteractions();
+		this.pendingRoom ??= { phase: "start", reports: this.accessSignal ? [] : undefined };
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;
 		let info: Record<string, unknown> | undefined;
 		let details: LiveDetails | undefined;
 		try {
 			info = await this.fetchState();
-			if (info) {
-				[details] = await Promise.all([this.details(info), this.rememberFanClub()]);
-			}
+			if (info) details = await this.details(info);
 		} finally {
 			this.startingUp = false;
 			if (!details) this.finishPendingInteractions();

@@ -25,7 +25,7 @@
 
 直播那头 `RoomSessionCoordinator`（`apps/server/src/bilibili/live/session/room-session-coordinator.ts`）只给名单里 `monitorsLive` 为真的人开连接，动态那头的推送名单只收名单里 `features` 含 `post` 的人（名单由来源上下文给，见 [subscriptions.md](./subscriptions.md)「来源登记表与名单」）；当年按目标拦的 `hasTargets` 已删。渲不渲图、开不开 WS、攒不攒弹幕，全在这一层定；**一个目标都没配也照渲照发**，发不出去是下游的事。
 
-直播与动态来源拿的都是 `SourceSubscriptionView { externalId, features, monitorsLive }`，3a-28 起原先那套订阅视图与订阅操作词表在动态这一侧已删：作品设置不在来源里，核心每条作品现折。这个扁平形状是刻意的：`apps/server/src/bilibili/live/session` 因此不可能知道 @全体 存在（ADR-0016 决策 6）。
+B 站直播和动态共用宿主提供的名单。只有 `needsLiveAccessCheck` 为真时，直播监听才在确认在播后额外请求 `room_init`，在开播或重连核对期间暂存互动。直播中途开启过滤会立即核对本场，关闭时会取消权限查询并放行互动，两种操作都保留现有连接。来源只拿到查询需求，推送设置（例如 @全体）仍由核心按订阅处理（ADR-0016 决策 6）。
 
 **来源层**（各管各的，决策 65）：
 

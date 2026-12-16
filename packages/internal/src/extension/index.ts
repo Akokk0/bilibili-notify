@@ -32,6 +32,7 @@ import type {
 	CreatorProfileReport,
 	SourceAuth,
 	SourceHealth,
+	SourceSubscriptionView,
 } from "../source";
 import type { ExtensionView } from "./wire";
 
@@ -266,7 +267,6 @@ export type ExtensionSourceContext = Simplify<
 		CoreSourceContext,
 		| "timezone"
 		| "onTimezoneChanged"
-		| "subscriptions"
 		| "onSubscriptionsChanged"
 		| "reportProfile"
 		| "reportProblem"
@@ -282,6 +282,8 @@ export type ExtensionSourceContext = Simplify<
 		| "fetchImage"
 		| "storeImage"
 	> & {
+		/** 只交付公开的名单字段，宿主内部的请求策略不随名单传出。 */
+		subscriptions(): readonly SourceSubscriptionView[];
 		/** 交一条作品。没有返回值;图和时刻按拓展契约交。 */
 		reportPost(externalId: string, report: ExtensionPostReport): void;
 		/** 交一条直播信号。没有返回值;`status` 不触发推送。 */

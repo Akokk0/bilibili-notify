@@ -938,6 +938,46 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	it("直播中开启全局过滤会核对当前场；订阅关闭后直接推送且不再查权限", async () => {
+		const w = await boot({
+			features: ["liveStart", "liveStreaming", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+		});
+		await startLive(w);
+		const reply = holdRestriction(w);
+		const check = vi.spyOn(w.bili, "fetchEncrypted");
+		await w.setAccessFilter("globals", true);
+		await w.frame(danmaku(777, "观众甲", "受限期间"));
+		expect(check).toHaveBeenCalledTimes(1);
+		expect(w.sent).toEqual([START_MESSAGE]);
+		reply(true);
+		await w.advance(1);
+		expect(w.sent).toEqual([START_MESSAGE]);
+		await w.setAccessFilter("subscription", false);
+		await w.frame(danmaku(777, "观众甲", "恢复推送"));
+		await w.advance(HOUR);
+		expect(check).toHaveBeenCalledTimes(1);
+		expect(w.sent).toEqual([
+			START_MESSAGE,
+			expect.stringContaining("恢复推送"),
+			expect.arrayContaining([expect.stringContaining("正在直播")]),
+		]);
+		expect(w.connections()).toEqual({ opened: 1, open: 1 });
+	});
+
+	it("默认关闭过滤，开播、重连和周期核对都不请求观看权限", async () => {
+		const w = await boot({ features: ["liveStart", "liveStreaming"] });
+		const check = vi.spyOn(w.bili, "fetchEncrypted");
+		await startLive(w);
+		await w.reconnect();
+		await w.advance(HOUR);
+		expect(w.sent).toEqual([
+			START_MESSAGE,
+			expect.arrayContaining([expect.stringContaining("正在直播")]),
+		]);
+		expect(check).not.toHaveBeenCalled();
+	});
+
 	it.each(["开播", "重连"])("%s核对期间大量弹幕不能挤掉醒目留言和会员", async (phase) => {
 		const w = await boot({
 			features: ["superchat", "membership", "liveEnd"],
@@ -1008,7 +1048,7 @@ describe("受限直播", () => {
 			const w = await boot({
 				features: ["liveEnd", "viewerChat"],
 				specialViewers: [{ id: "777", features: ["viewerChat"] }],
-				isRestrictedLiveFilterEnabled: isRestricted,
+				isRestrictedLiveFilterEnabled: true,
 			});
 			w.bili.fetchEncrypted = async () => isRestricted;
 			await startLive(w);

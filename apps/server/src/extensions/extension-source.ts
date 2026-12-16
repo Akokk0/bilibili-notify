@@ -793,7 +793,12 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 				http: ctx.http,
 				fetchImage: ctx.fetchImage,
 				storeImage: ctx.storeImage,
-				subscriptions: ctx.subscriptions,
+				subscriptions: () =>
+					ctx.subscriptions().map(({ externalId, features, monitorsLive }) => ({
+						externalId,
+						features,
+						monitorsLive,
+					})),
 				onSubscriptionsChanged: ctx.onSubscriptionsChanged,
 				reportPost(externalId, report) {
 					enqueue("post", async () => {

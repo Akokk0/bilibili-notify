@@ -79,6 +79,8 @@ describe("sourceSubscriptionViews", () => {
 	});
 
 	it("monitorsLive 由整条折好的订阅算,重复订阅取或", () => {
+		const global = defaults();
+		global.liveStart.isRestrictedLiveFilterEnabled = true;
 		const views = sourceSubscriptionViews(
 			[
 				sub("a", "1", { overrides: { features: { liveStart: false } } }),
@@ -98,9 +100,32 @@ describe("sourceSubscriptionViews", () => {
 				}),
 			],
 			KEY,
-			defaults(),
+			global,
 		);
+		expect(views.filter((v) => v.needsLiveAccessCheck).map((v) => v.externalId)).toEqual(["1"]);
 		expect(views.map((view) => view.monitorsLive)).toEqual([true, false]);
+	});
+
+	it("仅启用且需要监听的订阅才要求查询观看限制，覆盖按订阅计算，重复身份取并集", () => {
+		const global = defaults();
+		global.features.liveStart = true;
+		global.liveStart.isRestrictedLiveFilterEnabled = true;
+		const off = { liveStart: { isRestrictedLiveFilterEnabled: false } };
+		const views = sourceSubscriptionViews(
+			[
+				sub("a", "1"),
+				sub("b", "2", { overrides: off }),
+				sub("c", "2", { enabled: false }),
+				sub("d", "3", { overrides: off }),
+				sub("e", "3"),
+			],
+			KEY,
+			global,
+		);
+		expect(views.filter((v) => v.needsLiveAccessCheck).map((v) => v.externalId)).toEqual([
+			"1",
+			"3",
+		]);
 	});
 
 	it("停用的那条重复订阅不参与并集", () => {
@@ -116,7 +141,7 @@ describe("sourceSubscriptionViews", () => {
 		expect(views[0]?.features.has("post")).toBe(false);
 	});
 
-	it("只有身份、开关与监听判定三格:作品设置(模板 / 皮肤 / 过滤……)不进名单", () => {
+	it("默认只有身份、开关与监听判定三格:作品设置(模板 / 皮肤 / 过滤……)不进名单", () => {
 		const [view] = sourceSubscriptionViews(
 			[
 				sub("a", "1", {
