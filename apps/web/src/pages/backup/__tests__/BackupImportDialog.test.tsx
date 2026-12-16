@@ -3,8 +3,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
-import { BackupImportDialog } from "../BackupImportDialog";
 import { BACKUP_FORMAT } from "../backup-file";
+import { BackupImportDialog } from "../BackupImportDialog";
 
 /**
  * 导入弹框:选文件 → 客户端识别档位;完整档要 6 位 PIN、默认覆盖;脱敏档默认合并、无 PIN;

@@ -31,11 +31,11 @@ import { MaidSkillStore } from "./maid-skills/store.js";
 import { createSecretCellsReader } from "./push/connection-settings.js";
 import { createAccountsRoute } from "./routes/accounts.js";
 import { createAdaptersRoute } from "./routes/adapters.js";
-import { createAiRoute } from "./routes/ai.js";
 import { createAiPersonasRoute } from "./routes/ai-personas.js";
 import { createAiSkillsRoute } from "./routes/ai-skills.js";
-import { createCardsRoute } from "./routes/cards.js";
+import { createAiRoute } from "./routes/ai.js";
 import { createCardsSkinsRoute } from "./routes/cards-skins.js";
+import { createCardsRoute } from "./routes/cards.js";
 import { createCommandsRoute } from "./routes/commands.js";
 import { createConnectionsRoute } from "./routes/connections.js";
 import { createDashboardSkinsRoute } from "./routes/dashboard-skins.js";
@@ -54,16 +54,16 @@ import {
 import { createSessionRoute } from "./routes/session.js";
 import { createSettingsRoute } from "./routes/settings.js";
 import { createSourcesRoute } from "./routes/sources.js";
-import { createStatsRoute, type StatsOverviewReader } from "./routes/stats.js";
 import { createStatsFollowersRoute } from "./routes/stats-followers.js";
+import { createStatsRoute, type StatsOverviewReader } from "./routes/stats.js";
 import { createSubscriptionsRoute } from "./routes/subscriptions.js";
-import { type CreateSystemRouteOptions, createSystemRoute } from "./routes/system.js";
 import { createSystemBackupRoute } from "./routes/system-backup.js";
 import { createSystemLogsRoute } from "./routes/system-logs.js";
 import {
 	type CreateSystemUpdateRouteOptions,
 	createSystemUpdateRoute,
 } from "./routes/system-update.js";
+import { type CreateSystemRouteOptions, createSystemRoute } from "./routes/system.js";
 import { createTargetsRoute } from "./routes/targets.js";
 import type { RouteDeps } from "./routes/types.js";
 import { createWsRoute } from "./routes/ws.js";

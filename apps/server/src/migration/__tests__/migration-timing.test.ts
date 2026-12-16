@@ -412,58 +412,62 @@ describe.skipIf(process.env.BN_MIGRATION_TIMING !== "1")("迁移耗时:一年的
 		await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
 	}, 5 * 60_000);
 
-	it("满量与四分之一量各迁一遍:比值 ≤ 5.5、满量 ≤ 5 分钟,耗时照实打印", {
-		timeout: 15 * 60_000,
-	}, async () => {
-		const quarterRoot = await mkdtemp(join(tmpdir(), "bn-migration-timing-quarter-"));
-		const fullRoot = await mkdtemp(join(tmpdir(), "bn-migration-timing-full-"));
-		roots.push(quarterRoot, fullRoot);
+	it(
+		"满量与四分之一量各迁一遍:比值 ≤ 5.5、满量 ≤ 5 分钟,耗时照实打印",
+		{
+			timeout: 15 * 60_000,
+		},
+		async () => {
+			const quarterRoot = await mkdtemp(join(tmpdir(), "bn-migration-timing-quarter-"));
+			const fullRoot = await mkdtemp(join(tmpdir(), "bn-migration-timing-full-"));
+			roots.push(quarterRoot, fullRoot);
 
-		// 摆树不计时。
-		const quarterCounts = await placeSyntheticZero(quarterRoot, 0.25);
-		const fullCounts = await placeSyntheticZero(fullRoot, 1);
-		expect([fullCounts.biliSubscriptions.length, quarterCounts.biliSubscriptions.length]).toEqual([
-			40, 10,
-		]);
-		expect([
-			fullCounts.extensionSubscriptionIds.length,
-			quarterCounts.extensionSubscriptionIds.length,
-		]).toEqual([4, 1]);
-		expect([fullCounts.days, quarterCounts.days]).toEqual([365, 365]);
-		expect([fullCounts.historyDays, quarterCounts.historyDays]).toEqual([365, 91]);
-		expect([fullCounts.historyRows, quarterCounts.historyRows]).toEqual([43_800, 10_920]);
-		expect([fullCounts.repushSnapshots, quarterCounts.repushSnapshots]).toEqual([1825, 455]);
-		expect([
-			fullCounts.followerRowsPerSubscription,
-			quarterCounts.followerRowsPerSubscription,
-		]).toEqual([52_560, 52_560]);
+			// 摆树不计时。
+			const quarterCounts = await placeSyntheticZero(quarterRoot, 0.25);
+			const fullCounts = await placeSyntheticZero(fullRoot, 1);
+			expect([fullCounts.biliSubscriptions.length, quarterCounts.biliSubscriptions.length]).toEqual(
+				[40, 10],
+			);
+			expect([
+				fullCounts.extensionSubscriptionIds.length,
+				quarterCounts.extensionSubscriptionIds.length,
+			]).toEqual([4, 1]);
+			expect([fullCounts.days, quarterCounts.days]).toEqual([365, 365]);
+			expect([fullCounts.historyDays, quarterCounts.historyDays]).toEqual([365, 91]);
+			expect([fullCounts.historyRows, quarterCounts.historyRows]).toEqual([43_800, 10_920]);
+			expect([fullCounts.repushSnapshots, quarterCounts.repushSnapshots]).toEqual([1825, 455]);
+			expect([
+				fullCounts.followerRowsPerSubscription,
+				quarterCounts.followerRowsPerSubscription,
+			]).toEqual([52_560, 52_560]);
 
-		// 迁移里那次历史清扫按「历史的最后一天」算,结果不随跑测试的日历变。
-		const now = new Date(`${fullCounts.historyLastDay}T12:00:00.000Z`);
-		const quarter = await migrateLikeBoot(quarterRoot, now);
-		const full = await migrateLikeBoot(fullRoot, now);
-		const ratio = full.seconds / quarter.seconds;
+			// 迁移里那次历史清扫按「历史的最后一天」算,结果不随跑测试的日历变。
+			const now = new Date(`${fullCounts.historyLastDay}T12:00:00.000Z`);
+			const quarter = await migrateLikeBoot(quarterRoot, now);
+			const full = await migrateLikeBoot(fullRoot, now);
+			const ratio = full.seconds / quarter.seconds;
 
-		console.info(
-			`[迁移耗时] 一年的重数据:1 倍 ${full.seconds.toFixed(1)} 秒(${fullCounts.files} 个文件、${fullCounts.jsonlLines} 行),1/4 倍 ${quarter.seconds.toFixed(1)} 秒(${quarterCounts.files} 个文件、${quarterCounts.jsonlLines} 行),比值 ${ratio.toFixed(2)}`,
-		);
-		console.info(
-			`[迁移耗时] 数据量:1 倍 ${fullCounts.days} 天、${megabytes(fullCounts.bytes)} MB(推送历史 ${fullCounts.historyDays} 天 ${fullCounts.historyRows} 行、图 ${fullCounts.historyImages} 张、粉丝 ${fullCounts.followerRows} 行),1/4 倍 ${quarterCounts.days} 天、${megabytes(quarterCounts.bytes)} MB(推送历史 ${quarterCounts.historyDays} 天 ${quarterCounts.historyRows} 行、粉丝 ${quarterCounts.followerRows} 行)`,
-		);
-		console.info(`[迁移耗时] 1 倍各步:${describeSteps(full)}`);
-		console.info(`[迁移耗时] 1/4 倍各步:${describeSteps(quarter)}`);
+			console.info(
+				`[迁移耗时] 一年的重数据:1 倍 ${full.seconds.toFixed(1)} 秒(${fullCounts.files} 个文件、${fullCounts.jsonlLines} 行),1/4 倍 ${quarter.seconds.toFixed(1)} 秒(${quarterCounts.files} 个文件、${quarterCounts.jsonlLines} 行),比值 ${ratio.toFixed(2)}`,
+			);
+			console.info(
+				`[迁移耗时] 数据量:1 倍 ${fullCounts.days} 天、${megabytes(fullCounts.bytes)} MB(推送历史 ${fullCounts.historyDays} 天 ${fullCounts.historyRows} 行、图 ${fullCounts.historyImages} 张、粉丝 ${fullCounts.followerRows} 行),1/4 倍 ${quarterCounts.days} 天、${megabytes(quarterCounts.bytes)} MB(推送历史 ${quarterCounts.historyDays} 天 ${quarterCounts.historyRows} 行、粉丝 ${quarterCounts.followerRows} 行)`,
+			);
+			console.info(`[迁移耗时] 1 倍各步:${describeSteps(full)}`);
+			console.info(`[迁移耗时] 1/4 倍各步:${describeSteps(quarter)}`);
 
-		await expectMigrated(quarterRoot, quarterCounts, quarter);
-		await expectMigrated(fullRoot, fullCounts, full);
+			await expectMigrated(quarterRoot, quarterCounts, quarter);
+			await expectMigrated(fullRoot, fullCounts, full);
 
-		// 比值在前:超线性的步骤要先点它的名,不能被天花板抢先。
-		expect(
-			ratio,
-			`1 倍 ${full.seconds.toFixed(1)} 秒 ÷ 1/4 倍 ${quarter.seconds.toFixed(1)} 秒:数据量 4 倍、耗时超过 ${MAX_RATIO} 倍,有超线性的步骤`,
-		).toBeLessThanOrEqual(MAX_RATIO);
-		expect(
-			full.seconds,
-			`1 倍的迁移 ${full.seconds.toFixed(1)} 秒,超过了 ${MAX_FULL_SECONDS} 秒的灾难线`,
-		).toBeLessThanOrEqual(MAX_FULL_SECONDS);
-	});
+			// 比值在前:超线性的步骤要先点它的名,不能被天花板抢先。
+			expect(
+				ratio,
+				`1 倍 ${full.seconds.toFixed(1)} 秒 ÷ 1/4 倍 ${quarter.seconds.toFixed(1)} 秒:数据量 4 倍、耗时超过 ${MAX_RATIO} 倍,有超线性的步骤`,
+			).toBeLessThanOrEqual(MAX_RATIO);
+			expect(
+				full.seconds,
+				`1 倍的迁移 ${full.seconds.toFixed(1)} 秒,超过了 ${MAX_FULL_SECONDS} 秒的灾难线`,
+			).toBeLessThanOrEqual(MAX_FULL_SECONDS);
+		},
+	);
 });

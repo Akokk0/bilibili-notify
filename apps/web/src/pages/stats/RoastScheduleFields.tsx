@@ -11,8 +11,8 @@ import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { CONNECTIONS_QUERY, TARGETS_QUERY } from "../../services/list-queries";
 import type { GlobalSettings } from "../../types/globals";
-import { RoastRunNowBox } from "./RoastRunNowBox";
 import { STATS_RANGES } from "./ranges";
+import { RoastRunNowBox } from "./RoastRunNowBox";
 
 /**
  * 定时锐评的那几个字段 —— 全局榜单周报与 per-UP 单人锐评**共用这一份表单**。

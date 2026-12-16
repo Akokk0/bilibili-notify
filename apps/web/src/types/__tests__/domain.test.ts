@@ -1,9 +1,4 @@
-import {
-	makeEmptyConnection,
-	switchOnebotTransport,
-	webhookSecretHint,
-	webhookUrlPlaceholder,
-} from "./connection-fixtures";
+import { describe, expect, it } from "vite-plus/test";
 /**
  * 运行时单测 — `types/domain.ts` 的工厂函数。
  *
@@ -13,10 +8,14 @@ import {
  * 它是 undefined,旧 fallback 产出非法格式(4 段任意长 hex),后端 z.uuid()
  * 拒 → 添加订阅 / 连接 / 目标全部 400。
  */
-
-import { describe, expect, it } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
 import { isEndpointConnection, makeEmptyTarget, newId } from "../domain";
+import {
+	makeEmptyConnection,
+	switchOnebotTransport,
+	webhookSecretHint,
+	webhookUrlPlaceholder,
+} from "./connection-fixtures";
 
 /** RFC 4122 v4:版本位固定 `4`,variant 位固定 `[89ab]`。后端 z.uuid() 等价校验。 */
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

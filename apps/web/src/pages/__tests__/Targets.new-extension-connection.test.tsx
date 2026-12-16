@@ -1,10 +1,6 @@
-// @vitest-environment jsdom
-import { createTestQueryClient } from "../../__tests__/test-query";
-import { i18n } from "../../i18n";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
+import type { ExtensionsResponse } from "@bilibili-notify/contract";
+import { PlatformMetaProvider } from "@bilibili-notify/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
 /**
  * 从推送目标页的「新建连接」建一条拓展连接 —— **挑一个 bot**(ADR-0012 决策 45)。
  *
@@ -13,16 +9,19 @@ import {
  * bot。跑着的推送源拓展是平台那一排的一档,选了它,底下列出它现在借得到的 bot
  * (`/api/adapters/:id/candidates`),挑中的那个:settings 原样落进连接、平台取 candidate.platform.platform、名字补进显示名。
  */
-
-import type { ExtensionsResponse } from "@bilibili-notify/contract";
-import { PlatformMetaProvider } from "@bilibili-notify/ui";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { buildPlatformTable } from "../../components/platform-meta";
 import { handleStateEnvelope } from "../../hooks/useStateChannel";
+import { i18n } from "../../i18n";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({

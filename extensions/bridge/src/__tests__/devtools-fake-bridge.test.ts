@@ -1,5 +1,5 @@
-import { eventually } from "./bridge-peer.js";
-import { CHINESE } from "./bridge-texts.js";
+import { createServer, type Server as HttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
 /**
  * 假桥客户端 —— 它说的是**桥这套协议**,对家是桥**自己的** `createBridgeServer`:真 HTTP 服务器、
  * 真 upgrade、真握手。断言看的是端点上的真会话与真帧,不是手搭的回声。
@@ -8,14 +8,13 @@ import { CHINESE } from "./bridge-texts.js";
  * 外面再包一层记账,好把假桥**发出去的帧**原样看一遍。版本号与帧类型直接取桥的 `contract.ts`,
  * 所以不再需要核心那份「版本钉子」—— 漂不了。
  */
-
-import { createServer, type Server as HttpServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { fail, ok, type Result } from "@bilibili-notify/extension";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { BRIDGE_PROTOCOL_VERSION } from "../contract.js";
 import { createFakeBridge as createFake, type FakeBridge } from "../devtools/fake-bridge.js";
 import { type BridgeServer, type BridgeSession, createBridgeServer } from "../server.js";
+import { eventually } from "./bridge-peer.js";
+import { CHINESE } from "./bridge-texts.js";
 import { recordingHttp, SILENT } from "./host-stand-in.js";
 
 const TOKEN = "fake-bridge-token";

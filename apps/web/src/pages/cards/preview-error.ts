@@ -6,7 +6,6 @@ import { i18n } from "../../i18n";
  * 鸽子(渲染照样跑完、日志照样写「渲染完成」),用户却只看到一句 `Failed to fetch`。
  * 把结论摆在标题上,才不至于让人拿着两份对不上的证据来回问。
  */
-
 import { OFFLINE_STATUS } from "../../services/api";
 import { issueTextsOf } from "../../services/error-text";
 

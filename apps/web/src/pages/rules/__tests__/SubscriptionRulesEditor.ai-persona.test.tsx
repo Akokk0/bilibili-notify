@@ -1,6 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { resetDraftStore } from "../../../__tests__/draft-store";
-import { renderWithQueryClient } from "../../../__tests__/test-query";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
 /**
  * per-UP「AI 人格」—— 这里只负责**挑一份**已有人格。
@@ -16,9 +16,8 @@ import { renderWithQueryClient } from "../../../__tests__/test-query";
  * 去开它时,写回磁盘的必须是干净的新对象:把已经失效的 persona 原样搬回去,等于
  * 让鬼配置在盘上又活一轮。
  */
-
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";

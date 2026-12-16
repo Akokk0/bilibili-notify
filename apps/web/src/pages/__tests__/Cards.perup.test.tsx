@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
-
+import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
 /**
  * Cards 页 per-UP 作用域接线测试。
  *
@@ -9,10 +7,10 @@ import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
  * 不碰该 sub 的其它 overrides slice;④ 全局 tab 右侧铺四卡全家福(四种 kind 各发一次预览)。
  * (封面覆盖的关闭与空列表见 Cards.cover-override.test.tsx。)
  */
-
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";

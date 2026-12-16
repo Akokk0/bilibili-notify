@@ -1,17 +1,16 @@
-import { CHINESE } from "./bridge-texts.js";
+import { describe, expect, it } from "vite-plus/test";
 /**
  * 桥交给面板的视图(ADR-0019 决策 20 / 26–31)—— 今天面板里为桥手写的那些派生(四种样子、
  * 「对不上」、bot 表、没连上的提示),迁过去以后由桥自己算好交出去。
  *
  * 这里钉的是**算出来的是什么**;画成什么样归 BN 的通用渲染器(那边有它自己的测试)。
  */
-
-import { describe, expect, it } from "vite-plus/test";
 import type { BridgeBot } from "../contract.js";
 import { platformIcon } from "../platform-icons.js";
 import type { BridgeSession } from "../server.js";
 import type { BridgeLink } from "../settings.js";
 import { bridgeView } from "../view.js";
+import { CHINESE } from "./bridge-texts.js";
 
 const PNG =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";

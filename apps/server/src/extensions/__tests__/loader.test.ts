@@ -1,6 +1,6 @@
-import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
-import { logMessage } from "../../__tests__/support/log-message.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 /**
  * 加载器 —— 把「扫出来的目录」「主人按的开关」「失败记账」「窄面 ctx」串成一条。
  *
@@ -11,10 +11,6 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  * - 连着失败到上限 → 自动停用,不再 import
  * - **记账落在装载目录**,绝不写进某个拓展自己的目录(开发版那份是仓库工作树的软链)
  */
-
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer as createHttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,8 +28,11 @@ import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { fixedLocale, switchableLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryIntegrationStore } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import type { LocaleReader } from "../../i18n/locale-reader.js";
 import type { IntegrationStoreHandle } from "../../integration-store/store.js";

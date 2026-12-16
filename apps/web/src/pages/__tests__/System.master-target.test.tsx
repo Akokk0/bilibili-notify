@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
-
+import { act, cleanup, render, screen } from "@testing-library/react";
 /**
  * 系统页「主人账号」卡的下拉(ADR-0021 决策 57,3a-18):主人目标只许指向私聊目标。
  *
@@ -9,9 +7,9 @@ import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
  *   下面的状态行说明并请主人重选;
  * - 选一个私聊目标 → 照常 patch。
  */
-
-import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { i18n } from "../../i18n";
 import type { PushTarget } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";

@@ -1,14 +1,13 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { resetDraftStore } from "../../../__tests__/draft-store";
-import { renderWithQueryClient } from "../../../__tests__/test-query";
+import { cleanup, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
 /**
  * per-UP 编辑器头部「是谁」那一行,读订阅的身份(来源 + 来源那头的 id):
  * B 站写「UID xxx」;拓展订阅写「平台名 · 外部 id」,平台名没传就写来源键(拓展 id)。
  */
-
-import { cleanup, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import type { SubscriptionPlatform } from "../../subscriptions/subscription-source";

@@ -1,11 +1,9 @@
-import { i18n, useT } from "../../i18n";
+import type { TEMPLATE_VARIABLES, TemplateKey } from "@bilibili-notify/internal/template-variables";
 /**
  * Rules page sections — bound to live GlobalSettings.defaults shapes. Each
  * section accepts the relevant slice + an `onPatch` that builds a deep-partial
  * delta for /api/settings.
  */
-
-import type { TEMPLATE_VARIABLES, TemplateKey } from "@bilibili-notify/internal/template-variables";
 import {
 	type BuiltinTemplates,
 	type EffectiveMembershipTemplate,
@@ -30,6 +28,7 @@ import {
 	rankedMembershipPrograms,
 } from "../../config/membership-programs";
 import { SECTION_ACCENT, sectionTitleColor } from "../../config/section-accents";
+import { i18n, useT } from "../../i18n";
 import type { FeatureKey, MessageKindLayoutFull, Subscription } from "../../types/domain";
 import type {
 	ContentFilters,

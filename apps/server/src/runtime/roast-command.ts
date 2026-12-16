@@ -1,4 +1,11 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import {
+	type ChatIdentity,
+	type InboundMeta,
+	type InboundPrivateMessage,
+	inboundIdentity,
+	type Logger,
+	sameChatIdentity,
+} from "@bilibili-notify/internal";
 /**
  * 审批指令 —— 主人在私聊里回的那句 `y` / `n`。
  *
@@ -13,15 +20,7 @@ import { logText, t as serverText } from "../i18n/index.js";
  * 解析与副作用是分开的:{@link parseRoastCommand} 是纯函数,好测;
  * {@link createRoastCommandHandler} 负责鉴权与真正的批准 / 丢弃。
  */
-
-import {
-	type ChatIdentity,
-	type InboundMeta,
-	type InboundPrivateMessage,
-	inboundIdentity,
-	type Logger,
-	sameChatIdentity,
-} from "@bilibili-notify/internal";
+import { logText, t as serverText } from "../i18n/index.js";
 import type { CommandReplyHandler, ConfirmationWindow } from "./command-dispatcher.js";
 import type { RoastDraft, RoastDraftStore } from "./roast-draft-store.js";
 

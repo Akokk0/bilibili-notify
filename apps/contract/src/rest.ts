@@ -1,10 +1,3 @@
-import type { SourceRunStatus } from "./health";
-/**
- * REST wire 契约 —— apps/server 各路由的响应 视图,apps/web 按原样消费。
- * 域模型本体(Subscription / GlobalSettings / …)在 `@bilibili-notify/internal`,
- * 这里只放「服务端 join / 投影出来的」wire 形状。
- */
-
 import type {
 	AddressCandidate,
 	AiProviderProfile,
@@ -39,6 +32,12 @@ import type {
 	Subscription,
 	SubscriptionTag,
 } from "@bilibili-notify/internal";
+/**
+ * REST wire 契约 —— apps/server 各路由的响应 视图,apps/web 按原样消费。
+ * 域模型本体(Subscription / GlobalSettings / …)在 `@bilibili-notify/internal`,
+ * 这里只放「服务端 join / 投影出来的」wire 形状。
+ */
+import type { SourceRunStatus } from "./health";
 import type { RestartAbility } from "./system";
 import type { LogLevel } from "./ws";
 

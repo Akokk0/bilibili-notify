@@ -1,14 +1,3 @@
-import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
-/**
- * skin.json 校验层。类型与语义字段清单在 `@bilibili-notify/contract`(skin.ts);
- * 这里负责把不可信输入变成 SkinManifest:非法拒绝(errors)、未知字段忽略并告警
- * (warnings)、缺字段留空由前端回默认装。
- *
- * 值最终会注入页面 CSS 变量,所以一切颜色/背景值都过注入面防御:禁 url()(外联
- * 隐私泄露面)、var()(读内部变量)、分号/大括号/注释符(逃逸声明块)。
- */
-
 import {
 	SKIN_LIMITS as L,
 	SKIN_COLOR_FUNCTIONS,
@@ -25,7 +14,17 @@ import {
 	type SkinMode,
 	skinAssetKind,
 } from "@bilibili-notify/contract";
+import { fail, ok, type Result } from "@bilibili-notify/internal";
+/**
+ * skin.json 校验层。类型与语义字段清单在 `@bilibili-notify/contract`(skin.ts);
+ * 这里负责把不可信输入变成 SkinManifest:非法拒绝(errors)、未知字段忽略并告警
+ * (warnings)、缺字段留空由前端回默认装。
+ *
+ * 值最终会注入页面 CSS 变量,所以一切颜色/背景值都过注入面防御:禁 url()(外联
+ * 隐私泄露面)、var()(读内部变量)、分号/大括号/注释符(逃逸声明块)。
+ */
 import { z } from "zod";
+import { t as serverText } from "../i18n/index.js";
 import { sanitizeSkinCss } from "./css-sanitizer.js";
 
 export type ParseSkinResult = Result<{ skin: SkinManifest; warnings: string[] }>;

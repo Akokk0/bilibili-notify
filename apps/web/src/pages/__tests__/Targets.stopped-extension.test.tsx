@@ -1,9 +1,5 @@
-// @vitest-environment jsdom
-import { renderWithQueryClient } from "../../__tests__/test-query";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
+import type { ExtensionsResponse } from "@bilibili-notify/contract";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 /**
  * 拓展停着时,推送目标页上它借来的连接(ADR-0019 决策 41)。
  *
@@ -14,13 +10,16 @@ import {
  * 走真的 `PlatformMetaRoot`:脸是从 `/api/ext` 经那张表喂给组件库的,手搭一张表等于替
  * 接线把答案写好了。
  */
-
-import type { ExtensionsResponse } from "@bilibili-notify/contract";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { PlatformMetaRoot } from "../../components/platform-meta";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({

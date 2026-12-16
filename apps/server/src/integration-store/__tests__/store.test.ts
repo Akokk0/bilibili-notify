@@ -1,9 +1,3 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
-/**
- * 集成存储宿主:按集成键开 / 关 / 删,备份的导出与恢复,整个宿主一条写道、关停时关门。
- * 用真的 `FileKeyProvider` 与临时数据根,盘上的东西真读出来看。
- */
-
 import {
 	access,
 	chmod,
@@ -15,6 +9,10 @@ import {
 	stat,
 	writeFile,
 } from "node:fs/promises";
+/**
+ * 集成存储宿主:按集成键开 / 关 / 删,备份的导出与恢复,整个宿主一条写道、关停时关门。
+ * 用真的 `FileKeyProvider` 与临时数据根,盘上的东西真读出来看。
+ */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Json, Logger } from "@bilibili-notify/internal";
@@ -22,6 +20,7 @@ import { createKeyProvider, gcmDecrypt } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { logMessage } from "../../__tests__/support/log-message.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import { createValueRedactor } from "../../logs/value-redactor.js";
 import { dataPath } from "../../runtime/roots.js";

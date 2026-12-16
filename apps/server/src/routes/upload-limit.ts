@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { fail } from "@bilibili-notify/internal";
 /**
  * 上传路由的**入口**闸门。
  *
@@ -12,10 +12,9 @@ import { t as serverText } from "../i18n/index.js";
  * 「这个文件本身多大」,这道管的是「这次请求能往堆里塞多少」,骗得过前者的畸形请求
  * (谎报 Content-Length)还得靠后者兜住。
  */
-
-import { fail } from "@bilibili-notify/internal";
 import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { t as serverText } from "../i18n/index.js";
 import { respondFailure } from "./respond-failure.js";
 
 /**

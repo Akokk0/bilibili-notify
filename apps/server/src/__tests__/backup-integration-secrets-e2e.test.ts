@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../compose.js";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 /**
  * 备份与恢复的密钥这一条链,两头都是真的:真的 `createIntegrationStore`(临时数据根、真 `FileKeyProvider`)
  * + 真的备份服务。往一个数据根的 `bilibili` 与 `onebot` 各写几个键 → 导出完整档 → 换一个**空的、另一把主密钥**的
@@ -8,14 +8,13 @@ import { BUILTIN_INTEGRATION_KEYS } from "../compose.js";
  * 备份服务单测里的存储是桩(`support/backup-integration-secrets.ts`),桩证明不了「换内存」「落盘」「等回调」
  * 这几件事真发生了 —— 这里证明。
  */
-
-import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { createKeyProvider, gcmDecrypt } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { type BackupStore, createBackupService } from "../backup/service.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../compose.js";
 import { integrationSecretsFile } from "../integration-store/files.js";
 import { createIntegrationStore } from "../integration-store/store.js";
 import { createValueRedactor } from "../logs/value-redactor.js";

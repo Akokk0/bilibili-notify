@@ -13,9 +13,7 @@
 
 import type { LiveSessionChange } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import payloads from "../bilibili/live/protocol/__tests__/fixtures/payloads.json" with {
-	type: "json",
-};
+import payloads from "../bilibili/live/protocol/__tests__/fixtures/payloads.json" with { type: "json" };
 import {
 	BILI_LIVE_EPOCH,
 	BILI_LIVE_GUARD_BADGE_REF,

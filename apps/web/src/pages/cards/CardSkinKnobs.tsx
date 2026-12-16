@@ -1,4 +1,4 @@
-import { useT } from "../../i18n";
+import type { CardSkinKnob } from "@bilibili-notify/contract";
 /**
  * 皮肤旋钮区(ADR-0014 决策 16 的 🔗,2026-09-14)—— 卡片页「全局」tab 上,照**一套皮肤
  * 自己的声明**生成控件的一块。
@@ -19,12 +19,11 @@ import { useT } from "../../i18n";
  *   没单独拧过的标「跟随全局」、起始位置取全局那份(再没有才是皮肤 `default`);「还原」
  *   删的是 per-UP 那一枚,回到跟随全局。出图时两层逐枚合并,见 `effectiveCardSkinKnobs`。
  */
-
-import type { CardSkinKnob } from "@bilibili-notify/contract";
 // 两层合并走零依赖子路径(理由同 knob-ops.ts 顶上那句):与出图、预览是**同一个**函数。
 import { effectiveCardSkinKnobs } from "@bilibili-notify/internal/card-skin";
 import { Btn, GlassBox, HintNote, Icon, Pill, Toggle } from "@bilibili-notify/ui";
 import { FIELD_ROW_CHROME, TColor, TSelect } from "../../components/forms";
+import { useT } from "../../i18n";
 import { useCardSkinList } from "./card-skins-query";
 import { FontPicker } from "./FontPicker";
 import { GalleryPicker } from "./GalleryPicker";

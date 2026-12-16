@@ -1,5 +1,5 @@
-import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 /**
  * 「设置读不了」(ADR-0019 决策 36)—— 存着的设置过不了拓展自己交的那份 zod 时,拓展**不起**,
  * 那一行说清哪一格、为什么;设置照样能改,改对了自己起来。
@@ -17,9 +17,6 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  * - 没设过不算坏:空对象过得了规则就成功拿默认值,过不了回 `not_configured`、拓展照跑
  * - 设置再变:解得开就在队里起起来;还解不开只更新原因,一行拓展代码都不重跑
  */
-
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Issue, Logger, ServiceContext } from "@bilibili-notify/internal";
 import type { ExtensionContext } from "@bilibili-notify/internal/extension";
@@ -27,8 +24,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import { fixedLocale, switchableLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { memoryIntegrationStore } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import type { LocaleReader } from "../../i18n/locale-reader.js";
 import { createProblemTable, type ProblemTable } from "../../problems/problem-table.js";

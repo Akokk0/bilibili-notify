@@ -1,6 +1,5 @@
 import { packageText } from "@bilibili-notify/internal/texts";
 /** @jsxImportSource vue */
-
 /**
  * 一条作品的「呈现态」:节点类型({@link PostNode})与图廊构建器。
  *
@@ -33,7 +32,6 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * 颜色工具类会编成 `color-mix(in oklab, … , transparent)`,那趟色彩空间往返**会动像素**
  * (本机 Chrome 实测,14 个颜色里 12 个栅格字节变了),像素门当场红。
  */
-
 import type { VNode } from "vue";
 
 /**

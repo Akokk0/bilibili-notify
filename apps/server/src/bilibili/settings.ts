@@ -1,5 +1,5 @@
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { t as serverText } from "./i18n.js";
+import { CronTime } from "cron";
 /**
  * B 站这个集成的设置:`config/settings/bilibili.json`(ADR-0021 决策 42 下 10-01 的 🔗)。格式由 B 站自己定,
  * 登记进配置仓(今天在 `runtime/bootstrap.ts`,3a 起在组装根);核心不读这一份(守卫 12)。
@@ -10,10 +10,9 @@ import { t as serverText } from "./i18n.js";
  * 读法:来源在 `start` 里经 `ctx.settings(schema)` 各读各的格({@link BiliDynamicSettingsSchema}、
  * {@link BiliLoginCheckSettingsSchema}),哪格读不懂停哪样。
  */
-
-import { CronTime } from "cron";
 import { z } from "zod";
 import type { IntegrationSettingsSegment } from "../config/store.js";
+import { t as serverText } from "./i18n.js";
 
 /**
  * 动态轮询 cron 默认值，只由本集成的 `dynamicCron` 使用。

@@ -14,9 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, it } from "vite-plus/test";
-import launcherMessages from "../../apps/desktop/src-tauri/locales/zh-CN.json" with {
-	type: "json",
-};
+import launcherMessages from "../../apps/desktop/src-tauri/locales/zh-CN.json" with { type: "json" };
 import { readDesktopLayoutFile, repoRoot } from "../desktop-layout.mjs";
 
 async function stopFixture(app, exited) {

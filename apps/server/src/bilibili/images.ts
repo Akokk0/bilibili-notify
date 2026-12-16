@@ -1,5 +1,5 @@
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { logText } from "./i18n.js";
+import { urlWithoutQuery } from "@bilibili-notify/http";
 /**
  * B 站集成自己把图存进图库:作品里的图、正文表情图、直播卡的封面在**出卡之前**抓进图库,交给出卡器的只带图库引用
  * (ADR-0021 决策 22)。翻译(`postFromDynamic`、`liveCardInputFromRoomInfo`)是同步的、只填 `url`,抓图是这里
@@ -9,8 +9,6 @@ import { logText } from "./i18n.js";
  * 图库里存的是 B 站图床的缩放版({@link scaledImageUrl}),图床不认缩放后缀时再试一次原图;图上的 `url` 始终是原图地址。
  * 抓不到不抛:那张图保持只有 `url`,记一条 warn。
  */
-
-import { urlWithoutQuery } from "@bilibili-notify/http";
 import type { LiveCardInput } from "@bilibili-notify/image";
 import {
 	type Failure,
@@ -24,6 +22,7 @@ import {
 	type Subscription,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
+import { logText } from "./i18n.js";
 
 export interface ImagesDeps {
 	images: {

@@ -1,9 +1,5 @@
-// @vitest-environment jsdom
-import { createTestQueryClient } from "../../__tests__/test-query";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
+import { PlatformMetaProvider } from "@bilibili-notify/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
 /**
  * 拓展提供的连接(桥借来的一个 bot)上建推送目标。
  *
@@ -15,13 +11,16 @@ import {
  * 与直连同一套操作逻辑,目标只填名字 / 作用域 / 地址。挑 bot 是「新建连接」的事,守卫在
  * `Targets.new-extension-connection.test.tsx`。
  */
-
-import { PlatformMetaProvider } from "@bilibili-notify/ui";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { buildPlatformTable } from "../../components/platform-meta";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import type { Connection } from "../../types/domain";
 import Targets from "../Targets";
 

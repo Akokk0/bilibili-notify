@@ -15,8 +15,8 @@ import {
 	type Subscription,
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
-import { SubscriptionDialog } from "../SubscriptionDialog";
 import { subscriptionPlatformOf } from "../subscription-source";
+import { SubscriptionDialog } from "../SubscriptionDialog";
 
 const UNSUPPORTED_NOTE = /QQ 官方.*@全体.*发送时会自动跳过/;
 

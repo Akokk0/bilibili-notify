@@ -1,13 +1,12 @@
-import { useT } from "../i18n";
+import { Btn, LoadingBlock } from "@bilibili-notify/ui";
 /**
  * Shell-level Empty / Loading / Error overlays — port of the variation-ac
  * stateMode branches. Shown by App.tsx when /api/health hasn't responded
  * yet or has fatal-erred, OR when the user has no subs and no targets
  * (empty bootstrap).
  */
-
-import { Btn, LoadingBlock } from "@bilibili-notify/ui";
 import { useNavigate } from "react-router-dom";
+import { useT } from "../i18n";
 
 export function ShellLoading() {
 	const tx = useT();

@@ -435,13 +435,12 @@ it("shares short-link Retry-After with other links until recovery", async () => 
 		const url = "https://v.douyin.com/abc/";
 		const signal = new AbortController().signal;
 		let limited = true;
-		const { source, calls } = setup(
-			(u): Reply =>
-				limited
-					? { status: 429, headers: { "retry-after": "90" } }
-					: u.hostname === "v.douyin.com"
-						? { status: 302, headers: { Location: direct } }
-						: { body: { status_code: 0, aweme_detail: detail } },
+		const { source, calls } = setup((u): Reply =>
+			limited
+				? { status: 429, headers: { "retry-after": "90" } }
+				: u.hostname === "v.douyin.com"
+					? { status: 302, headers: { Location: direct } }
+					: { body: { status_code: 0, aweme_detail: detail } },
 		);
 		expect(await source.resolveLink(url, signal)).toMatchObject({ code: "rate_limited" });
 		limited = false;
@@ -457,13 +456,12 @@ it("shares short-link Retry-After with other links until recovery", async () => 
 });
 it("returns a retryable timeout for HTTP 408 from the short-link endpoint", async () => {
 	let timedOut = true;
-	const { source } = setup(
-		(u): Reply =>
-			timedOut
-				? { status: 408 }
-				: u.hostname === "v.douyin.com"
-					? { status: 302, headers: { Location: direct } }
-					: { body: { status_code: 0, aweme_detail: detail } },
+	const { source } = setup((u): Reply =>
+		timedOut
+			? { status: 408 }
+			: u.hostname === "v.douyin.com"
+				? { status: 302, headers: { Location: direct } }
+				: { body: { status_code: 0, aweme_detail: detail } },
 	);
 	const url = "https://v.douyin.com/abc/";
 	const signal = new AbortController().signal;

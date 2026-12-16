@@ -1,4 +1,12 @@
-import { t as serverText } from "../i18n/index.js";
+import {
+	type Connection,
+	type ConnectionCapabilities,
+	canReceiveReply,
+	fail,
+	ok,
+	type PushTarget,
+	type Result,
+} from "@bilibili-notify/internal";
 /**
  * 审批开关的前置检查 —— 全局那条榜单周报与每位 UP 的单人锐评**共用这一道闸**。
  *
@@ -12,16 +20,7 @@ import { t as serverText } from "../i18n/index.js";
  * 所以 per-UP 与全局用的是同一条判据、同一句话:两处各写一份的话,主人只要换个
  * 地方开同一个开关就绕过去了,而一道只拦一半的闸比没有更糟 —— 它让人以为拦住了。
  */
-
-import {
-	type Connection,
-	type ConnectionCapabilities,
-	canReceiveReply,
-	fail,
-	ok,
-	type PushTarget,
-	type Result,
-} from "@bilibili-notify/internal";
+import { t as serverText } from "../i18n/index.js";
 
 /**
  * 审批开得成开不成。开不成的一律是 `not_configured`(ADR-0026):要主人先去配好主人私聊目标 /

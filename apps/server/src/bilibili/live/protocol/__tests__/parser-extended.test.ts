@@ -15,8 +15,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { GuardLevel } from "../events.js";
 import { parseCommand } from "../parser.js";
-import payloads from "./fixtures/payloads.json" with { type: "json" };
 import ref from "./fixtures/payloads-ref.json" with { type: "json" };
+import payloads from "./fixtures/payloads.json" with { type: "json" };
 
 describe("parseCommand: gift(SEND_GIFT)", () => {
 	it("银瓜子免费礼物:无连击无牌子", () => {

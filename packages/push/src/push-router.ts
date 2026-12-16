@@ -25,7 +25,6 @@ import {
 } from "@bilibili-notify/internal";
 import { packageText } from "@bilibili-notify/internal/texts";
 import type { SubscriptionStore } from "@bilibili-notify/subscription";
-
 import {
 	createSpeechDelivery,
 	type Narration,

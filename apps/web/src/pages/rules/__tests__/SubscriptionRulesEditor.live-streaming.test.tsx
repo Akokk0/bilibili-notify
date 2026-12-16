@@ -1,6 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { resetDraftStore } from "../../../__tests__/draft-store";
-import { renderWithQueryClient } from "../../../__tests__/test-query";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
 /**
  * per-UP 编辑器里直播拆键(⑬d)的那几格:周期间隔落在 `overrides.liveStreaming`、启动补报落在
@@ -11,17 +11,16 @@ import { renderWithQueryClient } from "../../../__tests__/test-query";
  * - 间隔输入的上下限是 1 与 24;
  * - 拓展订阅「推送时段」:声明了开播与下播的源才有这两格(同弹层那一行「直播中」的规则),只报作品的源只有免扰时段。
  */
-
-import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import type { SubscriptionPlatform } from "../../subscriptions/subscription-source";
 import { subscriptionPlatformOf } from "../../subscriptions/subscription-source";
-import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import type { SectionId } from "../sections";
+import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults, makeSource } from "./fixtures";
 
 vi.mock("../../../services/api", () => ({

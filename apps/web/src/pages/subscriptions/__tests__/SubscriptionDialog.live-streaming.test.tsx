@@ -20,8 +20,8 @@ import {
 	type Subscription,
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
-import { SubscriptionDialog } from "../SubscriptionDialog";
 import { subscriptionPlatformOf } from "../subscription-source";
+import { SubscriptionDialog } from "../SubscriptionDialog";
 
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
 afterEach(cleanup);

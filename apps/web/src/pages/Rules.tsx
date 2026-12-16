@@ -31,11 +31,6 @@ import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
 import { buildOverridesPatch } from "./rules/overrides-patch";
-import {
-	type SubscriptionOverrideKey,
-	SubscriptionRulesEditor,
-	subscriptionOverrideKeys,
-} from "./rules/SubscriptionRulesEditor";
 import { isSectionCustomized } from "./rules/section-scope";
 import {
 	DynamicMsgSection,
@@ -50,6 +45,11 @@ import {
 	type SectionMeta,
 	SummarySection,
 } from "./rules/sections";
+import {
+	type SubscriptionOverrideKey,
+	SubscriptionRulesEditor,
+	subscriptionOverrideKeys,
+} from "./rules/SubscriptionRulesEditor";
 import { displayName } from "./subscriptions/helpers";
 import {
 	type SubscriptionPlatform,

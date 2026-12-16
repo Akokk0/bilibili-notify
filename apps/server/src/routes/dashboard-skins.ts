@@ -1,10 +1,8 @@
-import { t as serverText } from "../i18n/index.js";
+import { readFile } from "node:fs/promises";
 /**
  * 皮肤库 API。上传是 multipart zip(闸在 parseBody 之前,见 upload-limit.ts);
  * 校验/白名单/路径穿越防御在 skins/package.ts 与 skins/store.ts,这里只做 wire。
  */
-
-import { readFile } from "node:fs/promises";
 import type {
 	ActiveSkinResponse,
 	ResourceImportPreviewResponse,
@@ -15,6 +13,7 @@ import type {
 import { fail, ok } from "@bilibili-notify/internal";
 import { strToU8, zipSync } from "fflate";
 import { type Context, Hono } from "hono";
+import { t as serverText } from "../i18n/index.js";
 import { FONT_EXT_TO_MIME, fontExtOf } from "../runtime/font-mime.js";
 import { EXT_TO_MIME, MIME_TO_EXT } from "../runtime/image-mime.js";
 import { runSkinAiEdit, type SkinAiGenerator } from "../skins/ai-edit.js";

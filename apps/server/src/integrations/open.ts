@@ -18,8 +18,10 @@ import {
  * 存储由调用方开好递进来(`integrations/` 不碰盘),**这里不关它**,谁开的谁关。建到一半失败时:已造的客户端
  * 的收尾(最后一次存盘)在这里做完才抛,把手由调用方关。
  */
-export interface OpenIntegrationOptions
-	extends Omit<CreateIntegrationContextOptions, "http" | "state" | "secrets" | "redactValues"> {
+export interface OpenIntegrationOptions extends Omit<
+	CreateIntegrationContextOptions,
+	"http" | "state" | "secrets" | "redactValues"
+> {
 	/** 这个集成的存储把手:`state` / `secrets` 与按值打码的登记口都取自它。 */
 	stores: IntegrationStoreHandle;
 	/** 请求客户端的造法(默认头、单跳超时、攒多久存罐子、可回收的定时器);`stores` 与 `logger` 取上面的。 */

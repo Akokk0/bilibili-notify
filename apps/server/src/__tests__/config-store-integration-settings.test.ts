@@ -1,6 +1,6 @@
-import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
-import { logMessage } from "./support/log-message.js";
-import { testDataDir } from "./support/test-data-dir.js";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { type ConfigScope, type MessageBus, markSecret } from "@bilibili-notify/internal";
 /**
  * 配置仓的「集成设置」:一个集成一个文件(`config/settings/<键>.json`),登记在组装处(ADR-0021 决策 42 下
  * 10-01 的 🔗)。这里钉仓这一半的通用机制 —— 用一个只在测试里用的小集成(`poke`、`other`)登记进去,不借真正的
@@ -15,10 +15,6 @@ import { testDataDir } from "./support/test-data-dir.js";
  *
  * B 站那份的具体格式与 cron 校验在 `bilibili/__tests__/settings.test.ts`。
  */
-
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { type ConfigScope, type MessageBus, markSecret } from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createBackupService } from "../backup/service.js";
@@ -32,6 +28,9 @@ import {
 } from "../config/store.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
 import { fakeIntegrationSecrets } from "./support/backup-integration-secrets.js";
+import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
+import { logMessage } from "./support/log-message.js";
+import { testDataDir } from "./support/test-data-dir.js";
 
 // ---------------------------------------------------------------------------
 // 测试用的两个小集成

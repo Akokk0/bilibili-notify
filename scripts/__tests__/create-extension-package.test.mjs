@@ -11,7 +11,6 @@ import {
 	installExtensionPackage,
 	openExtensionPackage,
 } from "../../apps/server/src/extensions/install.js";
-
 import { installCreator, run, toolsName } from "./helpers/extension-project.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");

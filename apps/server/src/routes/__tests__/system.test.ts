@@ -494,19 +494,15 @@ describe("存储占用(㉙d)", () => {
 				freedBytes: 123,
 			}),
 		);
-		const list = vi.fn(
-			async (): Promise<StorageUsageResponse> => ({
-				rows: [{ category: "stats", sizeBytes: 9, clearable: true }],
-			}),
-		);
-		const sweepImages = vi.fn(
-			async (): Promise<ImageSweepResponse> => ({
-				removedCount: 2,
-				removedBytes: 50,
-				referenced: 3,
-				inGrace: 4,
-			}),
-		);
+		const list = vi.fn(async (): Promise<StorageUsageResponse> => ({
+			rows: [{ category: "stats", sizeBytes: 9, clearable: true }],
+		}));
+		const sweepImages = vi.fn(async (): Promise<ImageSweepResponse> => ({
+			removedCount: 2,
+			removedBytes: 50,
+			referenced: 3,
+			inGrace: 4,
+		}));
 		const { app } = boot({ can: true, how: "desktop" }, undefined, {
 			storage: { list, clear, sweepImages, ...over },
 		});

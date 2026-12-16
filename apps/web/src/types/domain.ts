@@ -35,7 +35,6 @@ import {
 	type SourceKey,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal/identity";
-
 import { isTargetPaused, platformOfTarget } from "@bilibili-notify/internal/push-target";
 
 export type { ExtraKey, FeatureFlagValues, FeatureKey, Identity, SourceKey, SubscriptionTag };

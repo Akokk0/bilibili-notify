@@ -1,4 +1,4 @@
-import { useT } from "../i18n";
+import { GlassBox, Toggle } from "@bilibili-notify/ui";
 /**
  * 「覆盖开关卡」模具 —— per-UP 覆盖那类 GlassBox:右上 Toggle 定开关、badge 写
  * 「覆盖中/继承」、关闭时正文换成一行 InheritNote。收编前这套接线在
@@ -7,9 +7,8 @@ import { useT } from "../i18n";
  * 开/关时**如何从 baseline 填字段、如何清覆盖**是每张卡自己的业务,全留在
  * `onToggle` 的调用方闭包里 —— 模具只管壳子的长相。
  */
-
-import { GlassBox, Toggle } from "@bilibili-notify/ui";
 import type { ReactNode } from "react";
+import { useT } from "../i18n";
 import { InheritNote } from "./inherit-note";
 
 export interface OverrideBoxProps {

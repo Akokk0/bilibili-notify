@@ -1,4 +1,4 @@
-import { fixedTimezone } from "./integration-io.js";
+import { tmpdir } from "node:os";
 /**
  * B 站直播端到端测试的世界:**真的** `createPipelineRuntime`(真直播引擎、真监听管理、真房间会话、真推送层、真派发器、
  * 真事件总线、真分层上报器、真服务上下文),假件只有四样 —— 假的 B 站接口对象、假的弹幕连接(帧由真的编解码器
@@ -10,8 +10,6 @@ import { fixedTimezone } from "./integration-io.js";
  *
  * **先 `vi.useFakeTimers()` 再建世界**:弹幕客户端的心跳与建连限时用的是全局定时器,晚了就假不到。
  */
-
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImageRenderer } from "@bilibili-notify/image";
 import {
@@ -57,6 +55,7 @@ import { memoryKeyValueStores, memoryStoreHandle } from "../support/memory-key-v
 import { registryOf } from "./adapter-ctx.js";
 import { placeholderDescriptor } from "./adapter-descriptor.js";
 import { snapshotFor } from "./connection-snapshot.js";
+import { fixedTimezone } from "./integration-io.js";
 
 /** 这个世界里唯一的那位 UP、他的房间、他的订阅与推送目标。 */
 export const BILI_LIVE_UID = "10001";

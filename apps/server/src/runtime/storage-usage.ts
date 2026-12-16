@@ -1,4 +1,12 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import type {
+	ClearableStorageCategory,
+	GenerationView,
+	ImageSweepResponse,
+	StorageCategory,
+	StorageClearResponse,
+	StorageUsageResponse,
+	StorageUsageRow,
+} from "@bilibili-notify/contract";
 /**
  * 系统页「存储占用」的服务端(㉙d,ADR-0027 决策 10 / 17;路由见 `routes/system.ts`):一张用量表、
  * 四类的整类清空、手动清一次图库。**清空不可恢复**,所以每一类删什么、经哪条写队都在这里写死。
@@ -10,20 +18,11 @@ import { logText, t as serverText } from "../i18n/index.js";
  * 图的分类只看引用它的人({@link classifyImage}):用量与清理共用同一个函数,一张图算进某一类的条件是
  * 引用它的全都属于那一类。
  */
-
-import type {
-	ClearableStorageCategory,
-	GenerationView,
-	ImageSweepResponse,
-	StorageCategory,
-	StorageClearResponse,
-	StorageUsageResponse,
-	StorageUsageRow,
-} from "@bilibili-notify/contract";
 import type { Logger } from "@bilibili-notify/internal";
 import { CONVERSATIONS_DIR, type ConversationStore } from "../ai/conversation-store.js";
 import { sweepHistoryRetention } from "../history/retention.js";
 import { type HistoryStore, listDayFiles } from "../history/store.js";
+import { logText, t as serverText } from "../i18n/index.js";
 import { IMAGE_REFERRERS } from "../images/image-referrers.js";
 import type { ImageStore, ImageUsage } from "../images/image-store.js";
 import type { StatsRecorderHandle } from "../stats/recorder.js";

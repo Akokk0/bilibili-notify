@@ -1,4 +1,12 @@
-import { packageText } from "@bilibili-notify/internal/texts";
+import {
+	type Attachment,
+	type CardKind,
+	formatCount,
+	type MembershipTier,
+	type Post,
+	type PostImage,
+	resolvePreviewScene,
+} from "@bilibili-notify/internal";
 /**
  * **出厂示例卡片数据** —— 卡片皮肤编辑器实时预览用的那一套 props(ADR-0014)。用户在面板上
  * 改皮肤 JSON,服务端拿这里的示例数据走 `renderCardWithSkin` 画一张给他看。
@@ -18,16 +26,7 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * 场景表(`CARD_PREVIEW_SCENES`)不在这儿,住在 `@bilibili-notify/internal` —— 面板也要读它
  * 画那排场景按钮,理由见那边的注释。
  */
-
-import {
-	type Attachment,
-	type CardKind,
-	formatCount,
-	type MembershipTier,
-	type Post,
-	type PostImage,
-	resolvePreviewScene,
-} from "@bilibili-notify/internal";
+import { packageText } from "@bilibili-notify/internal/texts";
 import type { CardPropsByKind } from "../blocks/frames";
 import { escapeHtml } from "../html-escape";
 import { buildMembershipCardView } from "../membership-view";

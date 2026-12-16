@@ -4,7 +4,6 @@ import { i18n } from "../../i18n";
  * 与后端 `planMessageGroups`(packages/internal)语义对齐:分条符切组、隐藏块
  * 不进组、空组丢弃。
  */
-
 import type { MessageBlockFull } from "../../types/domain";
 
 export const MESSAGE_SPLIT_TYPE = "split";

@@ -1,4 +1,4 @@
-import { i18n } from "../../i18n";
+import type { GlobalSettingsView } from "@bilibili-notify/contract";
 /**
  * CSS 框旁那颗「请女仆帮忙写」按不按得动(ADR-0015 决策 10 与它的 🔗)。
  *
@@ -8,9 +8,8 @@ import { i18n } from "../../i18n";
  *
  * 按不动时必须说得出为什么:让人填完需求、等一圈、再被服务端拒绝(没配模型是 `not_configured`)是最气人的那一种。
  */
-
-import type { GlobalSettingsView } from "@bilibili-notify/contract";
 import { resolveAIProfile } from "@bilibili-notify/internal/ai";
+import { i18n } from "../../i18n";
 
 export type CardSkinAiReadiness = { ready: true } | { ready: false; reason: string };
 

@@ -1,12 +1,11 @@
-import { i18n } from "../../i18n";
+import { formatCount } from "@bilibili-notify/internal/format";
 /**
  * 能力画像的口径层。
  *
  * 雷达图表达的是**在主人已订阅的这批 UP 里的相对位置**,不是绝对能力值 ——
  * 每个维度的领跑者恒定满格。口径全部集中在这里,`RadarChart` 只管摆坐标。
  */
-
-import { formatCount } from "@bilibili-notify/internal/format";
+import { i18n } from "../../i18n";
 import { plainPostCount, type UpStatsRow } from "../../services/stats.js";
 
 /** 归一化后的一根轴。 */

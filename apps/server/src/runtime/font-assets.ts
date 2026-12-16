@@ -1,5 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
-
+import { fail, ok, type Result } from "@bilibili-notify/internal";
 /**
  * 主人上传的字体文件的本地资产存储。落盘到 `<dataRoot>/assets/font/`,资产 id = 文件名
  * `<32-hex>.<ext>`。**不**用 serveStatic 暴露整个 dataRoot(里面有 secrets);只经此模块
@@ -14,8 +13,6 @@ import { t as serverText } from "../i18n/index.js";
  *    认不出哪个是哪个。名字存同目录的 `index.json`(存储的原名清单),而**目录才是真相**:
  *    清单丢了照样列得出字体(名字回落成 id),清单里多出盘上没有的记录则一概不列。
  */
-
-import { fail, ok, type Result } from "@bilibili-notify/internal";
 import { MAX_FONT_ASSET_BYTES } from "@bilibili-notify/internal/card-skin";
 import {
 	AssetRejectedError,
@@ -23,6 +20,7 @@ import {
 	createAssetStore,
 	isValidAssetId,
 } from "../assets/asset-store.js";
+import { t as serverText } from "../i18n/index.js";
 import { FONT_EXT_TO_MIME, fontExtOf } from "./font-mime.js";
 import { dataPath } from "./roots.js";
 

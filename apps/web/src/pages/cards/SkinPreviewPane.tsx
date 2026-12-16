@@ -1,4 +1,4 @@
-import { useT } from "../../i18n";
+import type { CardSkinPreviewRequest, CardSkinShotResponse } from "@bilibili-notify/contract";
 /**
  * 编辑器的实时预览栏(ADR-0014 决策 22)。
  *
@@ -13,8 +13,6 @@ import { useT } from "../../i18n";
  * 草稿每敲一个字都重画太贵(一趟 SSR + UnoCSS),所以**防抖**;而「正在重画」不能把上一
  * 张图撤掉 —— 一边改一边闪白比慢半拍难受得多,所以旧图留着、只在角上标一句。
  */
-
-import type { CardSkinPreviewRequest, CardSkinShotResponse } from "@bilibili-notify/contract";
 import type { CardKind } from "@bilibili-notify/internal";
 import {
 	Btn,
@@ -26,10 +24,11 @@ import {
 	WarnNote,
 } from "@bilibili-notify/ui";
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../../i18n";
 import { errorTextOf } from "../../services/error-text";
 import { serverErrors } from "./preview-error";
-import { SkinHtmlFrame, useStageWidth } from "./SkinHtmlFrame";
 import { usePreviewCardSkin, useRenderSource, useShotCardSkin } from "./skin-editor-query";
+import { SkinHtmlFrame, useStageWidth } from "./SkinHtmlFrame";
 
 /** 防抖窗口。改一个旋钮到看见新图之间的等待,与「别把 server 打满」之间的折中。 */
 const DEBOUNCE_MS = 150;

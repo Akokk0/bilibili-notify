@@ -468,7 +468,24 @@ describe("UpdateSection —— 设置", () => {
 		],
 	] as const)(
 		"%s translates loading, controls and download choices without changing actions",
-		async (locale, heading, loading, subtitle, release, check, download, apply, noRollback, stable, prerelease, channel, auto, autoLabel, onlyDownload, manualApply) => {
+		async (
+			locale,
+			heading,
+			loading,
+			subtitle,
+			release,
+			check,
+			download,
+			apply,
+			noRollback,
+			stable,
+			prerelease,
+			channel,
+			auto,
+			autoLabel,
+			onlyDownload,
+			manualApply,
+		) => {
 			i18n.set({ locale, voice: "plain" });
 			const initial = serve({
 				phase: "available",

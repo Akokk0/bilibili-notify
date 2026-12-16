@@ -2,12 +2,7 @@ export type { Component, VNode } from "vue";
 // Keep one Vue copy for consumers of the legacy block renderer.
 export { h } from "vue";
 // 卡片外框(根块):皮肤渲染器给每张卡套的那两层壳。
-export {
-	type CardPropsByKind,
-	FRAMES,
-	type FrameExtra,
-	type FrameRenderer,
-} from "./blocks/frames";
+export { type CardPropsByKind, FRAMES, type FrameExtra, type FrameRenderer } from "./blocks/frames";
 export { LIVE_BLOCKS } from "./blocks/live";
 export { MEMBERSHIP_BLOCKS } from "./blocks/membership";
 // 块库:每种卡一张表,键名对齐 `CARD_SKIN_BUILTIN_BLOCKS`(ADR-0014 的卡片皮肤按块装配)。

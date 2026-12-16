@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../../compose.js";
+import { mkdtemp, rm } from "node:fs/promises";
 /**
  * 回归守护 — cookie 续期落盘之后登录系统只记一行 info(3a-29 提交 ⑤:`cookies-refreshed` 事件随
  * 「刷新 Cookie」按钮一起退役)。
@@ -10,14 +10,13 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../../compose.js";
  * API 与登录流换成替身,并把 `Api` 收到的回调与上下文截下来:回调当作 api 续期成功那一刻去调,上下文用来
  * 驱动一次真的提交(罐子 + 令牌同一次写)。
  */
-
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ok, type ServiceContext } from "@bilibili-notify/internal";
 import { FileKeyProvider } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { inertTransitImages } from "../../../__tests__/support/integration-io.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../../compose.js";
 import { i18n } from "../../../i18n/index.js";
 import { readIntegrationSecretsFile } from "../../../integration-store/files.js";
 import { createIntegrationStore } from "../../../integration-store/store.js";

@@ -1,4 +1,4 @@
-import { t as serverText } from "./i18n.js";
+import type { Post } from "@bilibili-notify/internal";
 /**
  * 把一条视频信息直接造成「投稿了视频」形态的作品,喂给出卡器(`ImageRenderer.generatePostCard`)。
  *
@@ -8,9 +8,8 @@ import { t as serverText } from "./i18n.js";
  * 从前伪造的原始动态靠 `archive.badge.text === "投稿视频"` 这个隐含耦合才会贴「投稿了视频」标签;现在它是
  * 明说的 `label`。
  */
-
-import type { Post } from "@bilibili-notify/internal";
 import type { VideoResponse } from "./api/index.js";
+import { t as serverText } from "./i18n.js";
 
 /** unix 秒 → ISO;不是有效数就落在纪元(别让一个坏时间把整张卡弄抛)。 */
 function isoOfSeconds(seconds: number): string {

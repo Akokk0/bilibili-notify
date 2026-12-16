@@ -1,4 +1,13 @@
-import { platformDescriptor } from "../../platforms/platform-descriptors.js";
+import type {
+	Connection,
+	ConnectionCapabilities,
+	DeliveryResult,
+	Logger,
+	NotificationPayload,
+	PlatformAdapter,
+	ProbeResult,
+	PushTarget,
+} from "@bilibili-notify/internal";
 /**
  * 单元测试 — `createTargetDispatcher`(独立端 TargetDispatcher 的 targetId → adapter 路由核心)。
  *
@@ -16,17 +25,6 @@ import { platformDescriptor } from "../../platforms/platform-descriptors.js";
  *
  * 纯单元:ConfigStore / PlatformAdapter / Logger 全部用最小 fake,无任何 I/O。
  */
-
-import type {
-	Connection,
-	ConnectionCapabilities,
-	DeliveryResult,
-	Logger,
-	NotificationPayload,
-	PlatformAdapter,
-	ProbeResult,
-	PushTarget,
-} from "@bilibili-notify/internal";
 import { fail } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -35,6 +33,7 @@ import { placeholderDescriptor } from "../../__tests__/support/adapter-descripto
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
 import type { ConfigStore } from "../../config/store.js";
 import { i18n } from "../../i18n/index.js";
+import { platformDescriptor } from "../../platforms/platform-descriptors.js";
 import { createTargetDispatcher, type SendInterceptHandler } from "../target-dispatcher.js";
 
 const PAYLOAD: NotificationPayload = { kind: "text", text: "hi" };

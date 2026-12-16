@@ -1,4 +1,4 @@
-import { PLATFORM_REGISTRY } from "../platform-descriptors.js";
+import type { Connection, PlatformAdapter, ServiceContext } from "@bilibili-notify/internal";
 /**
  * 注册表里的每个平台都得有人接。
  *
@@ -10,13 +10,11 @@ import { PLATFORM_REGISTRY } from "../platform-descriptors.js";
  * 这条守卫把矩阵与词表钉在一起:多一档少一档都红。**不构造任何 I/O** —— 三个工厂在
  * 构造期只是拼闭包,连的时候才动网络。
  */
-
-import type { Connection, PlatformAdapter, ServiceContext } from "@bilibili-notify/internal";
-
 import { describe, expect, it, vi } from "vite-plus/test";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { adapterForConnection } from "../../push/dispatch.js";
 import { createOnebotAdapter } from "../onebot.js";
+import { PLATFORM_REGISTRY } from "../platform-descriptors.js";
 import { createQQOfficialAdapter, createQQSessionRegistry } from "../qq-official.js";
 import { createWebhookAdapter } from "../webhook.js";
 

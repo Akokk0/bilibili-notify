@@ -3,7 +3,6 @@ import { packageLocale } from "@bilibili-notify/internal/texts";
  * 卡片上的时刻写法。卡片上的计数(万 / 亿)与时长不在这里:全仓只有一份,
  * 住在 `@bilibili-notify/internal` 的 `format`(`formatCount` / `formatDuration`)。
  */
-
 import { DateTime } from "luxon";
 
 /**

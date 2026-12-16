@@ -1,4 +1,12 @@
-import { logText, t as serverText, t } from "../i18n/index.js";
+import {
+	type CommentaryCallOverride,
+	type CommentaryProvider,
+	type CreatorCommentFields,
+	type CreatorMemoryOpExecutor,
+	type CreatorMemoryOperation,
+	formatPostCommentInput,
+	PROMPT_NEUTRAL_NOUNS,
+} from "@bilibili-notify/ai";
 /**
  * **作品装配**(ADR-0019 决策 66):一条作品进了核心之后的那一段 —— 现折这条订阅的设置 → 过滤(挡下的留痕)→
  * 出卡 → AI 点评 → 回问订阅还在不在 → 套模板 → 按版式装配 → 推送 → 图集。B 站动态与拓展作品共用这一份:
@@ -9,16 +17,6 @@ import { logText, t as serverText, t } from "../i18n/index.js";
  * 失败了怎么办,都是核心的事:发送抛错在这里往外抛,由入口接住、记日志、不重试(ADR-0019 决策 77;
  * 推送层发送失败本来就收成结果、记进历史,不会抛,抛的只是调用方写错这类意外)。
  */
-
-import {
-	type CommentaryCallOverride,
-	type CommentaryProvider,
-	type CreatorCommentFields,
-	type CreatorMemoryOpExecutor,
-	type CreatorMemoryOperation,
-	formatPostCommentInput,
-	PROMPT_NEUTRAL_NOUNS,
-} from "@bilibili-notify/ai";
 import {
 	type CreatorMemoryItemView,
 	type CreatorRecentCommentView,
@@ -41,6 +39,7 @@ import {
 	type PostImage,
 	type Result,
 } from "@bilibili-notify/internal";
+import { logText, t as serverText, t } from "../i18n/index.js";
 import { bytesDataUrl } from "../images/image-data-url.js";
 import { errorMessageOf } from "../util/error-message.js";
 import { renderTemplate } from "../util/render-template.js";

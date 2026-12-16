@@ -1,33 +1,3 @@
-import { packageText } from "@bilibili-notify/internal/texts";
-import { logText, t } from "../i18n/index.js";
-import { logUrl } from "../logs/url.js";
-/**
- * `POST /api/cards/preview` —— 卡片页右侧的预览:用 puppeteer-core 画一张卡,回 data URL。
- *
- * 画什么,看请求的 `content`:
- *
- *   作品 / 直播 + `subscriptionId` → 那条订阅的来源实现了 `Source.fetchPreview` 就问它要一份真数据
- *                                    (作品取最近的第 `nth` 条,直播取直播间此刻的样子),
- *                                    经出卡器的同一个入口(`ImageRenderer`)画,与真推送一个样;
- *                                    没实现就用示例。来源回了失败也用示例,回应的 `sampleReason` 带原话;
- *   作品 / 直播,没挑订阅            → 指定来源的示例数据(未指定用默认示例);
- *   醒目留言 / 上舰                   → 示例消息;挑了订阅就把收的人写成那条订阅的名字,付款人 / 新会员取
- *                                    那个来源登录着的账号资料;没挑订阅时沿用顶栏当前账号,未登录就用示例。
- *
- * 真数据经来源登记表读取，平台示例在本路由装配(4-14,ADR-0021 决策 59)。
- *
- * not_configured path (409) — when the operator hasn't set BN_CHROME_PATH (or
- * chromePath in yaml) we don't try to launch puppeteer. The route reports the
- * missing config so the Cards page can render an actionable hint; the engine
- * not being up yet is a different failure (`unavailable`, 503) and the page
- * tells the two apart by `code`, not by status.
- *
- * Failures follow docs/agents/conventions/failure-results.md: anything the
- * request itself gets wrong or can't proceed with is a non-2xx error body via
- * `respondFailure`; "tried and it didn't work" (a render that threw, a
- * delivery that wasn't accepted) answers 200 with a `Result`.
- */
-
 import {
 	type CardSkinShotResponse,
 	displayNameOf,
@@ -71,6 +41,33 @@ import {
 	type Subscription,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
+/**
+ * `POST /api/cards/preview` —— 卡片页右侧的预览:用 puppeteer-core 画一张卡,回 data URL。
+ *
+ * 画什么,看请求的 `content`:
+ *
+ *   作品 / 直播 + `subscriptionId` → 那条订阅的来源实现了 `Source.fetchPreview` 就问它要一份真数据
+ *                                    (作品取最近的第 `nth` 条,直播取直播间此刻的样子),
+ *                                    经出卡器的同一个入口(`ImageRenderer`)画,与真推送一个样;
+ *                                    没实现就用示例。来源回了失败也用示例,回应的 `sampleReason` 带原话;
+ *   作品 / 直播,没挑订阅            → 指定来源的示例数据(未指定用默认示例);
+ *   醒目留言 / 上舰                   → 示例消息;挑了订阅就把收的人写成那条订阅的名字,付款人 / 新会员取
+ *                                    那个来源登录着的账号资料;没挑订阅时沿用顶栏当前账号,未登录就用示例。
+ *
+ * 真数据经来源登记表读取，平台示例在本路由装配(4-14,ADR-0021 决策 59)。
+ *
+ * not_configured path (409) — when the operator hasn't set BN_CHROME_PATH (or
+ * chromePath in yaml) we don't try to launch puppeteer. The route reports the
+ * missing config so the Cards page can render an actionable hint; the engine
+ * not being up yet is a different failure (`unavailable`, 503) and the page
+ * tells the two apart by `code`, not by status.
+ *
+ * Failures follow docs/agents/conventions/failure-results.md: anything the
+ * request itself gets wrong or can't proceed with is a non-2xx error body via
+ * `respondFailure`; "tried and it didn't work" (a render that threw, a
+ * delivery that wasn't accepted) answers 200 with a `Result`.
+ */
+import { packageText } from "@bilibili-notify/internal/texts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { prefetchCardSkinAssets, readCardSkinAssetDataUrl } from "../card-skins/asset-url.js";
@@ -83,8 +80,10 @@ import {
 } from "../card-skins/preview-html.js";
 import type { CardSkinStore } from "../card-skins/store.js";
 import type { ChromeSource } from "../config/persist.js";
+import { logText, t } from "../i18n/index.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";
 import { liveCardInputFromDetails } from "../live/live-card-input.js";
+import { logUrl } from "../logs/url.js";
 import { firstExistingCardBg, readCardBgDataUrl } from "../runtime/card-assets.js";
 import {
 	createPuppeteerAdapter,

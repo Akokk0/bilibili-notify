@@ -1,4 +1,14 @@
-import { logText, t } from "../i18n/index.js";
+import {
+	type Connection,
+	type ConnectionCapabilities,
+	type ConnectionProbeState,
+	fail,
+	type Logger,
+	type PlatformAdapter,
+	type ProbeResult,
+	type ServiceContext,
+	type TargetDispatcher,
+} from "@bilibili-notify/internal";
 /**
  * 连接探测:宿主按自己的时钟,定时问每条启用的连接「通不通」,把结果写回连接的 `probeState`,
  * 断了、好了记进问题表。
@@ -24,18 +34,7 @@ import { logText, t } from "../i18n/index.js";
  * 手动「测试」只算恢复、不算失败:探通了当场清问题,不通只写盘、不加失败次数 ——
  * 主人正盯着面板,连点两次「测试」不该凑出一条私聊。
  */
-
-import {
-	type Connection,
-	type ConnectionCapabilities,
-	type ConnectionProbeState,
-	fail,
-	type Logger,
-	type PlatformAdapter,
-	type ProbeResult,
-	type ServiceContext,
-	type TargetDispatcher,
-} from "@bilibili-notify/internal";
+import { logText, t } from "../i18n/index.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import { resolveSettings, settingsIssueMessage } from "./connection-settings.js";
 

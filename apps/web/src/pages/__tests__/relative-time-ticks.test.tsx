@@ -15,8 +15,8 @@ import type { HistoryEntryView } from "../../services/overview";
 import { makeEmptySubscription } from "../../types/domain";
 import History from "../History";
 import { makeSource } from "../rules/__tests__/fixtures";
-import { SubscriptionCard } from "../subscriptions/SubscriptionCard";
 import { subscriptionPlatformOf } from "../subscriptions/subscription-source";
+import { SubscriptionCard } from "../subscriptions/SubscriptionCard";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },

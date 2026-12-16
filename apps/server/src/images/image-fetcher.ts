@@ -1,4 +1,11 @@
-import { t as serverText } from "../i18n/index.js";
+import {
+	createAddressCheck,
+	type FetchOptions,
+	type HttpClient,
+	isRedirectStatus,
+	requirePublicAddress,
+	urlWithoutQuery,
+} from "@bilibili-notify/http";
 /**
  * 抓图服务:把远端的图抓进图库 / 把手里的字节存进图库,回引用(ADR-0025 决策 8、10;签名见
  * docs/1.0/subscription-sources.md 的 `IntegrationContext`)。以后绑到每个集成的上下文上当 `ctx.fetchImage` /
@@ -31,15 +38,6 @@ import { t as serverText } from "../i18n/index.js";
  *
  * 用到守卫那条路的请求客户端攒着自己的连接池:**谁建了交给这里的客户端,谁负责 `dispose()` 它**。
  */
-
-import {
-	createAddressCheck,
-	type FetchOptions,
-	type HttpClient,
-	isRedirectStatus,
-	requirePublicAddress,
-	urlWithoutQuery,
-} from "@bilibili-notify/http";
 import {
 	type Failure,
 	fail,
@@ -47,6 +45,7 @@ import {
 	type Result,
 	sniffImageFormat,
 } from "@bilibili-notify/internal";
+import { t as serverText } from "../i18n/index.js";
 import { IMAGE_MAX_BYTES, type ImageWriter } from "./image-store.js";
 
 /** 抓一张图的单跳超时。 */

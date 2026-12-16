@@ -23,13 +23,11 @@ function harness(subscribed = ["42"]) {
 		api: { fetchUserInfo },
 		state: state.store,
 		subscriptions: () =>
-			subscriptions.map(
-				(externalId): SourceSubscriptionView => ({
-					externalId,
-					features: new Set(),
-					monitorsLive: true,
-				}),
-			),
+			subscriptions.map((externalId): SourceSubscriptionView => ({
+				externalId,
+				features: new Set(),
+				monitorsLive: true,
+			})),
 		setTimeout: (fn: () => void, ms: number) => {
 			const timer = globalThis.setTimeout(fn, ms);
 			return { dispose: () => globalThis.clearTimeout(timer) };

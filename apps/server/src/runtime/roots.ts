@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { join } from "node:path";
 /**
  * 配置里的 `dataDir` 在代码里拆成两个根(ADR-0022 决策 1):
  *
@@ -12,8 +12,7 @@ import { t as serverText } from "../i18n/index.js";
  *
  * ⚠️ 这个文件在 boot 的模块图里(`update/versions-root.ts` 用它),只许 import `node:` 内置模块。
  */
-
-import { join } from "node:path";
+import { t as serverText } from "../i18n/index.js";
 
 /**
  * 宿主根下的一级项,都不分代:`versions` 与 `logs` 是冻住的外壳认的地方,位置与格式都不许改;

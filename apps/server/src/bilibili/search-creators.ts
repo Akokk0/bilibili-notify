@@ -87,17 +87,15 @@ export async function searchBiliCreators(
 	if (!res.ok) return refuse(res);
 	const data = res.data as { result?: unknown } | null | undefined;
 	const raw = (Array.isArray(data?.result) ? data.result : []) as Array<Record<string, unknown>>;
-	const pending = raw.slice(0, MAX_CANDIDATES).map(
-		(r): PendingCandidate => ({
-			candidate: {
-				externalId: String(r.mid),
-				name: stripHtmlTags(String(r.uname ?? "")),
-				...(typeof r.fans === "number" ? { followers: r.fans } : {}),
-				...(typeof r.usign === "string" && r.usign !== "" ? { bio: r.usign } : {}),
-			},
-			faceUrl: httpsUrlOf(r.upic),
-		}),
-	);
+	const pending = raw.slice(0, MAX_CANDIDATES).map((r): PendingCandidate => ({
+		candidate: {
+			externalId: String(r.mid),
+			name: stripHtmlTags(String(r.uname ?? "")),
+			...(typeof r.fans === "number" ? { followers: r.fans } : {}),
+			...(typeof r.usign === "string" && r.usign !== "" ? { bio: r.usign } : {}),
+		},
+		faceUrl: httpsUrlOf(r.upic),
+	}));
 	return ok({ candidates: await withAvatars(pending, images) });
 }
 

@@ -1,4 +1,4 @@
-import { logText, t as serverText } from "./i18n/index.js";
+import { readFileSync } from "node:fs";
 /**
  * 自包含 bundle 的启动入口 —— 镜像里跑的是 `node boot.mjs`,不是 `index.mjs`。
  *
@@ -18,10 +18,9 @@ import { logText, t as serverText } from "./i18n/index.js";
  * `startStandaloneServer`,所以载荷一直把它当别名导出;这里先认新名 `startServer`,
  * 找不到再认旧名(ADR-0005 决策 4)。
  */
-
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { logText, t as serverText } from "./i18n/index.js";
 import { consoleErrorRedacted, stderrLineRedacted } from "./logs/console-fallback.js";
 import { isEntrypoint } from "./runtime/entrypoint.js";
 import { findNearestPackageJson } from "./runtime/nearest-package-json.js";

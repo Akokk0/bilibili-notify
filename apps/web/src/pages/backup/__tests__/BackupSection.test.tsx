@@ -10,8 +10,8 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
-import { BackupSection } from "../BackupSection";
 import { BACKUP_FORMAT } from "../backup-file";
+import { BackupSection } from "../BackupSection";
 
 vi.mock("../../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn() },

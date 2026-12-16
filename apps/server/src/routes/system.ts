@@ -1,17 +1,3 @@
-import { t as serverText } from "../i18n/index.js";
-/**
- * 系统级动作:**重启一下**;开机之后要告诉主人的事(⑧,`GET /notices`、`POST /notices/:id/acknowledge`);
- * 主人要求开新代(全新开始 / 从旧代重新迁移,`POST /generations` —— 写下标记再重启,开代在重启后的开机里做)。
- *
- * 重启本身不在这一层 —— 它就是「优雅停机 + 退 0」,与应用更新完全同一条路(见 index.ts),
- * 把它拉起来的是外面那位(桌面外壳 / 容器的 `restart:` 策略)。这一层只做两件实质的事,
- * 而两件都是「用户会以为功能坏了」的地方:**先回话再关自己**,以及**拉不起来就别关**。
- *
- * ⛔ **面板上没有「重启」这颗常驻按钮**(主人 2026-09-10 拍板):重启是**某个动作的后果**,
- * 只在刚做完一件需要它的事之后就地提示一次。所以这里**不开只读的判据口** —— 要不要给那颗
- * 按钮,由**做那件事的那个回话**自己带上。开新代就是这样一件事:它的重启是后果,不是一颗按钮。
- */
-
 import type {
 	ClearableStorageCategory,
 	GenerationDeleteResponse,
@@ -25,9 +11,22 @@ import type {
 	StorageUsageResponse,
 	SystemNoticesResponse,
 } from "@bilibili-notify/contract";
+/**
+ * 系统级动作:**重启一下**;开机之后要告诉主人的事(⑧,`GET /notices`、`POST /notices/:id/acknowledge`);
+ * 主人要求开新代(全新开始 / 从旧代重新迁移,`POST /generations` —— 写下标记再重启,开代在重启后的开机里做)。
+ *
+ * 重启本身不在这一层 —— 它就是「优雅停机 + 退 0」,与应用更新完全同一条路(见 index.ts),
+ * 把它拉起来的是外面那位(桌面外壳 / 容器的 `restart:` 策略)。这一层只做两件实质的事,
+ * 而两件都是「用户会以为功能坏了」的地方:**先回话再关自己**,以及**拉不起来就别关**。
+ *
+ * ⛔ **面板上没有「重启」这颗常驻按钮**(主人 2026-09-10 拍板):重启是**某个动作的后果**,
+ * 只在刚做完一件需要它的事之后就地提示一次。所以这里**不开只读的判据口** —— 要不要给那颗
+ * 按钮,由**做那件事的那个回话**自己带上。开新代就是这样一件事:它的重启是后果,不是一颗按钮。
+ */
 import { fail, formatZodIssues, issuesFromZod } from "@bilibili-notify/internal";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { t as serverText } from "../i18n/index.js";
 import type { GenerationRemoval } from "../runtime/generation-usage.js";
 import { isClearableCategory } from "../runtime/storage-usage.js";
 import type { SystemNoticeStore } from "../runtime/system-notices.js";

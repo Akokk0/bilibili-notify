@@ -12,8 +12,8 @@ import { integrationIo } from "../../__tests__/support/integration-io.js";
 import { i18n } from "../../i18n/index.js";
 import { createPlatformAdapterRegistry } from "../../push/registry.js";
 import { createQQConnectionAuth } from "../qq-bind.js";
-import { createQQOfficialAdapter, createQQSessionRegistry } from "../qq-official.js";
 import { QQOfficialConnectionSettingsSchema } from "../qq-official-settings.js";
+import { createQQOfficialAdapter, createQQSessionRegistry } from "../qq-official.js";
 import { encryptLikeTencent } from "./tencent-bind-crypto.js";
 
 const SECRET = "SuperSecretValue-9f3a";

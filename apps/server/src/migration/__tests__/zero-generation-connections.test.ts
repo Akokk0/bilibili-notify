@@ -1,4 +1,4 @@
-import { OnebotConnectionSettingsSchema } from "../../platforms/onebot-settings.js";
+import { randomUUID } from "node:crypto";
 /**
  * 0.x 各个版本留下的连接与目标 → 0.x 最新的形状:兼容逻辑住在迁移器里(`migration/connections.ts`),
  * 配置仓开机只认最新的形状。这批测试原先钉在配置仓开机上(`config-store.test.ts`),兼容逻辑搬走之后跟着搬过来。
@@ -23,8 +23,6 @@ import { OnebotConnectionSettingsSchema } from "../../platforms/onebot-settings.
  * 连接 id 在这几条路径里都是夹具自己给的(只有最老的单文件 targets.json 才由迁移器造 id,那一条在
  * `zero-generation-legacy-targets.test.ts`)。
  */
-
-import { randomUUID } from "node:crypto";
 import { chmod, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -37,6 +35,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
 import { ConfigValidationError } from "../../config/store.js";
 import { i18n } from "../../i18n/index.js";
+import { OnebotConnectionSettingsSchema } from "../../platforms/onebot-settings.js";
 import { resolveSettings } from "../../push/connection-settings.js";
 import { useZeroSandbox } from "./support.js";
 

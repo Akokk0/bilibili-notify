@@ -1,6 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { resetDraftStore } from "../../../__tests__/draft-store";
-import { renderWithQueryClient } from "../../../__tests__/test-query";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
 /**
  * SubscriptionRulesEditor 接入草稿灵动岛的接线测试。
@@ -9,13 +9,12 @@ import { renderWithQueryClient } from "../../../__tests__/test-query";
  * 组件层接线:SubscriptionRulesEditor 把投影喂给 useDirtyDraft(pageKey "rules-perup"),编辑
  * 字段后 draftStore 检出对应 diff code,且页内保存/丢弃按钮已统一到灵动岛(移除)。
  */
-
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
-import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import type { SectionId } from "../sections";
+import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults } from "./fixtures";
 
 vi.mock("../../../services/api", () => ({

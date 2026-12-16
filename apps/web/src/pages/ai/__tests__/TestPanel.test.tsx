@@ -1,17 +1,15 @@
 // @vitest-environment jsdom
 
-import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
-import { renderWithQueryClient } from "../../../__tests__/test-query";
-
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 /**
  * 智能女仆「试一句」面板。
  *
  * 用户在 AI 页调完人格(还没保存),挑一个推送目标,递一句话 → 女仆用**当前草稿**的
  * 人格回一句 → 回复真实推到那个目标,同时就地显示在页面上。
  */
-
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import type { AiSettingsDraft } from "../../../types/globals";
 import { AiTestPanel } from "../TestPanel";

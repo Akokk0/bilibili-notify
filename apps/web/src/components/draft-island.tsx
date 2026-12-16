@@ -1,4 +1,4 @@
-import { useT } from "../i18n";
+import { EmptyNote, Icon, IconButton, useDismiss } from "@bilibili-notify/ui";
 /**
  * DraftIsland —— 灵动岛草稿机制(Phase D 5 态 chip + Phase E expand panel)。
  *
@@ -19,10 +19,9 @@ import { useT } from "../i18n";
  * 位置 / 层级:fixed 居中底部,bottom = 1rem + safe-area。z-bn-island 故意低于
  * ToastShell(z-bn-notify)与 Dialog(z-bn-modal)— toast/dialog 弹出时不被遮挡。
  */
-
-import { EmptyNote, Icon, IconButton, useDismiss } from "@bilibili-notify/ui";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import type { DraftRegistration, DraftUiState } from "../store/draft";
 import { useDraftStore } from "../store/draft";
 import { formatDiffValue } from "../utils/formatDiffValue";

@@ -17,7 +17,6 @@ import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
  * 带 `devtools/` 的模块说明符在这里只许 B 站 devtools 的入口一个
  * (`devtools-isolation` 钉着,注释里也别加引号写它):构建时它被换成恒空的桩。
  */
-
 import type {
 	Connection,
 	Disposable,

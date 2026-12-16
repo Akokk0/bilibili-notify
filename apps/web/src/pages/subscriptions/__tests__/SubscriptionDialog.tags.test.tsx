@@ -16,8 +16,8 @@ import {
 	type SubscriptionTag,
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
-import { SubscriptionDialog } from "../SubscriptionDialog";
 import { subscriptionPlatformOf } from "../subscription-source";
+import { SubscriptionDialog } from "../SubscriptionDialog";
 
 vi.mock("../../../services/api", () => ({
 	api: { get: vi.fn(), put: vi.fn() },

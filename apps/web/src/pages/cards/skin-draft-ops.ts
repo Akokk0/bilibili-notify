@@ -1,12 +1,10 @@
-import { i18n } from "../../i18n";
+import type { CardKind, CardSkinKnob, CardSkinManifest } from "@bilibili-notify/contract";
 /**
  * 编辑器改草稿的那几个纯函数 —— **不碰 React**,所以行为能单独钉住。
  *
  * 一律「回一份新的,不动原件」:草稿的脏标与预览的重画都靠**引用变了**触发,就地改的话
  * 两边都察觉不到,界面上看着值变了、预览一动不动(正是「拧了没反应」那一类)。
  */
-
-import type { CardKind, CardSkinKnob, CardSkinManifest } from "@bilibili-notify/contract";
 import {
 	CARD_SKIN_BUILTIN_BLOCKS,
 	CARD_SKIN_KNOB_KEY_RE,
@@ -14,6 +12,7 @@ import {
 	CARD_SKIN_KNOB_UNITS,
 	CARD_SKIN_LIMITS,
 } from "@bilibili-notify/internal/card-skin";
+import { i18n } from "../../i18n";
 
 type Card = NonNullable<CardSkinManifest["cards"][CardKind]>;
 type Block = Card["blocks"][number];

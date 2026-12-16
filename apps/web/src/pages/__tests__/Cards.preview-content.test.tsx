@@ -196,7 +196,16 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 		],
 	] as const)(
 		"%s preview controls translate without replacing edited message, amounts or source tier names",
-		async (locale, durationLabel, amountLabel, messagePlaceholder, programLabel, memberLabel, memberPlaceholder, memberTab) => {
+		async (
+			locale,
+			durationLabel,
+			amountLabel,
+			messagePlaceholder,
+			programLabel,
+			memberLabel,
+			memberPlaceholder,
+			memberTab,
+		) => {
 			renderCards();
 			fireEvent.click((await screen.findAllByRole("button", { name: "SC 提醒" }))[0]);
 			const duration = await screen.findByRole("spinbutton", { name: "展示时长（秒）" });

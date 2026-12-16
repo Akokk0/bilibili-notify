@@ -5,12 +5,10 @@ import {
 	type PackageTextKey,
 } from "@bilibili-notify/internal/texts";
 // @vitest-environment jsdom
-
 /**
  * `Avatar` 图裂了退回首字母,不露浏览器的裂图占位。图裂的原因不止一种(地址过时、CDN 拒绝、文件被清掉),
  * 所以退回的同时在控制台留一行 warn,写上是哪个地址,开发时照样查得到。地址变了重新试。
  */
-
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { Avatar } from "../atoms";

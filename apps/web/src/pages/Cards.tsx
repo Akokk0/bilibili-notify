@@ -1,5 +1,13 @@
-import { targetDisplay } from "../components/target-display";
-import { CONNECTIONS_QUERY, SUBSCRIPTIONS_QUERY, TARGETS_QUERY } from "../services/list-queries";
+import {
+	creatorAccountLabel,
+	type PreviewResponse,
+	type TestPushResponse,
+} from "@bilibili-notify/contract";
+import {
+	CARD_KIND_EVENT_NAMES,
+	DEFAULT_POST_MAX_LINES,
+	POST_MAX_LINES_MAX,
+} from "@bilibili-notify/internal/card-skin";
 /**
  * Cards page — image plugin card preview. Ports `GlassPreviewTab` from
  * `.bn-design/variation-ac.jsx`.
@@ -18,17 +26,6 @@ import { CONNECTIONS_QUERY, SUBSCRIPTIONS_QUERY, TARGETS_QUERY } from "../servic
  * 旧的一维版式编辑器连同它的配置字段已随决策 15 整个退役 ——
  * 面板里现在搜不到它,那个键只剩服务端一次性迁移时读一遍。
  */
-
-import {
-	creatorAccountLabel,
-	type PreviewResponse,
-	type TestPushResponse,
-} from "@bilibili-notify/contract";
-import {
-	CARD_KIND_EVENT_NAMES,
-	DEFAULT_POST_MAX_LINES,
-	POST_MAX_LINES_MAX,
-} from "@bilibili-notify/internal/card-skin";
 import { buildPatch } from "@bilibili-notify/internal/patch";
 import {
 	Btn,
@@ -51,6 +48,7 @@ import { HeroStrip } from "../components/hero-strip";
 import { InheritNote } from "../components/inherit-note";
 import { useResourceState } from "../components/library/resource-drafts";
 import { type Scope, ScopeTabs } from "../components/scope-tabs";
+import { targetDisplay } from "../components/target-display";
 import { type MembershipProgram, membershipTiersOf } from "../config/membership-programs";
 import { PUSH_TONE } from "../config/push-features";
 import { SECTION_ACCENT } from "../config/section-accents";
@@ -60,13 +58,14 @@ import { useSettingsDraft } from "../hooks/useSettingsDraft";
 import { useSources } from "../hooks/useSources";
 import { useT, useTextOptions } from "../i18n";
 import { ApiError, api } from "../services/api";
+import { CONNECTIONS_QUERY, SUBSCRIPTIONS_QUERY, TARGETS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { CardsSettings } from "../types/globals";
 import { walkTreeDiff } from "../utils/walkTreeDiff";
 import { CardSkinKnobsSection } from "./cards/CardSkinKnobs";
 import { CardSkinPicker, CardSkinSection } from "./cards/CardSkinSection";
-import { GalleryPicker } from "./cards/GalleryPicker";
 import { removeFromGallery } from "./cards/gallery-ops";
+import { GalleryPicker } from "./cards/GalleryPicker";
 import type { CardSkinKnobsBySkin } from "./cards/knob-ops";
 import { previewErrorHint, previewErrorTitle } from "./cards/preview-error";
 import { enqueuePreview, PREVIEW_TIMEOUT_MS } from "./cards/preview-queue";
@@ -1148,14 +1147,12 @@ export default function Cards() {
 		membershipTiers.find((tier) => tier.key === content.membership.tierKey) ?? membershipTiers[0];
 	const membershipAvailable = Boolean(
 		selectedProgram &&
-			selectedTier &&
-			membershipSources?.some(
-				(source) =>
-					source.status === "running" &&
-					source.descriptor.membershipPrograms?.some(
-						(program) => program.id === selectedProgram.id,
-					),
-			),
+		selectedTier &&
+		membershipSources?.some(
+			(source) =>
+				source.status === "running" &&
+				source.descriptor.membershipPrograms?.some((program) => program.id === selectedProgram.id),
+		),
 	);
 	const resolvedContent = useMemo(
 		() => ({

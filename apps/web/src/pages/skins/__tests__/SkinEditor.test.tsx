@@ -1,21 +1,19 @@
 // @vitest-environment jsdom
 
-import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
-import { renderWithQueryClient } from "../../../__tests__/test-query";
-
-/**
- * 皮肤编辑抽屉:挂载即借 preview 通道做整页实时预览(editing 标记压住试穿浮条),
- * 每次改动立即写 preview;保存 = PUT /api/dashboard/skins/:id/manifest(就地更新),
- * 取消丢弃;有脏改动时取消要过确认框。
- */
-
 import {
 	SKIN_CSS_HOOK_MAP,
 	SKIN_CSS_HOOK_NOTES,
 	type SkinManifest,
 } from "@bilibili-notify/contract";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+/**
+ * 皮肤编辑抽屉:挂载即借 preview 通道做整页实时预览(editing 标记压住试穿浮条),
+ * 每次改动立即写 preview;保存 = PUT /api/dashboard/skins/:id/manifest(就地更新),
+ * 取消丢弃;有脏改动时取消要过确认框。
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { SkinRoot } from "../../../components/skin-root";
 import { i18n } from "../../../i18n";
 import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
@@ -1925,7 +1923,22 @@ it.each([
 	],
 ] as const)(
 	"%s 女仆编辑指导与无字体桌布选项保留原请求和样式草稿",
-	async (locale, theme, chat, font, requestHint, familyHint, cssPrefix, noFont, noWallpaper, familyLabel, fontLabel, wallpaperLabel, chatLabel, cssLabel) => {
+	async (
+		locale,
+		theme,
+		chat,
+		font,
+		requestHint,
+		familyHint,
+		cssPrefix,
+		noFont,
+		noWallpaper,
+		familyLabel,
+		fontLabel,
+		wallpaperLabel,
+		chatLabel,
+		cssLabel,
+	) => {
 		renderEditor();
 		const request = screen.getByPlaceholderText(
 			"用一句话让女仆改,如「整体换成赛博朋克风,卡片加霓虹流光」",

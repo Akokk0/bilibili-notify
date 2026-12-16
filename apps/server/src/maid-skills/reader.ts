@@ -74,13 +74,11 @@ export function createMaidSkillReader(opts: {
 		const mine = stored.filter((skill) => !skill.builtin);
 		for (const skill of mine) warnMissingFromMine(skill, available);
 
-		const offered = providers.skills().map(
-			(skill): MaidSkillEntry => ({
-				...skill,
-				...(skill.allowedTools === undefined ? {} : { allowedTools: [...skill.allowedTools] }),
-				builtin: true,
-			}),
-		);
+		const offered = providers.skills().map((skill): MaidSkillEntry => ({
+			...skill,
+			...(skill.allowedTools === undefined ? {} : { allowedTools: [...skill.allowedTools] }),
+			builtin: true,
+		}));
 		const builtinNouns = nouns();
 		// 提供方比技能库读盘晚登记时,盘上同名那份还在库里:提供方的占名,主人那份不列(下次读盘进 problems)。
 		const offeredNames = new Set(offered.map((skill) => skill.name));

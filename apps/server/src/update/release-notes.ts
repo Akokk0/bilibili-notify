@@ -1,4 +1,4 @@
-import { logText } from "../i18n/index.js";
+import { readFile } from "node:fs/promises";
 /**
  * 升级之后「本次更新」要念的说明。
  *
@@ -8,12 +8,11 @@ import { logText } from "../i18n/index.js";
  *
  * 注意 `summary` / `caution` 是 **markdown 原文**,和更新清单里通知卡念的纯文字 `notes` 不是一回事。
  */
-
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ReleaseNoteEntry } from "@bilibili-notify/contract";
 import type { Logger } from "@bilibili-notify/internal";
 import { z } from "zod";
+import { logText } from "../i18n/index.js";
 import { compareVersions, isDevBuild, isPrerelease } from "./version-order.js";
 
 /** 与 `scripts/server-bundle-assets.mjs` 的 `RELEASE_NOTES_FILE` 同名 —— 那边是 .mjs,这边引不到。 */

@@ -8,9 +8,9 @@ import { i18n } from "../../../i18n";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import { subscriptionPlatformOf } from "../../subscriptions/subscription-source";
-import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { isSectionCustomized } from "../section-scope";
 import { FilterSection } from "../sections";
+import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults, makeSource } from "./fixtures";
 
 vi.mock("../../../services/api", () => ({

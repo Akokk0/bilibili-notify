@@ -6,7 +6,6 @@ import { i18n } from "../i18n";
  * 401 = wrong password, handled by the dialog — not a session-expiry signal).
  * It borrows only the pure error-body parser (`apiErrorOf`), never the fetch wrapper.
  */
-
 import { apiErrorOf } from "./api";
 import { withDesktopTokenHeader } from "./desktop-token";
 

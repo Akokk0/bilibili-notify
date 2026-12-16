@@ -1,10 +1,3 @@
-import { i18n } from "../../i18n";
-/**
- * 皮肤编辑器的纯函数层:draft(SkinManifest)的不可变修改与表单值互转。
- * 约定「空值即删除」—— 编辑器里清空一个字段等于「回默认装」,draft 里不留
- * 空串/空对象,这样保存的 manifest 与手写的一样干净,服务端校验也不会被空串绊倒。
- */
-
 import {
 	SKIN_COLOR_FUNCTIONS,
 	type SkinColorKey,
@@ -12,6 +5,12 @@ import {
 	type SkinMode,
 	type SkinTextSlot,
 } from "@bilibili-notify/contract";
+/**
+ * 皮肤编辑器的纯函数层:draft(SkinManifest)的不可变修改与表单值互转。
+ * 约定「空值即删除」—— 编辑器里清空一个字段等于「回默认装」,draft 里不留
+ * 空串/空对象,这样保存的 manifest 与手写的一样干净,服务端校验也不会被空串绊倒。
+ */
+import { i18n } from "../../i18n";
 
 /**
  * 明暗两套的中文名。皮肤这一块**只认这一份** —— 同一套皮肤在库列表叫「深色」、

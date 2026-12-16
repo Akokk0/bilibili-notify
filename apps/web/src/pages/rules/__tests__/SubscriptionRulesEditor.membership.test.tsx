@@ -1,6 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { resetDraftStore } from "../../../__tests__/draft-store";
-import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 // @vitest-environment jsdom
 /**
  * per-UP 编辑器里会员与醒目留言的两处(㉓d):
@@ -12,19 +12,18 @@ import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__
  *
  * 清空一个覆盖要真的能清掉(这个仓里反复栽的「关不掉」):保存走 `buildOverridesPatch`,这里直接看下发给服务端的 PATCH body。
  */
-
-import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
 import { chooseSelect } from "../../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import type { MembershipProgram } from "../../../config/membership-programs";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import type { GlobalDefaults } from "../../../types/globals";
-import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import type { SectionId } from "../sections";
+import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults } from "./fixtures";
 
 vi.mock("../../../services/api", () => ({

@@ -1,5 +1,4 @@
-import { bridgeTexts, CHINESE } from "./bridge-texts.js";
-
+import { createServer, type Server as HttpServer, type IncomingMessage } from "node:http";
 /**
  * WS 端点 —— 桥连进来的那条长连接。
  *
@@ -8,8 +7,6 @@ import { bridgeTexts, CHINESE } from "./bridge-texts.js";
  * 唯一手段,「新的赢」是用户误开两份插件时不至于卡死的唯一出路 —— 这些都只在真连上
  * 才成立,mock 掉 socket 等于什么都没证。
  */
-
-import { createServer, type Server as HttpServer, type IncomingMessage } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
@@ -22,6 +19,7 @@ import {
 	createBridgeServer,
 } from "../server.js";
 import { eventually, peer } from "./bridge-peer.js";
+import { bridgeTexts, CHINESE } from "./bridge-texts.js";
 
 const CONNECTION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TOKEN = "good-token";

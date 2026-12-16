@@ -1,14 +1,12 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
-
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 /**
  * 卡片页预览挑订阅(4-14):全局作用域的房间号 / uid 输入框换成「从订阅里挑一条」(可不挑)。挑了,预览请求带上
  * 那条订阅的 id(作品再带第几条),真数据由服务端问它的来源要;服务端画成示例时带回原因,面板写在图下面。
  * 订阅一律可挑,不再只有 B 站的(按订阅覆盖对所有订阅开放,ADR-0021 决策 12)。
  */
-
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";

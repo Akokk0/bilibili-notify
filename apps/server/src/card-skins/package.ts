@@ -8,7 +8,7 @@ import {
 	parseCardSkin,
 	type Result,
 } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
+import { strFromU8, strToU8 } from "fflate";
 /**
  * **卡片皮肤包**的装包门(ADR-0014 决策 2 / 5 / 19)—— 不可信 zip →
  * `card-skin.json` 或 `manifest.json` 与分卡源码、包内资产,再把清单洗干净。
@@ -24,8 +24,7 @@ import { t as serverText } from "../i18n/index.js";
  * **存盘的是洗过的产物**:清洗结果写回 manifest 再交给调用方。不这么做的话,盘上躺着
  * 的是原文、每次出图现洗一遍 —— 既慢,又让「装的时候报过的警告」在盘上无迹可寻。
  */
-
-import { strFromU8, strToU8 } from "fflate";
+import { t as serverText } from "../i18n/index.js";
 import { openZipEntries } from "../zip-junk.js";
 import { sanitizeCardBlockCss, sanitizeCardFrameCss } from "./css-sanitizer.js";
 import { sanitizeCardBlockHtml } from "./html-sanitizer.js";

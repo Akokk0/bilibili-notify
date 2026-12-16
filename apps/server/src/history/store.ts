@@ -33,8 +33,8 @@ import { logText, t as serverText } from "../i18n/index.js";
 import type { ImageWriter } from "../images/image-store.js";
 import { dataPath } from "../runtime/roots.js";
 import { RecencyTable } from "../util/recency-table.js";
-import { latestByIdentity } from "./repush.js";
 import type { RepushStore } from "./repush-store.js";
+import { latestByIdentity } from "./repush.js";
 
 /**
  * 推送历史:jsonl-by-day 持久化 + bus 广播。

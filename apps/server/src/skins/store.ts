@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { randomBytes } from "node:crypto";
 /**
  * 皮肤库存储:`<skinsDir>/<id>/skin.json + assets/*`,active 指针在
  * `<skinsDir>/active.json`。整包落盘、清单原子写、删除先改名,全部经皮肤包目录
@@ -9,13 +9,12 @@ import { t as serverText } from "../i18n/index.js";
  * active 指针、删一色、两条体积线。0.x 的旧单指针与 css 上的旧烙印由迁移器改好
  * (`migration/skins.ts`),这里只认现在的形状。
  */
-
-import { randomBytes } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isSkinAssetName, type SkinListEntry, type SkinManifest } from "@bilibili-notify/contract";
 import { type Failure, type FailureCode, fail, ok } from "@bilibili-notify/internal";
 import { atomicWriteFile } from "@bilibili-notify/storage";
+import { t as serverText } from "../i18n/index.js";
 import { parseAssetNames, sanitizeAssetLabel } from "../runtime/asset-labels.js";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
 import { UPLOAD_EXT_TO_MIME } from "../runtime/image-mime.js";

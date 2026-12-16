@@ -4,11 +4,11 @@ import type { Api } from "../api/index.js";
 import { observeLiveConnections } from "../live/protocol/client.js";
 import type { BiliSource, BiliSourceDeps } from "../source.js";
 import { dynamicScenarios } from "./dynamic.js";
-import { liveScenarios } from "./live.js";
 import { liveEventScenarios } from "./live-events.js";
 import { createLiveRooms } from "./live-rooms.js";
-import { loginScenarios } from "./login.js";
+import { liveScenarios } from "./live.js";
 import { type AuthShell, createAuthShell, loginStateScenario } from "./login-state.js";
+import { loginScenarios } from "./login.js";
 import { biliTimerScenarios } from "./timers.js";
 
 /** `compose.ts` 的 `provideDevtools` 形参要它;`compose.ts` 自己不许写 `"./devtools/…"` 的说明符。 */

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-
 import {
 	CONNECTION_PROBE_STATUSES,
 	ConnectionSchema,

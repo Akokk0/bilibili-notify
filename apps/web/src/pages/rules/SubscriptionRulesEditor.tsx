@@ -1,5 +1,5 @@
 import { creatorAccountLabel } from "@bilibili-notify/contract";
-import { useT } from "../../i18n";
+import { AI_CREATOR_PROMPT_MAX } from "@bilibili-notify/internal/ai";
 /**
  * Per-UP overrides editor — Subscription.overrides + Subscription.specialViewers
  * bound to /api/subscriptions PATCH.
@@ -11,8 +11,6 @@ import { useT } from "../../i18n";
  * Driven by a `section` prop from the parent so only ONE section box renders
  * at a time — matching the design's "侧栏选 section · 主体只看一项" pattern.
  */
-
-import { AI_CREATOR_PROMPT_MAX } from "@bilibili-notify/internal/ai";
 import {
 	type BuiltinTemplates,
 	type EffectiveMembershipTemplate,
@@ -38,6 +36,7 @@ import { AI_PURPLE } from "../../config/colors";
 import { type MembershipProgram, rankedMembershipPrograms } from "../../config/membership-programs";
 import { SECTION_ACCENT } from "../../config/section-accents";
 import { useDirtyDraft } from "../../hooks/useDirtyDraft";
+import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import {
 	type AiOverrides,

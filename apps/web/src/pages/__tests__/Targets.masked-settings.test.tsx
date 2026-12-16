@@ -1,11 +1,6 @@
-// @vitest-environment jsdom
-import { renderWithQueryClient } from "../../__tests__/test-query";
-import { i18n } from "../../i18n";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { snapshotFor } from "../../__tests__/platform-snapshot";
 /**
  * 服务端下发连接时 `settings` 有三种样子(见 `ConnectionView`),面板对「整格是遮挡」「带设置问题」
  * 「探不了」各有说法:
@@ -16,10 +11,13 @@ import {
  * - `settingsIssues` 非空:连接卡片上一行红字「设置不合法:原因」;
  * - `probeState.status === "unsupported"`:连接卡片上一行小字「这种连接没有探测办法」。
  */
-
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
+import { i18n } from "../../i18n";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({

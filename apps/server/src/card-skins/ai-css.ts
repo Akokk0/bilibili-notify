@@ -27,7 +27,6 @@ import { t as serverText } from "../i18n/index.js";
  * 框里最后留的是**模型的原文**(剥掉围栏),不是清洗后的版本 —— 清洗器会把它重新
  * 序列化成一行,人没法读。削掉了什么由 warnings 报,与人手写的走同一道门(决策 26)。
  */
-
 import { FORBIDDEN_VALUE, POSITION_VALUES } from "../skins/scoped-css.js";
 import {
 	CARD_CSS_DENY_PROPS,

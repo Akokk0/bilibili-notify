@@ -15,8 +15,8 @@ import {
 	type PushTarget,
 	type Subscription,
 } from "../../../types/domain";
-import { SubscriptionDialog } from "../SubscriptionDialog";
 import type { SubscriptionPlatform } from "../subscription-source";
+import { SubscriptionDialog } from "../SubscriptionDialog";
 
 const noop = () => {};
 

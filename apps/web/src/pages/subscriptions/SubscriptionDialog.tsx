@@ -56,8 +56,8 @@ import {
 	type SubscriptionPlatform,
 	visibleFeaturesOf,
 } from "./subscription-source";
-import { TagEditDialog } from "./TagEditDialog";
 import { resolveTagNames } from "./tag-edit";
+import { TagEditDialog } from "./TagEditDialog";
 
 type FeatureGroup = {
 	label: string;

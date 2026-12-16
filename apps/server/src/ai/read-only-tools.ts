@@ -123,14 +123,12 @@ export function attachReadOnlyTools(
 			if (!found.ok) return found;
 			// 头像等工具用不上的格不带;`creator` 就是下一步中立工具认的值。
 			return ok({
-				candidates: found.candidates.map(
-					(c): AiCandidateView => ({
-						creator: creatorOf(sourceKey, c.externalId),
-						name: c.name,
-						...(c.followers === undefined ? {} : { followers: c.followers }),
-						...(c.bio === undefined ? {} : { bio: c.bio }),
-					}),
-				),
+				candidates: found.candidates.map((c): AiCandidateView => ({
+					creator: creatorOf(sourceKey, c.externalId),
+					name: c.name,
+					...(c.followers === undefined ? {} : { followers: c.followers }),
+					...(c.bio === undefined ? {} : { bio: c.bio }),
+				})),
 			});
 		},
 		async profile(creator) {

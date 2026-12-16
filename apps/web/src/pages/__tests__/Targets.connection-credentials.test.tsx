@@ -1,10 +1,5 @@
-// @vitest-environment jsdom
-import { renderWithQueryClient } from "../../__tests__/test-query";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 /**
  * 连接表单的凭据格(ADR-0021 决策 44):`GET /api/connections` 下发的是 `{ masked }`。
  *
@@ -12,11 +7,14 @@ import {
  * **没动过的凭据格不进 PATCH**(带遮挡是 400),换了发新明文,点「换一份」后留空 = 清空;新建走 POST。
  * 断言的都是**发出去的请求体**。
  */
-
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { PlatformMetaRoot } from "../../components/platform-meta";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({

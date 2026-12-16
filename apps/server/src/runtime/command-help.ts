@@ -15,7 +15,6 @@ import { t as serverText } from "../i18n/index.js";
  * `bn ` 之后帮助里每个例子都是错的。别名同理 —— 列出他已经改掉的那些,等于教他敲
  * 一批没反应的词。
  */
-
 import { parseSignature } from "./command-params.js";
 
 /** 渲染帮助只需要这几个字段 —— 不依赖 handler,所以纯函数好测。 */

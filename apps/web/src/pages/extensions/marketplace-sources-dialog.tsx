@@ -1,4 +1,7 @@
-import { useT } from "../../i18n";
+import {
+	type MarketplaceSourceView,
+	normalizeMarketplaceSourceUrl,
+} from "@bilibili-notify/contract";
 /**
  * 「源」弹窗:列官方源(内置,不能删)与主人自己加的第三方源,能加能删。
  *
@@ -7,11 +10,6 @@ import { useT } from "../../i18n";
  * 谁控制了那个地址谁就能换内容,所以**添加那一刻**要把这句话说出来;装每一个第三方条目时
  * 还会再确认一次,那是给手滑的人看的,这里是给不知道自己在干什么的人看的。
  */
-
-import {
-	type MarketplaceSourceView,
-	normalizeMarketplaceSourceUrl,
-} from "@bilibili-notify/contract";
 import type { GlobalSettings } from "@bilibili-notify/internal";
 import {
 	Btn,
@@ -27,6 +25,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MARKETPLACE_QUERY_KEY } from "../../hooks/useExtensions";
 import { patchCoreSettings, SETTINGS_KEY, useCoreSettings } from "../../hooks/useSettings";
+import { useT } from "../../i18n";
 import { newId } from "../../types/domain";
 
 interface SourceRow {

@@ -1,4 +1,8 @@
-import { useT, useTextOptions } from "../../i18n";
+import type {
+	AiCardSkinTouchView,
+	CardSkinManifestResponse,
+	CardSkinPreviewResponse,
+} from "@bilibili-notify/contract";
 /**
  * 卡片工坊回复末尾的预览块(ADR-0015 决策 20 / 22 的 🔗)。
  *
@@ -9,12 +13,6 @@ import { useT, useTextOptions } from "../../i18n";
  * - **走 HTML 不走截图**:不需要 Chrome,与编辑器的实时预览同一条路、同一个沙箱框。
  * - **「换上这套」是人点的**(决策 21 / 22):AI 手上没有这一把;已经在用就只说「正在用」。
  */
-
-import type {
-	AiCardSkinTouchView,
-	CardSkinManifestResponse,
-	CardSkinPreviewResponse,
-} from "@bilibili-notify/contract";
 import type { CardKind } from "@bilibili-notify/internal";
 import { CARD_KIND_NAMES, CARD_KINDS } from "@bilibili-notify/internal/card-skin";
 import {
@@ -30,6 +28,7 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useT, useTextOptions } from "../../i18n";
 import { useActivateCardSkin, useCardSkinList } from "../../pages/cards/card-skins-query";
 import { SkinHtmlFrame, useStageWidth } from "../../pages/cards/SkinHtmlFrame";
 import { api } from "../../services/api";

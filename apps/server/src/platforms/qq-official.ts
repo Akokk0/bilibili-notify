@@ -1675,12 +1675,10 @@ export function createQQOfficialAdapter(opts: QQOfficialAdapterOptions): Platfor
 					candidates: registry
 						.list(connection.id)
 						.filter((e) => e.scope === scope)
-						.map(
-							(e): AddressCandidate => ({
-								address: e.openid,
-								...(e.displayHint ? { name: e.displayHint } : {}),
-							}),
-						),
+						.map((e): AddressCandidate => ({
+							address: e.openid,
+							...(e.displayHint ? { name: e.displayHint } : {}),
+						})),
 				});
 			}
 			// 只有频道要出网:发现表是内存里的,用不着请求客户端,没 start 也读得到。
@@ -1689,14 +1687,12 @@ export function createQQOfficialAdapter(opts: QQOfficialAdapterOptions): Platfor
 				const guilds = await fetchQQGuildChannels(http, connection.settings, signal);
 				return ok({
 					candidates: guilds.flatMap((g) =>
-						g.channels.map(
-							(ch): AddressCandidate => ({
-								address: ch.channelId,
-								name: ch.name,
-								parentAddress: g.guildId,
-								parentName: g.name,
-							}),
-						),
+						g.channels.map((ch): AddressCandidate => ({
+							address: ch.channelId,
+							name: ch.name,
+							parentAddress: g.guildId,
+							parentName: g.name,
+						})),
 					),
 				});
 			} catch (e) {

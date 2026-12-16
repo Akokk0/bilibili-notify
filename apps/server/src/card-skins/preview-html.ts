@@ -1,4 +1,10 @@
 import {
+	cardOfManifest,
+	renderCardWithSkin,
+	type SampleCardOptions,
+	sampleCard,
+} from "@bilibili-notify/image";
+import {
 	type CardKind,
 	CardKindSchema,
 	type Failure,
@@ -10,7 +16,6 @@ import {
 	resolvePreviewScene,
 	SourceKeySchema,
 } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
 /**
  * **草稿清单 → 一整份 HTML**。编辑器的实时预览(`POST /api/cards/skins/:id/preview`)与
  * 「最终效果」截图(`POST /api/cards/skins/:id/screenshot`)共用这一步。
@@ -22,15 +27,9 @@ import { t as serverText } from "../i18n/index.js";
  * 走的是装包门那一整套(验 + 洗),所以预览显示的是「存下去之后长什么样」;削掉了什么跟着
  * `warnings` 一起回,作者边编边看得见。
  */
-
-import {
-	cardOfManifest,
-	renderCardWithSkin,
-	type SampleCardOptions,
-	sampleCard,
-} from "@bilibili-notify/image";
 import { z } from "zod";
 import { accountViews } from "../accounts/accounts.js";
+import { t as serverText } from "../i18n/index.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";
 import type { RouteDeps } from "../routes/types.js";
 import { prefetchCardSkinAssets } from "./asset-url.js";

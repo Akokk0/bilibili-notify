@@ -1,5 +1,5 @@
+import { join } from "node:path";
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { t as serverText } from "./i18n.js";
 /**
  * 订阅:0.x 的两份文件 `state/subscriptions.json`(B 站)与 `state/extension-subscriptions.json`(拓展)→ 新代
  * 里的一个 `config/subscriptions.json`,行行带 `identity`(ADR-0021 决策 14、15)。先把 0.x 各个版本留下的形状
@@ -18,8 +18,6 @@ import { t as serverText } from "./i18n.js";
  * 合好之后,0.x 每行的分组(一串名字 `groups`)换成一张标签表与各行的 `tagIds`(ADR-0034),
  * 新代里的文件是 `{ tags, subscriptions }`。
  */
-
-import { join } from "node:path";
 import { deterministicUuid } from "@bilibili-notify/internal";
 import { moveSubscriptionCards } from "./card-moves.js";
 import { renameSubscriptionKeys } from "./feature-renames.js";
@@ -29,6 +27,7 @@ import {
 	migrateLegacySubscription,
 } from "./features.js";
 import { isPlainObject, readJsonFile, rewriteJsonFile } from "./files.js";
+import { t as serverText } from "./i18n.js";
 import { rewriteSubscriptionLivePlaceholders } from "./live-placeholders.js";
 import { type GlobalLiveFacts, splitSubscriptionLiveSettings } from "./live-split.js";
 import { moveSubscriptionMembership } from "./membership-moves.js";

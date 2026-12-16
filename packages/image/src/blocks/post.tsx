@@ -1,6 +1,5 @@
-import { packageText } from "@bilibili-notify/internal/texts";
+import { DIVIDER_TYPE } from "@bilibili-notify/internal";
 /** @jsxImportSource vue */
-
 /**
  * 作品卡的块库。
  *
@@ -29,8 +28,7 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * 键名对齐 `CARD_SKIN_BUILTIN_BLOCKS.post`,一个不多一个不少(`__tests__/card-blocks.test.ts`
  * 对表钉着)。
  */
-
-import { DIVIDER_TYPE } from "@bilibili-notify/internal";
+import { packageText } from "@bilibili-notify/internal/texts";
 import { h, type VNode } from "vue";
 import {
 	SVG_COMMENT,

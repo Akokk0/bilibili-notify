@@ -1,5 +1,4 @@
 import { type ExtensionContext, fail, type HttpResponse, ok } from "@bilibili-notify/extension";
-
 import {
 	type Cookies,
 	challenge,

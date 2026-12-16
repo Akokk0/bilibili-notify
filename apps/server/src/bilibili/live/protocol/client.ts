@@ -10,7 +10,6 @@ import { t as serverText } from "../../i18n.js";
  * close() 之后保证静默:不再发包、不再上报任何事件(包括主动关闭的 close
  * 回声),上层不需要「有意关闭」记账。
  */
-
 import { decodeFrames, encodePacket, WsOp } from "./codec.js";
 import type { LiveEvent } from "./events.js";
 import { parseCommand } from "./parser.js";

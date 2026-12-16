@@ -37,7 +37,7 @@
  */
 export function blankComments(src: string): string {
 	const out: string[] = [];
-	for (let i = 0; i < src.length; ) {
+	for (let i = 0; i < src.length;) {
 		if (src.startsWith("/*", i)) {
 			const end = src.indexOf("*/", i);
 			const stop = end === -1 ? src.length : end + 2;

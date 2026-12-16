@@ -9,12 +9,12 @@ import {
 	makeEmptySubscription,
 	type Subscription,
 } from "../../../types/domain";
+import { type SubscriptionPlatform, subscriptionPlatformOf } from "../subscription-source";
 import {
 	SUBSCRIPTION_CARD_MIN_HEIGHT,
 	SubscriptionCard,
 	type SubscriptionCardProps,
 } from "../SubscriptionCard";
-import { type SubscriptionPlatform, subscriptionPlatformOf } from "../subscription-source";
 
 /**
  * 卡片的菜单触发接线:桌面右键(onContextMenu,阻止浏览器原生菜单)、触屏长按,都

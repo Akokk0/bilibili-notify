@@ -12,8 +12,8 @@ import {
 	type ServiceContext,
 } from "@bilibili-notify/internal";
 import { logText, t as serverText } from "../i18n/index.js";
-import { originalCount, repushDenial, unsentIndices } from "./repush.js";
 import type { RepushMessage, RepushStore } from "./repush-store.js";
+import { originalCount, repushDenial, unsentIndices } from "./repush.js";
 import type { HistoryStore } from "./store.js";
 
 /**

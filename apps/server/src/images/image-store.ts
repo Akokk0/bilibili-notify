@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { createHash } from "node:crypto";
 /**
  * 图库:所有图按内容摘要存成 `images/<sha256>.<ext>`(ADR-0022 决策 9),引用 `ImageRef` 就是这个文件名。
  *
@@ -25,8 +25,6 @@ import { t as serverText } from "../i18n/index.js";
  * 一个字节也不写)。拓展作品的推送那条路 3a-27 起不再用它:图在交给核心之前就真写进图库。写盘时核对图库回的
  * 引用与算的一致。拓展上报改成直接交引用(契约 v3,3b)后这一步消失;别处不许照这个样子做。
  */
-
-import { createHash } from "node:crypto";
 import { readdir, stat, unlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -41,6 +39,7 @@ import {
 	sniffImageFormat,
 } from "@bilibili-notify/internal";
 import { createAssetStore } from "../assets/asset-store.js";
+import { t as serverText } from "../i18n/index.js";
 
 /** 单张图的字节上限。 */
 export const IMAGE_MAX_BYTES = 8 * 1024 * 1024;

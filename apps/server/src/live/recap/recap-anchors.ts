@@ -1,4 +1,4 @@
-import { logText } from "../../i18n/index.js";
+import type { CommentaryCallOverride, CreatorCommentFields } from "@bilibili-notify/ai";
 /**
  * **下播的附加项锚点**(词云 / AI 总结):各一个锚点、按「词云 → 总结」排;弹幕快照同步取,两样随即各自开始做
  * (互不等待,也不等下播卡),内容是各自的约定 —— 谁先做好不要紧,推送层按锚点先后发。
@@ -7,10 +7,9 @@ import { logText } from "../../i18n/index.js";
  * 中立:吃订阅 id(弹幕记在谁名下)、两个附加项的开关、主播与粉丝团的名字,不认 uid、房号、B 站的视图。
  * **不判断「引擎拆了没有」**:那是宿主的事,调用方拿到锚点后把每个锚点的 `messages` 再包一层。
  */
-
-import type { CommentaryCallOverride, CreatorCommentFields } from "@bilibili-notify/ai";
 import type { CardSkinChoice } from "@bilibili-notify/image";
 import type { ImageRef, Logger, MessageLayoutSegment } from "@bilibili-notify/internal";
+import { logText } from "../../i18n/index.js";
 import type { LivePushAnchor } from "../live-types";
 import type { LiveSummaryRequester } from "./live-summary-requester";
 import { parseStopWords } from "./stop-words";

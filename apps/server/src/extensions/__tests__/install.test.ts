@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { readdirSync } from "node:fs";
 /**
  * 从面板传一个 zip 上来装拓展。
  *
@@ -8,8 +8,6 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  *
  * 另一条硬规矩:**软链不许覆盖** —— 那是 devtools 链进来的工作树,往里写等于写进 git 仓库。
  */
-
-import { readdirSync } from "node:fs";
 import {
 	lstat,
 	mkdir,
@@ -26,6 +24,7 @@ import { join } from "node:path";
 import { EXTENSION_API_RANGE } from "@bilibili-notify/internal";
 import { strFromU8, strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import { ExtensionConflictError } from "../conflict-error.js";
 import { EXTENSION_DOC_MAX_BYTES } from "../discover.js";

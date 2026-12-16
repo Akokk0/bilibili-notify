@@ -1,10 +1,5 @@
-// @vitest-environment jsdom
-import { renderWithQueryClient } from "../../__tests__/test-query";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 /**
  * 「测试连通 / 测试推送」的结果怎么显示(ADR-0026)。
  *
@@ -15,10 +10,13 @@ import {
  *
  * 只钉线上的形状。盘上存的 `probeState.message`(连接卡上「上次测试失败 — …」那一句)不在这里。
  */
-
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import type { Connection, PushTarget } from "../../types/domain";
 import Targets from "../Targets";
 

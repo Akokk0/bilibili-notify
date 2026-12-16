@@ -31,8 +31,8 @@ import { errorTextOf } from "../../services/error-text";
 import { downloadResource } from "../../services/resource-download";
 import { syncActiveSkinToStore } from "../../services/skin-active";
 import { useSkinStore } from "../../store/skin";
-import { SkinEditor } from "./SkinEditor";
 import { MODE_LABEL } from "./skin-edit";
+import { SkinEditor } from "./SkinEditor";
 
 /** 上传响应(POST /api/dashboard/skins)。 */
 interface UploadResult {

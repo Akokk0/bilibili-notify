@@ -1,11 +1,7 @@
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
 import { renderWithQueryClient } from "../../__tests__/test-query";
-import { i18n } from "../../i18n";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
 /**
  * 推送目标页的三排「一排里选一个」胶囊(平台 / OneBot 传输方式 / 作用域)。
  *
@@ -17,10 +13,12 @@ import {
  * 这里钉的是行为:三排各摆几颗、选中的是哪颗、点了回传什么。样式由 ToneChip
  * 自己的测试管。
  */
-
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { PlatformMetaRoot } from "../../components/platform-meta";
+import { i18n } from "../../i18n";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({

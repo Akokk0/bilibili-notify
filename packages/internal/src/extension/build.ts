@@ -1,4 +1,4 @@
-import { packageText } from "../texts";
+import { cp, readFile, stat, writeFile } from "node:fs/promises";
 /**
  * 拓展包的构建那一步(construction-plan「读设置的写法简化」,第 4 期):**规则只写一份**,清单里的设置项由构建
  * 从规则导出,作者不写第二份。拓展经门的构建子路径 `@bilibili-notify/extension/build` 拿它,挂在自己
@@ -11,14 +11,13 @@ import { packageText } from "../texts";
  * 在**构建**时导出,不在打 zip 时；源码开发由宿主复用同一个导出函数，生产清单无需手写第二份。
  * 线上清单的形状不变(契约修订号不抬),变的只是谁来写它;手写清单的拓展照旧,加载时照旧对表。
  */
-
-import { cp, readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ZodType } from "zod";
 import { assertConfigFieldsMatchSchema } from "../schema/config-fields";
 import { parseExtensionManifest } from "../schema/extension-manifest";
 import { settingsFieldsFromSchema } from "../schema/settings-fields-from-schema";
+import { packageText } from "../texts";
 
 /** 入口里这两个名字交的是规则;别的导出构建不看。 */
 export interface ExtensionEntrySchemas {

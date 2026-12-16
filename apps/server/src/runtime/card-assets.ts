@@ -1,6 +1,6 @@
+import { existsSync } from "node:fs";
+import { access, readdir } from "node:fs/promises";
 import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { MAX_CARD_BG_BYTES } from "@bilibili-notify/internal/card-skin";
-import { t as serverText } from "../i18n/index.js";
 /**
  * 卡片背景图的本地资产存储。落盘到 `<dataRoot>/assets/card-bg/`,资产 id = 文件名
  * `<32-hex>.<ext>`。**不**用 serveStatic 暴露整个 dataRoot(里面有 secrets);只经此模块
@@ -10,15 +10,14 @@ import { t as serverText } from "../i18n/index.js";
  * 存取本身(取名、认后缀、落盘、读回、列出、删除)由 `createAssetStore` 管;这里只留背景图
  * 自己的规矩 —— 5MB 上限、用户可见的拒收消息,以及渲染期 / 推送轮换那几个消费层函数。
  */
-
-import { existsSync } from "node:fs";
-import { access, readdir } from "node:fs/promises";
+import { MAX_CARD_BG_BYTES } from "@bilibili-notify/internal/card-skin";
 import {
 	AssetRejectedError,
 	type AssetStore,
 	createAssetStore,
 	isValidAssetId,
 } from "../assets/asset-store.js";
+import { t as serverText } from "../i18n/index.js";
 import { MIME_TO_EXT, UPLOAD_EXT_TO_MIME } from "./image-mime.js";
 import { dataPath } from "./roots.js";
 

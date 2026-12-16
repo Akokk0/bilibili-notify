@@ -1,10 +1,5 @@
-import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import {
-	BUILTIN_INTEGRATION_KEYS,
-	BUILTIN_INTEGRATION_SETTINGS,
-	type BuiltinIntegrationsDeps,
-	composeBuiltinIntegrations,
-} from "../compose.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 /**
  * 🔴 **组装根 `compose.ts` 的接线要有自己的守卫。**
  *
@@ -13,10 +8,8 @@ import {
  * 这里用真的 `createBiliDevtools`(测试进程里解析到的是真入口,换桩只挂在打包配置上)外面包一层 spy,
  * 来源用真的 B 站来源 + 真的 `DynamicPoller`(假 `Api`,全程不外连),逐条钉。
  */
-
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
 import {
 	type Connection,
 	fail,
@@ -43,6 +36,12 @@ import { LoginFlow } from "../bilibili/auth/login-flow.js";
 import { createBiliDevtools } from "../bilibili/devtools/index.js";
 import { observeLiveConnections } from "../bilibili/live/protocol/client.js";
 import { settingsSegment } from "../bilibili/settings.js";
+import {
+	BUILTIN_INTEGRATION_KEYS,
+	BUILTIN_INTEGRATION_SETTINGS,
+	type BuiltinIntegrationsDeps,
+	composeBuiltinIntegrations,
+} from "../compose.js";
 import { createDevtoolsProviderRegistry } from "../devtools/providers.js";
 import type { LocaleReader } from "../i18n/locale-reader.js";
 import { createPlatformAdapterRegistry } from "../push/registry.js";

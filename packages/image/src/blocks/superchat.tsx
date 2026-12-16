@@ -1,6 +1,5 @@
-import { packageText } from "@bilibili-notify/internal/texts";
+import { DIVIDER_TYPE } from "@bilibili-notify/internal";
 /** @jsxImportSource vue */
-
 /**
  * SC(醒目留言)卡的块库。
  *
@@ -34,8 +33,7 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * 键名对齐 `CARD_SKIN_BUILTIN_BLOCKS.superchat`,一个不多一个不少(`__tests__/card-blocks.test.ts`
  * 对表钉着)。
  */
-
-import { DIVIDER_TYPE } from "@bilibili-notify/internal";
+import { packageText } from "@bilibili-notify/internal/texts";
 import { escapeHtmlWithBreaks } from "../html-escape";
 import { SVG_DURATION } from "../icons";
 import type { SuperchatCardView } from "../templates/superchat-card";

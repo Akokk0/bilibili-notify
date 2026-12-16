@@ -1,4 +1,4 @@
-import { CHINESE } from "./bridge-texts.js";
+import type { Connection, NotificationPayload, PushTarget } from "@bilibili-notify/extension";
 /**
  * 桥 adapter —— 把一条推送译成协议帧,再把回执译回投递结果。
  *
@@ -13,8 +13,6 @@ import { CHINESE } from "./bridge-texts.js";
  * 连接是「一个 bot」(ADR-0012 决策 45):config 记的是「哪条接入上的哪个 bot」,目标身上
  * 没有 `botId`。接入(token)住设置里,adapter 现读那份名单。
  */
-
-import type { Connection, NotificationPayload, PushTarget } from "@bilibili-notify/extension";
 import { fail, ok } from "@bilibili-notify/extension";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createBridgeAdapter } from "../adapter.js";
@@ -27,6 +25,7 @@ import type {
 	BridgeSession,
 } from "../server.js";
 import type { BridgeLink } from "../settings.js";
+import { CHINESE } from "./bridge-texts.js";
 import { memoryKeyValueStore } from "./memory-key-value-store.js";
 
 const LINK_ID = "link-home";
@@ -127,8 +126,8 @@ interface Harness {
 /** `live: null` = 桥没连着。**别用 `undefined`** —— 显式传它会触发默认参数,那条用例就空过了。 */
 function harness(live: BridgeSession | null = session(), opts: { start?: boolean } = {}): Harness {
 	// 形参要写出来:mock 的 `calls` 元组是按形参推的,零形参的话 `calls[0][1]` 取不到。
-	const send = vi.fn(
-		async (_id: string, _request: BridgeSendRequest): Promise<BridgeSendResult> => ok(),
+	const send = vi.fn(async (_id: string, _request: BridgeSendRequest): Promise<BridgeSendResult> =>
+		ok(),
 	);
 	const disconnect = vi.fn();
 	const inboundGroup = vi.fn();

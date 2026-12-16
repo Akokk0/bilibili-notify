@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
-import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
-import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
-
+import type { CardSkinKnob } from "@bilibili-notify/contract";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 /**
  * 皮肤旋钮区(ADR-0014 决策 16 的 🔗)。
  *
@@ -12,10 +11,9 @@ import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__
  * 默认皮肤那三档玻璃兜底会被注出来的同一个数当场塌成一档;④ 「还原」删的是键,不是写回
  * default(界面上两者长得一模一样);⑤ 只改当前这套皮肤那一层,别套皮肤的覆盖原样带走。
  */
-
-import type { CardSkinKnob } from "@bilibili-notify/contract";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { CardSkinKnobsSection } from "../CardSkinKnobs";
 import type { CardSkinKnobsBySkin } from "../knob-ops";

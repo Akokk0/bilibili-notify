@@ -1,8 +1,5 @@
-import { logText, t as serverText, t } from "../i18n/index.js";
-import {
-	builtinCommandAliases,
-	displayedBuiltinCommandAliases,
-} from "./builtin-command-aliases.js";
+import { Buffer } from "node:buffer";
+import { fail, type Logger, ok, type Result } from "@bilibili-notify/internal";
 /**
  * `/login [来源]` —— 在手机上重新扫码登录某个来源。
  *
@@ -26,10 +23,12 @@ import {
  * 真正的风险也不是泄漏而是**污染** —— 攻击者若能触发扫码并抢先扫,系统就跑在他的
  * 账号上。触发权由分发器的鉴权门挡着,这里不重复。
  */
-
-import { Buffer } from "node:buffer";
-import { fail, type Logger, ok, type Result } from "@bilibili-notify/internal";
+import { logText, t as serverText, t } from "../i18n/index.js";
 import type { SourceLoginView } from "../subscriptions/registry.js";
+import {
+	builtinCommandAliases,
+	displayedBuiltinCommandAliases,
+} from "./builtin-command-aliases.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 
 export interface LoginCommandOptions {

@@ -1,4 +1,10 @@
-import { logText } from "../i18n/index.js";
+import {
+	type ContentFilters,
+	checkUserRegex,
+	type Logger,
+	type Post,
+	PostFilterReason,
+} from "@bilibili-notify/internal";
 /**
  * **作品过滤**:吃平台中立的 `Post`,一份实现,所有来源(B 站、拓展)同一个(ADR-0021 决策 43、ADR-0028 决策 1)。
  *
@@ -12,14 +18,7 @@ import { logText } from "../i18n/index.js";
  * 规则直接吃折好的 `ContentFilters`(全局 + 按 UP 覆盖已由 `resolve` 折完):配置怎么叫,这里就怎么叫,
  * 中间没有再翻译的一层。
  */
-
-import {
-	type ContentFilters,
-	checkUserRegex,
-	type Logger,
-	type Post,
-	PostFilterReason,
-} from "@bilibili-notify/internal";
+import { logText } from "../i18n/index.js";
 import { postText } from "./post-text";
 
 // 原因的词表住 `@bilibili-notify/internal`(历史行的 `filteredBy` 也用它);这里照旧转出,过滤的调用方不用换路。

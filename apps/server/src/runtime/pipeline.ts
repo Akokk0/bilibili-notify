@@ -1,5 +1,5 @@
-import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
-import { speechPayload } from "../ai/speech.js";
+import { readFileSync } from "node:fs";
+import type { CommentaryGenerator } from "@bilibili-notify/ai";
 /**
  * Server-side push-pipeline wiring: target dispatch, push routing, post delivery,
  * live runtime, connection probing and their lifecycle, from source registration
@@ -11,9 +11,6 @@ import { speechPayload } from "../ai/speech.js";
  * their source contexts. Shutdown is registered with `serviceCtx.onDispose`, and
  * `dispose()` drains in-flight work.
  */
-
-import { readFileSync } from "node:fs";
-import type { CommentaryGenerator } from "@bilibili-notify/ai";
 import { displayNameOf, type ModuleState } from "@bilibili-notify/contract";
 import { ImageRenderer, type PuppeteerLike } from "@bilibili-notify/image";
 import type {
@@ -57,6 +54,8 @@ import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/c
 import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
 import { evaluateJevRules } from "../ai/jev.js";
+import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
+import { speechPayload } from "../ai/speech.js";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
 import type { AiUsageStore } from "../ai/usage-store.js";
 import type { ConfigStore } from "../config/store.js";

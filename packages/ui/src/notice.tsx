@@ -1,4 +1,4 @@
-import { useUiText } from "./texts";
+import type { CSSProperties, ReactNode } from "react";
 /**
  * 通知栈与富通知卡 —— 推送 toast(右下)与组件告警(右上)那种「图标片 + 标题/时间 +
  * 正文 + 关闭」的浮层卡。收编前两个 shell 各抄一份:卡骨架、图标片壳、标题行、
@@ -8,11 +8,10 @@ import { useUiText } from "./texts";
  * 这里是带图标/时间的富卡片。**颜色语义全留调用方** —— 推送卡逐 kind 染色、
  * 告警卡红边红标题,那是内容语义,库件不该猜。
  */
-
-import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconButton } from "./atoms";
 import { Icon } from "./icons";
+import { useUiText } from "./texts";
 
 // ── NoticeStack ─────────────────────────────────────────────────────────────
 

@@ -1,3 +1,10 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { snapshotFor } from "../../__tests__/platform-snapshot";
+/**
+ * 推送目标建好之后焊死在它那条连接上:编辑弹窗里「选择连接」换成只读的「所属连接」,
+ * 新建照旧能选。服务端另有守卫(config store),这里钉的是面板不再给出换连接的入口。
+ */
 // @vitest-environment jsdom
 import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
@@ -5,15 +12,6 @@ import {
 	builtinAdapters,
 	builtinCandidatesResponse,
 } from "../../types/__tests__/connection-fixtures";
-
-/**
- * 推送目标建好之后焊死在它那条连接上:编辑弹窗里「选择连接」换成只读的「所属连接」,
- * 新建照旧能选。服务端另有守卫(config store),这里钉的是面板不再给出换连接的入口。
- */
-
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { snapshotFor } from "../../__tests__/platform-snapshot";
 import type { Connection, PushTarget } from "../../types/domain";
 import Targets from "../Targets";
 

@@ -1,13 +1,3 @@
-import { i18n } from "../i18n";
-/**
- * CSS 框旁那颗「请女仆帮忙写」的那条流(`POST /api/cards/skins/:id/ai`,ADR-0015 决策 3–10)。
- *
- * 与聊天那条同一套读法:fetch + 手读 body,帧由 {@link createSseParser} 切。不用
- * `EventSource` 的理由也一样 —— 它只会发 GET。开流之前的拒绝是普通 JSON 的错误体,照常抛
- * {@link ApiError};流上的 `error` 帧与它同形(`{ code, message, issues? }`),也抛成 `ApiError`,
- * 面板按同一套读法读 `code` / `message` / `issues`。取消就是掐断这次 fetch,服务端跟着掐断到模型的请求。
- */
-
 import type {
 	CardSkinAiCssEvent,
 	CardSkinAiCssRequest,
@@ -16,6 +6,15 @@ import type {
 	CardSkinChatRequest,
 	ErrorResponse,
 } from "@bilibili-notify/contract";
+/**
+ * CSS 框旁那颗「请女仆帮忙写」的那条流(`POST /api/cards/skins/:id/ai`,ADR-0015 决策 3–10)。
+ *
+ * 与聊天那条同一套读法:fetch + 手读 body,帧由 {@link createSseParser} 切。不用
+ * `EventSource` 的理由也一样 —— 它只会发 GET。开流之前的拒绝是普通 JSON 的错误体,照常抛
+ * {@link ApiError};流上的 `error` 帧与它同形(`{ code, message, issues? }`),也抛成 `ApiError`,
+ * 面板按同一套读法读 `code` / `message` / `issues`。取消就是掐断这次 fetch,服务端跟着掐断到模型的请求。
+ */
+import { i18n } from "../i18n";
 import { createSseParser } from "./aiChat";
 import { apiErrorOf } from "./api";
 import { withDesktopTokenHeader } from "./desktop-token";

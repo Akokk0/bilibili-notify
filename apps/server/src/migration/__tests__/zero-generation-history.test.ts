@@ -31,8 +31,8 @@ import { makeHistoryImages } from "../../__tests__/support/history-images.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { createHistoryStore, type HistoryStore } from "../../history/store.js";
 import { createNodeMessageBus } from "../../runtime/message-bus.js";
-import { migrateHistoryDayFiles, migrateRepushSnapshotFiles } from "../history.js";
 import { createHistoryImages } from "../history-images.js";
+import { migrateHistoryDayFiles, migrateRepushSnapshotFiles } from "../history.js";
 import { useZeroSandbox } from "./support.js";
 import { makeZeroGlobals } from "./zero-fixtures.js";
 

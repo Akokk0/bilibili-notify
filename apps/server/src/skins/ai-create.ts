@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import type { SkinManifest } from "@bilibili-notify/contract";
 /**
  * 从**一句话**生成一整套皮肤 —— 聊天里「女仆,给我做套赛博朋克的皮肤」那条路的
  * 生成层。产物是清洗后的 manifest,落盘由调用方(`chat-tool.ts`)负责。
@@ -13,8 +13,7 @@ import { t as serverText } from "../i18n/index.js";
  * 混在一个上下文里,两边都会被带跑。这里是**嵌套一次专职调用**,规格只在那一次
  * 出现。
  */
-
-import type { SkinManifest } from "@bilibili-notify/contract";
+import { t as serverText } from "../i18n/index.js";
 import type { SkinAiGenerator } from "./ai-edit.js";
 import { buildSkinAiSystemPrompt, runSkinAiRound, type SkinAiEditResult } from "./ai-edit.js";
 

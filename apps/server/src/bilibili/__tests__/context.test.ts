@@ -1,5 +1,5 @@
-import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 /**
  * B 站上下文(`bilibili/context.ts`):开存储、建集成上下文、建请求客户端,与它的收尾次序。
  *
@@ -7,9 +7,6 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  * 钉四件事:重启后浏览器身份稳定;建到一半失败不留开着的把手;收尾先跑 `ctx.onDispose` 的钩子、再关把手,连接池
  * 放到 `drain` 段;`http.` 前缀的键 B 站自己写不进去。
  */
-
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { z } from "zod";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { inertSettingsOf } from "../../__tests__/support/inert-settings.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { readIntegrationStateFile } from "../../integration-store/files.js";
 import { createIntegrationStore } from "../../integration-store/store.js";
 import { createIntegrationHttp } from "../../integrations/http.js";

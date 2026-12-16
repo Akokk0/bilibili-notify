@@ -1,8 +1,10 @@
 import {
-	fixedTimezone,
-	inertTransitImages,
-	realTimeout,
-} from "../../__tests__/support/integration-io.js";
+	type Connection,
+	type Disposable,
+	ok,
+	type PlatformAdapter,
+	type PlatformAdapterContext,
+} from "@bilibili-notify/internal";
 /**
  * 内置适配器的「登记即启动、注销即停止」装配。
  *
@@ -10,19 +12,16 @@ import {
  * 收尾时每个 `stop` 一次、各自上下文的 `signal` 已中止、订阅摘掉。
  * (引擎不再替适配器对账 / 收尾 —— 这条行为搬到了这里。)
  */
-
-import {
-	type Connection,
-	type Disposable,
-	ok,
-	type PlatformAdapter,
-	type PlatformAdapterContext,
-} from "@bilibili-notify/internal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { inertSettingsOf } from "../../__tests__/support/inert-settings.js";
+import {
+	fixedTimezone,
+	inertTransitImages,
+	realTimeout,
+} from "../../__tests__/support/integration-io.js";
 import {
 	memoryIntegrationStore,
 	memoryStoreHandle,

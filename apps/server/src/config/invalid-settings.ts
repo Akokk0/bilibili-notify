@@ -127,8 +127,8 @@ export async function extensionInvalidSettings(
 		const schemasForCell = key ? schemas.flatMap((schema) => cellSchemas(schema, key)) : schemas;
 		const secret = Boolean(
 			declaredSecret ||
-				(key && !field && schemasForCell.length === 0) ||
-				schemasForCell.some(hasSecretCells),
+			(key && !field && schemasForCell.length === 0) ||
+			schemasForCell.some(hasSecretCells),
 		);
 		const common = { path: key ? [key] : [], issues };
 		return secret

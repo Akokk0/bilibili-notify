@@ -1,4 +1,4 @@
-import { useUiText } from "./texts";
+import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 /**
  * ModalShell — overlay + centered card + ESC + click-outside.
  *
@@ -12,10 +12,9 @@ import { useUiText } from "./texts";
  * Body padding is left to the caller so dialogs that need flush headers
  * (e.g. cover gradients) can opt out.
  */
-
-import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Btn } from "./atoms";
+import { useUiText } from "./texts";
 
 /**
  * 弹窗本体的皮肤挂点值,以及按它取元素的 selector。

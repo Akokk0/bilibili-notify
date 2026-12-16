@@ -21,7 +21,7 @@ function readSpeechWav(wav: Buffer, contentType: string | null): Result<{ wav: B
 	}
 	let bytesPerSecond = 0;
 	let frameBytes = 0;
-	for (let pos = 12; pos + 8 <= wav.length; ) {
+	for (let pos = 12; pos + 8 <= wav.length;) {
 		const tag = wav.toString("latin1", pos, pos + 4);
 		const size = wav.readUInt32LE(pos + 4);
 		const start = pos + 8;

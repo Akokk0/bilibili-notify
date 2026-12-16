@@ -1,7 +1,7 @@
 import type { CardSkinManifest } from "@bilibili-notify/contract";
 import { CARD_STYLE_PARTS, type CardStyleHook } from "@bilibili-notify/internal/card-skin";
-import type { SkinSelection } from "./SkinBlocks";
 import { blockOf } from "./skin-draft-ops";
+import type { SkinSelection } from "./SkinBlocks";
 export type StudioKind = "post" | "live";
 export type StudioCard = NonNullable<CardSkinManifest["cards"][StudioKind]>;
 export type StudioEdit = (fn: (m: CardSkinManifest) => CardSkinManifest) => void;
