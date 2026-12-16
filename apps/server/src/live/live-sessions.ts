@@ -1,25 +1,24 @@
 import type {
 	Disposable,
-	Identity,
 	LiveDetails,
 	LiveInteractionReport,
 	LiveSession,
 	LiveSessionChange,
 	LiveSessionEndReason,
 	LiveSignal,
-	LiveStatusResult,
-	Logger,
 	MessageBus,
-	ServiceContext,
 	Subscription,
 } from "@bilibili-notify/internal";
 import { subscriptionIdentityOf } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { SourceStatusReader } from "../subscriptions/source-status.js";
+import { createLivePolling, type LivePollingOptions } from "./live-polling.js";
 import { LiveSessionState } from "./live-session-state.js";
 import type { LiveWorkSettings } from "./live-settings.js";
 import { liveEndGraceMinutes } from "./live-settings.js";
 import type { LiveTable } from "./live-table.js";
+
+export type { LiveStatusReader } from "./live-polling.js";
 
 /**
  * **订阅的直播场次**(ADR-0020 决策 6;ADR-0019 决策 53 / 57 / 58 / 61):每条订阅此刻是哪一场、这一场
@@ -56,7 +55,6 @@ type StatusSignal = Extract<LiveSignal, { kind: "status" }>;
 type EndSignal = Extract<LiveSignal, { kind: "end" }>;
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
 
 /**
  * 这条订阅现在还该推吗:订阅还在、启用着、它的来源还在跑。场次与推送共用,**不认来源是哪一种**
@@ -101,26 +99,10 @@ export interface LiveSessionEngine extends Disposable {
 	pollUnseen(sourceKey: string): void;
 }
 
-/**
- * 核心问来源「这个人此刻在不在播」的口(宿主的外壳在 `subscriptions/call-source.ts`:超时、抛错收成 `ok: false`,
- * 同一来源串行)。
- */
-export interface LiveStatusReader {
-	/** 这个来源实现了 `fetchLiveStatus` 吗(现取):没实现就不挂计时器。 */
-	has(sourceKey: string): boolean;
-	/** `signal` 中止(来源停用了、引擎关停了)后,在途的那次要尽快回 `ok: false`。 */
-	fetch(identity: Identity, signal: AbortSignal): Promise<LiveStatusResult>;
-}
-
-export interface CreateLiveSessionEngineOptions {
+export interface CreateLiveSessionEngineOptions extends LivePollingOptions {
 	bus: MessageBus;
-	logger: Logger;
 	/** 在播表 —— 引擎是唯一写它的;这一场最后一份状态也从这里取。 */
 	table: Pick<LiveTable, "get" | "replace" | "merge" | "remove">;
-	/** 此刻的这条订阅(现取)。 */
-	subscription(id: string): Subscription | undefined;
-	/** 来源此刻在不在跑(现取)。 */
-	sourceStatus: Pick<SourceStatusReader, "running">;
 	/** 订阅资料里的粉丝数(资料缓存,现取)。 */
 	fans(id: string): number | undefined;
 	/**
@@ -133,16 +115,6 @@ export interface CreateLiveSessionEngineOptions {
 		LiveWorkSettings,
 		"liveEndGrace" | "liveEndGraceMinutes" | "liveStreaming" | "streamingIntervalHours"
 	>;
-	/** 问来源在不在播;不给 = 没有拉取式(只靠 `apply` 喂的信号)。 */
-	liveStatus?: LiveStatusReader;
-	/** 全部订阅(现取;重算「此刻在监听」的集合用)。 */
-	subscriptions?(): readonly Subscription[];
-	/** 这条订阅要不要监听直播(internal 的 `needsLiveMonitor` 那一份判定;重算「此刻在监听」的集合用)。 */
-	wantsLive?(sub: Subscription): boolean;
-	/** 断流等待的定时器 —— 宿主的 ServiceContext(关机时一起清)。 */
-	timers: Pick<ServiceContext, "setTimeout">;
-	/** 只有测试会换。 */
-	now?: () => number;
 }
 
 /** 统一两种结束事件的时间与可选字段，未上报的值不出现在总线上。 */
@@ -180,6 +152,13 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	const polledEnds = new Map<string, { sourceKey: string; startedAt?: number; endedAt: number }>();
 	const listeners = new Set<(change: LiveSessionChange) => void>();
 	let disposed = false;
+	const polling = createLivePolling(opts, {
+		session: (id) => (disposed ? undefined : sessions.get(id)),
+		trackable,
+		live: (id, sourceKey, result) =>
+			observeLive(id, sourceKey, result.details, millisOf(result.startedAt), "poll"),
+		offline: (id, sub) => closeSession(id, sub, now(), undefined, undefined, "poll"),
+	});
 
 	function announce(change: LiveSessionChange, viewersDetails?: LiveDetails): void {
 		for (const listener of [...listeners]) listener(change);
@@ -213,7 +192,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		const waiting = session.pendingEnd;
 		waiting?.handle.dispose();
 		session.pendingEnd = undefined;
-		pausePoll(session);
+		polling.pause(session);
 		sessions.delete(id);
 		if (reason === "poll" || (reason === "grace-expired" && waiting?.origin === "poll")) {
 			polledEnds.set(id, {
@@ -259,7 +238,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		// 新的一场从头取:只算认出它的这一份。
 		session.noteViewers(details);
 		sessions.set(id, session);
-		armPoll(session);
+		polling.arm(session);
 		announce(
 			{
 				kind: "start",
@@ -272,194 +251,8 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		);
 	}
 
-	// ---- 拉取式:按每一场自己的时钟问来源(`fetchLiveStatus`) ----
-
 	const isCurrent = (session: LiveSessionState): boolean =>
 		!disposed && sessions.get(session.subscriptionId) === session;
-
-	/**
-	 * 下一次该问来源的时刻:`开播时刻 + k × 间隔`(没有开播时刻用认出这一场的那一刻),取第一个**严格在此刻
-	 * 之后**的 k。间隔:周期「正在直播」开着用设置里的 `streamingIntervalHours`,关着用默认 1 小时
-	 * (关着只核不推,漏收的下播照样兜得住)。
-	 */
-	function nextPollAt(session: LiveSessionState, sub: Subscription): number {
-		const settings = opts.settings(sub);
-		const interval = (settings.liveStreaming ? settings.streamingIntervalHours : 1) * HOUR;
-		const base = session.startedAt ?? session.detectedAt;
-		const k = Math.max(1, Math.floor((now() - base) / interval) + 1);
-		return base + k * interval;
-	}
-
-	// 一场可以断流后接续多次。重排计时器仍属同一段，进入断流等待时才让整段的核对失效。
-	interface PollCycle {
-		timer?: Disposable;
-	}
-	const cycles = new WeakMap<LiveSessionState, PollCycle>();
-	function pausePoll(session: LiveSessionState): void {
-		cycles.get(session)?.timer?.dispose();
-		cycles.delete(session);
-	}
-
-	/**
-	 * 给这一场挂(或重挂)下一次核对的计时器。来源没实现 `fetchLiveStatus`、这一场正在断流等待里(到期那一次
-	 * 另有核对)、订阅不在了,就不挂。设置变了、认出了真开播时刻都重挂一次。`dueAt` 缺省 = 按此刻现算的下一格;
-	 * 给了就挂到这一格(计时器早到、补等剩下的那一下用,不能现算 —— 补等前那一瞬墙钟可能刚跨过这一格,现算就整格跳过了)。
-	 */
-	function armPoll(session: LiveSessionState, dueAt?: number): void {
-		const cycle = cycles.get(session) ?? {};
-		cycle.timer?.dispose();
-		cycle.timer = undefined;
-		const reader = opts.liveStatus;
-		if (!reader?.has(session.sourceKey) || session.pendingEnd || !isCurrent(session)) return;
-		const sub = opts.subscription(session.subscriptionId);
-		if (!sub) return;
-		cycles.set(session, cycle);
-		const at = dueAt ?? nextPollAt(session, sub);
-		cycle.timer = opts.timers.setTimeout(() => void pollTick(session, at, cycle), at - now());
-	}
-
-	/**
-	 * 每个来源一个「撤销」控制器:来源停用 / 引擎关停时中止它名下在途的 `fetchLiveStatus`,下次要问再新建。
-	 * (ADR-0021 决策 27:来源停用时用 signal 取消在途调用。)
-	 */
-	const aborters = new Map<string, AbortController>();
-	function signalOf(sourceKey: string): AbortSignal {
-		let controller = aborters.get(sourceKey);
-		if (!controller || controller.signal.aborted) {
-			controller = new AbortController();
-			aborters.set(sourceKey, controller);
-		}
-		return controller.signal;
-	}
-	function abortSource(sourceKey: string): void {
-		aborters.get(sourceKey)?.abort(new Error(`live status calls of ${sourceKey} cancelled`));
-		aborters.delete(sourceKey);
-	}
-
-	/**
-	 * 到点了:问来源一次。出了错(比如听场次变化的监听者抛了)记 error,**照样重挂下一轮** —— 否则这一场从此
-	 * 没人核,而且是静默的。
-	 *
-	 * 计时器按事件循环自己的单调钟(毫秒取整)走,对墙钟(`now`)能早到一两毫秒。按墙钟还没到 `dueAt` 就不算这一轮,
-	 * 重挂补等剩下的:否则来源答得比这还快时,问完重挂的那一刻仍在同一格里 —— 同一格问两次,
-	 * 核到下播时结束时刻也落在格前,时长少算成「差一秒」。
-	 */
-	async function pollTick(
-		session: LiveSessionState,
-		dueAt: number,
-		cycle: PollCycle,
-	): Promise<void> {
-		if (cycles.get(session) !== cycle) return;
-		cycle.timer = undefined;
-		if (now() < dueAt) {
-			armPoll(session, dueAt);
-			return;
-		}
-		try {
-			await pollOnce(session, cycle);
-		} catch (err) {
-			log.error(
-				logText("log.live.sessionError"),
-				{
-					event: "live.session_error",
-					subscriptionId: session.subscriptionId,
-					phase: "periodic-check",
-				},
-				err,
-			);
-		} finally {
-			if (cycles.get(session) === cycle) armPoll(session);
-		}
-	}
-
-	/**
-	 * 问来源一次。在播且开播时刻没变 → 记到这一场发 `tick`;开播时刻变了 → 上一场 `superseded`、再开一场;
-	 * 已下播 → 当漏收的下播;没取到(含被中止)→ 跳过这一轮。
-	 */
-	async function pollOnce(session: LiveSessionState, cycle = cycles.get(session)): Promise<void> {
-		const reader = opts.liveStatus;
-		const id = session.subscriptionId;
-		if (!reader || !isCurrent(session) || session.pendingEnd) return;
-		const sub = trackable(id);
-		if (!sub) return;
-		const result = await reader.fetch(subscriptionIdentityOf(sub), signalOf(session.sourceKey));
-		// 等回答的这段时间里这一场可能换了、结束了、进了断流等待:回答作废。
-		if (!isCurrent(session) || cycles.get(session) !== cycle || session.pendingEnd) return;
-		const current = trackable(id);
-		if (!current) return;
-		if (!result.ok) {
-			// 核心不替来源报问题(它自己报);计时器留着,下一轮再问。
-			log.warn(logText("log.live.statusUnavailable"), {
-				event: "live.status_unavailable",
-				subscriptionId: id,
-				code: result.code,
-				message: result.message,
-			});
-		} else if (result.kind === "live") {
-			observeLive(id, session.sourceKey, result.details, millisOf(result.startedAt), "poll");
-		} else {
-			log.info(logText("log.live.offlineDetected"), {
-				event: "live.offline_detected",
-				subscriptionId: id,
-			});
-			closeSession(id, current, now(), undefined, undefined, "poll");
-		}
-	}
-
-	// 每次进入监听都拿独立的凭据。即便同一订阅立即重新启用，旧请求也不能替它写入。
-	interface Monitor {
-		sourceKey: string;
-		sawSignal: boolean;
-	}
-	const monitored = new Map<string, Monitor>();
-
-	/**
-	 * 重算「此刻在监听」的集合(`sourceKey` 缺省 = 全部来源):订阅变了、全局设置变了、来源登记完这三个时刻叫。
-	 * 只对**这一次新进集合**、手里又没有场次的订阅问一次;出了集合的删掉(再进来才再问)。
-	 * 为什么不是每次变动都问:订阅的任何一次保存、全局设置的任何一次保存都会走到这里,每次都问一遍的话
-	 * 主人改一下设置就是名单上每个人一次房间信息请求,容易撞风控。
-	 */
-	function refreshMonitored(sourceKey?: string): void {
-		const reader = opts.liveStatus;
-		if (!reader || !opts.subscriptions) return;
-		const inScope = (key: string): boolean => sourceKey === undefined || key === sourceKey;
-		const nowIn = new Map<string, Subscription>();
-		for (const sub of opts.subscriptions()) {
-			const key = subscriptionIdentityOf(sub).sourceKey;
-			if (!inScope(key) || !sub.enabled || !reader.has(key)) continue;
-			if (!opts.sourceStatus.running(key) || !opts.wantsLive?.(sub)) continue;
-			nowIn.set(sub.id, sub);
-		}
-		for (const [id, monitor] of monitored) {
-			if (inScope(monitor.sourceKey) && !nowIn.has(id)) monitored.delete(id);
-		}
-		for (const [id, sub] of nowIn) {
-			const identity = subscriptionIdentityOf(sub);
-			if (monitored.get(id)?.sourceKey === identity.sourceKey) continue;
-			const monitor = { sourceKey: identity.sourceKey, sawSignal: false };
-			monitored.set(id, monitor);
-			if (sessions.has(id) || !trackable(id)) continue;
-			probe(id, identity, monitor, reader).catch((err) => {
-				log.error(
-					logText("log.live.sessionError"),
-					{ event: "live.session_error", subscriptionId: id, phase: "startup-check" },
-					err,
-				);
-			});
-		}
-	}
-
-	async function probe(
-		id: string,
-		identity: Identity,
-		monitor: Monitor,
-		reader: LiveStatusReader,
-	): Promise<void> {
-		const result = await reader.fetch(identity, signalOf(identity.sourceKey));
-		if (!result.ok || result.kind !== "live") return;
-		if (monitored.get(id) !== monitor || monitor.sawSignal || !trackable(id)) return;
-		observeLive(id, identity.sourceKey, result.details, millisOf(result.startedAt), "poll");
-	}
 
 	function onStart(signal: StartSignal): void {
 		const id = signal.subscriptionId;
@@ -541,7 +334,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				{ kind: "status", subscriptionId: id, isLive: true, session: session.snapshot() },
 				details,
 			);
-			if (learnedStart) armPoll(session);
+			if (learnedStart) polling.arm(session);
 		}
 	}
 
@@ -573,7 +366,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			});
 		}
 		announce({ kind: "resume", subscriptionId: id, session: session.snapshot(), details }, details);
-		if (origin === "signal") armPoll(session);
+		if (origin === "signal") polling.arm(session);
 	}
 
 	/** 重开信号重建整行，状态核对只补已上报的字段。在播表与场次始终使用首次开播时刻。 */
@@ -672,7 +465,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		}
 		// 断流接续(决策 58):先压着,期满这一场才结束;期间再开播就当同一场。
 		const minutes = liveEndGraceMinutes(settings.liveEndGraceMinutes);
-		pausePoll(session);
+		polling.pause(session);
 		session.pendingEnd = {
 			origin: reason,
 			endedAt,
@@ -689,7 +482,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 	}
 
 	/**
-	 * 断流等待满了:来源实现了 `fetchLiveStatus` 就再核一次,还在播就接续成同一场(保 B 站今天的行为);
+	 * 断流等待到期时主动核对，还在播就接续同一场。
 	 * 核到下播、没取到、来源没实现,这一场结束。
 	 */
 	async function graceExpired(session: LiveSessionState): Promise<void> {
@@ -707,7 +500,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				err,
 			);
 		} finally {
-			armPoll(session);
+			polling.arm(session);
 		}
 	}
 
@@ -715,21 +508,9 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		const id = session.subscriptionId;
 		const pending = session.pendingEnd;
 		if (!isCurrent(session) || !pending) return;
-		const sub = opts.subscription(id);
-		if (sub && opts.liveStatus?.has(session.sourceKey)) {
-			let result: LiveStatusResult | undefined;
-			try {
-				result = await opts.liveStatus.fetch(
-					subscriptionIdentityOf(sub),
-					signalOf(session.sourceKey),
-				);
-			} catch (err) {
-				log.error(
-					logText("log.live.sessionError"),
-					{ event: "live.session_error", subscriptionId: id, phase: "grace-check" },
-					err,
-				);
-			}
+		const check = polling.checkGrace(session);
+		if (check) {
+			const result = await check;
 			// 等回答的时候开播信号到了(已经接续)、或这一场被收掉了:不用管。
 			if (!isCurrent(session) || session.pendingEnd !== pending) return;
 			if (result?.ok && result.kind === "live") {
@@ -747,57 +528,50 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		});
 	}
 
+	function stop(
+		id: string,
+		origin: "source-stopped" | "subscription-removed" | "subscription-disabled" | "shutdown",
+	): void {
+		log.debug(logText("log.live.sessionStopping"), {
+			event: "live.session_stopping",
+			subscriptionId: id,
+			origin,
+		});
+		end(id, "stopped");
+	}
+
 	const watches: Disposable[] = [
 		// 来源停了(决策 61):它名下的全部当场结束,等着的下播不再等。重新跑起来后靠直播状态接上。
 		opts.bus.on("extension-stopped", ({ extensionId }) => {
 			// 先撤销它名下在途的核对(回答回来也不改场次),再收场次。
-			abortSource(extensionId);
+			polling.stopSource(extensionId);
 			for (const [id, closed] of polledEnds)
 				if (closed.sourceKey === extensionId) polledEnds.delete(id);
-			for (const [id, monitor] of monitored) {
-				if (monitor.sourceKey === extensionId) monitored.delete(id);
-			}
 			for (const [id, session] of [...sessions]) {
-				if (session.sourceKey !== extensionId) continue;
-				log.debug(logText("log.live.sessionStopping"), {
-					event: "live.session_stopping",
-					subscriptionId: id,
-					origin: "source-stopped",
-				});
-				end(id, "stopped");
+				if (session.sourceKey === extensionId) stop(id, "source-stopped");
 			}
 		}),
 		opts.bus.on("subscription-changed", ({ ops }) => {
 			for (const op of ops) {
-				if (op.kind === "remove" || !op.sub.enabled) polledEnds.delete(op.sub.id);
-				if (op.kind === "remove") {
-					log.debug(logText("log.live.sessionStopping"), {
-						event: "live.session_stopping",
-						subscriptionId: op.sub.id,
-						origin: "subscription-removed",
-					});
-					end(op.sub.id, "stopped");
-				} else if (op.kind === "update" && !op.sub.enabled) {
-					log.debug(logText("log.live.sessionStopping"), {
-						event: "live.session_stopping",
-						subscriptionId: op.sub.id,
-						origin: "subscription-disabled",
-					});
-					end(op.sub.id, "stopped");
+				if (op.kind === "remove" || !op.sub.enabled) {
+					polledEnds.delete(op.sub.id);
+					if (op.kind === "remove") stop(op.sub.id, "subscription-removed");
+					else if (op.kind === "update") stop(op.sub.id, "subscription-disabled");
+					continue;
 				}
 				// 这一场的设置可能变了(间隔):计时重挂。
 				const session = sessions.get(op.sub.id);
-				if (session && op.kind === "update") armPoll(session);
+				if (session && op.kind === "update") polling.arm(session);
 			}
 			// 谁新进了「在监听」:只问新进来的(订阅新加、停用后重新启用);改了别的字段的不问。
-			refreshMonitored();
+			polling.refresh();
 		}),
 		// 全局设置改了(周期「正在直播」的开关与间隔、直播开关……):每一场的计时对着现折的设置重挂,
 		// 「在监听」的集合重算(直播开关从关到开的那些订阅各问一次)。
 		opts.bus.on("config-changed", ({ scope }) => {
 			if (scope !== "globals") return;
-			for (const session of sessions.values()) armPoll(session);
-			refreshMonitored();
+			for (const session of sessions.values()) polling.arm(session);
+			polling.refresh();
 		}),
 	];
 
@@ -806,13 +580,11 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		async tickNow(subscriptionId) {
 			const session = sessions.get(subscriptionId);
 			if (!session || session.pendingEnd || !isCurrent(session)) return false;
-			await pollOnce(session);
+			await polling.checkNow(session);
 			return isCurrent(session);
 		},
 		apply(signal) {
-			// 在途的启动核对早于这份信号。即使当场结束，也不再采纳它。
-			const monitor = monitored.get(signal.subscriptionId);
-			if (monitor) monitor.sawSignal = true;
+			polling.noteSignal(signal.subscriptionId);
 			switch (signal.kind) {
 				case "start":
 					onStart(signal);
@@ -837,24 +609,15 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			};
 		},
 		pollUnseen(sourceKey) {
-			refreshMonitored(sourceKey);
+			polling.refresh(sourceKey);
 		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
-			// 关停:撤销全部在途的核对(回答回来也不改场次)。
-			for (const sourceKey of [...aborters.keys()]) abortSource(sourceKey);
-			monitored.clear();
+			polling.dispose();
 			polledEnds.clear();
 			for (const watch of watches) watch.dispose();
-			for (const id of [...sessions.keys()]) {
-				log.debug(logText("log.live.sessionStopping"), {
-					event: "live.session_stopping",
-					subscriptionId: id,
-					origin: "shutdown",
-				});
-				end(id, "stopped");
-			}
+			for (const id of [...sessions.keys()]) stop(id, "shutdown");
 			listeners.clear();
 		},
 	};
