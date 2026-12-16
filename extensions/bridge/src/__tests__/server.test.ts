@@ -1,4 +1,5 @@
 import { bridgeTexts, CHINESE } from "./bridge-texts.js";
+
 /**
  * WS 端点 —— 桥连进来的那条长连接。
  *
@@ -20,6 +21,7 @@ import {
 	bridgeRemoteAddress,
 	createBridgeServer,
 } from "../server.js";
+import { eventually, peer } from "./bridge-peer.js";
 
 const CONNECTION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TOKEN = "good-token";
@@ -84,79 +86,6 @@ function helloFrame(over: Record<string, unknown> = {}) {
 		bridge: { kind: "koishi", name: "家里那台", version: "0.1.0" },
 		bots: [{ botId: "b1", platform: "telegram", capabilities: { atAll: "unsupported" } }],
 		...over,
-	};
-}
-
-/** 一个假桥 —— 把帧、关闭码、upgrade 的 HTTP 状态都攒起来,好让测试等它们。 */
-function peer(port: number, token: string | null, path = "") {
-	const socket = new WebSocket(`ws://127.0.0.1:${port}/ext/bridge${path}`, {
-		headers: token === null ? {} : { Authorization: `Bearer ${token}` },
-	});
-	const frames: Record<string, unknown>[] = [];
-	let frameWaiter: ((f: Record<string, unknown>) => void) | null = null;
-	let closeCode: number | null = null;
-	let closeWaiter: ((c: number) => void) | null = null;
-	let httpStatus: number | null = null;
-	let statusWaiter: ((s: number) => void) | null = null;
-
-	socket.on("message", (raw) => {
-		const frame = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
-		if (frameWaiter) {
-			const w = frameWaiter;
-			frameWaiter = null;
-			w(frame);
-		} else frames.push(frame);
-	});
-	socket.on("close", (code) => {
-		closeCode = code;
-		closeWaiter?.(code);
-	});
-	socket.on("unexpected-response", (_req, res) => {
-		httpStatus = res.statusCode ?? 0;
-		statusWaiter?.(httpStatus);
-		socket.terminate();
-	});
-	// upgrade 被拒时 ws 也会 emit error;不监听会变成 unhandled。
-	socket.on("error", () => {});
-
-	return {
-		socket,
-		send(frame: unknown) {
-			socket.send(JSON.stringify(frame));
-		},
-		open(): Promise<void> {
-			if (socket.readyState === WebSocket.OPEN) return Promise.resolve();
-			return new Promise((resolve, reject) => {
-				socket.once("open", () => resolve());
-				socket.once("error", reject);
-			});
-		},
-		next(): Promise<Record<string, unknown>> {
-			const buffered = frames.shift();
-			if (buffered) return Promise.resolve(buffered);
-			return new Promise((resolve) => {
-				frameWaiter = resolve;
-			});
-		},
-		waitClose(): Promise<number> {
-			if (closeCode !== null) return Promise.resolve(closeCode);
-			return new Promise((resolve) => {
-				closeWaiter = resolve;
-			});
-		},
-		waitRejected(): Promise<number> {
-			if (httpStatus !== null) return Promise.resolve(httpStatus);
-			return new Promise((resolve) => {
-				statusWaiter = resolve;
-			});
-		},
-		dispose() {
-			try {
-				socket.terminate();
-			} catch {
-				// already gone
-			}
-		},
 	};
 }
 
@@ -273,7 +202,7 @@ describe("/bridge 端点", () => {
 	}
 
 	function join(token: string | null = TOKEN): Peer {
-		const p = peer(port, token);
+		const p = peer(port, token, "/ext/bridge");
 		peers.push(p);
 		return p;
 	}
@@ -339,7 +268,7 @@ describe("/bridge 端点", () => {
 	 * 时前缀已经剥掉了,再在这儿比一次只会比出一个假的安心。
 	 */
 	it("挂载点底下的别的路径不是 WS —— 回 404,不是把 socket 吊着", async () => {
-		const p = peer(port, TOKEN, "/blob/abc");
+		const p = peer(port, TOKEN, "/ext/bridge/blob/abc");
 		peers.push(p);
 		expect(await p.waitRejected()).toBe(404);
 	});
@@ -454,7 +383,7 @@ describe("/bridge 端点", () => {
 		const p = await handshaken();
 		p.send({ type: "telemetry", whatever: 1 });
 		p.send({ type: "bots", bots: [{ botId: "b2", platform: "discord" }] });
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		expect(p.socket.readyState).toBe(WebSocket.OPEN);
 		expect(server.getSession(CONNECTION_ID)?.bots.map((b) => b.botId)).toEqual(["b2"]);
 	});
@@ -470,7 +399,7 @@ describe("/bridge 端点", () => {
 	it("bots 帧是**全量快照** —— 整份换掉,不是并进去", async () => {
 		const p = await handshaken();
 		p.send({ type: "bots", bots: [{ botId: "b2", platform: "discord" }] });
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		expect(server.getSession(CONNECTION_ID)?.bots.map((b) => b.botId)).toEqual(["b2"]);
 		expect(botsCalls.at(-1)?.linkId).toBe(CONNECTION_ID);
 	});
@@ -483,7 +412,7 @@ describe("/bridge 端点", () => {
 			platform: "telegram",
 			message: { scope: "private", userId: "u1", text: "订阅列表" },
 		});
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		expect(inboundFrames).toEqual([
 			{
 				type: "inbound",
@@ -504,7 +433,7 @@ describe("/bridge 端点", () => {
 				{ botId: "b2", platform: "kook", icon: "https://example.com/kook.png" },
 			],
 		});
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		const bots = server.getSession(CONNECTION_ID)?.bots ?? [];
 		expect(bots.map((b) => [b.botId, b.icon])).toEqual([
 			["b1", icon],
@@ -521,7 +450,7 @@ describe("/bridge 端点", () => {
 			platform: "telegram",
 			message: { scope: "group", groupId: "-100", userId: "u1", text: "http://b23.tv/x" },
 		});
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		expect(inboundSessions.at(-1)?.linkId).toBe(CONNECTION_ID);
 		expect(inboundSessions.at(-1)?.bots.map((b) => b.selfId)).toEqual(["77770000"]);
 	});
@@ -623,8 +552,8 @@ describe("/bridge 端点", () => {
 		const p = await handshaken();
 		expect(server.sessionCount).toBe(1);
 		p.socket.close();
-		await new Promise((r) => setTimeout(r, 50));
-		expect(server.sessionCount).toBe(0);
+		await p.waitClose();
+		await eventually(() => expect(server.sessionCount).toBe(0));
 	});
 
 	// ---- 心跳 --------------------------------------------------------------
@@ -852,14 +781,14 @@ describe("/bridge 端点", () => {
 		const frame = await p.next();
 		await pending;
 		p.send({ type: "result", id: frame.id, ok: true });
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		expect(p.socket.readyState).toBe(WebSocket.OPEN);
 	});
 
 	it("桥不认得的 id → 忽略,不断连(这不是畸形帧)", async () => {
 		const p = await handshaken();
 		p.send({ type: "result", id: "凭空捏造", ok: true });
-		await new Promise((r) => setTimeout(r, 30));
+		await p.flush();
 		expect(p.socket.readyState).toBe(WebSocket.OPEN);
 	});
 
@@ -906,7 +835,7 @@ describe("/bridge 端点", () => {
 		});
 		const stray = new WebSocket(`ws://127.0.0.1:${port}/ws`);
 		stray.on("error", () => {});
-		await new Promise((r) => setTimeout(r, 50));
+		await new Promise<void>((resolve) => stray.once("close", () => resolve()));
 		expect(sawOther).toBe(true);
 		stray.terminate();
 	});

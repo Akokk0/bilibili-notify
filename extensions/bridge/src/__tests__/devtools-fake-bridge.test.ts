@@ -1,3 +1,4 @@
+import { eventually } from "./bridge-peer.js";
 import { CHINESE } from "./bridge-texts.js";
 /**
  * 假桥客户端 —— 它说的是**桥这套协议**,对家是桥**自己的** `createBridgeServer`:真 HTTP 服务器、
@@ -114,19 +115,6 @@ function fake(over: Partial<Parameters<typeof createFake>[0]> = {}): FakeBridge 
 		receipt: () => ok(),
 		...over,
 	});
-}
-
-async function eventually(assertion: () => void, timeoutMs = 1000): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	for (;;) {
-		try {
-			assertion();
-			return;
-		} catch (err) {
-			if (Date.now() > deadline) throw err;
-			await new Promise((resolve) => setTimeout(resolve, 5));
-		}
-	}
 }
 
 const SEND = {
