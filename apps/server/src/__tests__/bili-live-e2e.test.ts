@@ -940,6 +940,32 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	it("断流窗口内重开时权限查询失败，仍按同一场的受限状态过滤互动和下播", async () => {
+		const w = await boot({
+			features: ["liveStart", "liveEnd", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+			isRestrictedLiveFilterEnabled: true,
+			liveEndGraceMinutes: 2,
+		});
+		w.bili.fetchEncrypted = async () => true;
+		await startLive(w);
+		await w.advance(MINUTE);
+		await endLive(w);
+		await w.advance(30_000);
+		w.bili.fetchEncrypted = async () => {
+			throw new Error("权限暂不可用");
+		};
+		await startLive(w, "2026-03-01 12:01:30");
+		await w.frame(danmaku(777, "观众甲", "重开啦"));
+		await endLive(w);
+		await w.advance(2 * MINUTE);
+		expect(liveKinds(w)).toEqual(["start", "ending", "resume", "ending", "end"]);
+		expect(liveSessions(w).at(-1)).toMatchObject({
+			session: { interactions: { viewerChatCount: 1 } },
+		});
+		expect(w.sent).toEqual([]);
+	});
+
 	it.each([true, false])(
 		"启动补报先收到观看人数，也要等权限核对后再决定是否推送（受限=%s）",
 		async (isRestricted) => {

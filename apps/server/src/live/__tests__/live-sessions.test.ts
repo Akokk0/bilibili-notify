@@ -96,6 +96,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const isoOr = (ms: number | undefined) => (ms === undefined ? undefined : iso(ms));
 
 interface LiveInput {
+	isRestricted?: boolean;
 	url?: string;
 	title?: string;
 	category?: string;
@@ -107,11 +108,17 @@ interface LiveInput {
 
 /** 测试里习惯写此刻在线为 `viewers`;喂引擎前换成中立的 `currentViewers`。 */
 function detailsOf(value: LiveInput): LiveDetails {
-	const { url, title, category, viewers, totalViewers, likes } = value;
+	const { url, title, category, viewers, totalViewers, likes, isRestricted } = value;
 	return Object.fromEntries(
-		Object.entries({ url, title, category, currentViewers: viewers, totalViewers, likes }).filter(
-			([, cell]) => cell !== undefined,
-		),
+		Object.entries({
+			url,
+			title,
+			category,
+			currentViewers: viewers,
+			totalViewers,
+			likes,
+			isRestricted,
+		}).filter(([, cell]) => cell !== undefined),
 	) as LiveDetails;
 }
 
@@ -260,6 +267,20 @@ describe("一场从哪开始", () => {
 			{ kind: "status", isLive: false },
 		]);
 		expect(sessions.get(SUB.id)).toBeDefined();
+	});
+
+	it("暂时离开在播表再回来时保留本场权限，公开与换场都不沿用旧限制", () => {
+		start();
+		liveStart({ isRestricted: true });
+		liveStatus({}, undefined, false);
+		expect(table.get(SUB.id)).toBeUndefined();
+		liveStatus();
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(true);
+		liveStatus({ isRestricted: false });
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(false);
+		liveStatus({ isRestricted: true });
+		liveStatus({ startedAt: T0 + HOUR });
+		expect(table.get(SUB.id)?.details.isRestricted).toBeUndefined();
 	});
 
 	it("没报下播就又开播了:上一场在新的一场开播时收掉", () => {
