@@ -4,6 +4,21 @@ import { makeRecordingLayers } from "./support/live-problems.js";
 import { deferred, makeRoomSessionCoordinatorHarness } from "./support/room-session-coordinator.js";
 
 describe("预检在途时会话被停掉,迟到的结果不上报", () => {
+	it("同一房间重新启用后，旧预检迟到的失败不能关闭新连接", async () => {
+		const gate = deferred<boolean>();
+		const h = makeRoomSessionCoordinatorHarness();
+		h.startLiveRoomListener.mockReturnValueOnce(gate.promise);
+		await h.sync(["u1"]);
+		await h.sync([]);
+		await h.sync(["u1"]);
+		expect(h.startLiveRoomListener).toHaveBeenCalledTimes(2);
+		expect(h.closeListener).toHaveBeenCalledTimes(1);
+		gate.resolve(false);
+		await h.settle();
+		expect(h.closeListener).toHaveBeenCalledTimes(1);
+		expect(h.problems.reportFailure).not.toHaveBeenCalled();
+	});
+
 	it("对照:不停会话,预检回「被拦」→ 表里有这一路风控", async () => {
 		const h = makeRoomSessionCoordinatorHarness({
 			listener: async () => Promise.reject(new LiveRoomPreflightBlockedError("B 站返回 code=-352")),

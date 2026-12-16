@@ -177,6 +177,7 @@ export class RoomConnection {
 		try {
 			listening = await this.listen();
 		} catch (error) {
+			if (!this.alive) return;
 			if (error instanceof LiveRoomAccessDeniedError) {
 				this.resolveRisk(false);
 				this.reportRestricted(error.message);
@@ -195,6 +196,8 @@ export class RoomConnection {
 			this.resolveRisk(false);
 			throw error;
 		}
+		// 等待预检时订阅可能已被替换，不能关闭新会话的监听。
+		if (!this.alive) return;
 		this.resolveRisk(listening);
 		if (!listening) {
 			this.reportStopped(PROBLEM_TEXTS.liveStopReasons.danmakuConnect);
@@ -204,7 +207,7 @@ export class RoomConnection {
 		this.resolveStopped(ROOM_RESTRICTED_CODE);
 		this.startWatchdog();
 
-		if (!(await this.handlers.onConnected())) this.stopForRoomInfo();
+		if (!(await this.handlers.onConnected()) && this.alive) this.stopForRoomInfo();
 	}
 
 	private onEvent(event: LiveEvent): void | Promise<void> {
@@ -332,6 +335,7 @@ export class RoomConnection {
 			try {
 				connected = await this.listen();
 			} catch (error) {
+				if (!this.alive) return;
 				if (error instanceof LiveRoomAccessDeniedError) {
 					this.reportRestricted(error.message);
 					this.stop("restricted", error);
@@ -347,6 +351,7 @@ export class RoomConnection {
 					error,
 				});
 			}
+			if (!this.alive) return;
 			this.resolveRisk(connected);
 			if (!connected) {
 				this.ctx.logger.warn(logText("log.bilibili.live.reconnectFailed"), {
