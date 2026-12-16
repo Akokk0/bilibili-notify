@@ -19,6 +19,8 @@ const LIVE_EVENT_COOLDOWN = 10 * 1000;
 export const LIVE_WS_STALE_MS = 180_000;
 
 const VIEWERS_EMIT_THROTTLE_MS = 2_000;
+// 仅暂存开播和重连核对期间的互动，避免慢请求叠加高频弹幕占满内存。
+const MAX_PENDING_INTERACTIONS = 2048;
 const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
 const LIVE_WS_WATCHDOG_INTERVAL_MS = 60_000;
 
@@ -56,6 +58,7 @@ export class RoomSession {
 	private bootstrapped = false;
 	private bootstrapInFlight = false;
 	private startingUp = false;
+	private pendingInteractions?: LiveInteractionReport[];
 	/**
 	 * 本会话是否已经报过在播。标记属于这一个会话:会话没了(登录失效拆掉、订阅移除、放弃监听)
 	 * 它也就没了,不会像挂在 `RoomContext` 上那样带进下一个会话。
@@ -107,6 +110,7 @@ export class RoomSession {
 
 	cancel(): void {
 		this.cancelled = true;
+		this.pendingInteractions = undefined;
 		this.reconnecting = false;
 		this.watchdogTimer?.dispose();
 		this.watchdogTimer = undefined;
@@ -194,6 +198,7 @@ export class RoomSession {
 		info: Record<string, unknown>,
 		details: LiveDetails,
 	): void {
+		if (!this.alive) return;
 		const startedAt = liveTimeToIso(info);
 		this.noteLiveStatus(true, startedAt);
 		if (this.watchedNumber !== undefined) details.totalViewers = this.watchedNumber;
@@ -202,9 +207,11 @@ export class RoomSession {
 			...(startedAt === undefined ? {} : { startedAt }),
 			details,
 		});
+		this.flushInteractions();
 	}
 
 	private reportLiveEnd(now = Date.now()): void {
+		this.pendingInteractions = undefined;
 		const wasLive = this.reportedLive;
 		const totalViewers = this.watchedNumber;
 		this.noteLiveStatus(false);
@@ -276,8 +283,15 @@ export class RoomSession {
 
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
 		this.bootstrapInFlight = true;
+		this.pendingInteractions ??= [];
 		try {
-			return await this.refreshLiveStatus(reportEnd);
+			const ready = await this.refreshLiveStatus(reportEnd);
+			// 未开播的直播间也能发弹幕。并发收到 LIVE 时由开播流程接手。
+			if (!this.startingUp) {
+				if (ready) this.flushInteractions();
+				else this.pendingInteractions = undefined;
+			}
+			return ready;
 		} finally {
 			this.bootstrapInFlight = false;
 		}
@@ -358,10 +372,10 @@ export class RoomSession {
 					return;
 				case "superchat":
 					this.markActivity("superchat");
-					return this.onSuperchat(event);
+					return this.onPaidInteraction(event);
 				case "guard-buy":
 					this.markActivity("guard");
-					return this.onMembership(event);
+					return this.onPaidInteraction(event);
 				case "watched":
 					this.markActivity("watched");
 					if (!this.reportedLive && !this.startingUp && !this.bootstrapInFlight) return;
@@ -398,11 +412,38 @@ export class RoomSession {
 
 	private reportInteraction(report: LiveInteractionReport): void {
 		if (!this.alive) return;
+		if (this.pendingInteractions) {
+			if (this.pendingInteractions.length < MAX_PENDING_INTERACTIONS) {
+				this.pendingInteractions.push(report);
+			}
+			return;
+		}
 		this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 	}
 
-	private async onSuperchat(event: Extract<LiveEvent, { kind: "superchat" }>): Promise<void> {
-		if (!this.upName) await this.rememberFanClub();
+	private flushInteractions(): void {
+		const pending = this.pendingInteractions;
+		if (!pending) return;
+		this.pendingInteractions = undefined;
+		for (const report of pending) {
+			if (!this.alive) return;
+			this.ctx.source.reportLiveInteraction(this.room.externalId, report);
+		}
+	}
+
+	private async onPaidInteraction(
+		event: Extract<LiveEvent, { kind: "superchat" | "guard-buy" }>,
+	): Promise<void> {
+		if (!this.upName) {
+			const endSeq = this.liveEndSeq;
+			await this.rememberFanClub();
+			if (endSeq !== this.liveEndSeq || !this.alive) return;
+		}
+		if (event.kind === "superchat") this.onSuperchat(event);
+		else this.onMembership(event);
+	}
+
+	private onSuperchat(event: Extract<LiveEvent, { kind: "superchat" }>): void {
 		if (event.user.avatarUrl) {
 			this.ctx.rememberSuperchatAvatar(String(event.user.uid), event.user.avatarUrl);
 		}
@@ -421,8 +462,7 @@ export class RoomSession {
 		});
 	}
 
-	private async onMembership(event: Extract<LiveEvent, { kind: "guard-buy" }>): Promise<void> {
-		if (!this.upName) await this.rememberFanClub();
+	private onMembership(event: Extract<LiveEvent, { kind: "guard-buy" }>): void {
 		const translated = membershipEventFromLiveEvent(event, "");
 		if (!translated) {
 			this.ctx.logger.warn(logText("log.bilibili.live.unknownMembership"), {
@@ -471,6 +511,7 @@ export class RoomSession {
 		}
 		this.lastLiveStart = now;
 		this.startingUp = true;
+		this.pendingInteractions ??= [];
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;
 		let info: Record<string, unknown> | undefined;
@@ -505,6 +546,7 @@ export class RoomSession {
 		const now = Date.now();
 		// 先记序号,再看冷却:落在冷却期里的那条也算数(冷却是给重复帧用的,不是给新一场用的)。
 		this.liveEndSeq++;
+		this.pendingInteractions = undefined;
 		if (now - this.lastLiveEnd < LIVE_EVENT_COOLDOWN) {
 			this.ctx.logger.debug(logText("log.bilibili.live.endCooldown"), { roomId: this.room.roomId });
 			return;

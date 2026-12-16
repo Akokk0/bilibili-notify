@@ -940,6 +940,57 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	function holdRestriction(w: World) {
+		let reply!: (value: boolean) => void;
+		const pending = new Promise<boolean>((resolve) => {
+			reply = resolve;
+		});
+		w.bili.fetchEncrypted = () => pending;
+		return reply;
+	}
+
+	it("判定前下播丢弃本场暂存的互动，下播后的普通弹幕不串到下一场", async () => {
+		const w = await boot({
+			features: ["liveStart", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+			skipRestricted: true,
+		});
+		const reply = holdRestriction(w);
+		await startLive(w);
+		await w.frame(danmaku(777, "观众甲", "直播期间"));
+		await endLive(w);
+		await w.frame(danmaku(777, "观众甲", "下播后"));
+		reply(true);
+		await w.advance(MINUTE);
+		expect(w.sent).toEqual(["测试主播 的关注用户 观众甲 发送弹幕：下播后"]);
+		w.bili.fetchEncrypted = async () => false;
+		await startLive(w, "2026-03-01 12:01:00");
+		expect(w.sent).toEqual(["测试主播 的关注用户 观众甲 发送弹幕：下播后", START_MESSAGE]);
+	});
+	it.each([true, false])(
+		"判定前的弹幕只计一次，确认公开才推送（受限=%s）",
+		async (isRestricted) => {
+			const w = await boot({
+				features: ["liveEnd", "viewerChat"],
+				specialViewers: [{ id: "777", features: ["viewerChat"] }],
+				skipRestricted: true,
+			});
+			const reply = holdRestriction(w);
+			await startLive(w);
+			await w.frame(danmaku(777, "观众甲", "开播啦"));
+			expect(w.sent).toEqual([]);
+
+			reply(isRestricted);
+			await w.advance(1);
+			expect(w.sent).toEqual(isRestricted ? [] : ["测试主播 的关注用户 观众甲 发送弹幕：开播啦"]);
+			await endLive(w);
+			expect(liveSessions(w).at(-1)).toMatchObject({
+				kind: "end",
+				session: { interactions: { viewerChatCount: 1, viewerChatSenderCount: 1 } },
+			});
+		},
+	);
+
 	it("同场解除口令后，下一次核对恢复周期、互动和下播推送", async () => {
 		const w = await boot({
 			features: ["liveStart", "liveStreaming", "liveEnd", "viewerChat"],
