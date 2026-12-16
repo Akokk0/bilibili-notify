@@ -1,4 +1,4 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 /**
  * 「设置读不了」(ADR-0019 决策 36)—— 存着的设置过不了拓展自己交的那份 zod 时,拓展**不起**,
@@ -27,7 +27,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import { fixedLocale, switchableLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
-import { inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { memoryIntegrationStore } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { i18n } from "../../i18n/index.js";

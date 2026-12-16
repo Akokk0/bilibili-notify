@@ -1,4 +1,15 @@
-import { ok, type Result } from "@bilibili-notify/internal";
+import {
+	type CardKind,
+	CardKindSchema,
+	type Failure,
+	fail,
+	isLoggedIn,
+	type MembershipTier,
+	ok,
+	type Result,
+	resolvePreviewScene,
+	SourceKeySchema,
+} from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n/index.js";
 /**
  * **草稿清单 → 一整份 HTML**。编辑器的实时预览(`POST /api/cards/skins/:id/preview`)与
@@ -18,16 +29,6 @@ import {
 	type SampleCardOptions,
 	sampleCard,
 } from "@bilibili-notify/image";
-import {
-	type CardKind,
-	CardKindSchema,
-	type Failure,
-	fail,
-	isLoggedIn,
-	type MembershipTier,
-	resolvePreviewScene,
-	SourceKeySchema,
-} from "@bilibili-notify/internal";
 import { z } from "zod";
 import { accountViews } from "../accounts/accounts.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";

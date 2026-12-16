@@ -1,4 +1,4 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 /**
  * 「拓展不在跑了」只认一处(ADR-0019 决策 61):它那面 ctx 开始收摊的那一刻,装载器递过去的
@@ -16,7 +16,6 @@ import type { ExtensionContext, SourceDef } from "@bilibili-notify/internal/exte
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
-import { inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { memoryIntegrationStore } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { createPlatformAdapterRegistry } from "../../push/registry.js";

@@ -1,5 +1,8 @@
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { fixedTimezone } from "../../../../../__tests__/support/integration-io.js";
+import {
+	fixedTimezone,
+	inertTransitImages,
+} from "../../../../../__tests__/support/integration-io.js";
 import { BUILTIN_INTEGRATION_KEYS } from "../../../../../compose.js";
 /**
  * 三个真机脚本(probe-login / capture-frames / smoke-live)共用的启动样板:数据目录、
@@ -21,7 +24,6 @@ import type { Json, Logger, ServiceContext } from "@bilibili-notify/internal";
 import { type KeyProvider, readKeyMaterial } from "@bilibili-notify/storage";
 import { ignoredProblems } from "../../../../../__tests__/support/ignored-problems.js";
 import { inertSettingsOf } from "../../../../../__tests__/support/inert-settings.js";
-import { inertTransitImages } from "../../../../../__tests__/support/integration-io.js";
 import { memoryStoreHandle } from "../../../../../__tests__/support/memory-key-value-store.js";
 import {
 	integrationStateFile,

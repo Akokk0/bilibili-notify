@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { t as serverText, t } from "../i18n/index.js";
 import {
 	builtinCommandAliases,
 	displayedBuiltinCommandAliases,
@@ -15,7 +15,6 @@ import {
  */
 
 import { ok } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 import type { MuteState } from "./mute-state.js";
 

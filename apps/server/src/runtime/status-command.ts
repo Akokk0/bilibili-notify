@@ -1,4 +1,4 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import { logText, t as serverText, t } from "../i18n/index.js";
 import {
 	builtinCommandAliases,
 	displayedBuiltinCommandAliases,
@@ -15,7 +15,6 @@ import {
  */
 
 import { type AuthState, type Logger, ok } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import type { SourceLoginView, SourceView } from "../subscriptions/registry.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 

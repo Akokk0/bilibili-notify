@@ -1,4 +1,4 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, integrationIo } from "../../__tests__/support/integration-io.js";
 /**
  * 开一个集成(`integrations/open.ts`):请求客户端、上下文、收尾挂在一起。每个集成(B 站、内置适配器、对拍的假来源)
  * 经它开出自己的 `ctx.http` / `ctx.fetchImage` / `ctx.storeImage`。
@@ -13,7 +13,6 @@ import { fail, type Json } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { WebSocketServer } from "ws";
 import { inertSettings } from "../../__tests__/support/inert-settings.js";
-import { integrationIo } from "../../__tests__/support/integration-io.js";
 import { memoryStoreHandle } from "../../__tests__/support/memory-key-value-store.js";
 import { png } from "../../__tests__/support/report-images.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";

@@ -1,5 +1,10 @@
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { BUILTIN_INTEGRATION_KEYS } from "../compose.js";
+import {
+	BUILTIN_INTEGRATION_KEYS,
+	BUILTIN_INTEGRATION_SETTINGS,
+	type BuiltinIntegrationsDeps,
+	composeBuiltinIntegrations,
+} from "../compose.js";
 /**
  * 🔴 **组装根 `compose.ts` 的接线要有自己的守卫。**
  *
@@ -38,11 +43,6 @@ import { LoginFlow } from "../bilibili/auth/login-flow.js";
 import { createBiliDevtools } from "../bilibili/devtools/index.js";
 import { observeLiveConnections } from "../bilibili/live/protocol/client.js";
 import { settingsSegment } from "../bilibili/settings.js";
-import {
-	BUILTIN_INTEGRATION_SETTINGS,
-	type BuiltinIntegrationsDeps,
-	composeBuiltinIntegrations,
-} from "../compose.js";
 import { createDevtoolsProviderRegistry } from "../devtools/providers.js";
 import type { LocaleReader } from "../i18n/locale-reader.js";
 import { createPlatformAdapterRegistry } from "../push/registry.js";

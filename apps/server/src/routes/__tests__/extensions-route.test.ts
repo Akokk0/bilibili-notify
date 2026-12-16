@@ -1,4 +1,8 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import {
+	fixedTimezone,
+	inertTransitImages,
+	integrationIo,
+} from "../../__tests__/support/integration-io.js";
 import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 /**
  * 拓展页要的两个只读口:装了什么,以及某个拓展自己交上来的那份面板数据。
@@ -31,7 +35,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { noExtensionI18n } from "../../__tests__/support/extension-locales.js";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
-import { inertTransitImages, integrationIo } from "../../__tests__/support/integration-io.js";
 import {
 	memoryIntegrationStore,
 	memoryStores,

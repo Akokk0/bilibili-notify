@@ -1,4 +1,8 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import {
+	fixedTimezone,
+	inertTransitImages,
+	realTimeout,
+} from "../../__tests__/support/integration-io.js";
 /**
  * 内置适配器的「登记即启动、注销即停止」装配。
  *
@@ -19,7 +23,6 @@ import { z } from "zod";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { inertSettingsOf } from "../../__tests__/support/inert-settings.js";
-import { inertTransitImages, realTimeout } from "../../__tests__/support/integration-io.js";
 import {
 	memoryIntegrationStore,
 	memoryStoreHandle,

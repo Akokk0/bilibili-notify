@@ -1,5 +1,5 @@
 import { packageText } from "@bilibili-notify/internal/texts";
-import { logText } from "../i18n/index.js";
+import { logText, t } from "../i18n/index.js";
 import { logUrl } from "../logs/url.js";
 /**
  * `POST /api/cards/preview` —— 卡片页右侧的预览:用 puppeteer-core 画一张卡,回 data URL。
@@ -83,7 +83,6 @@ import {
 } from "../card-skins/preview-html.js";
 import type { CardSkinStore } from "../card-skins/store.js";
 import type { ChromeSource } from "../config/persist.js";
-import { t } from "../i18n/index.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";
 import { liveCardInputFromDetails } from "../live/live-card-input.js";
 import { firstExistingCardBg, readCardBgDataUrl } from "../runtime/card-assets.js";

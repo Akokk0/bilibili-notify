@@ -1,4 +1,4 @@
-import { logText } from "../i18n/index.js";
+import { logText, t } from "../i18n/index.js";
 /**
  * 定时锐评调度器 —— 两条线:全局一条榜单周报,每位 UP 各一条单人锐评(B 站与拓展订阅都有,按订阅 id
  * 排、跑、发 —— ADR-0020 决策 14 / 18)。
@@ -22,7 +22,6 @@ import {
 	timezoneOffsetMinutes,
 } from "@bilibili-notify/internal";
 import { CronJob } from "cron";
-import { t } from "../i18n/index.js";
 import {
 	type BoardLike,
 	buildRoastPayload,

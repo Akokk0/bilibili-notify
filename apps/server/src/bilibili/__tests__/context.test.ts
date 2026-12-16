@@ -1,4 +1,4 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 /**
  * B 站上下文(`bilibili/context.ts`):开存储、建集成上下文、建请求客户端,与它的收尾次序。
@@ -20,7 +20,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { z } from "zod";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { inertSettingsOf } from "../../__tests__/support/inert-settings.js";
-import { inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { readIntegrationStateFile } from "../../integration-store/files.js";
 import { createIntegrationStore } from "../../integration-store/store.js";
 import { createIntegrationHttp } from "../../integrations/http.js";

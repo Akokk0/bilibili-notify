@@ -1,4 +1,4 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import { logText, t as serverText, t } from "../i18n/index.js";
 /**
  * **作品装配**(ADR-0019 决策 66):一条作品进了核心之后的那一段 —— 现折这条订阅的设置 → 过滤(挡下的留痕)→
  * 出卡 → AI 点评 → 回问订阅还在不在 → 套模板 → 按版式装配 → 推送 → 图集。B 站动态与拓展作品共用这一份:
@@ -41,7 +41,6 @@ import {
 	type PostImage,
 	type Result,
 } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import { bytesDataUrl } from "../images/image-data-url.js";
 import { errorMessageOf } from "../util/error-message.js";
 import { renderTemplate } from "../util/render-template.js";

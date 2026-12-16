@@ -1,4 +1,4 @@
-import { logText } from "../i18n/index.js";
+import { logText, t } from "../i18n/index.js";
 /**
  * 连接探测:宿主按自己的时钟,定时问每条启用的连接「通不通」,把结果写回连接的 `probeState`,
  * 断了、好了记进问题表。
@@ -36,7 +36,6 @@ import {
 	type ServiceContext,
 	type TargetDispatcher,
 } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import { resolveSettings, settingsIssueMessage } from "./connection-settings.js";
 

@@ -1,4 +1,13 @@
-import { fail, type Result } from "@bilibili-notify/internal";
+import {
+	CARD_KINDS,
+	CARD_PARTIAL_RE,
+	CARD_SKIN_LIMITS,
+	type CardSkinManifest,
+	fail,
+	ok,
+	parseCardSkin,
+	type Result,
+} from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n/index.js";
 /**
  * **卡片皮肤包**的装包门(ADR-0014 决策 2 / 5 / 19)—— 不可信 zip →
@@ -16,14 +25,6 @@ import { t as serverText } from "../i18n/index.js";
  * 的是原文、每次出图现洗一遍 —— 既慢,又让「装的时候报过的警告」在盘上无迹可寻。
  */
 
-import {
-	CARD_KINDS,
-	CARD_PARTIAL_RE,
-	CARD_SKIN_LIMITS,
-	type CardSkinManifest,
-	ok,
-	parseCardSkin,
-} from "@bilibili-notify/internal";
 import { strFromU8, strToU8 } from "fflate";
 import { openZipEntries } from "../zip-junk.js";
 import { sanitizeCardBlockCss, sanitizeCardFrameCss } from "./css-sanitizer.js";

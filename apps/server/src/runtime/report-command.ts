@@ -1,4 +1,4 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import { logText, t as serverText, t } from "../i18n/index.js";
 import {
 	builtinCommandAliases,
 	displayedBuiltinCommandAliases,
@@ -26,7 +26,6 @@ import {
 	ROAST_MAX_DAYS,
 	ROAST_MIN_DAYS,
 } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import { errorMessageOf } from "../util/error-message.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 

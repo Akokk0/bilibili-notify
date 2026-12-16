@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { t as serverText, t } from "../i18n/index.js";
 /**
  * 从一个 zip 装拓展 —— 面板上那条「传一个包上来」。
  *
@@ -28,7 +28,6 @@ import {
 import { LOCALES, type Locale } from "@bilibili-notify/internal/i18n";
 import { atomicWriteFile, replaceDirectory } from "@bilibili-notify/storage";
 import { strFromU8, unzipSync } from "fflate";
-import { t } from "../i18n/index.js";
 import { failureOfChecks } from "../util/failure-text.js";
 import { isJunkZipEntry } from "../zip-junk.js";
 import { ExtensionConflictError } from "./conflict-error.js";

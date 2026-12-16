@@ -1,4 +1,4 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import { logText, t as serverText, t } from "../i18n/index.js";
 /**
  * 指令分发器 —— 主人在私聊里敲的那几条指令,从这里认出来、校验参数、交出去。
  *
@@ -31,7 +31,6 @@ import {
 	type SessionRef,
 	sameChatIdentity,
 } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import { type ParamSpec, parseArgs, parseSignature, type Values } from "./command-params.js";
 import { suggestCommand } from "./command-suggest.js";
 

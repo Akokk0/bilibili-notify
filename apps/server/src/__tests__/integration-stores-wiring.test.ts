@@ -1,10 +1,11 @@
 import type { IntegrationContext } from "@bilibili-notify/internal";
 import type {
+	ExtensionContext,
 	ExtensionSourceContext,
 	PlatformAdapterHandle,
 	SourceHandle,
 } from "@bilibili-notify/internal/extension";
-import { vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAiToolProviderRegistry } from "../ai/tool-provider-registry.js";
 import { BUILTIN_INTEGRATION_KEYS, BUILTIN_INTEGRATION_SETTINGS } from "../compose.js";
 import { createConfigStore } from "../config/store.js";
@@ -14,7 +15,7 @@ import { createNodeMessageBus } from "../runtime/message-bus.js";
 import { makeWorld } from "../subscriptions/__tests__/fixtures.js";
 import { registerBuiltinSource } from "../subscriptions/builtin-sources.js";
 import { createSourceRegistry } from "../subscriptions/registry.js";
-import { fixedTimezone } from "./support/integration-io.js";
+import { fixedTimezone, inertTransitImages, realTimeout } from "./support/integration-io.js";
 import { logMessage } from "./support/log-message.js";
 /**
  * 「真能用,不是空壳」(ADR-0025 决策 9、10):内置适配器、拓展的适配器上下文、拓展的 `activate` 上下文,
@@ -36,10 +37,8 @@ import {
 	type PlatformAdapterContext,
 	type ServiceContext,
 } from "@bilibili-notify/internal";
-import type { ExtensionContext } from "@bilibili-notify/internal/extension";
 import { createKeyProvider, gcmDecrypt } from "@bilibili-notify/storage";
 import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import type { ConfigStore } from "../config/store.js";
 import { loadExtensions } from "../extensions/loader.js";
@@ -55,7 +54,6 @@ import { dataPath } from "../runtime/roots.js";
 import { fixedLocale } from "./support/fixed-locale.js";
 import { ignoredProblems } from "./support/ignored-problems.js";
 import { inertSettingsOf } from "./support/inert-settings.js";
-import { inertTransitImages, realTimeout } from "./support/integration-io.js";
 import { silentLogger } from "./support/silent-logger.js";
 
 const EXT_ID = "wiring-ext";
