@@ -13,10 +13,10 @@ import type {
 	ExtensionView,
 	MarketplaceResponse,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import Extensions from "../Extensions";
 
@@ -78,14 +78,13 @@ function renderPage(
 		if (url === "/api/ext") return { extensions };
 		throw new Error(`没有这个口:${url}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	for (const [id, view] of Object.entries(cached)) qc.setQueryData(["extension-status", id], view);
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter>
-				<Extensions />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const view = renderWithQueryClient(
+		<MemoryRouter>
+			<Extensions />
+		</MemoryRouter>,
+		qc,
 	);
 	// 要替 WS 发一帧失效(让状态那一口重读)的用例用得到它。
 	return Object.assign(view, { qc });

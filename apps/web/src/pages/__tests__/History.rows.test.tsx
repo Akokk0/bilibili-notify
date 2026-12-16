@@ -7,10 +7,10 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import type { HistoryEntryView } from "../../services/overview";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -87,12 +87,7 @@ function mockApi(
 }
 
 function renderHistory() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<History />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<History />);
 }
 
 beforeEach(() => mockApi([row()]));

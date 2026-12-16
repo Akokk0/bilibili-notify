@@ -21,6 +21,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 
 vi.mock("../../../services/aiChat", async (orig) => {
@@ -102,10 +103,7 @@ import { ChatPage } from "../index";
 const ASSET_ID = `${"ab".repeat(32)}.png`;
 
 /** ChatPage 用 useNavigate / useLocation,得裹在 Router 里;这份测试不关心来路。 */
-function wrap(
-	node: ReactNode,
-	qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-) {
+function wrap(node: ReactNode, qc = createTestQueryClient()) {
 	return (
 		<QueryClientProvider client={qc}>
 			<MemoryRouter>{node}</MemoryRouter>

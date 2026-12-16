@@ -13,9 +13,9 @@
  */
 
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { useDraftStore } from "../../store/draft";
 import Ai from "../Ai";
 
@@ -81,12 +81,7 @@ async function renderModelTab() {
 		path === "/api/targets" ? [] : { core: redactedGlobals() },
 	);
 	vi.mocked(api.patch).mockImplementation(async () => ({ core: redactedGlobals() }));
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<Ai />
-		</QueryClientProvider>,
-	);
+	renderWithQueryClient(<Ai />);
 	// 落地页是「全局配置」;连接字段住在「模型配置」那个 Tab。
 	fireEvent.click(await screen.findByRole("tab", { name: /模型配置/ }));
 }

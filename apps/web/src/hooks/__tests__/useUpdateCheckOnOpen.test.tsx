@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { leaveRestartMark } from "../../components/update/restart";
 import { UPDATE_QUERY_KEY } from "../../components/update/status";
 import { i18n } from "../../i18n";
@@ -42,7 +43,7 @@ function Harness() {
 function mount(before: UpdateStatusView, after: UpdateStatusView) {
 	vi.mocked(api.get).mockResolvedValue(before);
 	vi.mocked(api.post).mockResolvedValue(after);
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	render(
 		<StrictMode>
 			<QueryClientProvider client={qc}>
@@ -181,13 +182,7 @@ describe("useUpdateCheckOnOpen", () => {
 	it("查不到(后端不通)→ 安静,壳层自有错误态", async () => {
 		vi.mocked(api.get).mockRejectedValue(new Error("ECONNREFUSED"));
 		const qc = new QueryClient();
-		expect(() =>
-			render(
-				<QueryClientProvider client={qc}>
-					<Harness />
-				</QueryClientProvider>,
-			),
-		).not.toThrow();
+		expect(() => renderWithQueryClient(<Harness />, qc)).not.toThrow();
 		await flush();
 		expect(useToastStore.getState().items).toHaveLength(0);
 	});

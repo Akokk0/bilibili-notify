@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { GlassHeader } from "../header";
 
@@ -37,13 +38,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 function mount(entry = "/") {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[entry]}>
-				<GlassHeader />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={[entry]}>
+			<GlassHeader />
+		</MemoryRouter>,
+		qc,
 	);
 	return qc;
 }

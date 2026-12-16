@@ -7,9 +7,9 @@
  */
 
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
 import { ChatSidebar } from "../sidebar";
@@ -39,20 +39,17 @@ function mountSidebar() {
 		},
 	};
 	vi.mocked(api.get).mockResolvedValue({ core: JSON.parse(JSON.stringify(g)) });
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<ChatSidebar
-				conversations={[]}
-				activeId={null}
-				onSelect={() => {}}
-				onNew={() => {}}
-				onDelete={() => {}}
-				onCollapse={() => {}}
-				userName="主人"
-				aiName="伦伦"
-			/>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<ChatSidebar
+			conversations={[]}
+			activeId={null}
+			onSelect={() => {}}
+			onNew={() => {}}
+			onDelete={() => {}}
+			onCollapse={() => {}}
+			userName="主人"
+			aiName="伦伦"
+		/>,
 	);
 }
 

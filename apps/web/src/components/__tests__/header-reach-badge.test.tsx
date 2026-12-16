@@ -11,10 +11,10 @@
  * 被读成了推送的启停开关 —— 而推送开没开是每位 UP 各自的 features。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { ThemeRoot } from "../theme-root";
 
@@ -53,15 +53,12 @@ async function mount(healthy: boolean) {
 		return null;
 	});
 	const { GlassHeader } = await import("../header");
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<ThemeRoot>
-				<MemoryRouter>
-					<GlassHeader />
-				</MemoryRouter>
-			</ThemeRoot>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<ThemeRoot>
+			<MemoryRouter>
+				<GlassHeader />
+			</MemoryRouter>
+		</ThemeRoot>,
 	);
 }
 

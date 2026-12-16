@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import {
 	builtinAdapters,
 	builtinCandidatesResponse,
@@ -18,8 +19,7 @@ import {
  * `@layer utilities`,而皮肤 CSS 是**无层**的 —— 无层恒压过任何分层。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
 import { PlatformMetaRoot } from "../../components/platform-meta";
@@ -57,13 +57,10 @@ const ADAPTERS = [
 ] as unknown as Connection[];
 
 function renderPage() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 }
 

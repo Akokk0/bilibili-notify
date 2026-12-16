@@ -8,9 +8,9 @@
  * 🔴 这个文件用假定时器 —— 不许用 `waitFor` / `findBy*`(会死锁):查询靠推假时钟冲刷,全用 `act`。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import type { HistoryEntryView } from "../../services/overview";
 import { makeEmptySubscription } from "../../types/domain";
 import History from "../History";
@@ -81,12 +81,7 @@ describe("挂在页面上的相对时间会走", () => {
 			if (path === "/api/subscriptions") return [];
 			return { history: { retentionDays: 30 } };
 		});
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<History />
-			</QueryClientProvider>,
-		);
+		renderWithQueryClient(<History />);
 		await settle();
 		expect(screen.getByText("刚刚")).toBeTruthy();
 		advance(60_000);

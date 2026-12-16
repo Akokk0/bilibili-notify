@@ -6,11 +6,11 @@
  * 全局;现在必须先弹 ConfirmDialog,取消则不动 backend,确认才真正清空。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
-import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
 import Rules from "../Rules";
@@ -35,27 +35,13 @@ const GLOBALS = {
 	ai: makeAi(),
 } as unknown as GlobalSettings;
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 function renderRules() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Rules />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Rules />);
 }
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) =>
 		Promise.resolve(
@@ -71,7 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 

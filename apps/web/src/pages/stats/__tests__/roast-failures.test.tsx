@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 /**
  * 锐评这几块面板读失败的方式(ADR-0026):
  *
@@ -12,8 +14,7 @@ import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-control
  * 每个组件都挂上、点一下,看的是屏幕上的字 —— 零件各自读对了不等于这几块真的读对了。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { RoastCard } from "../RoastCard";
 import { RoastPushBox } from "../RoastPushBox";
@@ -44,8 +45,7 @@ class FakeApiError extends Error {
 const TARGET = { id: "11111111-1111-4111-8111-111111111111", name: "我的群", enabled: true };
 
 function withQuery(ui: React.ReactElement) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+	return renderWithQueryClient(ui);
 }
 
 afterEach(() => {

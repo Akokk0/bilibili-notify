@@ -22,10 +22,11 @@
  * 面板自己再算一遍就是第二份实现,判定规则一改两边就漂。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { handlePushEnvelope } from "../../hooks/usePushEventsChannel";
 import { i18n } from "../../i18n";
 import { type HistoryEntryView, historyQueryKey } from "../../services/overview";
@@ -74,12 +75,8 @@ function mockApi(entries: HistoryEntryView[]) {
 }
 
 function renderHistory() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<History />
-		</QueryClientProvider>,
-	);
+	const qc = createTestQueryClient();
+	renderWithQueryClient(<History />, qc);
 	return qc;
 }
 

@@ -11,10 +11,10 @@
  * ④ **盘上读不进来的要显出来。** 主人手放的文件写错了,得让他看得见。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { MaidSkills } from "../ai/MaidSkills";
 
@@ -69,12 +69,7 @@ const skill = (over: Record<string, unknown> = {}) => ({
 });
 
 function mount() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MaidSkills />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<MaidSkills />);
 }
 
 /** 技能切换用Tab，新建仍是独立动作。 */

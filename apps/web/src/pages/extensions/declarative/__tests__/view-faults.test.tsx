@@ -9,10 +9,10 @@
  */
 
 import type { ExtensionEntryView, ExtensionPanelView } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../../__tests__/test-query";
 
 vi.mock("../../../../services/api", async (importOriginal) => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -44,8 +44,7 @@ function renderWith(view: ExtensionPanelView, node: ReactNode) {
 		if (url === "/api/ext/douyin/status") return view;
 		throw new Error(`没有这个口:${url}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+	return renderWithQueryClient(node);
 }
 
 beforeEach(() => {

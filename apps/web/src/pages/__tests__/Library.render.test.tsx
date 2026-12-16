@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { builtinPresetsFor } from "@bilibili-notify/internal/texts/builtin";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import Library from "../Library";
 
@@ -88,15 +89,14 @@ function mount(path: string, request?: (path: string, init?: RequestInit) => Res
 			throw new Error(`Unexpected request: ${input}`);
 		}),
 	);
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const client = createTestQueryClient();
 	clients.push(client);
-	return render(
-		<QueryClientProvider client={client}>
-			<MemoryRouter initialEntries={[path]}>
-				<LocationControls />
-				<Library />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={[path]}>
+			<LocationControls />
+			<Library />
+		</MemoryRouter>,
+		client,
 	);
 }
 

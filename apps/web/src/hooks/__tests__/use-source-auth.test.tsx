@@ -5,10 +5,10 @@
  * 各来源各取各的口（`GET /api/sources/<键>/auth`），WS 帧只改帧里那个来源。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 
 const apiGet = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ api: { get: apiGet, post: vi.fn(), delete: vi.fn() } }));
@@ -23,8 +23,8 @@ function Probe({ sourceKey }: { sourceKey: string }) {
 }
 
 function mount(node: ReactNode) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+	const qc = createTestQueryClient();
+	renderWithQueryClient(node, qc);
 	return qc;
 }
 

@@ -11,10 +11,10 @@
  * 像素风皮肤把 pill 调到 0 求一身硬直角,而这排胶囊照旧是圆的。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import Subscriptions from "../Subscriptions";
@@ -40,13 +40,10 @@ function makeSub(uid: string, name: string): Subscription {
 }
 
 function renderSubs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/subs"]}>
-				<Subscriptions />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Subscriptions />
+		</MemoryRouter>,
 	);
 }
 

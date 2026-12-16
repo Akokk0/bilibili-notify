@@ -12,10 +12,10 @@
  */
 
 import type { RestartAbility } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 
 vi.mock("../../../services/api", () => ({ api: { post: vi.fn() } }));
 
@@ -27,21 +27,20 @@ import { StagedCodeNote, type StagedCodeNoteProps } from "../staged-code-note";
 const CAN: RestartAbility = { can: true, how: "container" };
 
 function show(over: Partial<StagedCodeNoteProps> = {}) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidate = vi.spyOn(qc, "invalidateQueries");
-	render(
-		<QueryClientProvider client={qc}>
-			<StagedCodeNote
-				id="bridge"
-				stagedVersion="2.0.0"
-				runningVersion="1.0.0"
-				swappable
-				restart={CAN}
-				// 按了重启之后那段等待走得飞快,别让一条用例的等待漏进下一条。
-				wait={{ intervalMs: 5, timeoutMs: 20 }}
-				{...over}
-			/>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<StagedCodeNote
+			id="bridge"
+			stagedVersion="2.0.0"
+			runningVersion="1.0.0"
+			swappable
+			restart={CAN}
+			// 按了重启之后那段等待走得飞快,别让一条用例的等待漏进下一条。
+			wait={{ intervalMs: 5, timeoutMs: 20 }}
+			{...over}
+		/>,
+		qc,
 	);
 	return { invalidate };
 }

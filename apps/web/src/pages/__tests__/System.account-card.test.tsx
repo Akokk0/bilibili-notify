@@ -13,10 +13,11 @@
  */
 
 import type { SourceAuthResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { applySourceAuthChanged } from "../../hooks/use-source-auth";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
@@ -90,7 +91,7 @@ const QR = "data:image/png;base64,AAAA";
 let qc: QueryClient;
 
 function renderSystem() {
-	qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	qc = createTestQueryClient();
 	return render(
 		<MemoryRouter initialEntries={["/system"]}>
 			<QueryClientProvider client={qc}>

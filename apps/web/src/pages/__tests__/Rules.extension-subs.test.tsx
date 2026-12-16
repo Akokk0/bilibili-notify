@@ -12,9 +12,10 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -78,17 +79,8 @@ function globals(): GlobalSettings {
 let subs: Subscription[];
 let features: Declared;
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 beforeEach(() => {
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	subs = [BILI, extSub()];
 	features = ["post"];
@@ -106,17 +98,12 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 
 function renderRules() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Rules />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Rules />);
 }
 
 /** 竖栏里列出的那几节(窄视口那条横条是同一批,只数一份)。 */

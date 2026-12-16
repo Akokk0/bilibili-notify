@@ -11,10 +11,11 @@ import type {
 	ReportDiscrepancyView,
 	SourceEntry,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import zhCN from "../../i18n/locales/zh-CN.json";
 import { api } from "../../services/api";
@@ -87,7 +88,7 @@ function extSub(id: string, externalId: string, name?: string): Subscription {
 }
 
 function renderDetail() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	render(
 		<MemoryRouter initialEntries={["/extensions/douyin"]}>
 			<QueryClientProvider client={qc}>

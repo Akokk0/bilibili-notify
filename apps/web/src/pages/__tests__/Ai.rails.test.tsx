@@ -10,9 +10,9 @@
 
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { builtinPresetsFor } from "@bilibili-notify/internal/texts/builtin";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n/index";
 import { useDraftStore } from "../../store/draft";
 import { formatDiffValue } from "../../utils/formatDiffValue";
@@ -61,14 +61,10 @@ function mount(g: Globals) {
 		path === "/api/targets" ? [] : { core: JSON.parse(JSON.stringify(g)) },
 	);
 	vi.mocked(api.patch).mockImplementation(async () => ({ core: JSON.parse(JSON.stringify(g)) }));
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return {
 		qc,
-		...render(
-			<QueryClientProvider client={qc}>
-				<Ai />
-			</QueryClientProvider>,
-		),
+		...renderWithQueryClient(<Ai />, qc),
 	};
 }
 

@@ -15,10 +15,12 @@
  *    共用这一条路径,守卫也跟着合并到这里。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { handleStateEnvelope } from "../../hooks/useStateChannel";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
@@ -130,15 +132,6 @@ function mockApi(
 	});
 }
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 /**
  * 渲染并停到「运行」格(那一格才装着日志等级)。
  *
@@ -146,7 +139,7 @@ function resetStore(): void {
  * 等它等于没等;`Core · 应用` 那张卡是 `draft` 到了才画的,拿它当信号才真。
  */
 async function renderRuntimeSection() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	render(
 		<MemoryRouter initialEntries={["/system"]}>
 			<QueryClientProvider client={qc}>
@@ -169,13 +162,13 @@ function inheritButtonOf(moduleLabel: string): HTMLElement {
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 

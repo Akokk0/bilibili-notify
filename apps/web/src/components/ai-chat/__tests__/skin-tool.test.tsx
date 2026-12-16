@@ -10,11 +10,12 @@
  * 白拉一趟接口。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 
 const H = vi.hoisted(() => ({
@@ -108,7 +109,7 @@ import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
 import { ChatPage } from "../index";
 
 function wrap(node: ReactNode) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return (
 		<QueryClientProvider client={qc}>
 			<MemoryRouter initialEntries={["/chat"]}>{node}</MemoryRouter>
@@ -176,15 +177,14 @@ describe("create_skin 跑完 → 皮肤状态回灌", () => {
 describe("卡片工坊的写工具跑完 → 卡片皮肤库缓存过期", () => {
 	async function sendWith(events: Array<Record<string, unknown>>) {
 		H.toolEvents = events;
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const spy = vi.spyOn(qc, "invalidateQueries");
 		useAiChatStore.setState({ rail: true, activeId: "c1" });
-		render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter initialEntries={["/chat"]}>
-					<ChatPage />
-				</MemoryRouter>
-			</QueryClientProvider>,
+		renderWithQueryClient(
+			<MemoryRouter initialEntries={["/chat"]}>
+				<ChatPage />
+			</MemoryRouter>,
+			qc,
 		);
 		const ta = await screen.findByLabelText("聊天输入");
 		fireEvent.change(ta, { target: { value: "改一下" } });

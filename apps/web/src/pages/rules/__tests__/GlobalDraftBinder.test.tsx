@@ -10,25 +10,17 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
 import { useDraftStore } from "../../../store/draft";
 import { GlobalDraftBinder } from "../../Rules";
 import { makeDefaults } from "./fixtures";
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 const noop = () => {};
 
-beforeEach(resetStore);
+beforeEach(resetDraftStore);
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 });
 
 describe("GlobalDraftBinder — 全局 island 互斥 binder", () => {

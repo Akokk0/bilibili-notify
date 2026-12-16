@@ -13,12 +13,12 @@
  * 发现 —— 构建绿、测试绿、页面看着一模一样,只有装了皮肤的真机上才露馅。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Field, TArea, TInput, TNum, TSelect } from "../components/forms";
 import { ThemeRoot } from "../components/theme-root";
+import { renderWithQueryClient } from "./test-query";
 
 const apiGet = vi.hoisted(() =>
 	vi.fn(async (path: string) => {
@@ -96,15 +96,12 @@ describe("设置面板的输入框挂 input 挂点", () => {
 describe("顶栏的一级导航挂 nav / btn", () => {
 	it("顶栏自己那条 nav 也要挂 —— 次级导航挂了它没挂时,同屏对比一眼看得出没做完", async () => {
 		const { GlassHeader } = await import("../components/header");
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<ThemeRoot>
-					<MemoryRouter>
-						<GlassHeader />
-					</MemoryRouter>
-				</ThemeRoot>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<ThemeRoot>
+				<MemoryRouter>
+					<GlassHeader />
+				</MemoryRouter>
+			</ThemeRoot>,
 		);
 
 		const nav = container.querySelector('nav[data-bn~="nav"]');

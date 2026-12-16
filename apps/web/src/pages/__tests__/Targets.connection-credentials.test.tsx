@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import {
 	builtinAdapters,
 	builtinCandidatesResponse,
@@ -12,8 +13,7 @@ import {
  * 断言的都是**发出去的请求体**。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
 import { PlatformMetaRoot } from "../../components/platform-meta";
@@ -97,13 +97,10 @@ afterEach(() => {
 });
 
 async function openEdit(): Promise<HTMLElement> {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 	fireEvent.click(await screen.findByRole("button", { name: "配置" }));
 	await waitFor(() => screen.getByRole("dialog"));
@@ -207,13 +204,10 @@ describe("webhook / 官机", () => {
 
 	it("连接列表只用适配器描述，不读取设置里的地址", async () => {
 		connections = [WEBHOOK];
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<PlatformMetaRoot>
-					<Targets />
-				</PlatformMetaRoot>
-			</QueryClientProvider>,
+		renderWithQueryClient(
+			<PlatformMetaRoot>
+				<Targets />
+			</PlatformMetaRoot>,
 		);
 		expect(await screen.findByText(/经 Webhook/)).toBeTruthy();
 		expect(screen.queryByText(/http••••••••=tok/)).toBeNull();
@@ -235,13 +229,10 @@ describe("webhook / 官机", () => {
 describe("新建", () => {
 	it("新建走 POST,凭据格就是普通输入框,体里是填的明文", async () => {
 		connections = [];
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<PlatformMetaRoot>
-					<Targets />
-				</PlatformMetaRoot>
-			</QueryClientProvider>,
+		renderWithQueryClient(
+			<PlatformMetaRoot>
+				<Targets />
+			</PlatformMetaRoot>,
 		);
 		fireEvent.click(await screen.findByRole("button", { name: /新建连接/ }));
 		const dialog = await waitFor(() => screen.getByRole("dialog"));
@@ -272,13 +263,10 @@ it("描述还没读到时不展开凭据；读到后按字段描述保留已存�
 	vi.mocked(api.get).mockImplementation((url: string) =>
 		url === "/api/adapters" ? pending : get(url),
 	);
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 	fireEvent.click(await screen.findByRole("button", { name: "配置" }));
 	expect(screen.queryByRole("dialog")).toBeNull();

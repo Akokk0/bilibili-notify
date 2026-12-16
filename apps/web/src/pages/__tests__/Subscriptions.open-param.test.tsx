@@ -4,10 +4,10 @@
  * 「去配置」就跳到这儿。悬空 id 忽略;参数用完即清,刷新不会再弹一次。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import Subscriptions from "../Subscriptions";
@@ -39,23 +39,20 @@ function LocationProbe() {
 }
 
 function renderAt(path: string) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[path]}>
-				<Routes>
-					<Route
-						path="/subs"
-						element={
-							<>
-								<Subscriptions />
-								<LocationProbe />
-							</>
-						}
-					/>
-				</Routes>
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={[path]}>
+			<Routes>
+				<Route
+					path="/subs"
+					element={
+						<>
+							<Subscriptions />
+							<LocationProbe />
+						</>
+					}
+				/>
+			</Routes>
+		</MemoryRouter>,
 	);
 }
 

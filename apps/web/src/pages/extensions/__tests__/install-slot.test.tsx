@@ -11,11 +11,11 @@
  */
 
 import type { ExtensionInstallResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 
 // `ApiError` 用**真的**那个类:失败的话怎么念(`message` + 逐条 `issues`)是它构造时从响应体里读的。
 vi.mock("../../../services/api", async (importOriginal) => ({
@@ -39,14 +39,13 @@ const OK: ExtensionInstallResponse = {
 };
 
 function renderSlot() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidate = vi.spyOn(qc, "invalidateQueries");
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter>
-				<ExtensionInstallSlot />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const view = renderWithQueryClient(
+		<MemoryRouter>
+			<ExtensionInstallSlot />
+		</MemoryRouter>,
+		qc,
 	);
 	return { ...view, invalidate };
 }

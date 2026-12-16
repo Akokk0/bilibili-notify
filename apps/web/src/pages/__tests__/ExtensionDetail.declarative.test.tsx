@@ -17,10 +17,10 @@ import type {
 	ExtensionsResponse,
 	RestartAbility,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import ExtensionDetail from "../ExtensionDetail";
@@ -105,15 +105,12 @@ function renderDetail({
 		if (url === `/api/ext/${ext.id}/docs`) return {};
 		throw new Error(`没有这个口:${url}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[`/extensions/${ext.id}`]}>
-				<Routes>
-					<Route path="/extensions/:id" element={<ExtensionDetail />} />
-				</Routes>
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={[`/extensions/${ext.id}`]}>
+			<Routes>
+				<Route path="/extensions/:id" element={<ExtensionDetail />} />
+			</Routes>
+		</MemoryRouter>,
 	);
 }
 

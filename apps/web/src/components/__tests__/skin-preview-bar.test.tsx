@@ -6,9 +6,9 @@
  */
 
 import type { SkinManifest } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import { EMPTY_SLOTS, useSkinStore } from "../../store/skin";
@@ -36,12 +36,7 @@ vi.mock("../../services/api", () => ({
 const manifest: SkinManifest = { schemaVersion: 1, name: "樱花夜", modes: { light: {} } };
 
 function renderBar() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<SkinPreviewBar />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<SkinPreviewBar />);
 }
 
 beforeEach(() => {
@@ -78,13 +73,10 @@ describe("SkinPreviewBar", () => {
 				},
 			},
 		} as const;
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<SkinRoot>
-					<SkinPreviewBar />
-				</SkinRoot>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<SkinRoot>
+				<SkinPreviewBar />
+			</SkinRoot>,
 		);
 		const scene = () => container.querySelector<HTMLElement>("[data-skin-motion]");
 		await act(async () => useSkinStore.getState().setPreview(preview));

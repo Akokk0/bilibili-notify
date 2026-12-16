@@ -16,10 +16,10 @@
  * 都自动同色。未选中态反过来必须自带配色 —— 那时父色是 tertiary 浅灰。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { ThemeRoot } from "../theme-root";
 
@@ -66,15 +66,12 @@ afterEach(() => {
 /** 落在 `/subs` 上 —— 于是「订阅」是选中格,「推送目标」是未选中格。 */
 async function mountAtSubs(): Promise<void> {
 	const { GlassHeader } = await import("../header");
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<ThemeRoot>
-				<MemoryRouter initialEntries={["/subs"]}>
-					<GlassHeader />
-				</MemoryRouter>
-			</ThemeRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<ThemeRoot>
+			<MemoryRouter initialEntries={["/subs"]}>
+				<GlassHeader />
+			</MemoryRouter>
+		</ThemeRoot>,
 	);
 	await screen.findByText("订阅");
 }

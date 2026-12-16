@@ -12,10 +12,10 @@
  * - 面板常驻进度(与左缘导览同一份判据)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 
 const apiGet = vi.hoisted(() => vi.fn(async (_path: string) => null as unknown));
@@ -56,16 +56,13 @@ async function mount(path: string, accounts?: unknown[]) {
 		return null;
 	});
 	const { default: About } = await import("../../About");
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[path]}>
-				<Location />
-				<Routes>
-					<Route path="/about/:section?/:chapter?" element={<About />} />
-				</Routes>
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={[path]}>
+			<Location />
+			<Routes>
+				<Route path="/about/:section?/:chapter?" element={<About />} />
+			</Routes>
+		</MemoryRouter>,
 	);
 }
 

@@ -11,10 +11,11 @@
  * 装的皮肤要刷页面才看得见)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { useAiChatStore } from "../../../store/aiChat";
 import { CardSkinSection } from "../CardSkinSection";
 
@@ -83,7 +84,7 @@ function Location() {
 }
 
 function renderSection(mode: "select" | "manage" = "manage") {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	// 「编辑」那颗钮要跳路由,所以这一节现在吃 router context。
 	return render(
 		<MemoryRouter>

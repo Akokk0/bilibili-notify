@@ -9,8 +9,7 @@
  * 可读写。思考分片由测试逐片放行,才看得到「翻上去之后又来了一片」那一刻。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import {
 	afterAll,
@@ -22,6 +21,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 
 const H = vi.hoisted(() => ({
@@ -157,13 +157,10 @@ function scrollTo(el: HTMLElement, top: number): void {
 
 async function mountC1(): Promise<HTMLElement> {
 	useAiChatStore.setState({ rail: true, activeId: "c1" });
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/chat"]}>
-				<ChatPage />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={["/chat"]}>
+			<ChatPage />
+		</MemoryRouter>,
 	);
 	await screen.findByText("在吗");
 	return scroller();

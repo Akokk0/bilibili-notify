@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import {
 	builtinAdapters,
 	builtinCandidatesResponse,
@@ -15,8 +16,7 @@ import {
  */
 
 import type { ExtensionsResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
@@ -95,18 +95,15 @@ function renderPage(
 		if (url.startsWith("/api/adapters/bridge/candidates")) throw new Error("not found");
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<MemoryRouter initialEntries={["/targets"]}>
-					<Routes>
-						<Route path="/targets" element={<Targets />} />
-						<Route path="/extensions/:id" element={<div>Extension settings destination</div>} />
-					</Routes>
-				</MemoryRouter>
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<MemoryRouter initialEntries={["/targets"]}>
+				<Routes>
+					<Route path="/targets" element={<Targets />} />
+					<Route path="/extensions/:id" element={<div>Extension settings destination</div>} />
+				</Routes>
+			</MemoryRouter>
+		</PlatformMetaRoot>,
 	);
 }
 

@@ -1,23 +1,23 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
-import { useDraftStore } from "../../store/draft";
 import Cards from "../Cards";
 
-// 每个用例独立缓存。页面卸载后无需等待后台 GC 定时器。
 export function setupCards() {
 	const scroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
 	beforeEach(() => {
 		i18n.set({ locale: "zh-CN", voice: "plain" });
-		useDraftStore.setState(useDraftStore.getInitialState());
+		resetDraftStore();
 		Element.prototype.scrollIntoView = vi.fn();
 	});
 	afterEach(() => {
 		cleanup();
-		useDraftStore.setState(useDraftStore.getInitialState());
+		resetDraftStore();
 		if (scroll) Object.defineProperty(Element.prototype, "scrollIntoView", scroll);
 		else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 		vi.clearAllMocks();
@@ -25,7 +25,7 @@ export function setupCards() {
 }
 
 export function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+	const qc = createTestQueryClient();
 	const view = render(
 		<MemoryRouter>
 			<QueryClientProvider client={qc}>

@@ -13,9 +13,9 @@
  */
 
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { ThinkingLevelSetting } from "../thinking-level-setting";
 
@@ -49,12 +49,7 @@ function globalsWith(provider: "deepseek" | "custom", flavor: "chat" | "response
 function mount(g: ReturnType<typeof globalsWith>) {
 	vi.mocked(api.get).mockResolvedValue({ core: JSON.parse(JSON.stringify(g)) });
 	vi.mocked(api.patch).mockResolvedValue({ core: JSON.parse(JSON.stringify(g)) });
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<ThinkingLevelSetting />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<ThinkingLevelSetting />);
 }
 
 beforeEach(() => {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+
+import { screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { MemorySettings } from "../MemorySettings";
 
@@ -80,13 +81,12 @@ describe("MemorySettings", () => {
 			},
 		});
 
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter>
-					<MemorySettings />
-				</MemoryRouter>
-			</QueryClientProvider>,
+		const qc = createTestQueryClient();
+		renderWithQueryClient(
+			<MemoryRouter>
+				<MemorySettings />
+			</MemoryRouter>,
+			qc,
 		);
 
 		expect(await screen.findByText("点评自动提炼的记忆")).toBeTruthy();
@@ -132,13 +132,12 @@ describe("MemorySettings", () => {
 			},
 		});
 
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter>
-					<MemorySettings />
-				</MemoryRouter>
-			</QueryClientProvider>,
+		const qc = createTestQueryClient();
+		const { container } = renderWithQueryClient(
+			<MemoryRouter>
+				<MemorySettings />
+			</MemoryRouter>,
+			qc,
 		);
 
 		expect(await screen.findByText("点评正文 1")).toBeTruthy();

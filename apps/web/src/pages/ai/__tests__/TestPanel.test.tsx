@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 
 /**
  * 智能女仆「试一句」面板。
@@ -8,8 +10,7 @@ import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-control
  * 人格回一句 → 回复真实推到那个目标,同时就地显示在页面上。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
 import type { AiSettingsDraft } from "../../../types/globals";
@@ -48,12 +49,7 @@ const DRAFT = {
 } as unknown as AiSettingsDraft;
 
 function renderPanel() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<AiTestPanel draft={DRAFT} />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<AiTestPanel draft={DRAFT} />);
 }
 
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));

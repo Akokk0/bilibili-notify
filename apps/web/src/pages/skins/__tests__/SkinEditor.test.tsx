@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 
 /**
  * 皮肤编辑抽屉:挂载即借 preview 通道做整页实时预览(editing 标记压住试穿浮条),
@@ -12,8 +14,7 @@ import {
 	SKIN_CSS_HOOK_NOTES,
 	type SkinManifest,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { SkinRoot } from "../../../components/skin-root";
 import { i18n } from "../../../i18n";
@@ -102,18 +103,15 @@ function renderEditor(overrides?: {
 	assetNames?: Record<string, string>;
 	onClose?: () => void;
 }) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const onClose = overrides?.onClose ?? vi.fn();
-	const utils = render(
-		<QueryClientProvider client={qc}>
-			<SkinEditor
-				id="s1"
-				manifest={overrides?.manifest ?? makeManifest()}
-				assets={ASSETS}
-				assetNames={overrides?.assetNames ?? ASSET_NAMES}
-				onClose={onClose}
-			/>
-		</QueryClientProvider>,
+	const utils = renderWithQueryClient(
+		<SkinEditor
+			id="s1"
+			manifest={overrides?.manifest ?? makeManifest()}
+			assets={ASSETS}
+			assetNames={overrides?.assetNames ?? ASSET_NAMES}
+			onClose={onClose}
+		/>,
 	);
 	return { ...utils, onClose };
 }
@@ -147,13 +145,10 @@ describe("SkinEditor", () => {
 	it("edits motion per mode, replays the actual draft and saves only enabled presets", async () => {
 		const manifest = makeManifest();
 		manifest.modes.dark = { effects: { click: { kind: "ripple" } } };
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<SkinRoot>
-					<SkinEditor id="s1" manifest={manifest} assets={[]} assetNames={{}} onClose={() => {}} />
-				</SkinRoot>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<SkinRoot>
+				<SkinEditor id="s1" manifest={manifest} assets={[]} assetNames={{}} onClose={() => {}} />
+			</SkinRoot>,
 		);
 		fireEvent.click(screen.getByText("动效"));
 		const select = (group: string, name: string) =>

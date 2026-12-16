@@ -1,4 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 // @vitest-environment jsdom
 /**
  * per-UP 编辑器里直播拆键(⑬d)的那几格:周期间隔落在 `overrides.liveStreaming`、启动补报落在
@@ -10,8 +12,7 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
  * - 拓展订阅「推送时段」:声明了开播与下播的源才有这两格(同弹层那一行「直播中」的规则),只报作品的源只有免扰时段。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
@@ -27,15 +28,6 @@ vi.mock("../../../services/api", () => ({
 	api: { patch: vi.fn() },
 	ApiError: class extends Error {},
 }));
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
 
 const biliSub = (overrides: Subscription["overrides"] = {}): Subscription => ({
 	...makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" }),
@@ -57,18 +49,15 @@ const platformOf = (features: SubscriptionPlatform["features"]): SubscriptionPla
 });
 
 function renderEditor(sub: Subscription, section: SectionId, platform?: SubscriptionPlatform) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<SubscriptionRulesEditor
-				sub={sub}
-				platform={platform ?? subscriptionPlatformOf(sub.identity, [makeSource()])}
-				defaults={makeDefaults()}
-				factory={templateDefaultsFor("zh-CN")}
-				presets={makeAi().presets}
-				section={section}
-			/>
-		</QueryClientProvider>,
+	const view = renderWithQueryClient(
+		<SubscriptionRulesEditor
+			sub={sub}
+			platform={platform ?? subscriptionPlatformOf(sub.identity, [makeSource()])}
+			defaults={makeDefaults()}
+			factory={templateDefaultsFor("zh-CN")}
+			presets={makeAi().presets}
+			section={section}
+		/>,
 	);
 	const field = (code: string) => view.container.querySelector(`[data-code="${code}"]`);
 	return { field, ...view };
@@ -78,14 +67,14 @@ const diffCodes = (): string[] => useDraftStore.getState().current?.diff.map((d)
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.patch).mockResolvedValue({});
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 

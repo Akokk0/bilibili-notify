@@ -7,10 +7,10 @@
  * 这里只管界面上真的少了那一项、以及「系统」那格确实点不动。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { NAV_ITEMS } from "../../config/nav";
 import { i18n } from "../../i18n";
 import { useNavStore } from "../../store/nav";
@@ -27,13 +27,10 @@ const apiGet = vi.hoisted(() =>
 vi.mock("../../services/api", () => ({ api: { get: apiGet } }));
 
 function renderHeader() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter>
-				<GlassHeader />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter>
+			<GlassHeader />
+		</MemoryRouter>,
 	);
 }
 

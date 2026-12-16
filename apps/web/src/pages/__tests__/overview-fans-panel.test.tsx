@@ -8,9 +8,9 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import type { FollowersRefreshEntry } from "../../services/overview";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import { makeSource } from "../rules/__tests__/fixtures";
@@ -105,11 +105,10 @@ function renderPanel(
 		if (path === "/api/stats/followers") return Promise.resolve({ entries });
 		return Promise.reject(new Error(`没料到的请求 ${path}`));
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<FansPanel subs={subs} sources={sourcesOf(extensions)} extensions={extensions} />
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(
+		<FansPanel subs={subs} sources={sourcesOf(extensions)} extensions={extensions} />,
+		qc,
 	);
 	return { ...view, qc };
 }

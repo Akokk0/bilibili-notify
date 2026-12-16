@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import {
 	builtinAdapters,
@@ -10,8 +11,7 @@ import {
  * 新建照旧能选。服务端另有守卫(config store),这里钉的是面板不再给出换连接的入口。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
 import type { Connection, PushTarget } from "../../types/domain";
@@ -59,12 +59,7 @@ function renderPage() {
 		if (url === "/api/targets") return [TARGET];
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Targets />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Targets />);
 }
 
 afterEach(() => {

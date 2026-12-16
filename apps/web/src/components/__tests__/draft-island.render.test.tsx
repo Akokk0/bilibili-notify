@@ -17,6 +17,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
 import { i18n } from "../../i18n";
 import { type DraftRegistration, useDraftStore } from "../../store/draft";
 import type { FieldDiff } from "../../utils/walkTreeDiff";
@@ -38,18 +39,9 @@ function makeReg(overrides: Partial<DraftRegistration> = {}): DraftRegistration 
 	};
 }
 
-function resetStore() {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	// scrollIntoView 在 jsdom 不存在;Element.prototype 挂 vi.fn 全局 spy。
 	Element.prototype.scrollIntoView = vi.fn();
 });

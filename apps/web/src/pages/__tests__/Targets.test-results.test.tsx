@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import {
 	builtinAdapters,
 	builtinCandidatesResponse,
@@ -15,8 +16,7 @@ import {
  * 只钉线上的形状。盘上存的 `probeState.message`(连接卡上「上次测试失败 — …」那一句)不在这里。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
 import type { Connection, PushTarget } from "../../types/domain";
@@ -74,12 +74,7 @@ function renderPage(connections: Connection[], targets: PushTarget[]) {
 		if (url === "/api/targets") return targets;
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Targets />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Targets />);
 }
 
 afterEach(() => {

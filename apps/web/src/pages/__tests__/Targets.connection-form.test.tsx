@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import {
 	builtinAdapters,
@@ -18,8 +19,7 @@ import {
  * 聚光灯都按它找),比按标签文本找稳:文案改了不该让这个文件红,少了一栏才该。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { PlatformMetaRoot } from "../../components/platform-meta";
 import Targets from "../Targets";
@@ -47,13 +47,10 @@ afterEach(() => {
 });
 
 async function openNewConnection(): Promise<HTMLElement> {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 	fireEvent.click(await screen.findByRole("button", { name: /新建连接/ }));
 	await waitFor(() =>

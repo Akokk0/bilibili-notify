@@ -8,9 +8,9 @@
  * 把这台浏览器上收着的卡展开,见 store/onboarding.ts)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { useOnboardingReopen } from "../../../store/onboarding";
 
@@ -28,12 +28,7 @@ afterEach(() => {
 
 async function mount() {
 	const { OnboardingReopenSection } = await import("../reopen-section");
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<OnboardingReopenSection />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<OnboardingReopenSection />);
 }
 
 describe("OnboardingReopenSection", () => {

@@ -6,10 +6,11 @@
  * 钉文字;两条路各有一条接线的用例(`install-slot.test.tsx` / `marketplace-section.test.tsx`)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import zhCN from "../../../i18n/locales/zh-CN.json";
 import { ExtensionInstallOutcome } from "../install-outcome";
@@ -30,7 +31,7 @@ const BASE = {
 const LINE = (zhCN as Record<string, string>)["extension.install.skippedLocales"] as string;
 
 function show(over: Record<string, unknown>) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return render(
 		<MemoryRouter>
 			<QueryClientProvider client={qc}>

@@ -6,10 +6,10 @@
  * SkinRoot 负责)、导出、直传 zip。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
 import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
@@ -86,14 +86,11 @@ function Location() {
 }
 
 function renderSection(mode: "manage" | "select" = "manage") {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter>
-				<Location />
-				<SkinSection mode={mode} />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter>
+			<Location />
+			<SkinSection mode={mode} />
+		</MemoryRouter>,
 	);
 }
 

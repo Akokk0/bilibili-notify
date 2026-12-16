@@ -10,10 +10,11 @@
  * - 只覆盖了一个门槛的订阅仍有自己的 tab(`subscriptionOverrideKeys` 漏了新两段的话它会从 tab 栏里消失)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
 import { chooseSelect } from "../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -27,15 +28,6 @@ vi.mock("../../services/api", () => ({
 }));
 
 import { api } from "../../services/api";
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
 
 function globalsWith(
 	mutate: (d: ReturnType<typeof makeDefaults>) => void = () => {},
@@ -80,27 +72,23 @@ function mount(g: GlobalSettings, subs: Subscription[] = []) {
 					: { core: JSON.parse(JSON.stringify(g)) },
 		),
 	);
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return {
-		...render(
-			<QueryClientProvider client={qc}>
-				<Rules />
-			</QueryClientProvider>,
-		),
+		...renderWithQueryClient(<Rules />, qc),
 		qc,
 	};
 }
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.patch).mockResolvedValue({});
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 

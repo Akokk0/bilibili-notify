@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 
 /**
  * 皮肤旋钮区(ADR-0014 决策 16 的 🔗)。
@@ -12,8 +14,7 @@ import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-control
  */
 
 import type { CardSkinKnob } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
 import { CardSkinKnobsSection } from "../CardSkinKnobs";
@@ -78,11 +79,10 @@ function renderKnobs(
 	onChange = vi.fn(),
 	perUp?: Parameters<typeof CardSkinKnobsSection>[0]["perUp"],
 ) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<CardSkinKnobsSection value={value} onChange={onChange} perUp={perUp} />
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(
+		<CardSkinKnobsSection value={value} onChange={onChange} perUp={perUp} />,
+		qc,
 	);
 	return { ...view, onChange, qc };
 }

@@ -9,10 +9,10 @@
  */
 
 import type { ExtensionsResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { DevelopmentExtensionUiContext } from "../../components/development-extension-ui";
 import { DevelopmentMountButton, DevelopmentMountNote } from "../../devtools/extension-mounts";
 import { i18n } from "../../i18n";
@@ -144,22 +144,17 @@ function renderDetail(
 		if (url === "/api/ext/bridge/status") return VIEW;
 		return {};
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[`/extensions/${id}`]}>
-				<DevelopmentExtensionUiContext.Provider
-					value={
-						development ? { Button: DevelopmentMountButton, Note: DevelopmentMountNote } : null
-					}
-				>
-					<Routes>
-						<Route path="/extensions/:id" element={<ExtensionDetail />} />
-						<Route path="/extensions" element={<div>拓展列表</div>} />
-					</Routes>
-				</DevelopmentExtensionUiContext.Provider>
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={[`/extensions/${id}`]}>
+			<DevelopmentExtensionUiContext.Provider
+				value={development ? { Button: DevelopmentMountButton, Note: DevelopmentMountNote } : null}
+			>
+				<Routes>
+					<Route path="/extensions/:id" element={<ExtensionDetail />} />
+					<Route path="/extensions" element={<div>拓展列表</div>} />
+				</Routes>
+			</DevelopmentExtensionUiContext.Provider>
+		</MemoryRouter>,
 	);
 }
 
@@ -619,15 +614,12 @@ describe("拓展详情页 —— 设置读不了", () => {
 				? { revision: "r2", values: settings, added: [] }
 				: { core: GLOBALS },
 		);
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		return render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter initialEntries={["/extensions/bridge"]}>
-					<Routes>
-						<Route path="/extensions/:id" element={<ExtensionDetail />} />
-					</Routes>
-				</MemoryRouter>
-			</QueryClientProvider>,
+		return renderWithQueryClient(
+			<MemoryRouter initialEntries={["/extensions/bridge"]}>
+				<Routes>
+					<Route path="/extensions/:id" element={<ExtensionDetail />} />
+				</Routes>
+			</MemoryRouter>,
 		);
 	}
 

@@ -6,10 +6,10 @@ import type {
 	ExtensionView,
 	MarketplaceResponse,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { DevelopmentExtensionUiContext } from "../../components/development-extension-ui";
 import {
 	DevelopmentExtensionSync,
@@ -165,10 +165,10 @@ function renderPage(
 		if (listedGate) await listedGate;
 		return { restart: { can: true, how: "container" }, ...listed } satisfies ExtensionsResponse;
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidate = vi.spyOn(qc, "invalidateQueries");
-	const view = render(
-		<QueryClientProvider client={qc}>
+	const view = renderWithQueryClient(
+		<>
 			{development ? <DevelopmentExtensionSync /> : null}
 			<MemoryRouter initialEntries={[entry]}>
 				<DevelopmentExtensionUiContext.Provider
@@ -179,7 +179,8 @@ function renderPage(
 					<Extensions />
 				</DevelopmentExtensionUiContext.Provider>
 			</MemoryRouter>
-		</QueryClientProvider>,
+		</>,
+		qc,
 	);
 	return { ...view, invalidate };
 }
@@ -1195,13 +1196,12 @@ describe("拓展页", () => {
 			if (url.startsWith("/api/ext/marketplace")) return MARKET;
 			throw new Error("拓展表读不出来:500");
 		});
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter>
-					<Extensions />
-				</MemoryRouter>
-			</QueryClientProvider>,
+		const qc = createTestQueryClient();
+		renderWithQueryClient(
+			<MemoryRouter>
+				<Extensions />
+			</MemoryRouter>,
+			qc,
 		);
 		expect(await screen.findByText(/拓展表读不出来/)).toBeTruthy();
 		expect(screen.queryByText(/还没有推送源拓展/)).toBeNull();

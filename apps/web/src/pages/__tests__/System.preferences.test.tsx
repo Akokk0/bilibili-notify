@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useTextSettings } from "../../i18n/use-text-settings";
 import { useDraftStore } from "../../store/draft";
@@ -43,7 +44,7 @@ async function renderAppearance(overrides: Partial<GlobalSettings> = {}) {
 		}
 		return structuredClone(settings);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	render(
 		<MemoryRouter initialEntries={["/system"]}>
 			<QueryClientProvider client={qc}>

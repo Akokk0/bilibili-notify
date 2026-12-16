@@ -6,10 +6,11 @@
  * 请求失败(拿不到设置)≠ 设置里缺这一格:前者不动 store。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), patch: vi.fn() },
@@ -28,7 +29,7 @@ function Harness() {
 	return null;
 }
 
-function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function mount(client = createTestQueryClient()) {
 	render(
 		<StrictMode>
 			<QueryClientProvider client={client}>

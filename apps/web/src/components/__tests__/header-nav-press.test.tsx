@@ -15,10 +15,11 @@
  * 也没有 `tab-active`。所以修在站内。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useSkinStore } from "../../store/skin";
 import { useThemeStore } from "../../store/theme";
@@ -83,7 +84,7 @@ function stubMatchMedia(): void {
 /** 交出 rerender —— 「路由追上来了」这件事只能靠改 mock 再重渲染来演。 */
 async function renderHeader(): Promise<() => void> {
 	const { GlassHeader } = await import("../header");
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	// **每次现造一个 element** —— 传同一个引用进 rerender,React 会当作没变直接
 	// bail out,于是改过的 useLocation 压根读不到(踩过)。
 	const tree = () => (

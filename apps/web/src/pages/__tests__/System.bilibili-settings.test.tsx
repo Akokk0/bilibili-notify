@@ -17,10 +17,12 @@ import type {
 	IntegrationSettingsDescriptorsResponse,
 	InvalidSettingView,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import System from "../System";
@@ -111,15 +113,6 @@ const DEFINITIONS: IntegrationSettingsDescriptorsResponse = {
 	],
 };
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 /** 渲染并停到「运行」格(两格就在那里);`Core · 应用` 那张卡是草稿到了才画的,拿它当到齐的信号。 */
 async function renderRuntimeSection(
 	served: unknown = GLOBALS,
@@ -135,7 +128,7 @@ async function renderRuntimeSection(
 		if (url === "/api/connections/capabilities") return {};
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	render(
 		<MemoryRouter initialEntries={["/system"]}>
 			<QueryClientProvider client={qc}>
@@ -179,13 +172,13 @@ async function save(): Promise<{
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 

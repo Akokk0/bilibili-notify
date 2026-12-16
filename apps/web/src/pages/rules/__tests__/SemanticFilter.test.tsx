@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
@@ -17,28 +18,19 @@ vi.mock("../../../services/api", () => ({
 	ApiError: class extends Error {},
 }));
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 function makeSub(overrides: Subscription["overrides"] = {}): Subscription {
 	return { ...makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" }), overrides };
 }
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 });
 
 describe("Semantic filter UI in Rules", () => {
@@ -92,20 +84,17 @@ describe("Semantic filter UI in Rules", () => {
 	});
 
 	it("SubscriptionRulesEditor supports per-UP semantic filter override and diff tracking", async () => {
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		const sub = makeSub();
-		render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor
-					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
-					sub={sub}
-					defaults={makeDefaults()}
-					factory={{} as never}
-					presets={makeAi().presets}
-					section="filter"
-					jevConfigured={false}
-				/>
-			</QueryClientProvider>,
+		renderWithQueryClient(
+			<SubscriptionRulesEditor
+				platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+				sub={sub}
+				defaults={makeDefaults()}
+				factory={{} as never}
+				presets={makeAi().presets}
+				section="filter"
+				jevConfigured={false}
+			/>,
 		);
 
 		fireEvent.click(screen.getByLabelText("覆盖:作品过滤覆盖"));

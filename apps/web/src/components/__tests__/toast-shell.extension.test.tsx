@@ -7,10 +7,10 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { makeSource } from "../../pages/rules/__tests__/fixtures";
 import { SUBSCRIPTIONS_QUERY } from "../../services/list-queries";
 import { type PushEventView, useToastStore } from "../../store/notifications";
@@ -70,14 +70,13 @@ function extView(over: Partial<PushEventView> = {}): PushEventView {
 }
 
 function renderShell(subs?: Subscription[]) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	if (subs) qc.setQueryData(SUBSCRIPTIONS_QUERY.queryKey, subs);
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/"]}>
-				<ToastShell />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/"]}>
+			<ToastShell />
+		</MemoryRouter>,
+		qc,
 	);
 }
 

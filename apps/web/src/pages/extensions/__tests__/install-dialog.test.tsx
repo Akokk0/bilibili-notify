@@ -11,9 +11,9 @@
  */
 
 import type { ExtensionsResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 
 vi.mock("../../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), upload: vi.fn() },
@@ -37,12 +37,7 @@ function listed(over: Partial<ExtensionsResponse> = {}): ExtensionsResponse {
 }
 
 function renderDialog() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<ExtensionInstallDialog onClose={() => {}} />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<ExtensionInstallDialog onClose={() => {}} />);
 }
 
 beforeEach(() => {

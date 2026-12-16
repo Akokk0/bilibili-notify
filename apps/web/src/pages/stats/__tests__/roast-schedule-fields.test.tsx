@@ -5,12 +5,11 @@
  * 以前这里把停用的目标过滤掉,用户看不出它还勾在配置里。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
 	act,
 	cleanup,
 	fireEvent,
-	render,
 	renderHook,
 	screen,
 	waitFor,
@@ -18,6 +17,7 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import type { Connection, PushTarget } from "../../../types/domain";
 import {
@@ -75,12 +75,8 @@ function renderFields(onChange = vi.fn(), masterTargetId?: string) {
 		if (path === "/api/connections/capabilities") return {};
 		throw new Error(`unexpected GET ${path}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<RoastScheduleFields value={VALUE} onChange={onChange} noun="周报" />
-		</QueryClientProvider>,
-	);
+	const qc = createTestQueryClient();
+	renderWithQueryClient(<RoastScheduleFields value={VALUE} onChange={onChange} noun="周报" />, qc);
 	return onChange;
 }
 
@@ -126,7 +122,7 @@ describe("useApprovalReachability — 主人目标得是私聊才能开审批", 
 			}
 			throw new Error(`unexpected GET ${path}`);
 		});
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		return renderHook(() => useApprovalReachability(), {
 			wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
 		});
@@ -169,12 +165,8 @@ it("schedule labels change language without resetting an edited cron, custom win
 			/>
 		);
 	}
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<Draft />
-		</QueryClientProvider>,
-	);
+	const qc = createTestQueryClient();
+	renderWithQueryClient(<Draft />, qc);
 	expect(screen.getByText("Send time")).toBeTruthy();
 	const cron = screen.getByRole("textbox");
 	fireEvent.change(cron, { target: { value: "0 10 * * 2" } });

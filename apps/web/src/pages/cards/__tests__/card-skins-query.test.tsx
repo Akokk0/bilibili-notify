@@ -11,10 +11,11 @@
  * 不报错、不红,只能靠有人去点一次才发现。删掉 hook 里任意一个 invalidate,这条就红。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { CARD_SKINS_KEY, useActivateCardSkin } from "../card-skins-query";
 
 vi.mock("../../../services/api", () => ({
@@ -26,7 +27,7 @@ import { api } from "../../../services/api";
 
 /** 这一轮被作废掉的那些 key(按 `invalidateQueries` 的调用顺序)。 */
 function setup() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidated: unknown[] = [];
 	vi.spyOn(qc, "invalidateQueries").mockImplementation((filters) => {
 		invalidated.push(filters?.queryKey);

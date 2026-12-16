@@ -1,4 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 // @vitest-environment jsdom
 /**
  * per-UP 编辑器里会员与醒目留言的两处(㉓d):
@@ -11,8 +13,8 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
  * 清空一个覆盖要真的能清掉(这个仓里反复栽的「关不掉」):保存走 `buildOverridesPatch`,这里直接看下发给服务端的 PATCH body。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { chooseSelect } from "../../../__tests__/select-controls";
 import type { MembershipProgram } from "../../../config/membership-programs";
@@ -29,15 +31,6 @@ vi.mock("../../../services/api", () => ({
 	api: { patch: vi.fn() },
 	ApiError: class extends Error {},
 }));
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
 
 const subOf = (overrides: Subscription["overrides"] = {}): Subscription => ({
 	...makeEmptySubscription({ sourceKey: "sample-source", externalId: "123456" }),
@@ -62,26 +55,25 @@ function renderEditor(
 	defaults: GlobalDefaults,
 	programs = PROGRAMS,
 ) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<SubscriptionRulesEditor
-				sub={sub}
-				platform={{
-					label: "Sample",
-					features: ["superchat", "membership", "liveStart", "liveEnd", "liveStreaming"],
-					supportedExtras: [],
-					status: "running",
-					absent: false,
-					showBadge: false,
-					membershipPrograms: programs,
-				}}
-				defaults={defaults}
-				factory={templateDefaultsFor("zh-CN")}
-				presets={makeAi().presets}
-				section={section}
-			/>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(
+		<SubscriptionRulesEditor
+			sub={sub}
+			platform={{
+				label: "Sample",
+				features: ["superchat", "membership", "liveStart", "liveEnd", "liveStreaming"],
+				supportedExtras: [],
+				status: "running",
+				absent: false,
+				showBadge: false,
+				membershipPrograms: programs,
+			}}
+			defaults={defaults}
+			factory={templateDefaultsFor("zh-CN")}
+			presets={makeAi().presets}
+			section={section}
+		/>,
+		qc,
 	);
 	const field = (code: string) => view.container.querySelector(`[data-code="${code}"]`);
 	const headerToggle = () => view.container.querySelector("button") as HTMLButtonElement;
@@ -105,14 +97,14 @@ async function saveAndGetOverrides(sub: Subscription): Promise<Record<string, un
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.patch).mockResolvedValue({});
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 
@@ -159,7 +151,7 @@ describe("公共会员门槛", () => {
 	it("来源和语言刷新不重置未保存门槛，隐藏体系仍保留且不自动保存", async () => {
 		const sub = subOf({ superchat: { minAmount: 10 }, membership: { minRank: { retired: 8 } } });
 		const defaults = makeDefaults();
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const props = {
 			sub,
 			defaults,
@@ -178,10 +170,9 @@ describe("公共会员门槛", () => {
 				{ id: "readers", name: "Readers", tiers: [{ key: "silver", name: "Silver", rank: 4 }] },
 			],
 		};
-		const view = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor {...props} platform={platform} />
-			</QueryClientProvider>,
+		const view = renderWithQueryClient(
+			<SubscriptionRulesEditor {...props} platform={platform} />,
+			qc,
 		);
 		const amount = () =>
 			view.container.querySelector('[data-code="superchat.minAmount"] input') as HTMLInputElement;

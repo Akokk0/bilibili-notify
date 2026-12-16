@@ -12,9 +12,10 @@
 import { DEFAULT_LOCALE } from "@bilibili-notify/internal/i18n";
 import { templateFingerprint } from "@bilibili-notify/internal/template-defaults";
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import type { GlobalSettings } from "../../types/globals";
@@ -56,15 +57,6 @@ function globalsWith(
 	} as unknown as GlobalSettings;
 }
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 function mount(g: GlobalSettings) {
 	vi.mocked(api.get).mockImplementation((url: string) =>
 		Promise.resolve(
@@ -75,24 +67,19 @@ function mount(g: GlobalSettings) {
 					: { core: JSON.parse(JSON.stringify(g)) },
 		),
 	);
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Rules />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Rules />);
 }
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.patch).mockResolvedValue({});
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 
@@ -221,7 +208,7 @@ describe("两个动作与账本", () => {
 		fireEvent.click(screen.getByText("保持我的"));
 		await waitFor(() => expect(diffCodes()).toContain("templatesSeen.liveStart"));
 		cleanup();
-		resetStore();
+		resetDraftStore();
 		// 服务端回来的就是存好的账本。
 		mount({ ...g, templatesSeen: { liveStart: FP_LIVE_START } } as GlobalSettings);
 		await gotoLiveMsg();

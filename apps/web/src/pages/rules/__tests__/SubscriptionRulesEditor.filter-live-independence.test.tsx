@@ -1,4 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 // @vitest-environment jsdom
 /**
  * 复现 bug:per-UP「作品过滤覆盖」与「直播阈值覆盖」曾共享同一个 overrides.filters
@@ -13,8 +15,8 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
  *   被动变成"覆盖中" —— 抓的是用户实际看到的症状。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
@@ -29,15 +31,6 @@ vi.mock("../../../services/api", () => ({
 	ApiError: class extends Error {},
 }));
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 function makeSub(): Subscription {
 	return makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" });
 }
@@ -48,30 +41,29 @@ function diffCodes(): string[] {
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 });
 
 describe("per-UP 作品过滤覆盖 与 直播阈值覆盖 相互独立", () => {
 	it("开「作品过滤覆盖」不应带出 superchat / membership(阈值域)", async () => {
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const sub = makeSub();
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor
-					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
-					sub={sub}
-					defaults={makeDefaults()}
-					factory={templateDefaultsFor("zh-CN")}
-					presets={makeAi().presets}
-					section="filter"
-				/>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<SubscriptionRulesEditor
+				platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+				sub={sub}
+				defaults={makeDefaults()}
+				factory={templateDefaultsFor("zh-CN")}
+				presets={makeAi().presets}
+				section="filter"
+			/>,
+			qc,
 		);
 		// 未开启时只有头部一个 Toggle 按钮(InheritHint 无交互控件)。
 		const headerToggle = container.querySelector("button");
@@ -86,19 +78,18 @@ describe("per-UP 作品过滤覆盖 与 直播阈值覆盖 相互独立", () => 
 	});
 
 	it("开「直播阈值覆盖」不应带出 blockKeywords 等过滤域字段", async () => {
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const sub = makeSub();
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor
-					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
-					sub={sub}
-					defaults={makeDefaults()}
-					factory={templateDefaultsFor("zh-CN")}
-					presets={makeAi().presets}
-					section="live"
-				/>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<SubscriptionRulesEditor
+				platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+				sub={sub}
+				defaults={makeDefaults()}
+				factory={templateDefaultsFor("zh-CN")}
+				presets={makeAi().presets}
+				section="live"
+			/>,
+			qc,
 		);
 		const headerToggle = container.querySelector("button");
 		expect(headerToggle).not.toBeNull();
@@ -114,19 +105,18 @@ describe("per-UP 作品过滤覆盖 与 直播阈值覆盖 相互独立", () => 
 	});
 
 	it("开「作品过滤覆盖」后切到「直播阈值」section,badge 不应被动显示为覆盖中", async () => {
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const sub = makeSub();
-		const { container, rerender } = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor
-					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
-					sub={sub}
-					defaults={makeDefaults()}
-					factory={templateDefaultsFor("zh-CN")}
-					presets={makeAi().presets}
-					section="filter"
-				/>
-			</QueryClientProvider>,
+		const { container, rerender } = renderWithQueryClient(
+			<SubscriptionRulesEditor
+				platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+				sub={sub}
+				defaults={makeDefaults()}
+				factory={templateDefaultsFor("zh-CN")}
+				presets={makeAi().presets}
+				section="filter"
+			/>,
+			qc,
 		);
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => {
@@ -152,19 +142,18 @@ describe("per-UP 作品过滤覆盖 与 直播阈值覆盖 相互独立", () => 
 	});
 
 	it("开「直播阈值覆盖」后切到「作品过滤」section,badge 不应被动显示为覆盖中", async () => {
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const sub = makeSub();
-		const { container, rerender } = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor
-					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
-					sub={sub}
-					defaults={makeDefaults()}
-					factory={templateDefaultsFor("zh-CN")}
-					presets={makeAi().presets}
-					section="live"
-				/>
-			</QueryClientProvider>,
+		const { container, rerender } = renderWithQueryClient(
+			<SubscriptionRulesEditor
+				platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+				sub={sub}
+				defaults={makeDefaults()}
+				factory={templateDefaultsFor("zh-CN")}
+				presets={makeAi().presets}
+				section="live"
+			/>,
+			qc,
 		);
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => {
@@ -190,22 +179,21 @@ describe("per-UP 作品过滤覆盖 与 直播阈值覆盖 相互独立", () => 
 	});
 
 	it("关闭「作品过滤覆盖」并保存 → PATCH body 里过滤域整段显式 null,阈值域切片不受影响(不会保存后又复活)", async () => {
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const sub: Subscription = {
 			...makeSub(),
 			overrides: { filters: { blockKeywords: ["广告"] }, superchat: { minAmount: 30 } },
 		};
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor
-					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
-					sub={sub}
-					defaults={makeDefaults()}
-					factory={templateDefaultsFor("zh-CN")}
-					presets={makeAi().presets}
-					section="filter"
-				/>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<SubscriptionRulesEditor
+				platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+				sub={sub}
+				defaults={makeDefaults()}
+				factory={templateDefaultsFor("zh-CN")}
+				presets={makeAi().presets}
+				section="filter"
+			/>,
+			qc,
 		);
 		await waitFor(() => {
 			expect(useDraftStore.getState().current?.pageKey).toBe("rules-perup");

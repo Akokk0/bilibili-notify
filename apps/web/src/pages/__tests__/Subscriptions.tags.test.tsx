@@ -9,10 +9,10 @@
  */
 
 import type { SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { SUBSCRIPTION_TAGS_QUERY_KEY } from "../../hooks/useSubscriptionTags";
 import { i18n } from "../../i18n";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -67,13 +67,12 @@ async function saveManager(manager: ReturnType<typeof within>) {
 }
 
 function renderSubs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/subs"]}>
-				<Subscriptions />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Subscriptions />
+		</MemoryRouter>,
+		qc,
 	);
 	return { qc, ...view };
 }
