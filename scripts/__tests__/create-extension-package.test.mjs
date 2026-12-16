@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,39 +12,10 @@ import {
 	openExtensionPackage,
 } from "../../apps/server/src/extensions/install.js";
 
+import { installCreator, run, toolsName } from "./helpers/extension-project.mjs";
+
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const { parse: parseYaml } = createRequire(join(REPO, "apps/server/package.json"))("yaml");
-const { packageManager } = JSON.parse(await readFile(join(REPO, "package.json"), "utf8"));
-const { name: toolsName } = JSON.parse(
-	await readFile(join(REPO, "tools/create-extension/package.json"), "utf8"),
-);
-
-function run(command, args, cwd, env = {}, input) {
-	try {
-		return execFileSync(command, args, {
-			cwd,
-			encoding: "utf8",
-			stdio: "pipe",
-			input,
-			timeout: 90_000,
-			maxBuffer: 8 * 1024 * 1024,
-			env: {
-				...process.env,
-				GIT_AUTHOR_NAME: "Fixture",
-				GIT_AUTHOR_EMAIL: "fixture@example.test",
-				GIT_COMMITTER_NAME: "Fixture",
-				GIT_COMMITTER_EMAIL: "fixture@example.test",
-				...env,
-			},
-		});
-	} catch (error) {
-		throw new Error(
-			`${command} ${args.join(" ")} failed:\n${error.stdout ?? ""}${error.stderr ?? ""}`,
-			{ cause: error },
-		);
-	}
-}
-
 async function startTerminalWizard(host) {
 	const pkg = join(host, "node_modules", toolsName);
 	const { bin } = JSON.parse(await readFile(join(pkg, "package.json"), "utf8"));
@@ -64,26 +35,13 @@ async function startTerminalWizard(host) {
 describe("创建器的实际npm包在仓外生成可开发的拓展工程", () => {
 	let root;
 	let tools;
-	let sdk;
+	let localPackages;
+	let createProject;
 	let host;
 
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "bn-create-package-"));
-		sdk = join(root, "sdk.tgz");
-		tools = join(root, "tools.tgz");
-		run("vp", ["pm", "pack", "--out", sdk, "--json"], join(REPO, "packages/extension"));
-		run("vp", ["pm", "pack", "--out", tools, "--json"], join(REPO, "tools/create-extension"));
-		host = join(root, "host");
-		await mkdir(host);
-		await writeFile(
-			join(host, "package.json"),
-			JSON.stringify({
-				private: true,
-				packageManager,
-				devDependencies: { [toolsName]: `file:${tools}` },
-			}),
-		);
-		run("vp", ["install", "--offline", "--ignore-scripts", "--no-frozen-lockfile"], host);
+		({ host, tools, localPackages, createProject } = await installCreator(root));
 	}, 120_000);
 
 	afterAll(async () => {
@@ -108,11 +66,7 @@ describe("创建器的实际npm包在仓外生成可开发的拓展工程", () =
 				project,
 				"--id",
 				"example.short",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
+				...localPackages,
 			],
 			host,
 		);
@@ -127,16 +81,7 @@ describe("创建器的实际npm包在仓外生成可开发的拓展工程", () =
 		const project = join(root, "wizard");
 		run(
 			"vp",
-			[
-				"exec",
-				"create-bn-ext",
-				"--interactive",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
-			],
+			["exec", "create-bn-ext", "--interactive", ...localPackages],
 			host,
 			{},
 			`${project}\nexample.wizard\nWizard extension\n`,
@@ -163,16 +108,7 @@ describe("创建器的实际npm包在仓外生成可开发的拓展工程", () =
 		const project = join(host, "my-extension");
 		run(
 			"vp",
-			[
-				"exec",
-				"create-bn-ext",
-				"--interactive",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
-			],
+			["exec", "create-bn-ext", "--interactive", ...localPackages],
 			host,
 			{},
 			"\nbad id\nexample.corrected\n\n",
@@ -236,26 +172,7 @@ describe("创建器的实际npm包在仓外生成可开发的拓展工程", () =
 
 	it("生成后以冻结锁安装，vp门禁通过，宿主安装ZIP后可以调用动态导入的查询", async () => {
 		const project = join(root, "example");
-		run(
-			"vp",
-			[
-				"exec",
-				"create-bn-ext",
-				project,
-				"--id",
-				"example.demo",
-				"--repository",
-				"Owner/Tools",
-				"--name",
-				"Example",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
-			],
-			host,
-		);
+		createProject(project, "example.demo", "--name", "Example");
 		run("vp", ["install", "--offline", "--frozen-lockfile"], project);
 		expect(run("git", ["remote", "get-url", "origin"], project).trim()).toBe(
 			"https://github.com/owner/tools.git",
@@ -356,25 +273,7 @@ console.log(JSON.stringify(await source.searchCreators("Alex", new AbortControll
 			await mkdir(outer);
 			run("git", ["init", "--initial-branch=main"], outer);
 			if (hooks) run("git", ["config", "core.hooksPath", hooks], outer);
-			run(
-				"vp",
-				[
-					"exec",
-					"create-bn-ext",
-					join(outer, "nested"),
-					"--id",
-					"example.nested",
-					"--repository",
-					"Owner/Tools",
-					"--sdk",
-					`file:${sdk}`,
-					"--tools",
-					`file:${tools}`,
-					"--offline",
-					"--no-git",
-				],
-				host,
-			);
+			createProject(join(outer, "nested"), "example.nested", "--no-git");
 			const configured = run("git", ["config", "--local", "--list"], outer)
 				.split("\n")
 				.find((line) => line.startsWith("core.hookspath="));
@@ -385,24 +284,7 @@ console.log(JSON.stringify(await source.searchCreators("Alex", new AbortControll
 
 	it("本地提交会拒绝错误消息、lint与格式；修正后同一组hooks放行", async () => {
 		const project = join(root, "hooks");
-		run(
-			"vp",
-			[
-				"exec",
-				"create-bn-ext",
-				project,
-				"--id",
-				"example.hooks",
-				"--repository",
-				"Owner/Tools",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
-			],
-			host,
-		);
+		createProject(project, "example.hooks");
 		run("git", ["add", "."], project);
 		expect(() => run("git", ["commit", "-m", "wrong message"], project)).toThrow(
 			/type-empty|subject-empty/,
@@ -439,24 +321,7 @@ console.log(JSON.stringify(await source.searchCreators("Alex", new AbortControll
 
 	it("生成的分支CI复验整段提交，不能只检查最后一个合法消息", async () => {
 		const project = join(root, "ci");
-		run(
-			"vp",
-			[
-				"exec",
-				"create-bn-ext",
-				project,
-				"--id",
-				"example.ci",
-				"--repository",
-				"Owner/Tools",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
-			],
-			host,
-		);
+		createProject(project, "example.ci");
 		run("git", ["add", "."], project);
 		run("git", ["commit", "-m", "feat: initial extension"], project, { VP_GIT_HOOKS: "0" });
 		const first = run("git", ["rev-parse", "HEAD"], project).trim();

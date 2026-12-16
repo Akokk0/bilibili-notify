@@ -34,11 +34,16 @@ it("分片内最先调度拓展项目发行测试，其余文件保持 Vitest �
 	]);
 });
 
-it("只为实际分到仓外离线安装用例的分片预热一次，其余文件仍按原分片运行", async () => {
+it.each([
+	["extension-project-release"],
+	["create-extension-package"],
+	["extension-sdk-package"],
+	["bn-cli-package"],
+	["extension-project-release", "extension-sdk-package"],
+])("只预热分到仓外安装的分片（%s，场景 %#），不改变分片结果", async (...offlineSuites) => {
 	const root = fileURLToPath(new URL("../../", import.meta.url));
 	const files = [
-		"extension-project-release",
-		"extension-sdk-package",
+		...offlineSuites,
 		"issue-needs-info",
 		"app-version",
 		"test-tmpdir",
@@ -57,7 +62,7 @@ it("只为实际分到仓外离线安装用例的分片预热一次，其余文�
 			const ctx = { config: { root, shard: { index, count: 4 } } };
 			const original = await new BaseSequencer(ctx).shard(files);
 			expect(await new PackageTestSequencer(ctx).shard(files)).toEqual(original);
-			if (original.some((spec) => files.slice(0, 2).includes(spec))) warmed++;
+			if (original.some((spec) => files.slice(0, offlineSuites.length).includes(spec))) warmed++;
 			expect(readFileSync(calls, "utf8")).toBe("warm\n".repeat(warmed));
 		}
 		expect(warmed).toBeGreaterThan(0);
