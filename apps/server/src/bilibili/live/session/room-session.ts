@@ -1,51 +1,16 @@
-import type { Disposable, LiveDetails, LiveInteractionReport } from "@bilibili-notify/internal";
-import { riskBackoffStepMs } from "../../api/index.js";
+import type { LiveDetails, LiveInteractionReport } from "@bilibili-notify/internal";
 import { logText, t as serverText } from "../../i18n.js";
 import { IMAGE_REQUEST_HEADERS, scaledImageUrl } from "../../images.js";
-import { PROBLEM_TEXTS } from "../../problem-texts.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import { membershipEventFromLiveEvent } from "../membership-event.js";
 import type { LiveEvent } from "../protocol/events.js";
 import { superchatEventFromLiveEvent } from "../superchat-event.js";
 import type { RoomAccessCheck } from "./room-access.js";
-import {
-	liveRiskPath,
-	MONITOR_STOPPED_CODE,
-	ROOM_RESTRICTED_CODE,
-	type RoomContext,
-} from "./room-context.js";
-import { LiveRoomAccessDeniedError, LiveRoomPreflightBlockedError } from "./room-helpers.js";
+import { RoomConnection, type RoomEvent } from "./room-connection.js";
+import type { RoomContext } from "./room-context.js";
 
 const LIVE_EVENT_COOLDOWN = 10 * 1000;
-export const LIVE_WS_STALE_MS = 180_000;
-
 const VIEWERS_EMIT_THROTTLE_MS = 2_000;
-const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
-const LIVE_WS_WATCHDOG_INTERVAL_MS = 60_000;
-
-type ReconnectReason = "error" | "close" | "watchdog" | "preflight";
-type ReconnectDetails = {
-	error?: unknown;
-	upstreamCode?: number;
-	staleMs?: number;
-	lastActivityReason?: ActivityReason;
-};
-type ActivityReason =
-	| "connected"
-	| "open"
-	| "auth-ok"
-	| "heartbeat"
-	| "danmu"
-	| "superchat"
-	| "watched"
-	| "liked"
-	| "guard"
-	| "live-start"
-	| "live-end"
-	| "interact"
-	| "raw"
-	| "other"
-	| "close";
 
 interface PendingRoom {
 	phase: "initial" | "start" | "recheck" | "access";
@@ -76,24 +41,35 @@ export class RoomSession {
 	 * 这样以后再加一条要宣布在播的路,不需要记得配对任何开关。
 	 */
 	private liveEndSeq = 0;
-	private readonly lifetime = new AbortController();
-	private reconnecting = false;
-	private reconnectAttempts = 0;
-	private reconnectTimer?: Disposable;
-	private reconnectWake?: () => void;
-	private watchdogTimer?: Disposable;
-	private lastActivityAt = 0;
-	private lastActivityReason: ActivityReason = "connected";
-	private readonly degradedRawCounts = new Map<string, number>();
+	private readonly connection: RoomConnection;
 
 	constructor(
 		private readonly ctx: RoomContext,
 		private readonly room: { externalId: string; roomId: string },
 		private checkAccess?: RoomAccessCheck,
-	) {}
+	) {
+		this.connection = new RoomConnection(ctx, room, {
+			onConnected: () => this.onConnected(),
+			onEvent: (event) => this.onEvent(event),
+			onExhausted: () => this.reportLiveEnd(),
+			onCancel: () => {
+				this.pendingRoom = undefined;
+			},
+		});
+	}
 
-	private get alive(): boolean {
-		return !this.lifetime.signal.aborted && !this.ctx.isDisposed();
+	bootstrap(): Promise<void> {
+		return this.connection.bootstrap();
+	}
+
+	cancel(): void {
+		this.connection.cancel();
+	}
+
+	private async onConnected(): Promise<boolean> {
+		// 首次连接和在播重连才核对房态。已知离线的房间不增加请求。
+		if (this.bootstrapInFlight || (this.bootstrapped && !this.reportedLive)) return true;
+		return this.bootstrapState(this.bootstrapped);
 	}
 
 	/** 设置变化只影响权限查询，不重建弹幕连接或重复上报开播。 */
@@ -110,13 +86,13 @@ export class RoomSession {
 			this.pendingRoom.reports ??= [];
 			return;
 		}
-		if (!this.reportedLive || !this.alive) return;
+		if (!this.reportedLive || !this.connection.alive) return;
 		const pending: PendingRoom = { phase: "access", reports: [] };
 		this.pendingRoom = pending;
 		const startedAt = this.startedAt;
-		void check(this.room.roomId, startedAt, this.lifetime.signal).then((isRestricted) => {
+		void check(this.room.roomId, startedAt, this.connection.signal).then((isRestricted) => {
 			if (
-				!this.alive ||
+				!this.connection.alive ||
 				check !== this.checkAccess ||
 				pending !== this.pendingRoom ||
 				pending.phase !== "access"
@@ -138,7 +114,7 @@ export class RoomSession {
 	captureStatusRecorder(): (live: boolean, startedAt?: string) => void {
 		const revision = this.statusRevision;
 		return (live, startedAt) => {
-			if (this.alive && !this.startingUp && this.statusRevision === revision)
+			if (this.connection.alive && !this.startingUp && this.statusRevision === revision)
 				this.noteLiveStatus(live, startedAt);
 		};
 	}
@@ -159,69 +135,6 @@ export class RoomSession {
 		return this.watchedNumber;
 	}
 
-	cancel(): void {
-		this.lifetime.abort();
-		this.pendingRoom = undefined;
-		this.reconnecting = false;
-		this.watchdogTimer?.dispose();
-		this.watchdogTimer = undefined;
-		this.reconnectTimer?.dispose();
-		this.reconnectTimer = undefined;
-		this.reconnectWake?.();
-		this.reconnectWake = undefined;
-		this.retireRisk();
-	}
-
-	private reportStopped(reason: () => string): void {
-		if (!this.alive) return;
-		const text = PROBLEM_TEXTS.liveMonitorStopped;
-		this.ctx.problems.reportFailure({
-			externalId: this.room.externalId,
-			code: MONITOR_STOPPED_CODE,
-			message: () => text.text(this.room.roomId, reason()),
-			notify: text.notify,
-			lasting: true,
-			recoveryMessage: () => text.recovery(this.room.roomId),
-		});
-	}
-
-	private reportRestricted(reason: string): void {
-		if (!this.alive) return;
-		const text = PROBLEM_TEXTS.liveRoomRestricted;
-		this.ctx.problems.reportFailure({
-			externalId: this.room.externalId,
-			code: ROOM_RESTRICTED_CODE,
-			message: () => text.text(this.room.roomId, reason),
-			notify: text.notify,
-			lasting: true,
-			recoveryMessage: () => text.recovery(this.room.roomId),
-		});
-	}
-
-	private resolveStopped(code: typeof MONITOR_STOPPED_CODE | typeof ROOM_RESTRICTED_CODE): void {
-		if (!this.alive) return;
-		this.ctx.problems.resolveFailure({ externalId: this.room.externalId, code });
-	}
-
-	private reportRisk(): void {
-		if (!this.alive) return;
-		this.ctx.problems.reportRisk(liveRiskPath(this.room.externalId), {
-			notify: PROBLEM_TEXTS.riskControlled.notify.live,
-		});
-	}
-
-	private resolveRisk(relieved: boolean): void {
-		if (!this.alive) return;
-		this.ctx.problems.resolveRisk(
-			liveRiskPath(this.room.externalId),
-			relieved ? undefined : { notify: false },
-		);
-	}
-
-	private retireRisk(): void {
-		this.ctx.problems.resolveRisk(liveRiskPath(this.room.externalId), { notify: false });
-	}
-
 	private async details(
 		roomInfo: Record<string, unknown>,
 		status: "start" | "streaming" = "start",
@@ -230,14 +143,14 @@ export class RoomSession {
 		const startedAt = liveTimeToIso(roomInfo);
 		const [coverRef, restriction] = await Promise.all([
 			this.fetchCover(roomInfo, status),
-			access?.(this.room.roomId, startedAt, this.lifetime.signal),
+			access?.(this.room.roomId, startedAt, this.connection.signal),
 			this.rememberFanClub(),
 		]);
 		// 拉封面或主播资料时可能切换过滤设置，不能沿用上一次的权限。
 		const isRestricted =
 			this.checkAccess === access
 				? restriction
-				: await this.checkAccess?.(this.room.roomId, startedAt, this.lifetime.signal);
+				: await this.checkAccess?.(this.room.roomId, startedAt, this.connection.signal);
 		return liveDetailsFromRoomInfo(roomInfo, {
 			...(coverRef === undefined ? {} : { coverRef }),
 			...(isRestricted === undefined ? {} : { isRestricted }),
@@ -264,7 +177,7 @@ export class RoomSession {
 		info: Record<string, unknown>,
 		details: LiveDetails,
 	): void {
-		if (!this.alive) return;
+		if (!this.connection.alive) return;
 		const startedAt = liveTimeToIso(info);
 		this.noteLiveStatus(true, startedAt);
 		if (this.watchedNumber !== undefined) details.totalViewers = this.watchedNumber;
@@ -281,7 +194,7 @@ export class RoomSession {
 		const wasLive = this.reportedLive;
 		const totalViewers = this.watchedNumber;
 		this.noteLiveStatus(false);
-		if (!wasLive || !this.alive) return;
+		if (!wasLive || !this.connection.alive) return;
 		this.ctx.source.reportLive(this.room.externalId, {
 			kind: "end",
 			endedAt: new Date(now).toISOString(),
@@ -296,55 +209,6 @@ export class RoomSession {
 	private async rememberFanClub(): Promise<void> {
 		const up = await this.ctx.fetchUpProfile(this.room.externalId);
 		if (up.name && !this.upName) this.upName = up.name;
-	}
-
-	async bootstrap(): Promise<void> {
-		let listening = false;
-		try {
-			listening = await this.ctx.startLiveRoomListener(
-				this.room.roomId,
-				this.buildEventHandler(),
-				() => this.lifetime.signal.aborted,
-			);
-		} catch (error) {
-			if (error instanceof LiveRoomAccessDeniedError) {
-				this.resolveRisk(false);
-				this.reportRestricted(error.message);
-				this.logMonitoringStopped("restricted", error);
-				this.ctx.closeListener(this.room.roomId);
-				this.cancel();
-				return;
-			}
-			if (error instanceof LiveRoomPreflightBlockedError) {
-				this.reportRisk();
-				this.ctx.logger.warn(logText("log.bilibili.live.initialPreflightBlocked"), {
-					roomId: this.room.roomId,
-					error,
-				});
-				void this.reconnect("preflight");
-				return;
-			}
-			this.resolveRisk(false);
-			throw error;
-		}
-		this.resolveRisk(listening);
-		if (!listening) {
-			this.reportStopped(PROBLEM_TEXTS.liveStopReasons.danmakuConnect);
-			this.logMonitoringStopped("connect-failed");
-			this.ctx.closeListener(this.room.roomId);
-			this.cancel();
-			return;
-		}
-		this.resolveStopped(ROOM_RESTRICTED_CODE);
-		this.startWatchdog();
-
-		const ready = await this.bootstrapState();
-		if (!ready) {
-			this.reportStopped(PROBLEM_TEXTS.liveStopReasons.roomInfo);
-			this.logMonitoringStopped("room-info");
-			this.ctx.closeListener(this.room.roomId);
-			this.cancel();
-		}
 	}
 
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
@@ -386,7 +250,7 @@ export class RoomSession {
 		}
 		if (!info?.uid) return false;
 		this.bootstrapped = true;
-		this.resolveStopped(MONITOR_STOPPED_CODE);
+		this.connection.roomInfoReceived();
 		if (Number(info.live_status) !== 1) {
 			if (!this.reportedLive) {
 				if (!this.startingUp) this.noteLiveStatus(false);
@@ -416,82 +280,38 @@ export class RoomSession {
 		return true;
 	}
 
-	private buildEventHandler(): (event: LiveEvent) => void | Promise<void> {
-		return (event) => {
-			switch (event.kind) {
-				case "open":
-					this.markActivity("open");
-					return;
-				case "auth-ok":
-					this.markActivity("auth-ok");
-					return;
-				case "auth-failed":
-					this.ctx.logger.warn(logText("log.bilibili.live.authFailed"), {
-						roomId: this.room.roomId,
-						upstreamCode: event.code,
-					});
-					void this.reconnect("error", { upstreamCode: event.code });
-					return;
-				case "heartbeat":
-					this.markActivity("heartbeat");
-					return;
-				case "closed":
-					this.markActivity("close");
-					if (this.alive) void this.reconnect("close");
-					return;
-				case "error":
-					return this.reconnect("error", { error: event.error });
-				case "danmu":
-					this.markActivity("danmu");
-					this.reportInteraction({
-						kind: "viewerChat",
-						viewer: { id: String(event.user.uid), name: event.user.name },
-						text: event.content,
-					});
-					return;
-				case "superchat":
-					this.markActivity("superchat");
-					return this.onPaidInteraction(event);
-				case "guard-buy":
-					this.markActivity("guard");
-					return this.onPaidInteraction(event);
-				case "watched":
-					this.markActivity("watched");
-					if (!this.reportedLive && !this.startingUp && !this.bootstrapInFlight) return;
-					this.watchedNumber = event.num;
-					// 轮询可能已标记在播。首份完整详情会带上人数，避免裸人数先建场并触发补报。
-					if (!this.startingUp && !this.bootstrapInFlight) this.reportViewers(event.num);
-					return;
-				case "liked":
-					this.markActivity("liked");
-					return;
-				case "live-start":
-					this.markActivity("live-start");
-					return this.onLiveStart();
-				case "live-end":
-					this.markActivity("live-end");
-					return this.onLiveEnd();
-				case "user-action":
-					if (event.action === "enter") {
-						this.markActivity("interact");
-						this.reportInteraction({
-							kind: "viewerEnter",
-							viewer: { id: String(event.user.uid), name: event.user.name },
-						});
-					}
-					return;
-				case "raw":
-					this.markActivity("raw");
-					if (event.degraded) this.noteDegradedRaw(event.cmd);
-					return;
-				default:
-					this.markActivity("other");
-			}
-		};
+	private onEvent(event: RoomEvent): void | Promise<void> {
+		switch (event.kind) {
+			case "danmu":
+				this.reportInteraction({
+					kind: "viewerChat",
+					viewer: { id: String(event.user.uid), name: event.user.name },
+					text: event.content,
+				});
+				return;
+			case "superchat":
+			case "guard-buy":
+				return this.onPaidInteraction(event);
+			case "watched":
+				if (!this.reportedLive && !this.startingUp && !this.bootstrapInFlight) return;
+				this.watchedNumber = event.num;
+				// 轮询可能已标记在播。首份完整详情会带上人数，避免裸人数先建场并触发补报。
+				if (!this.startingUp && !this.bootstrapInFlight) this.reportViewers(event.num);
+				return;
+			case "live-start":
+				return this.onLiveStart();
+			case "live-end":
+				return this.onLiveEnd();
+			case "user-action":
+				this.reportInteraction({
+					kind: "viewerEnter",
+					viewer: { id: String(event.user.uid), name: event.user.name },
+				});
+		}
 	}
 
 	private reportInteraction(report: LiveInteractionReport): void {
-		if (!this.alive) return;
+		if (!this.connection.alive) return;
 		if (this.pendingRoom?.reports) {
 			// 只暂存到本次房态核对结束。按条数截断会让密集弹幕挤掉后来的付费提醒和统计。
 			this.pendingRoom.reports.push(report);
@@ -518,7 +338,7 @@ export class RoomSession {
 		const reports = pending.reports;
 		pending.reports = undefined;
 		for (const report of reports) {
-			if (!this.alive) return;
+			if (!this.connection.alive) return;
 			this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 		}
 	}
@@ -529,7 +349,7 @@ export class RoomSession {
 		if (!this.upName) {
 			const endSeq = this.liveEndSeq;
 			await this.rememberFanClub();
-			if (endSeq !== this.liveEndSeq || !this.alive) return;
+			if (endSeq !== this.liveEndSeq || !this.connection.alive) return;
 		}
 		if (event.kind === "superchat") this.onSuperchat(event);
 		else this.onMembership(event);
@@ -576,7 +396,7 @@ export class RoomSession {
 	}
 
 	private reportViewers(viewers: number): void {
-		if (!this.alive || !this.reportedLive) return;
+		if (!this.connection.alive || !this.reportedLive) return;
 		const now = Date.now();
 		if (now - this.lastViewersReportAt < VIEWERS_EMIT_THROTTLE_MS) return;
 		this.lastViewersReportAt = now;
@@ -617,13 +437,8 @@ export class RoomSession {
 			this.startingUp = false;
 			if (!details) this.finishPendingInteractions();
 		}
-		if (!info || !details || !this.alive) {
-			if (!info && this.alive) {
-				this.reportStopped(PROBLEM_TEXTS.liveStopReasons.roomInfo);
-				this.logMonitoringStopped("room-info");
-				this.ctx.closeListener(this.room.roomId);
-				this.cancel();
-			}
+		if (!info || !details || !this.connection.alive) {
+			if (!info && this.connection.alive) this.connection.stopForRoomInfo();
 			return;
 		}
 		if (this.liveEndSeq !== endSeq) {
@@ -646,177 +461,5 @@ export class RoomSession {
 		}
 		this.lastLiveEnd = now;
 		this.reportLiveEnd(now);
-	}
-
-	private markActivity(reason: ActivityReason): void {
-		this.lastActivityAt = Date.now();
-		this.lastActivityReason = reason;
-	}
-
-	private startWatchdog(): void {
-		if (this.watchdogTimer || this.lifetime.signal.aborted || this.ctx.isDisposed()) return;
-		this.watchdogTimer = this.ctx.liveContext.setInterval(() => {
-			if (!this.alive || this.reconnecting) return;
-			const staleMs = Date.now() - this.lastActivityAt;
-			if (staleMs >= LIVE_WS_STALE_MS) {
-				void this.reconnect("watchdog", { staleMs, lastActivityReason: this.lastActivityReason });
-			}
-		}, LIVE_WS_WATCHDOG_INTERVAL_MS);
-	}
-
-	private sleep(ms: number): Promise<void> {
-		return new Promise((resolve) => {
-			this.reconnectWake = resolve;
-			this.reconnectTimer = this.ctx.liveContext.setTimeout(() => {
-				this.reconnectTimer = undefined;
-				this.reconnectWake = undefined;
-				resolve();
-			}, ms);
-		});
-	}
-
-	private async reconnect(reason: ReconnectReason, detail?: ReconnectDetails): Promise<void> {
-		if (!this.alive || this.reconnecting) return;
-		this.reconnecting = true;
-		try {
-			await this.reconnectLoop(reason, detail);
-		} catch (error) {
-			this.ctx.logger.error(logText("log.bilibili.live.reconnectThrew"), {
-				roomId: this.room.roomId,
-				error,
-			});
-		} finally {
-			this.reconnecting = false;
-		}
-	}
-
-	private async reconnectLoop(reason: ReconnectReason, detail?: ReconnectDetails): Promise<void> {
-		let preflightBlocked = reason === "preflight";
-		let preflightAttempts = 0;
-		while (true) {
-			if (!this.alive) return;
-			this.ctx.closeListener(this.room.roomId);
-			let delay: number | undefined;
-			if (preflightBlocked) {
-				delay = riskBackoffStepMs(preflightAttempts++);
-				this.reconnectAttempts = 0;
-				this.ctx.logger.warn(logText("log.bilibili.live.preflightRetry"), {
-					roomId: this.room.roomId,
-					reason,
-					...detail,
-					delayMs: delay,
-					attempt: preflightAttempts,
-				});
-			} else {
-				if (this.reconnectAttempts >= RECONNECT_BACKOFF_MS.length) break;
-				delay = RECONNECT_BACKOFF_MS[this.reconnectAttempts];
-				this.reconnectAttempts++;
-				this.ctx.logger.warn(logText("log.bilibili.live.reconnectScheduled"), {
-					roomId: this.room.roomId,
-					reason,
-					...detail,
-					delayMs: delay,
-					attempt: this.reconnectAttempts,
-					maxAttempts: RECONNECT_BACKOFF_MS.length,
-				});
-			}
-			if (delay === undefined) break;
-			await this.sleep(delay);
-			if (!this.alive) return;
-
-			let connected = false;
-			preflightBlocked = false;
-			try {
-				connected = await this.ctx.startLiveRoomListener(
-					this.room.roomId,
-					this.buildEventHandler(),
-					() => this.lifetime.signal.aborted,
-				);
-			} catch (error) {
-				if (error instanceof LiveRoomAccessDeniedError) {
-					this.reportRestricted(error.message);
-					this.logMonitoringStopped("restricted", error);
-					this.ctx.closeListener(this.room.roomId);
-					this.cancel();
-					return;
-				}
-				if (error instanceof LiveRoomPreflightBlockedError) {
-					this.reportRisk();
-					preflightBlocked = true;
-					continue;
-				}
-				this.ctx.logger.warn(logText("log.bilibili.live.reconnectStartThrew"), {
-					roomId: this.room.roomId,
-					error,
-				});
-			}
-			this.resolveRisk(connected);
-			if (!connected) {
-				this.ctx.logger.warn(logText("log.bilibili.live.reconnectFailed"), {
-					roomId: this.room.roomId,
-				});
-				continue;
-			}
-			this.ctx.logger.info(logText("log.bilibili.live.reconnected"), { roomId: this.room.roomId });
-			this.markActivity("connected");
-			this.startWatchdog();
-			this.reconnectAttempts = 0;
-
-			// 还没补跑过初始房态、或者已经在播(重连后要核对还在不在播)才多拉一次房间信息;
-			// 没报过在播就不拉,保持 3b-63 压请求量的出发点。
-			if (!this.bootstrapped || this.reportedLive) {
-				if (this.bootstrapInFlight) return;
-				const ready = await this.bootstrapState(this.bootstrapped);
-				if (ready) return;
-				this.ctx.logger.warn(logText("log.bilibili.live.reconnectedStateFailed"), {
-					roomId: this.room.roomId,
-				});
-				preflightBlocked = true;
-				continue;
-			}
-			return;
-		}
-		this.ctx.logger.error(logText("log.bilibili.live.reconnectExhausted"), {
-			roomId: this.room.roomId,
-			reason,
-			...detail,
-			maxAttempts: RECONNECT_BACKOFF_MS.length,
-		});
-		this.logMonitoringStopped("retries-exhausted");
-		try {
-			this.reportLiveEnd();
-			this.reportStopped(PROBLEM_TEXTS.liveStopReasons.gaveUp);
-		} catch (error) {
-			this.ctx.logger.warn(logText("log.bilibili.live.stoppedReportFailed"), {
-				roomId: this.room.roomId,
-				error,
-			});
-		} finally {
-			this.ctx.closeListener(this.room.roomId);
-			this.cancel();
-		}
-	}
-
-	private logMonitoringStopped(
-		reason: "restricted" | "connect-failed" | "room-info" | "retries-exhausted",
-		error?: unknown,
-	): void {
-		this.ctx.logger.error(logText("log.bilibili.live.monitorStopped"), {
-			roomId: this.room.roomId,
-			reason,
-			error,
-		});
-	}
-
-	private noteDegradedRaw(cmd: string): void {
-		const count = (this.degradedRawCounts.get(cmd) ?? 0) + 1;
-		this.degradedRawCounts.set(cmd, count);
-		if (count === 1 || count % 100 === 0) {
-			this.ctx.logger.warn(logText("log.bilibili.live.protocolDegraded"), {
-				roomId: this.room.roomId,
-				cmd,
-				count,
-			});
-		}
 	}
 }

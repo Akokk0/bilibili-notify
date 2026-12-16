@@ -9,7 +9,7 @@
 `connectLiveRoom` 只做四件事:**连接 + 认证 + 心跳 + 编解码/解析进单回调漏斗**。
 
 - **连接参数与建连的口全注入**:token(getDanmuInfo)、host_list、uid、真 buvid3 由调用方提供,包内**零 HTTP**;建连的口 `createSocket(url)` **必传**,包内不自己建 socket、不拼握手头 —— 身份(UA)与 cookie 归它背后的那一层(生产传 `api.openDanmakuSocket`,经 `packages/http` 的客户端建连,保证与同进程 HTTP 同指纹),包里不设兜底,免得谁忘传时静默造出第二套指纹。
-- **无内部重连**:断线重连、退避、放弃全是上游(`../session/` 的 RoomSession)的策略;host 轮换也在上游做(本包恒取 `hostList[0]`)。
+- **无内部重连**:断线重连、退避、放弃全是上游(`../session/` 的 RoomConnection)的策略;host 轮换也在上游做(本包恒取 `hostList[0]`)。
 - **`close()` 之后保证静默**:不再发包、不再上报任何事件(包括主动关闭的 close 回声),上层无需「有意关闭」记账。
 - **坏包绝不抛**:解压失败 / JSON 坏掉 / 形状缺损的消息一律丢弃或降级 `raw`,一条坏消息不影响整条连接。
 
@@ -72,7 +72,7 @@ client.close();
 
 ### 协议漂移观测:raw 的 `degraded` 标志
 
-已知命令(`PARSED_COMMANDS` 集合)解析失败时,降级的 raw 会带 `degraded: true` —— 这是「B 站可能改了字段形状」的漂移信号,上游(RoomSession)对它做限流 warn。不带 degraded 的 raw 只是刻意不解析的命令,属正常流量。背景:SEND_GIFT → SEND_GIFT_V2 迁移时旧库在大房间漏掉全部礼物且无报警,这个标志就是那次的教训。
+已知命令(`PARSED_COMMANDS` 集合)解析失败时,降级的 raw 会带 `degraded: true` —— 这是「B 站可能改了字段形状」的漂移信号,上游(RoomConnection)对它做限流 warn。不带 degraded 的 raw 只是刻意不解析的命令,属正常流量。背景:SEND_GIFT → SEND_GIFT_V2 迁移时旧库在大房间漏掉全部礼物且无报警,这个标志就是那次的教训。
 
 ### 刻意不解析(要用走 `raw`)
 

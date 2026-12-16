@@ -2,7 +2,7 @@
  * 协议漂移观测:已知命令解析失败时降级 raw 必须带 `degraded: true` 标记。
  *
  * 背景:SEND_GIFT → SEND_GIFT_V2 大迁移时旧库在大房间漏掉 100% 礼物且无任何
- * 报警 —— 静默降级对上游是不可见的。degraded 标志让上游(RoomSession)能区分
+ * 报警 —— 静默降级对上游是不可见的。degraded 标志让上游(RoomConnection)能区分
  * 「本来就不解析的命令」(plain raw)和「B 站可能改了字段形状」(degraded raw),
  * 后者才是漂移报警信号。
  */
