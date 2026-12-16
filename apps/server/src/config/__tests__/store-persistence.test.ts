@@ -7,57 +7,13 @@
  *   - 写失败(目标被占成目录)不留临时文件
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import type { BusEvents, Disposable, MessageBus, ServiceContext } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { createTestConfigStore } from "../../__tests__/support/config-store.js";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
-import type { BootstrapConfig } from "../schema.js";
-import { CONFIG_DIR, CORE_SETTINGS_FILE, type ConfigStore, createConfigStore } from "../store.js";
-
-function makeBus(): MessageBus {
-	const listeners = new Map<keyof BusEvents, Set<(...a: unknown[]) => void>>();
-	return {
-		emit(event, ...args) {
-			for (const h of [...(listeners.get(event) ?? [])]) (h as (...a: unknown[]) => void)(...args);
-		},
-		on(event, handler): Disposable {
-			let s = listeners.get(event);
-			if (!s) {
-				s = new Set();
-				listeners.set(event, s);
-			}
-			const w = (...a: unknown[]) => (handler as (...x: unknown[]) => void)(...a);
-			s.add(w);
-			return { dispose: () => listeners.get(event)?.delete(w) };
-		},
-	};
-}
-
-function makeCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function bootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
-
-function mkStore(dataDir: string): ConfigStore {
-	return createConfigStore({
-		bootstrap: bootstrap(dataDir),
-		dataRoot: dataDir,
-		bus: makeBus(),
-		serviceCtx: makeCtx(),
-	});
-}
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
+import { CONFIG_DIR, CORE_SETTINGS_FILE } from "../store.js";
 
 const ID_A = "11111111-1111-4111-8111-111111111111";
 
@@ -87,20 +43,16 @@ function onebotConnection(name = "NapCat") {
 let dataDir: string;
 let stateDir: string;
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-store-persist-"));
+	dataDir = await testDataDir("bn-store-persist-");
 	stateDir = join(dataDir, ...CONFIG_DIR);
 	await mkdir(stateDir, { recursive: true });
 });
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true }).catch(() => {});
-});
-
 /** 名字里带 tmp 的:新旧两种临时文件命名(`.tmp.` / `.bn-tmp.`)都算。 */
 const tempLeftovers = async (dir: string) => (await readdir(dir)).filter((n) => n.includes("tmp"));
 
 describe("ConfigStore 落盘:config 文件格式", () => {
 	it("首次 load 播种与之后的写入都是 2 空格缩进 + 末尾换行", async () => {
-		const store = mkStore(dataDir);
+		const store = createTestConfigStore(dataDir);
 		await store.load();
 		await store.upsertConnection(onebotConnection());
 
@@ -126,7 +78,7 @@ describe("ConfigStore 落盘:replaceSections 写到一半失败", () => {
 		const path = join(stateDir, "connections.json");
 		const original = JSON.stringify([onebotConnection()]);
 		await writeFile(path, original, "utf8");
-		const store = mkStore(dataDir);
+		const store = createTestConfigStore(dataDir);
 		await store.load();
 		expect(await readFile(path, "utf8")).toBe(original); // 前提:load 没动它
 
@@ -151,7 +103,7 @@ describe("ConfigStore 落盘:replaceSections 写到一半失败", () => {
 
 describe("ConfigStore 落盘:写失败不留临时文件", () => {
 	it("目标被占成目录 → 写抛错,config 目录里没有遗留的临时文件", async () => {
-		const store = mkStore(dataDir);
+		const store = createTestConfigStore(dataDir);
 		await store.load();
 		const globalsPath = join(dataDir, ...CORE_SETTINGS_FILE);
 		await rm(globalsPath);

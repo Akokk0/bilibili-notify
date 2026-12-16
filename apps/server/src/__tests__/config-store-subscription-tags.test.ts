@@ -5,8 +5,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	type MessageBus,
@@ -15,30 +14,11 @@ import {
 	type Subscription,
 	type SubscriptionTag,
 } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../config/schema.js";
-import {
-	CONFIG_DIR,
-	type ConfigStore,
-	ConfigValidationError,
-	createConfigStore,
-} from "../config/store.js";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { CONFIG_DIR, type ConfigStore, ConfigValidationError } from "../config/store.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
-
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
+import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
+import { testDataDir } from "./support/test-data-dir.js";
 
 function sub(uid: string, tagIds: string[] = []): Subscription {
 	return {
@@ -60,24 +40,15 @@ let bus: MessageBus;
 let ctx: ServiceContext;
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-config-subscription-tags-"));
+	dataDir = await testDataDir("bn-config-subscription-tags-");
 	await mkdir(join(dataDir, ...CONFIG_DIR), { recursive: true });
 	subsFile = join(dataDir, ...CONFIG_DIR, "subscriptions.json");
 	bus = createNodeMessageBus();
 	ctx = makeServiceCtx();
 });
 
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
-});
-
 async function open(): Promise<ConfigStore> {
-	const store = createConfigStore({
-		bootstrap: makeBootstrap(dataDir),
-		dataRoot: dataDir,
-		bus,
-		serviceCtx: ctx,
-	});
+	const store = createTestConfigStore(dataDir, { bus, serviceCtx: ctx });
 	await store.load();
 	return store;
 }

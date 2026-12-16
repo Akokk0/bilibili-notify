@@ -14,25 +14,24 @@ import {
 	makeDefaultGlobalSettings,
 	makeEmptySubscription,
 	type PushTarget,
-	type ServiceContext,
 	type Subscription,
 	SubscriptionSchema,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createBackupService } from "../backup/service.js";
-import type { BootstrapConfig } from "../config/schema.js";
 import {
 	CONFIG_DIR,
 	CORE_SETTINGS_FILE,
 	type ConfigStore,
 	ConfigValidationError,
-	createConfigStore,
 } from "../config/store.js";
 import { fakeIntegrationSecrets } from "./support/backup-integration-secrets.js";
+import { createTestConfigStore } from "./support/config-store.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
 import { storageWriteGate } from "./support/storage-write-gate.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
+import { testDataDir } from "./support/test-data-dir.js";
 
 // 落盘函数前的闸默认敞开;只有「close 等在途的写」那组用例才 hold(见 support/storage-write-gate.ts)。
 vi.mock("@bilibili-notify/storage", async (importOriginal) => {
@@ -69,30 +68,6 @@ function makeFakeBus(): MessageBus & { events: Array<[keyof BusEvents, unknown]>
 				},
 			};
 		},
-	};
-}
-
-function makeFakeServiceCtx(): ServiceContext {
-	return {
-		logger: {
-			info: vi.fn(),
-			warn: vi.fn(),
-			error: vi.fn(),
-			debug: vi.fn(),
-		},
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return {
-		server: { host: "127.0.0.1", port: 8787 },
-		dataDir,
-		logLevel: "info",
 	};
 }
 
@@ -176,22 +151,13 @@ describe("ConfigStore", () => {
 	let store: ConfigStore;
 
 	beforeEach(async () => {
-		dataDir = await mkdtemp(join(tmpdir(), "bn-config-test-"));
+		dataDir = await testDataDir("bn-config-test-");
 		stateDir = join(dataDir, ...CONFIG_DIR);
 		bus = makeFakeBus();
-		store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		store = createTestConfigStore(dataDir, { bus });
 		await store.load();
 		// reset events captured during seed-on-load (load itself does not emit)
 		bus.events.length = 0;
-	});
-
-	afterEach(async () => {
-		await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("seeds default JSON files on first boot", async () => {
@@ -270,12 +236,7 @@ describe("ConfigStore", () => {
 
 		// 冷重启:另开一个 ConfigStore 指向同一 dataDir,模拟进程重启后的 load()。
 		const bus2 = makeFakeBus();
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus: bus2,
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dataDir, { bus: bus2 });
 		await store2.load();
 		expect(store2.getGlobals().defaults.messageLayout.live).toEqual(customLive);
 	});
@@ -297,12 +258,7 @@ describe("ConfigStore", () => {
 		expect(next.ai.presets).toEqual([]);
 
 		const bus2 = makeFakeBus();
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus: bus2,
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dataDir, { bus: bus2 });
 		await store2.load();
 		expect(store2.getGlobals().ai.activePreset).toBe("tsundere");
 	});
@@ -622,12 +578,7 @@ describe("ConfigStore", () => {
 		const state2 = join(dir2, ...CONFIG_DIR);
 		await mkdir(state2, { recursive: true });
 
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dir2),
-			dataRoot: dir2,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dir2, { bus: makeFakeBus() });
 		await store2.load();
 
 		expect(store2.getConnections()).toEqual([]);
@@ -644,12 +595,7 @@ describe("ConfigStore", () => {
 		await writeFile(join(state2, "connections.json"), JSON.stringify([connection]), "utf8");
 		await writeFile(join(state2, "targets.json"), JSON.stringify([]), "utf8");
 
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dir2),
-			dataRoot: dir2,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dir2, { bus: makeFakeBus() });
 		await store2.load();
 		expect(store2.getTargets()).toEqual([
 			expect.objectContaining({
@@ -673,12 +619,7 @@ describe("ConfigStore", () => {
 		await writeFile(join(state2, "targets.json"), JSON.stringify([target]), "utf8");
 		await writeFile(join(state2, "subscriptions.json"), subscriptionsFileText([sub]), "utf8");
 
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dir2),
-			dataRoot: dir2,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dir2, { bus: makeFakeBus() });
 		await store2.load();
 		const managed = store2.getTargets()[0];
 		expect(managed).toMatchObject({
@@ -1005,12 +946,7 @@ describe("ConfigStore", () => {
 			"utf8",
 		);
 		await writeFile(join(stateA, "subscriptions.json"), subscriptionsFileText([sub]), "utf8");
-		const source = createConfigStore({
-			bootstrap: makeBootstrap(dirA),
-			dataRoot: dirA,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const source = createTestConfigStore(dirA, { bus: makeFakeBus() });
 		await source.load();
 		const managedId = source.getTargets()[0]?.id;
 		expect(managedId).toBe(legacyId);
@@ -1025,12 +961,7 @@ describe("ConfigStore", () => {
 		expect(env.sections.targets?.some((t) => t.managedBy === "connection")).toBe(true);
 
 		const dir2 = await mkdtemp(join(tmpdir(), "bn-config-restore-"));
-		const fresh = createConfigStore({
-			bootstrap: makeBootstrap(dir2),
-			dataRoot: dir2,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const fresh = createTestConfigStore(dir2, { bus: makeFakeBus() });
 		await fresh.load();
 		await createBackupService({ configStore: fresh, integrationSecrets: noSecrets }).importBackup({
 			envelope: env,
@@ -1223,12 +1154,7 @@ describe("ConfigStore", () => {
 		await writeFile(join(state2, "targets.json"), JSON.stringify([primary, extra]), "utf8");
 		await writeFile(join(state2, "subscriptions.json"), subscriptionsFileText([sub]), "utf8");
 
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dir2),
-			dataRoot: dir2,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dir2, { bus: makeFakeBus() });
 		await store2.load();
 
 		expect(store2.getTargets()).toEqual([
@@ -1249,12 +1175,7 @@ describe("ConfigStore", () => {
 
 		// Build a second store pointing at the same dataDir
 		const bus2 = makeFakeBus();
-		const store2 = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus: bus2,
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		const store2 = createTestConfigStore(dataDir, { bus: bus2 });
 		await store2.load();
 		expect(store2.getGlobals().profileRefreshCron).toBe("*/7 * * * *");
 		expect(store2.getSubscriptions()).toHaveLength(1);
@@ -1269,14 +1190,9 @@ describe("ConfigStore.close", () => {
 
 	beforeEach(async () => {
 		storageWriteGate.reset();
-		dataDir = await mkdtemp(join(tmpdir(), "bn-config-close-"));
+		dataDir = await testDataDir("bn-config-close-");
 		stateDir = join(dataDir, ...CONFIG_DIR);
-		store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus: makeFakeBus(),
-			serviceCtx: makeFakeServiceCtx(),
-		});
+		store = createTestConfigStore(dataDir, { bus: makeFakeBus() });
 		await store.load();
 	});
 

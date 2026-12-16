@@ -7,37 +7,21 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Connection, MessageBus, PushTarget, ServiceContext } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../config/schema.js";
+import type { Connection, MessageBus, PushTarget } from "@bilibili-notify/internal";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	CONFIG_DIR,
 	CORE_SETTINGS_FILE,
 	type ConfigStore,
 	ConfigValidationError,
-	createConfigStore,
 	type SettingsPatch,
 } from "../config/store.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
+import { createTestConfigStore } from "./support/config-store.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
-
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
+import { testDataDir } from "./support/test-data-dir.js";
 
 const CONNECTION: Connection = {
 	id: randomUUID(),
@@ -83,18 +67,13 @@ let otherPriv: PushTarget;
 let group: PushTarget;
 
 const open = async (): Promise<ConfigStore> => {
-	const s = createConfigStore({
-		bootstrap: makeBootstrap(dataDir),
-		dataRoot: dataDir,
-		bus,
-		serviceCtx: makeServiceCtx(),
-	});
+	const s = createTestConfigStore(dataDir, { bus });
 	await s.load();
 	return s;
 };
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-config-master-target-"));
+	dataDir = await testDataDir("bn-config-master-target-");
 	await mkdir(join(dataDir, ...CONFIG_DIR), { recursive: true });
 	bus = createNodeMessageBus();
 	store = await open();
@@ -103,10 +82,6 @@ beforeEach(async () => {
 	otherPriv = session("另一个私聊", "private", "10002");
 	group = session("通知群", "group", "20001");
 	for (const t of [priv, otherPriv, group]) await store.upsertTarget(t);
-});
-
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
 });
 
 async function rejection(p: Promise<unknown>): Promise<ConfigValidationError> {

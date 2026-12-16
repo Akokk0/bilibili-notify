@@ -9,8 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	type MessageBus,
@@ -18,33 +17,18 @@ import {
 	type ServiceContext,
 	type Subscription,
 } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../config/schema.js";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	CONFIG_DIR,
 	CORE_SETTINGS_FILE,
 	type ConfigStore,
 	ConfigValidationError,
-	createConfigStore,
 } from "../config/store.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
+import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
-
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
+import { testDataDir } from "./support/test-data-dir.js";
 
 function biliSub(uid: string, over: Partial<Subscription> = {}): Subscription {
 	return {
@@ -67,7 +51,7 @@ let bus: MessageBus;
 let ctx: ServiceContext;
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-config-identity-unique-"));
+	dataDir = await testDataDir("bn-config-identity-unique-");
 	stateDir = join(dataDir, ...CONFIG_DIR);
 	await mkdir(stateDir, { recursive: true });
 	subsFile = join(stateDir, "subscriptions.json");
@@ -75,17 +59,8 @@ beforeEach(async () => {
 	ctx = makeServiceCtx();
 });
 
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
-});
-
 async function open(): Promise<ConfigStore> {
-	const store = createConfigStore({
-		bootstrap: makeBootstrap(dataDir),
-		dataRoot: dataDir,
-		bus,
-		serviceCtx: ctx,
-	});
+	const store = createTestConfigStore(dataDir, { bus, serviceCtx: ctx });
 	await store.load();
 	return store;
 }

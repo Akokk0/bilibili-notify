@@ -4,53 +4,16 @@
  * 使用真实配置仓和点评生成器，验证原型方法不会被当成已配置的实例。
  */
 
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { StatsOverviewResponse } from "@bilibili-notify/contract";
-import type { BusEvents, Disposable, MessageBus, ServiceContext } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { createConfigStore } from "../../config/store.js";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { createTestConfigStore, makeServiceCtx } from "../../__tests__/support/config-store.js";
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
 import { generateBoardRoast, generateSoloRoast, type RoastGenDeps } from "../roast-generate.js";
-
-function makeBus(): MessageBus {
-	const listeners = new Map<keyof BusEvents, Set<(...a: unknown[]) => void>>();
-	return {
-		emit(event, ...args) {
-			for (const h of [...(listeners.get(event) ?? [])]) (h as (...a: unknown[]) => void)(...args);
-		},
-		on(event, handler): Disposable {
-			let s = listeners.get(event);
-			if (!s) {
-				s = new Set();
-				listeners.set(event, s);
-			}
-			const w = (...a: unknown[]) => (handler as (...x: unknown[]) => void)(...a);
-			s.add(w);
-			return { dispose: () => listeners.get(event)?.delete(w) };
-		},
-	};
-}
-
-function makeCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
 
 let dataDir: string;
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-roast-proto-"));
+	dataDir = await testDataDir("bn-roast-proto-");
 });
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true }).catch(() => {});
-});
-
 const row = (uid: string) => ({
 	subscriptionId: `sub-${uid}`,
 	identity: { sourceKey: "bilibili", externalId: uid },
@@ -65,13 +28,8 @@ const row = (uid: string) => ({
 const overview = async () => ({ rows: [row("1"), row("2")] }) as unknown as StatsOverviewResponse;
 
 async function depsWithPointer(pointer: string): Promise<RoastGenDeps> {
-	const serviceCtx = makeCtx();
-	const store = createConfigStore({
-		bootstrap: { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" },
-		dataRoot: dataDir,
-		bus: makeBus(),
-		serviceCtx,
-	});
+	const serviceCtx = makeServiceCtx();
+	const store = createTestConfigStore(dataDir, { serviceCtx });
 	await store.load();
 	await store.patchGlobals({ ai: { enabled: true } });
 	// 指针不经配置仓的写口放进去:schema 现在拒原型名(这道门先挡一次)。这里钉的是第二道 —— 万一有哪条路

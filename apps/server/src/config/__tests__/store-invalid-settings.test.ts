@@ -8,27 +8,19 @@
  *   - 密钥袋用真的 `SecretStore` 与真文件:被隔离的 `ai` 子格名下的旧袋键不被写入洗掉
  */
 
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import {
-	type BusEvents,
-	type Disposable,
-	type GlobalSettings,
-	type MessageBus,
-	makeDefaultGlobalSettings,
-	type ServiceContext,
-} from "@bilibili-notify/internal";
+import { type GlobalSettings, makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { createKeyProvider } from "@bilibili-notify/storage";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
+import { createTestConfigStore, makeServiceCtx } from "../../__tests__/support/config-store.js";
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
 import type { InvalidSettingEntry } from "../core-settings.js";
-import type { BootstrapConfig } from "../schema.js";
 import { createSecretStore, type SecretStore } from "../secret-store.js";
 import {
 	CORE_SETTINGS_FILE,
 	type ConfigStore,
-	createConfigStore,
 	type IntegrationSettingsSegment,
 	integrationSettingsFile,
 } from "../store.js";
@@ -37,53 +29,15 @@ import { ConfigValidationError } from "../validation-error.js";
 // biome-ignore lint/suspicious/noExplicitAny: 夹具按路径随手改盘上 JSON,不值得为它逐层写类型
 type Json = Record<string, any>;
 
-function makeBus(): MessageBus {
-	const listeners = new Map<keyof BusEvents, Set<(...a: unknown[]) => void>>();
-	return {
-		emit(event, ...args) {
-			for (const h of [...(listeners.get(event) ?? [])]) (h as (...a: unknown[]) => void)(...args);
-		},
-		on(event, handler): Disposable {
-			let s = listeners.get(event);
-			if (!s) {
-				s = new Set();
-				listeners.set(event, s);
-			}
-			const w = (...a: unknown[]) => (handler as (...x: unknown[]) => void)(...a);
-			s.add(w);
-			return { dispose: () => listeners.get(event)?.delete(w) };
-		},
-	};
-}
-
-function makeCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function bootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
-
 let dataDir: string;
 let corePath: string;
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-store-invalid-"));
+	dataDir = await testDataDir("bn-store-invalid-");
 	corePath = join(dataDir, ...CORE_SETTINGS_FILE);
 	await mkdir(dirname(corePath), { recursive: true });
 });
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true }).catch(() => {});
-});
-
 function mkSecretStore(): SecretStore {
-	const logger = makeCtx().logger;
+	const logger = makeServiceCtx().logger;
 	return createSecretStore({
 		filePath: join(dataDir, "secrets", "config-secrets.enc"),
 		keyProvider: createKeyProvider({
@@ -102,11 +56,7 @@ interface MkOptions {
 }
 
 function mkStore(opts: MkOptions = {}): ConfigStore {
-	return createConfigStore({
-		bootstrap: bootstrap(dataDir),
-		dataRoot: dataDir,
-		bus: makeBus(),
-		serviceCtx: makeCtx(),
+	return createTestConfigStore(dataDir, {
 		secretStore: opts.secret,
 		onInvalidSettingsChanged: opts.onInvalid,
 		integrationSettings: opts.integrations,

@@ -8,19 +8,14 @@ import {
 	type Disposable,
 	type MessageBus,
 	neutralPlatformSnapshot,
-	type ServiceContext,
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ZodType } from "zod";
-import {
-	CONFIG_DIR,
-	type ConfigStore,
-	ConfigValidationError,
-	createConfigStore,
-} from "../config/store.js";
+import { CONFIG_DIR, type ConfigStore, ConfigValidationError } from "../config/store.js";
 import { OnebotConnectionSettingsSchema } from "../platforms/onebot-settings.js";
 import { WebhookConnectionSettingsSchema } from "../platforms/webhook-settings.js";
 import { routeConnection } from "../push/dispatch.js";
+import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
 
 /**
@@ -43,17 +38,6 @@ function makeBus(): MessageBus & { events: Array<[keyof BusEvents, unknown]> } {
 		on(): Disposable {
 			return { dispose() {} };
 		},
-	};
-}
-
-function makeServiceCtx(warn: (msg: string) => void = () => {}): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
 	};
 }
 
@@ -87,9 +71,7 @@ describe("ConfigStore — 连接的 settings", () => {
 	let store: ConfigStore;
 
 	const open = async (): Promise<ConfigStore> => {
-		const next = createConfigStore({
-			bootstrap: { server: { host: "127.0.0.1", port: 8787 }, dataDir: dir, logLevel: "info" },
-			dataRoot: dir,
+		const next = createTestConfigStore(dir, {
 			bus,
 			serviceCtx: makeServiceCtx(warn),
 			connectionSettingsSchemaOf: (key) => present.get(key),
@@ -136,12 +118,7 @@ describe("ConfigStore — 连接的 settings", () => {
 			await expect(open()).rejects.toBeInstanceOf(ConfigValidationError);
 			await expect(open()).rejects.toThrow(/connections\.json 第 1 行/);
 			// 因为 open 抛了,afterEach 里的 close 作用在旧 store 上
-			store = createConfigStore({
-				bootstrap: { server: { host: "127.0.0.1", port: 8787 }, dataDir: dir, logLevel: "info" },
-				dataRoot: dir,
-				bus,
-				serviceCtx: makeServiceCtx(),
-			});
+			store = createTestConfigStore(dir, { bus });
 		});
 
 		it("platformSnapshot 坏了 → 不挡开机,退成中性快照并记一行日志,盘上不动", async () => {
