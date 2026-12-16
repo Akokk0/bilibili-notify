@@ -531,11 +531,13 @@ export function LiveThresholdsSection({
 						/>
 					</div>
 				</Field>
-				<Field code="liveStart.skipRestricted">
+				<Field code="liveStart.isRestrictedLiveFilterEnabled">
 					<div className="flex h-7.5 items-center">
 						<Toggle
-							value={liveStart.skipRestricted}
-							onChange={(v) => onPatch({ defaults: { liveStart: { skipRestricted: v } } })}
+							value={liveStart.isRestrictedLiveFilterEnabled}
+							onChange={(v) =>
+								onPatch({ defaults: { liveStart: { isRestrictedLiveFilterEnabled: v } } })
+							}
 							size="sm"
 						/>
 					</div>

@@ -5,6 +5,7 @@ import type {
 } from "@bilibili-notify/contract";
 import { creatorAccountLabel } from "@bilibili-notify/contract";
 import { formatCount } from "@bilibili-notify/internal/format";
+import { DEFAULT_LIVE_START } from "@bilibili-notify/internal/live-monitor";
 import { isPrivateTarget } from "@bilibili-notify/internal/push-target";
 import {
 	AddButton,
@@ -221,12 +222,6 @@ export interface SubscriptionDialogProps {
 	globalLiveStart?: LiveStartSettings;
 }
 
-/** 出厂的开播设置(与 internal 的 `DEFAULT_LIVE_START` 同值;web 不引 schema 包,免得把 zod 带进 bundle)。 */
-const DEFAULT_GLOBAL_LIVE_START: LiveStartSettings = {
-	catchUpOnBoot: false,
-	skipRestricted: false,
-};
-
 /**
  * Read sub's effective feature flag (override or inherit-default).
  */
@@ -319,7 +314,7 @@ export function SubscriptionDialog({
 	platform,
 	tags,
 	globalFeatures = DEFAULT_FEATURE_FLAGS,
-	globalLiveStart = DEFAULT_GLOBAL_LIVE_START,
+	globalLiveStart = DEFAULT_LIVE_START,
 }: SubscriptionDialogProps) {
 	const tx = useT();
 	const [draft, setDraft] = useState<Subscription | null>(sub);
@@ -432,12 +427,15 @@ export function SubscriptionDialog({
 		});
 	}
 
-	/** 不推送受限直播:写 `overrides.liveStart.skipRestricted`,与全局相同就删覆盖。 */
-	function setSkipRestricted(on: boolean): void {
+	/** 不推送受限直播:写 `overrides.liveStart.isRestrictedLiveFilterEnabled`,与全局相同就删覆盖。 */
+	function setRestrictedLiveFilter(on: boolean): void {
 		setDraft((d) => {
 			if (!d) return d;
-			const { skipRestricted: _drop, ...rest } = d.overrides.liveStart ?? {};
-			const next = on === globalLiveStart.skipRestricted ? rest : { ...rest, skipRestricted: on };
+			const { isRestrictedLiveFilterEnabled: _drop, ...rest } = d.overrides.liveStart ?? {};
+			const next =
+				on === globalLiveStart.isRestrictedLiveFilterEnabled
+					? rest
+					: { ...rest, isRestrictedLiveFilterEnabled: on };
 			return {
 				...d,
 				overrides: {
@@ -792,10 +790,10 @@ export function SubscriptionDialog({
 												label={tx("sourceUi.config.field.labels.label.189")}
 												sub={tx("sourceUi.config.field.labels.hint.190")}
 												value={
-													draft.overrides.liveStart?.skipRestricted ??
-													globalLiveStart.skipRestricted
+													draft.overrides.liveStart?.isRestrictedLiveFilterEnabled ??
+													globalLiveStart.isRestrictedLiveFilterEnabled
 												}
-												onChange={setSkipRestricted}
+												onChange={setRestrictedLiveFilter}
 											/>
 										</div>
 									) : null}

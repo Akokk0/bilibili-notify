@@ -3,6 +3,7 @@ import { DEFAULT_ROAST_SCHEDULE } from "../ai";
 import { DEFAULT_FEATURE_FLAGS } from "../features";
 import { DEFAULT_HISTORY_RETENTION_DAYS, HISTORY_RETENTION_DAY_OPTIONS } from "../history";
 import { LOCALES, VOICES } from "../i18n";
+import { DEFAULT_LIVE_START } from "../live-monitor";
 import { normalizeMarketplaceSourceUrl } from "../marketplace";
 import { packageText } from "../texts";
 import { DEFAULT_TIMEZONE, isTimezone } from "../timezone";
@@ -18,7 +19,6 @@ import {
 	CreatorStatsSettingsSchema,
 	DEFAULT_CONTENT_FILTERS,
 	DEFAULT_IMAGE_GROUP,
-	DEFAULT_LIVE_START,
 	DEFAULT_LIVE_STREAMING,
 	DEFAULT_MEMBERSHIP_SETTINGS,
 	DEFAULT_SCHEDULE,

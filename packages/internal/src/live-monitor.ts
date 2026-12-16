@@ -8,6 +8,12 @@
 
 import type { FeatureKey } from "./features";
 
+/** 开播设置由宿主和面板共用，老配置沿用默认推送行为。 */
+export const DEFAULT_LIVE_START = {
+	catchUpOnBoot: false,
+	isRestrictedLiveFilterEnabled: false,
+} as const;
+
 /** 直播类的五把主开关 —— 任一开着,这条订阅就要监听直播间。 */
 export const LIVE_ROOM_CREATOR_KEYS = [
 	"liveStart",

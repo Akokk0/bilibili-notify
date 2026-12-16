@@ -953,7 +953,7 @@ describe("受限直播", () => {
 		const w = await boot({
 			features: ["liveStart", "viewerChat"],
 			specialViewers: [{ id: "777", features: ["viewerChat"] }],
-			skipRestricted: true,
+			isRestrictedLiveFilterEnabled: true,
 		});
 		const reply = holdRestriction(w);
 		await startLive(w);
@@ -973,7 +973,7 @@ describe("受限直播", () => {
 			const w = await boot({
 				features: ["liveEnd", "viewerChat"],
 				specialViewers: [{ id: "777", features: ["viewerChat"] }],
-				skipRestricted: true,
+				isRestrictedLiveFilterEnabled: true,
 			});
 			const reply = holdRestriction(w);
 			await startLive(w);
@@ -995,7 +995,7 @@ describe("受限直播", () => {
 		const w = await boot({
 			features: ["liveStart", "liveStreaming", "liveEnd", "viewerChat"],
 			specialViewers: [{ id: "777", features: ["viewerChat"] }],
-			skipRestricted: true,
+			isRestrictedLiveFilterEnabled: true,
 		});
 		w.bili.fetchEncrypted = async () => true;
 		await startLive(w);

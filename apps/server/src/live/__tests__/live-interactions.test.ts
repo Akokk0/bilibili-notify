@@ -71,7 +71,7 @@ type InteractionSettings = Pick<
 	| "cardSkinKnobs"
 	| "specialViewerChat"
 	| "specialViewerEnter"
-	| "skipRestricted"
+	| "isRestrictedLiveFilterEnabled"
 >;
 
 const CHAT_TEMPLATE = "{name} 的直播间里 {viewer} 说:{msg}";
@@ -126,7 +126,7 @@ function settingsWith(
 		liveEnd: true,
 		liveEndGrace: false,
 		liveEndGraceMinutes: 2,
-		skipRestricted: false,
+		isRestrictedLiveFilterEnabled: false,
 		liveStreaming: false,
 		streamingIntervalHours: 1,
 		membership: true,
@@ -463,9 +463,9 @@ describe("受限直播", () => {
 			details: { title: "一场", isRestricted: true },
 		});
 
-	it("skipRestricted 开着：受限场的聊天、进场与醒目留言都不推", async () => {
+	it("isRestrictedLiveFilterEnabled 开着：受限场的聊天、进场与醒目留言都不推", async () => {
 		settings = settingsWith([{ id: "123", features: ["viewerChat", "viewerEnter"] }], {
-			skipRestricted: true,
+			isRestrictedLiveFilterEnabled: true,
 		});
 		startRestricted();
 		chat("123");
@@ -482,9 +482,9 @@ describe("受限直播", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("skipRestricted 关着：受限场的互动照常推", async () => {
+	it("isRestrictedLiveFilterEnabled 关着：受限场的互动照常推", async () => {
 		settings = settingsWith([{ id: "123", features: ["viewerChat"] }], {
-			skipRestricted: false,
+			isRestrictedLiveFilterEnabled: false,
 		});
 		startRestricted();
 		chat("123");

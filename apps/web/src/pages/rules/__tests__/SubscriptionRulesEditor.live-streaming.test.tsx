@@ -104,7 +104,7 @@ describe("B 站「直播阈值覆盖」× 周期间隔与启动补报", () => {
 		});
 		expect(diff.find((d) => d.code === "liveStart")?.newValue).toEqual({
 			catchUpOnBoot: false,
-			skipRestricted: false,
+			isRestrictedLiveFilterEnabled: false,
 		});
 		// 两个门槛(㉓d)钉成全局值:没配 → 金额 0、上舰 rank 1(全推)。
 		expect(diff.find((d) => d.code === "superchat")?.newValue).toEqual({ minAmount: 0 });
@@ -113,19 +113,19 @@ describe("B 站「直播阈值覆盖」× 周期间隔与启动补报", () => {
 		});
 	});
 
-	it("「不推送受限直播」:点开关 → diff 带 liveStart.skipRestricted,保存落在 overrides.liveStart", async () => {
+	it("「不推送受限直播」:点开关 → diff 带 liveStart.isRestrictedLiveFilterEnabled,保存落在 overrides.liveStart", async () => {
 		const sub = biliSub({ liveStart: { catchUpOnBoot: false } });
 		const { field } = renderEditor(sub, "live");
-		const toggle = field("liveStart.skipRestricted")?.querySelector("button");
+		const toggle = field("liveStart.isRestrictedLiveFilterEnabled")?.querySelector("button");
 		expect(toggle).not.toBeNull();
 		fireEvent.click(toggle as HTMLButtonElement);
-		await waitFor(() => expect(diffCodes()).toContain("liveStart.skipRestricted"));
+		await waitFor(() => expect(diffCodes()).toContain("liveStart.isRestrictedLiveFilterEnabled"));
 		await useDraftStore.getState().current?.onSave();
 		expect(api.patch).toHaveBeenCalledWith(
 			`/api/subscriptions/${sub.id}`,
 			expect.objectContaining({
 				overrides: expect.objectContaining({
-					liveStart: expect.objectContaining({ skipRestricted: true }),
+					liveStart: expect.objectContaining({ isRestrictedLiveFilterEnabled: true }),
 				}),
 			}),
 		);
@@ -213,7 +213,7 @@ describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", (
 		expect(field("schedule.quietHours")).not.toBeNull();
 		expect(field("liveStreaming.streamingIntervalHours")).toBeNull();
 		expect(field("liveStart.catchUpOnBoot")).toBeNull();
-		expect(field("liveStart.skipRestricted")).toBeNull();
+		expect(field("liveStart.isRestrictedLiveFilterEnabled")).toBeNull();
 	});
 
 	it("只报下播时可单独覆盖受限直播，快照不包含开播补报", async () => {
@@ -221,9 +221,11 @@ describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", (
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => expect(diffCodes()).toContain("schedule"));
 		expect(field("liveStart.catchUpOnBoot")).toBeNull();
-		expect(field("liveStart.skipRestricted")).not.toBeNull();
+		expect(field("liveStart.isRestrictedLiveFilterEnabled")).not.toBeNull();
 		const diff = useDraftStore.getState().current?.diff;
-		expect(diff?.find((d) => d.code === "liveStart")?.newValue).toEqual({ skipRestricted: false });
+		expect(diff?.find((d) => d.code === "liveStart")?.newValue).toEqual({
+			isRestrictedLiveFilterEnabled: false,
+		});
 	});
 
 	it("只报开播、没有下播的源:有补报、没有周期;开覆盖只钉画出来的那几段", async () => {

@@ -1015,7 +1015,7 @@ export const FIELD_LABELS = {
 		},
 		section: "schedule",
 	},
-	"liveStart.skipRestricted": {
+	"liveStart.isRestrictedLiveFilterEnabled": {
 		get label() {
 			return i18n.t("sourceUi.config.field.labels.label.189");
 		},

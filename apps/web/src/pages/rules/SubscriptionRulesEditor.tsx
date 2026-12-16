@@ -544,7 +544,7 @@ function seedTiming(
 		onLiveStart(
 			shown.catchUp
 				? { ...baseline.liveStart }
-				: { skipRestricted: baseline.liveStart.skipRestricted },
+				: { isRestrictedLiveFilterEnabled: baseline.liveStart.isRestrictedLiveFilterEnabled },
 		);
 	}
 	if (shown.streaming) onLiveStreaming({ ...baseline.liveStreaming });
@@ -715,11 +715,14 @@ function TimingFields({
 			) : null}
 			{timing.live ? (
 				<>
-					<Field code="liveStart.skipRestricted">
+					<Field code="liveStart.isRestrictedLiveFilterEnabled">
 						<div className="flex h-7.5 items-center">
 							<Toggle
-								value={liveStart.skipRestricted ?? baseline.liveStart.skipRestricted}
-								onChange={(v) => onLiveStart({ ...liveStart, skipRestricted: v })}
+								value={
+									liveStart.isRestrictedLiveFilterEnabled ??
+									baseline.liveStart.isRestrictedLiveFilterEnabled
+								}
+								onChange={(v) => onLiveStart({ ...liveStart, isRestrictedLiveFilterEnabled: v })}
 								size="sm"
 							/>
 						</div>

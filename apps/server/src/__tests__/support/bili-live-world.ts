@@ -134,7 +134,7 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes?: number;
 		/** 周期「正在直播」的间隔(小时)。 */
 		streamingIntervalHours?: number;
-		skipRestricted?: boolean;
+		isRestrictedLiveFilterEnabled?: boolean;
 		/** 醒目留言的金额门槛(元)。 */
 		minSuperchatAmount?: number;
 		/** 上舰用自定义文案(全局那份开着)。 */
@@ -159,7 +159,8 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes: opts.liveEndGraceMinutes ?? 2,
 	};
 	globals.defaults.liveStart.catchUpOnBoot = false;
-	globals.defaults.liveStart.skipRestricted = opts.skipRestricted ?? false;
+	globals.defaults.liveStart.isRestrictedLiveFilterEnabled =
+		opts.isRestrictedLiveFilterEnabled ?? false;
 	globals.defaults.liveStreaming.streamingIntervalHours = opts.streamingIntervalHours ?? 1;
 	globals.defaults.superchat = {
 		...(opts.minSuperchatAmount === undefined ? {} : { minAmount: opts.minSuperchatAmount }),

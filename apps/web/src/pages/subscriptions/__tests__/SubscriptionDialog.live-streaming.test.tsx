@@ -173,7 +173,7 @@ describe("SubscriptionDialog · 不推送受限直播", () => {
 		await userEvent.click(restrictedToggle());
 		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
 		const saved = onSave.mock.calls[0]?.[0] as Subscription;
-		expect(saved.overrides.liveStart).toEqual({ skipRestricted: true });
+		expect(saved.overrides.liveStart).toEqual({ isRestrictedLiveFilterEnabled: true });
 	});
 
 	it("直播组里多一行「不推送受限直播」,默认关", () => {
@@ -182,28 +182,28 @@ describe("SubscriptionDialog · 不推送受限直播", () => {
 		expect(isOn(restrictedToggle())).toBe(false);
 	});
 
-	it("打开 → 保存时只写 overrides.liveStart.skipRestricted:true", async () => {
+	it("打开 → 保存时只写 overrides.liveStart.isRestrictedLiveFilterEnabled:true", async () => {
 		const { onSave } = renderDialog(biliSub());
 		await userEvent.click(restrictedToggle());
 		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
 		const saved = onSave.mock.calls[0]?.[0] as Subscription;
-		expect(saved.overrides.liveStart).toEqual({ skipRestricted: true });
+		expect(saved.overrides.liveStart).toEqual({ isRestrictedLiveFilterEnabled: true });
 	});
 
 	it("基线来自全局:全局开了时继承显示为开,关掉写 false", async () => {
 		const { onSave } = renderDialog(biliSub(), {
-			globalLiveStart: { catchUpOnBoot: false, skipRestricted: true },
+			globalLiveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: true },
 		});
 		expect(isOn(restrictedToggle())).toBe(true);
 		await userEvent.click(restrictedToggle());
 		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
 		const saved = onSave.mock.calls[0]?.[0] as Subscription;
-		expect(saved.overrides.liveStart).toEqual({ skipRestricted: false });
+		expect(saved.overrides.liveStart).toEqual({ isRestrictedLiveFilterEnabled: false });
 	});
 
 	it("再点回与基线相同 → override 清干净", async () => {
 		const sub = biliSub();
-		sub.overrides = { liveStart: { skipRestricted: true } };
+		sub.overrides = { liveStart: { isRestrictedLiveFilterEnabled: true } };
 		const { onSave } = renderDialog(sub);
 		expect(isOn(restrictedToggle())).toBe(true);
 		await userEvent.click(restrictedToggle());

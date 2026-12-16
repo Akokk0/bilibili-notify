@@ -53,8 +53,8 @@ export interface LiveWorkSettings extends CardSkinChoice {
 	streamingIntervalHours: number;
 	/** 启动时发现正在播,补报一次开播(`liveStart.catchUpOnBoot`);只在 `liveStart` 开着时补。 */
 	catchUpOnBoot: boolean;
-	/** 不推送受限直播(`liveStart.skipRestricted`):带密码/口令的场次不推开播、直播中、下播与互动消息。 */
-	skipRestricted: boolean;
+	/** 不推送受限直播(`liveStart.isRestrictedLiveFilterEnabled`):带密码/口令的场次不推开播、直播中、下播与互动消息。 */
+	isRestrictedLiveFilterEnabled: boolean;
 	/**
 	 * 断流接续:true 时该 UP 下播先挂起 `liveEndGraceMinutes` 分钟,等待窗口内重新开播
 	 * 即判定网络抖动 / 超管掐流并接续为同一场(不发下播、不重发开播);超时未重开才真下播。
@@ -173,7 +173,7 @@ export function liveSettingsOf(
 		// Per-UP 调度(per-UP ?? 全局,resolve 已折算)。核心场次与推送每次现折这份设置。
 		streamingIntervalHours: eff.liveStreaming.streamingIntervalHours,
 		catchUpOnBoot: eff.liveStart.catchUpOnBoot,
-		skipRestricted: eff.liveStart.skipRestricted,
+		isRestrictedLiveFilterEnabled: eff.liveStart.isRestrictedLiveFilterEnabled,
 		// 断流接续:该 UP 下播是否先挂起等待重开。
 		liveEndGrace: eff.schedule.liveEndGrace,
 		liveEndGraceMinutes: eff.schedule.liveEndGraceMinutes,

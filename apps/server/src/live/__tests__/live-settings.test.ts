@@ -137,7 +137,7 @@ describe("createLiveSettingsCache", () => {
 	});
 });
 
-it("不推送受限直播：默认关，订阅 overrides.liveStart.skipRestricted 可以覆盖", () => {
+it("不推送受限直播：默认关，订阅 overrides.liveStart.isRestrictedLiveFilterEnabled 可以覆盖", () => {
 	const bus = createNodeMessageBus();
 	const globals = makeDefaultGlobalSettings();
 	const sub = makeEmptySubscription({
@@ -145,13 +145,13 @@ it("不推送受限直播：默认关，订阅 overrides.liveStart.skipRestricte
 		identity: { sourceKey: "acme", externalId: "room-1" },
 	});
 	const cache = createLiveSettingsCache({ bus, getGlobals: () => globals });
-	expect(cache.of(sub).skipRestricted).toBe(false);
+	expect(cache.of(sub).isRestrictedLiveFilterEnabled).toBe(false);
 
 	const overridden = {
 		...sub,
-		overrides: { ...sub.overrides, liveStart: { skipRestricted: true } },
+		overrides: { ...sub.overrides, liveStart: { isRestrictedLiveFilterEnabled: true } },
 	};
-	expect(cache.of(overridden).skipRestricted).toBe(true);
+	expect(cache.of(overridden).isRestrictedLiveFilterEnabled).toBe(true);
 	cache.dispose();
 });
 

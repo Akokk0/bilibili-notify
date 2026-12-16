@@ -4,7 +4,12 @@ import { DEFAULT_CARD_SKIN_ID } from "../card-skin";
 import { GlobalSettingsSchema, makeDefaultGlobalSettings } from "../globals";
 import { DEFAULT_MESSAGE_LAYOUT } from "../message-layout";
 import { resolve, resolveSubscriptionPersona, resolveTemplates } from "../resolve";
-import { type AiOverrides, makeEmptySubscription, type Subscription } from "../subscriptions";
+import {
+	type AiOverrides,
+	makeEmptySubscription,
+	type Subscription,
+	SubscriptionOverridesSchema,
+} from "../subscriptions";
 
 // 内置人格每次按当前语言取,设置里不存(ADR-0037 决策 11)
 const BUILTINS = builtinPresetsFor("zh-CN");
@@ -16,6 +21,23 @@ const SUB_BASE: Subscription = makeEmptySubscription({
 });
 
 describe("resolve()", () => {
+	it("旧配置默认不过滤受限直播，仅覆盖补报的订阅仍继承全局过滤", () => {
+		const globals = makeDefaultGlobalSettings();
+		const defaults = GlobalSettingsSchema.parse({
+			...globals,
+			defaults: { ...globals.defaults, liveStart: { catchUpOnBoot: true } },
+		}).defaults;
+		expect(defaults.liveStart).toEqual({
+			catchUpOnBoot: true,
+			isRestrictedLiveFilterEnabled: false,
+		});
+		defaults.liveStart.isRestrictedLiveFilterEnabled = true;
+		const overrides = SubscriptionOverridesSchema.parse({ liveStart: { catchUpOnBoot: false } });
+		expect(resolve({ ...SUB_BASE, overrides }, defaults).liveStart).toEqual({
+			catchUpOnBoot: false,
+			isRestrictedLiveFilterEnabled: true,
+		});
+	});
 	it("播放量统计默认关闭，全局开启由新订阅继承，单个创作者可以明确关闭", () => {
 		const globals = makeDefaultGlobalSettings();
 		expect(resolve(SUB_BASE, globals.defaults).stats.videoViews).toBe(false);
@@ -104,14 +126,20 @@ describe("resolve()", () => {
 			globals.defaults,
 		);
 		expect(onlyInterval.liveStreaming).toEqual({ streamingIntervalHours: 5 });
-		expect(onlyInterval.liveStart).toEqual({ catchUpOnBoot: true, skipRestricted: false });
+		expect(onlyInterval.liveStart).toEqual({
+			catchUpOnBoot: true,
+			isRestrictedLiveFilterEnabled: false,
+		});
 
 		// 只覆盖补报:间隔继承全局的 3。
 		const onlyCatchUp = resolve(
 			{ ...SUB_BASE, overrides: { liveStart: { catchUpOnBoot: false } } },
 			globals.defaults,
 		);
-		expect(onlyCatchUp.liveStart).toEqual({ catchUpOnBoot: false, skipRestricted: false });
+		expect(onlyCatchUp.liveStart).toEqual({
+			catchUpOnBoot: false,
+			isRestrictedLiveFilterEnabled: false,
+		});
 		expect(onlyCatchUp.liveStreaming).toEqual({ streamingIntervalHours: 3 });
 	});
 
@@ -445,7 +473,10 @@ describe("直播拆键(⑬d):全局的出厂值与范围", () => {
 		const { defaults } = makeDefaultGlobalSettings();
 		expect(defaults.features.liveStreaming).toBe(false);
 		expect(defaults.liveStreaming).toEqual({ streamingIntervalHours: 1 });
-		expect(defaults.liveStart).toEqual({ catchUpOnBoot: false, skipRestricted: false });
+		expect(defaults.liveStart).toEqual({
+			catchUpOnBoot: false,
+			isRestrictedLiveFilterEnabled: false,
+		});
 		// schedule 只拿走这两格:静音时段与断流接续原样留着(随 3a)。
 		expect(Object.keys(defaults.schedule)).toEqual([
 			"quietHours",

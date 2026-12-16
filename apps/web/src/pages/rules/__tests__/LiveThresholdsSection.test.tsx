@@ -89,15 +89,15 @@ describe("LiveThresholdsSection · 直播拆键", () => {
 		expect(onPatch).toHaveBeenCalledWith({ defaults: { liveStart: { catchUpOnBoot: true } } });
 	});
 
-	it("不推送受限直播开关:点亮后补丁落在 defaults.liveStart.skipRestricted", () => {
+	it("不推送受限直播开关:点亮后补丁落在 defaults.liveStart.isRestrictedLiveFilterEnabled", () => {
 		const { onPatch, field } = renderSection();
-		const row = field("liveStart.skipRestricted");
+		const row = field("liveStart.isRestrictedLiveFilterEnabled");
 		expect(row?.textContent).toContain("不推送受限直播");
 		const toggle = row?.querySelector("button") as HTMLButtonElement;
 		expect(isOn(toggle)).toBe(false);
 		fireEvent.click(toggle);
 		expect(onPatch).toHaveBeenCalledWith({
-			defaults: { liveStart: { skipRestricted: true } },
+			defaults: { liveStart: { isRestrictedLiveFilterEnabled: true } },
 		});
 	});
 

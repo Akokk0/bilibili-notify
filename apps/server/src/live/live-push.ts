@@ -319,7 +319,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		const settings = opts.settings(sub);
 		const profile = opts.profile(id);
 		const { facts } = job;
-		if (settings.skipRestricted && facts.isRestricted === true) {
+		if (settings.isRestrictedLiveFilterEnabled && facts.isRestricted === true) {
 			log.debug(logText("log.live.pushSkippedRestricted"), {
 				event: "live.push_skipped_restricted",
 				subscriptionId: id,

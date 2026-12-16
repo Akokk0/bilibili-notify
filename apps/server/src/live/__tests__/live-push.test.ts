@@ -93,7 +93,7 @@ function baseSettings(over: Partial<LiveSettings> = {}): LiveSettings {
 		},
 		streamingIntervalHours: 1,
 		catchUpOnBoot: false,
-		skipRestricted: false,
+		isRestrictedLiveFilterEnabled: false,
 		liveEndGrace: false,
 		liveEndGraceMinutes: 2,
 		...over,
@@ -329,8 +329,8 @@ describe("开播", () => {
 });
 
 describe("受限直播", () => {
-	it("skipRestricted 开着:受限场的开播、下播与回顾都不推", async () => {
-		settings = baseSettings({ skipRestricted: true });
+	it("isRestrictedLiveFilterEnabled 开着:受限场的开播、下播与回顾都不推", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
 		start();
 		liveStart({ isRestricted: true });
 		await settle();
@@ -340,8 +340,8 @@ describe("受限直播", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("skipRestricted 关着:受限场照常推", async () => {
-		settings = baseSettings({ skipRestricted: false });
+	it("isRestrictedLiveFilterEnabled 关着:受限场照常推", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: false });
 		start();
 		liveStart({ isRestricted: true });
 		await settle();

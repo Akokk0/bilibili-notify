@@ -90,7 +90,7 @@ export function makeDefaults(): GlobalDefaults {
 			liveEndGrace: false,
 			liveEndGraceMinutes: 2,
 		},
-		liveStart: { catchUpOnBoot: false, skipRestricted: false },
+		liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: false },
 		liveStreaming: { streamingIntervalHours: 1 },
 		// 醒目留言与会员的门槛(㉓d):没配 = 不设门槛。
 		superchat: {},
