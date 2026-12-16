@@ -301,7 +301,10 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 			}
 			// 统计记的是这一场里发生了什么,与推送开关无关。会员先认出体系与档,认不出就不记。
 			opts.sessions.noteInteraction(subscriptionId, report);
-			if (settings.skipRestricted && opts.table.get(subscriptionId)?.details.restricted === true) {
+			if (
+				settings.skipRestricted &&
+				opts.table.get(subscriptionId)?.details.isRestricted === true
+			) {
 				log.debug(logText("log.live.interactionSkippedRestricted"), {
 					event: "live.interaction_skipped_restricted",
 					subscriptionId,

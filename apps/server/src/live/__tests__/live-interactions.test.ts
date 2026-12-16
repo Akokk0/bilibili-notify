@@ -460,7 +460,7 @@ describe("受限直播", () => {
 			subscriptionId: SUB.id,
 			identity: SUB.identity,
 			startedAt: new Date(T0).toISOString(),
-			details: { title: "一场", restricted: true },
+			details: { title: "一场", isRestricted: true },
 		});
 
 	it("skipRestricted 开着：受限场的聊天、进场与醒目留言都不推", async () => {

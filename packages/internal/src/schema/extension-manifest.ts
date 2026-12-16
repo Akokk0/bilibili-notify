@@ -42,7 +42,7 @@ export const EXTENSION_VIEWER_ENTER_REVISION = 9;
 export const EXTENSION_API_RANGE: ExtensionApiRange = Object.freeze({
 	min: 1,
 	current: 1,
-	revision: 10,
+	revision: 11,
 });
 
 /**

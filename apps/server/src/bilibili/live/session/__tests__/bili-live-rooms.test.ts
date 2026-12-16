@@ -535,7 +535,7 @@ describe("BiliLiveRooms", () => {
 		h.rooms.stop();
 	});
 
-	it("房间设了密码(encrypted)：开播报告与拉取式详情都带 restricted", async () => {
+	it("房间设了密码(encrypted)：开播报告与拉取式详情都带 isRestricted", async () => {
 		const h = harness();
 		await h.start();
 		const signal = new AbortController().signal;
@@ -545,11 +545,11 @@ describe("BiliLiveRooms", () => {
 		await h.frame(LIVE);
 		expect(h.reports.at(-1)).toMatchObject({
 			externalId: EXTERNAL_ID,
-			report: { kind: "start", details: { restricted: true } },
+			report: { kind: "start", details: { isRestricted: true } },
 		});
 		await expect(
 			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
-		).resolves.toMatchObject({ ok: true, kind: "live", details: { restricted: true } });
+		).resolves.toMatchObject({ ok: true, kind: "live", details: { isRestricted: true } });
 
 		h.setEncrypted(false);
 		await expect(
@@ -557,7 +557,7 @@ describe("BiliLiveRooms", () => {
 		).resolves.toMatchObject({ ok: true, kind: "live" });
 		await expect(
 			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
-		).resolves.not.toHaveProperty("details.restricted");
+		).resolves.not.toHaveProperty("details.isRestricted");
 		h.rooms.stop();
 	});
 

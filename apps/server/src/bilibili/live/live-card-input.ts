@@ -41,7 +41,7 @@ export function liveDetailsFromRoomInfo(
 		totalViewers?: number;
 		status?: "start" | "streaming" | "offline";
 		/** 需要密码/口令才能观看的直播间。 */
-		restricted?: boolean;
+		isRestricted?: boolean;
 	} = {},
 ): LiveDetails {
 	const roomCover = text(data?.user_cover);
@@ -67,6 +67,6 @@ export function liveDetailsFromRoomInfo(
 		currentViewers: countOf(data?.online),
 		totalViewers: opts.totalViewers,
 		description: data ? htmlToPlain(text(data.description)) : undefined,
-		restricted: opts.restricted === true ? true : undefined,
+		isRestricted: opts.isRestricted === true ? true : undefined,
 	});
 }

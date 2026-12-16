@@ -282,7 +282,7 @@ interface LiveDetails {                 // 一场直播的内容
   totalViewers?: number;                // 本场累计观看
   heatScore?: number; vipViewers?: number; // 平台直播热度、贵宾席人数
   likes?: number; description?: string; creator?: Creator;
-  restricted?: boolean;                 // 受限直播（需要口令/密码或权限才能看）；缺省/`false` = 普通直播
+  isRestricted?: boolean;               // 观看需要口令或权限时为 true，公开为 false，未知时省略并保留同场已知状态
 }
 
 // ① 推送式信号：来源发生了就报，reportLive(externalId, signal)

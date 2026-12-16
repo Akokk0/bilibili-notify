@@ -216,7 +216,7 @@ export type ExtensionLiveDetails = Simplify<
 		| "vipViewers"
 		| "likes"
 		| "description"
-		| "restricted"
+		| "isRestricted"
 	> & {
 		creator?: SubscriptionCreator;
 		cover?: ImageRef;

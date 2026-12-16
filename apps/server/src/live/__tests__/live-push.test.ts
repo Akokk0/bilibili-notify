@@ -332,10 +332,10 @@ describe("受限直播", () => {
 	it("skipRestricted 开着:受限场的开播、下播与回顾都不推", async () => {
 		settings = baseSettings({ skipRestricted: true });
 		start();
-		liveStart({ restricted: true });
+		liveStart({ isRestricted: true });
 		await settle();
 		await vi.advanceTimersByTimeAsync(2 * HOUR);
-		liveEnd({ details: { restricted: true } });
+		liveEnd({ details: { isRestricted: true } });
 		await settle();
 		expect(sent).toEqual([]);
 	});
@@ -343,7 +343,7 @@ describe("受限直播", () => {
 	it("skipRestricted 关着:受限场照常推", async () => {
 		settings = baseSettings({ skipRestricted: false });
 		start();
-		liveStart({ restricted: true });
+		liveStart({ isRestricted: true });
 		await settle();
 		expect(sent).toHaveLength(1);
 	});

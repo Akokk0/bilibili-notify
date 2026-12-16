@@ -234,10 +234,10 @@ export class BiliLiveRooms implements Disposable {
 			});
 			if (fetched.ok) coverRef = fetched.ref;
 		}
-		const restricted = await this.restrictedOf(roomId);
+		const isRestricted = await this.restrictedOf(roomId);
 		return liveDetailsFromRoomInfo(data, {
 			...(coverRef === undefined ? {} : { coverRef }),
-			...(restricted === undefined ? {} : { restricted }),
+			...(isRestricted === undefined ? {} : { isRestricted }),
 			totalViewers:
 				Number(data.live_status) === 1
 					? this.listener?.sessionFor(externalId)?.watchedAt(startedAt)

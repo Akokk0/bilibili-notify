@@ -30,7 +30,7 @@ export type SessionHarnessOptions = {
 	problems?: LiveProblems;
 	liveStatus?: number;
 	/** 取房间是否受限(需要密码/口令);不给 = 取不到(undefined,当普通房)。 */
-	restricted?: boolean;
+	isRestricted?: boolean;
 	roomInfo?: () => Promise<Record<string, unknown> | undefined>;
 	listener?: (
 		roomId: string,
@@ -94,7 +94,7 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 		if (roomInfo) return roomInfo();
 		return { ...DEFAULT_ROOM, live_status: options.liveStatus ?? 0 };
 	});
-	const fetchRoomRestricted = vi.fn(async () => options.restricted);
+	const fetchRoomRestricted = vi.fn(async () => options.isRestricted);
 	const fetchUpProfile = vi.fn(
 		options.master ??
 			(async () => ({

@@ -181,10 +181,10 @@ export class RoomSession {
 			});
 			if (fetched.ok) coverRef = fetched.ref;
 		}
-		const restricted = await this.ctx.fetchRoomRestricted(this.room.roomId);
+		const isRestricted = await this.ctx.fetchRoomRestricted(this.room.roomId);
 		return liveDetailsFromRoomInfo(roomInfo, {
 			...(coverRef === undefined ? {} : { coverRef }),
-			...(restricted === undefined ? {} : { restricted }),
+			...(isRestricted === undefined ? {} : { isRestricted }),
 			status,
 		});
 	}

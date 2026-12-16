@@ -1140,6 +1140,28 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 });
 
 describe("createExtensionSource:直播上报", () => {
+	it("同场受限开播，拉取确认公开后，宿主能区分解锁与未上报", async () => {
+		const made = await make(
+			{
+				fetchLiveStatus: async () => ({
+					ok: true,
+					kind: "live",
+					details: { isRestricted: false },
+				}),
+			},
+			{ apiRevision: 11 },
+		);
+		made.ext().reportLive("u1", { kind: "start", details: { isRestricted: true } });
+		await made.idle();
+		const status = await made.source.fetchLiveStatus?.(
+			{ sourceKey: "douyin", externalId: "u1" },
+			new AbortController().signal,
+		);
+		expect(made.core.lives).toEqual([["u1", { kind: "start", details: { isRestricted: true } }]]);
+		expect(status).toEqual({ ok: true, kind: "live", details: { isRestricted: false } });
+		expect(made.discrepancies).toEqual([]);
+	});
+
 	it("把直播热度和零位贵宾分别交给宿主", async () => {
 		const made = await make({}, { apiRevision: 5 });
 		const details = { heatScore: 318_888, vipViewers: 0 };
