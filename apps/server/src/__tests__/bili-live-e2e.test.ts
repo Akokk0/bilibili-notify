@@ -940,6 +940,37 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	it.each(["开播", "重连"])("%s核对期间大量弹幕不能挤掉醒目留言和会员", async (phase) => {
+		const w = await boot({
+			features: ["superchat", "membership", "liveEnd"],
+			isRestrictedLiveFilterEnabled: true,
+		});
+		if (phase === "重连") await startLive(w);
+		const reply = holdRestriction(w);
+		if (phase === "重连") await w.reconnect();
+		else await startLive(w);
+		for (let i = 0; i < 2049; i++) await w.frame(danmaku(30, "普通观众", "普通弹幕"));
+		await w.frame(SUPERCHAT);
+		await w.frame(GUARD_BUY);
+		expect(w.sent).toEqual([]);
+		reply(false);
+		await w.advance(1);
+		expect(w.cards.map((card) => card.kind).sort()).toEqual(["上舰卡", "醒目留言卡"]);
+		await endLive(w);
+		expect(liveSessions(w).at(-1)).toMatchObject({
+			kind: "end",
+			session: {
+				interactions: {
+					viewerChatCount: 2049,
+					viewerChatSenderCount: 1,
+					superchatCount: 1,
+					superchatTotals: { CNY: 30 },
+					membershipCounts: { guard: { captain: 1 } },
+				},
+			},
+		});
+	});
+
 	it.each(["先", "后"])(
 		"开播前弹幕留在场外，首次离线快照比开播结果%s到也不影响新场",
 		async (order) => {

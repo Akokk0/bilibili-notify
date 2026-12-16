@@ -19,8 +19,6 @@ const LIVE_EVENT_COOLDOWN = 10 * 1000;
 export const LIVE_WS_STALE_MS = 180_000;
 
 const VIEWERS_EMIT_THROTTLE_MS = 2_000;
-// 仅暂存开播和重连核对期间的互动，避免慢请求叠加高频弹幕占满内存。
-const MAX_PENDING_INTERACTIONS = 2048;
 const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000] as const;
 const LIVE_WS_WATCHDOG_INTERVAL_MS = 60_000;
 
@@ -299,16 +297,17 @@ export class RoomSession {
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
 		this.bootstrapInFlight = true;
 		this.pendingInteractions ??= { phase: reportEnd ? "recheck" : "initial", reports: [] };
+		let ready = false;
 		try {
-			const ready = await this.refreshLiveStatus(reportEnd);
+			ready = await this.refreshLiveStatus(reportEnd);
+			return ready;
+		} finally {
+			this.bootstrapInFlight = false;
 			// 未开播的直播间也能发弹幕。并发收到 LIVE 时由开播流程接手。
 			if (!this.startingUp) {
 				if (ready) this.flushInteractions();
 				else this.finishPendingInteractions();
 			}
-			return ready;
-		} finally {
-			this.bootstrapInFlight = false;
 		}
 	}
 
@@ -437,9 +436,8 @@ export class RoomSession {
 	private reportInteraction(report: LiveInteractionReport): void {
 		if (!this.alive) return;
 		if (this.pendingInteractions) {
-			if (this.pendingInteractions.reports.length < MAX_PENDING_INTERACTIONS) {
-				this.pendingInteractions.reports.push(report);
-			}
+			// 只暂存到本次房态核对结束。按条数截断会让密集弹幕挤掉后来的付费提醒和统计。
+			this.pendingInteractions.reports.push(report);
 			return;
 		}
 		this.ctx.source.reportLiveInteraction(this.room.externalId, report);
@@ -555,6 +553,7 @@ export class RoomSession {
 			}
 		} finally {
 			this.startingUp = false;
+			if (!details) this.finishPendingInteractions();
 		}
 		if (!info || !details || !this.alive) {
 			if (!info && this.alive) {
