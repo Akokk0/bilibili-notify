@@ -28,7 +28,7 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@voidzero-dev/vite-plus-core": "8.3.8001",
+		"@voidzero-dev/vite-plus-core": "8.4.2000",
 		"fflate": "catalog:"
 	}
 }
