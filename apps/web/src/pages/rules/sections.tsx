@@ -531,6 +531,17 @@ export function LiveThresholdsSection({
 						/>
 					</div>
 				</Field>
+				<Field code="liveStart.isRestrictedLiveFilterEnabled">
+					<div className="flex h-7.5 items-center">
+						<Toggle
+							value={liveStart.isRestrictedLiveFilterEnabled}
+							onChange={(v) =>
+								onPatch({ defaults: { liveStart: { isRestrictedLiveFilterEnabled: v } } })
+							}
+							size="sm"
+						/>
+					</div>
+				</Field>
 				<Field code="schedule.liveEndGrace" hint={tx("sourceUi.pages.rules.sections.hint.37")}>
 					<div className="flex h-7.5 items-center">
 						<Toggle

@@ -837,6 +837,8 @@
 	"sourceUi.config.field.labels.getFieldLabel.186": "Membership text and images",
 	"sourceUi.config.field.labels.label.187": "{value1} · Default update notice",
 	"sourceUi.config.field.labels.hint.188": "Records how a default text update notice was handled so it is not shown again.",
+	"sourceUi.config.field.labels.label.189": "Skip restricted lives",
+	"sourceUi.config.field.labels.hint.190": "Do not push live notifications (start, streaming, end, interactions) for restricted streams that require a password or passcode.",
 	"sourceUi.config.field.labels.hint.143": "Only enabled external delivery targets are listed.",
 	"sourceUi.config.field.labels.label.144": "Display name",
 	"sourceUi.config.field.labels.label.145": "Connection method",

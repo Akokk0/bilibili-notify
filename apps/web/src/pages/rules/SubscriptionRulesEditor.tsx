@@ -171,7 +171,7 @@ export function SubscriptionRulesEditor({
 	const reportsLive = reports("liveStart") || reports("liveEnd");
 	// 推送频率那几格各看各的事件:补报是开播的子项,周期间隔要有 `liveStreaming` 这一把(声明了开播与下播)。
 	const timing: LiveTimingShown = {
-		grace: reportsLive,
+		live: reportsLive,
 		catchUp: reports("liveStart"),
 		streaming: reports("liveStreaming"),
 	};
@@ -506,8 +506,8 @@ function FilterOverrideBox({
  * 免扰时段对所有推送生效,恒画。
  */
 interface LiveTimingShown {
-	/** 断流接续那两格(源报开播或下播)。 */
-	grace: boolean;
+	/** 受限直播与断流接续(来源上报开播或下播)。 */
+	live: boolean;
 	/** 启动补报(开播的子项,源报开播)。 */
 	catchUp: boolean;
 	/** 周期「正在直播」的间隔(源声明了开播与下播,有 `liveStreaming` 这一把)。 */
@@ -539,8 +539,14 @@ function seedTiming(
 	{ onSchedule, onLiveStart, onLiveStreaming, baseline }: TimingBoxProps,
 	shown: LiveTimingShown,
 ): void {
-	onSchedule(shown.grace ? { ...baseline.schedule } : { quietHours: baseline.schedule.quietHours });
-	if (shown.catchUp) onLiveStart({ ...baseline.liveStart });
+	onSchedule(shown.live ? { ...baseline.schedule } : { quietHours: baseline.schedule.quietHours });
+	if (shown.live) {
+		onLiveStart(
+			shown.catchUp
+				? { ...baseline.liveStart }
+				: { isRestrictedLiveFilterEnabled: baseline.liveStart.isRestrictedLiveFilterEnabled },
+		);
+	}
 	if (shown.streaming) onLiveStreaming({ ...baseline.liveStreaming });
 }
 
@@ -707,8 +713,20 @@ function TimingFields({
 					</div>
 				</Field>
 			) : null}
-			{timing.grace ? (
+			{timing.live ? (
 				<>
+					<Field code="liveStart.isRestrictedLiveFilterEnabled">
+						<div className="flex h-7.5 items-center">
+							<Toggle
+								value={
+									liveStart.isRestrictedLiveFilterEnabled ??
+									baseline.liveStart.isRestrictedLiveFilterEnabled
+								}
+								onChange={(v) => onLiveStart({ ...liveStart, isRestrictedLiveFilterEnabled: v })}
+								size="sm"
+							/>
+						</div>
+					</Field>
 					<Field code="schedule.liveEndGrace" hint={tx("sourceUi.pages.rules.PerUpEditor.hint.15")}>
 						<div className="flex h-7.5 items-center">
 							<Toggle
@@ -758,12 +776,11 @@ function ScheduleOverrideBox({
 		if (on) seedTiming(timingProps, timing);
 		else clearTiming(timingProps);
 	}
-	const liveTiming = timing.grace || timing.catchUp || timing.streaming;
 	return (
 		<OverrideBox
 			title={tx("sourceUi.pages.rules.PerUpEditor.title.18")}
 			subtitle={
-				liveTiming
+				timing.live
 					? tx("sourceUi.pages.rules.PerUpEditor.subtitle.19")
 					: tx("sourceUi.pages.rules.PerUpEditor.subtitle.20")
 			}

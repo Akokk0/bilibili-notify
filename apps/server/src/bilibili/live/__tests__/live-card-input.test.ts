@@ -34,6 +34,16 @@ describe("liveDetailsFromRoomInfo", () => {
 		});
 	});
 
+	it("区分受限、明确公开和未知，便于同场更新", () => {
+		expect(liveDetailsFromRoomInfo(ROOM, { isRestricted: true })).toMatchObject({
+			isRestricted: true,
+		});
+		expect(liveDetailsFromRoomInfo(ROOM, { isRestricted: false })).toMatchObject({
+			isRestricted: false,
+		});
+		expect(liveDetailsFromRoomInfo(ROOM)).not.toHaveProperty("isRestricted");
+	});
+
 	it("缺房间数据时不抛，空值不补成 0 或空串", () => {
 		expect(liveDetailsFromRoomInfo(null)).toStrictEqual({});
 		expect(liveDetailsFromRoomInfo({ ...ROOM, online: "" })).not.toHaveProperty("currentViewers");

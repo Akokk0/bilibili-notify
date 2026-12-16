@@ -553,6 +553,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 		details: ExtensionLiveDetails,
 	): LiveDetails {
 		return {
+			...(details.isRestricted === undefined ? {} : { isRestricted: details.isRestricted }),
 			...(details.title === undefined ? {} : { title: details.title }),
 			...(details.cover === undefined ? {} : { cover: coverOf(details.cover) }),
 			...(details.category === undefined ? {} : { category: details.category }),

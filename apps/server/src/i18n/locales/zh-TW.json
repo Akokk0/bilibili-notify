@@ -296,6 +296,8 @@
 	"log.live.interactionLookupFailed": "未取得直播互動圖片，本次不附帶該圖片",
 	"log.live.interactionPushFailed": "直播互動推送處理失敗，不自動重試",
 	"log.live.interactionSkipped": "訂閱不符合推送條件，捨棄互動上報",
+	"log.live.pushSkippedRestricted": "直播受限，略過推送",
+	"log.live.interactionSkippedRestricted": "直播受限，略過互動推送",
 	"log.live.membershipProgramUnknown": "無法識別會員體系，捨棄會員上報",
 	"log.live.membershipTierUnknown": "無法識別會員等級，捨棄會員上報",
 	"log.live.recapStarted": "開始製作下播回顧",

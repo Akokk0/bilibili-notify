@@ -121,6 +121,19 @@ export interface LiveRoomResponse {
 	};
 }
 
+export interface LiveRoomInitResponse {
+	code: number;
+	message?: string;
+	data: {
+		room_id?: number;
+		/** 直播间需要密码/口令才能观看。 */
+		encrypted?: boolean;
+		pwd_verified?: boolean;
+		live_status?: number;
+		live_time?: number;
+	};
+}
+
 export interface LiveRoomDanmakuResponse {
 	code: number;
 	message?: string;

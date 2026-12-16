@@ -315,6 +315,14 @@ function projectChange(change: SessionChange): LiveSessionChange {
 	}
 }
 
+/** 同场重建在播行时只沿用已知的观看限制。显式的 false 是解锁，新场不继承。 */
+function withKnownAccess(session: SessionState, details: LiveDetails): LiveDetails {
+	const known = session.lastDetails?.isRestricted;
+	return details.isRestricted === undefined && known !== undefined
+		? { ...details, isRestricted: known }
+		: details;
+}
+
 /** 这一份信号带的累计观看记到这一场上:只留最大的。 */
 function notePeakTotalViewers(session: SessionState, details: LiveDetails | undefined): void {
 	const total = details?.totalViewers;
@@ -579,7 +587,12 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				return;
 			}
 			// 在播表与场次说同一个开播时刻:接续过的那一场,来源此刻报的是重开那次,场次认的是第一次的。
-			opts.table.merge(id, session.sourceKey, session.startedAt ?? startedAt, result.details);
+			opts.table.merge(
+				id,
+				session.sourceKey,
+				session.startedAt ?? startedAt,
+				withKnownAccess(session, result.details),
+			);
 			session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
 			session.startedAt ??= startedAt;
 			session.sourceStartedAt ??= startedAt;
@@ -680,7 +693,8 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			current.startedAt ??= startedAt;
 			// 来源此刻对这一场报的就是这一份的开播时刻;没带就空着,下一份带了的直接学。
 			current.sourceStartedAt = startedAt;
-			opts.table.replace(id, sourceKey, current.startedAt, signal.details);
+			const details = withKnownAccess(current, signal.details);
+			opts.table.replace(id, sourceKey, current.startedAt, details);
 			current.pendingEnd.handle.dispose();
 			current.pendingEnd = undefined;
 			current.lastDetails = opts.table.get(id)?.details ?? current.lastDetails;
@@ -689,10 +703,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				event: "live.session_resumed",
 				subscriptionId: id,
 			});
-			announce(
-				{ kind: "resume", subscriptionId: id, session: current, details: signal.details },
-				signal.details,
-			);
+			announce({ kind: "resume", subscriptionId: id, session: current, details }, details);
 			armPoll(current);
 			return;
 		}
@@ -727,7 +738,12 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			return;
 		}
 		// 在播表与场次说同一个开播时刻:手里有这一场时用它的(接续过的仍是第一次的)。
-		opts.table.merge(id, sourceKey, current?.startedAt ?? startedAt, signal.details);
+		opts.table.merge(
+			id,
+			sourceKey,
+			current?.startedAt ?? startedAt,
+			current ? withKnownAccess(current, signal.details) : signal.details,
+		);
 		if (current) {
 			notePeakTotalViewers(current, signal.details);
 			current.lastDetails = opts.table.get(id)?.details ?? current.lastDetails;
@@ -896,7 +912,12 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				// 接续报的开播时刻记成这一场此刻见到的;场次自己的开播时刻仍是第一次的(决策 58)。
 				session.startedAt ??= startedAt;
 				session.sourceStartedAt = startedAt;
-				opts.table.merge(id, session.sourceKey, session.startedAt, result.details);
+				opts.table.merge(
+					id,
+					session.sourceKey,
+					session.startedAt,
+					withKnownAccess(session, result.details),
+				);
 				session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
 				notePeakTotalViewers(session, result.details);
 				log.info(logText("log.live.graceResumed"), {

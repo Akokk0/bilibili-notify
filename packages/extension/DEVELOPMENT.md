@@ -18,6 +18,7 @@
 | 8 | 链接预览按需准备卡片图片 |
 | 9 | 观众进入直播间 |
 | 10 | 作品独立标题 `post.title` |
+| 11 | 直播上报与 `fetchLiveStatus` 的观看限制 `details.isRestricted` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -138,6 +139,8 @@ export function activate(ctx: ExtensionContext): void {
 作品上报和群聊链接预览从修订 10 起可用 `post.title` 单独传图文标题，`post.text` 只放正文。过滤与点评会读取标题。视频标题仍放在 `post.video.title`。
 
 作品上报和群聊链接预览可用 `post.stats.saves` 传收藏数。平台未给出数值时省略，明确为零时传 `0`。使用此字段的拓展要求 `apiRevision: 3`。
+
+直播上报与 `fetchLiveStatus` 可以通过 `details.isRestricted` 说明观看限制，使用该字段需声明 `apiRevision: 11` 或更高版本。需要口令或权限时传 `true`，解除限制时传 `false`。查询失败或来源不支持时省略该字段，宿主会保留同场已知状态。推送过滤由宿主处理，来源仍应正常上报场次和互动。
 
 直播上报与 `fetchLiveStatus` 可以在 `details` 中提供 `heatScore`（平台直播热度）和 `vipViewers`（贵宾席人数），要求 `apiRevision: 5`。两项都接受非负整数，缺少时省略。开播和正在直播卡在人气位优先显示 `heatScore`，在观众人数位优先显示 `vipViewers`。缺少贵宾数据时，有 `totalViewers` 就按「累计观看人数」展示。全房此刻在线与本场累计观看分别使用 `currentViewers` 和 `totalViewers` 上报。
 

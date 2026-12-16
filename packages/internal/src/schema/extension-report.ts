@@ -168,6 +168,7 @@ export const ExtensionLinkPreviewSchema = ExtensionPostReportSchema.extend({
 });
 
 const LiveDetailsSchema = z.strictObject({
+	isRestricted: z.boolean().optional(),
 	creator: SubscriptionCreatorSchema.optional(),
 	title: NarrativeTextSchema.optional(),
 	cover: ImageRefSchema.optional(),

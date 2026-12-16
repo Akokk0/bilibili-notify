@@ -213,6 +213,23 @@ describe("RoomSession 重连竞态 — L1/L3", () => {
 });
 
 describe("RoomSession 重连成功后的直播状态", () => {
+	it("重连时房态查询失败，已收到的弹幕仍交给原场次一次", async () => {
+		const h = makeSessionHarness({ liveStatus: 1 });
+		await h.bootstrap();
+		h.fetchRoomInfo.mockImplementationOnce(async () => {
+			await h.handler({ kind: "danmu", user: { uid: 7, name: "观众" }, content: "重连了" });
+			return undefined;
+		});
+		const reconnect = h.dispatch({ kind: "error", error: new Error("closed") });
+		await h.runTimeouts();
+		await h.settle();
+		await h.flushTimeouts();
+		await reconnect;
+		expect(h.interactions.map((item) => item.report)).toEqual([
+			{ kind: "viewerChat", viewer: { id: "7", name: "观众" }, text: "重连了" },
+		]);
+	});
+
 	it("重连成功且房间仍在播 → 翻回 live,并重新武装周期复推", async () => {
 		const h = makeSessionHarness({ liveStatus: 1 });
 		h.setRoomInfo(async () => ({

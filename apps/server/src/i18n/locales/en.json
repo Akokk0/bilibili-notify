@@ -297,6 +297,8 @@
 	"log.live.interactionLookupFailed": "Live interaction image is unavailable; continuing without it",
 	"log.live.interactionPushFailed": "Live interaction push processing failed; it will not be retried automatically",
 	"log.live.interactionSkipped": "Subscription is not eligible for delivery; dropping the interaction report",
+	"log.live.pushSkippedRestricted": "Live is restricted; skipping delivery",
+	"log.live.interactionSkippedRestricted": "Live is restricted; skipping interaction delivery",
 	"log.live.membershipProgramUnknown": "Unknown membership program; dropping the membership report",
 	"log.live.membershipTierUnknown": "Unknown membership tier; dropping the membership report",
 	"log.live.recapStarted": "Starting live end recap generation",

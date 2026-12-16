@@ -61,6 +61,7 @@ type InteractionSettings = Pick<
 	| "cardSkinKnobs"
 	| "specialViewerChat"
 	| "specialViewerEnter"
+	| "isRestrictedLiveFilterEnabled"
 >;
 
 export interface LiveInteractionsOptions {
@@ -300,6 +301,17 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 			}
 			// 统计记的是这一场里发生了什么,与推送开关无关。会员先认出体系与档,认不出就不记。
 			opts.sessions.noteInteraction(subscriptionId, report);
+			if (
+				settings.isRestrictedLiveFilterEnabled &&
+				opts.table.get(subscriptionId)?.details.isRestricted === true
+			) {
+				log.debug(logText("log.live.interactionSkippedRestricted"), {
+					event: "live.interaction_skipped_restricted",
+					subscriptionId,
+					kind: report.kind,
+				});
+				return;
+			}
 			switch (report.kind) {
 				case "viewerChat":
 					if (active.has(subscriptionId) && wantsLiveEndExtras(settings)) {

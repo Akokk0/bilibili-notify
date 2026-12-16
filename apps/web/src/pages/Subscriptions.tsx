@@ -983,6 +983,7 @@ export default function Subscriptions() {
 					platform={platformOf(newDraft.subscription)}
 					tags={tags}
 					globalFeatures={globalFeatures}
+					globalLiveStart={globalsQuery.data?.defaults?.liveStart}
 					mode="create"
 					onClose={() => setNewDraft(null)}
 					saving={upsert.isPending}
@@ -1009,6 +1010,7 @@ export default function Subscriptions() {
 					platform={platformOf(drawerSub)}
 					tags={tags}
 					globalFeatures={globalFeatures}
+					globalLiveStart={globalsQuery.data?.defaults?.liveStart}
 					focusSection={drawerFocus}
 					onClose={() => {
 						setDrawerSubId(null);

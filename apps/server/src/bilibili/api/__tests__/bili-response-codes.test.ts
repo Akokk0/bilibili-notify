@@ -40,6 +40,17 @@ async function setup() {
 	};
 }
 
+it("room_init 遇到风控时保留标准码与上游码，不把失败体当成公开房间", async () => {
+	const w = await setup();
+	w.answer({ code: -352, message: "请求被拦截", data: { encrypted: false } });
+	expect(await w.api.fetchLiveRoomInit("5001")).toEqual({
+		ok: false,
+		code: "rate_limited",
+		message: "请求被拦截",
+		upstreamCode: -352,
+	});
+});
+
 describe("请求层的数字码翻译(fetchAllDynamic)", () => {
 	it.each([-352, -412, -799, -509])("%i → rate_limited,原话与原码都带着", async (code) => {
 		const w = await setup();

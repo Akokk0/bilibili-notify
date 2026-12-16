@@ -93,6 +93,7 @@ function baseSettings(over: Partial<LiveSettings> = {}): LiveSettings {
 		},
 		streamingIntervalHours: 1,
 		catchUpOnBoot: false,
+		isRestrictedLiveFilterEnabled: false,
 		liveEndGrace: false,
 		liveEndGraceMinutes: 2,
 		...over,
@@ -324,6 +325,27 @@ describe("开播", () => {
 			followers: 12_345,
 		});
 		expect(card?.input?.cover).toEqual({ ref: COVER_REF });
+	});
+});
+
+describe("受限直播", () => {
+	it("isRestrictedLiveFilterEnabled 开着:受限场的开播、下播与回顾都不推", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
+		start();
+		liveStart({ isRestricted: true });
+		await settle();
+		await vi.advanceTimersByTimeAsync(2 * HOUR);
+		liveEnd({ details: { isRestricted: true } });
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it("isRestrictedLiveFilterEnabled 关着:受限场照常推", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: false });
+		start();
+		liveStart({ isRestricted: true });
+		await settle();
+		expect(sent).toHaveLength(1);
 	});
 });
 

@@ -319,6 +319,14 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		const settings = opts.settings(sub);
 		const profile = opts.profile(id);
 		const { facts } = job;
+		if (settings.isRestrictedLiveFilterEnabled && facts.isRestricted === true) {
+			log.debug(logText("log.live.pushSkippedRestricted"), {
+				event: "live.push_skipped_restricted",
+				subscriptionId: id,
+				kind: job.pushKind,
+			});
+			return;
+		}
 		// 作者名按决策 54 取好(事件名 → 资料名 → 身份标签),卡上与文案里的 `{name}` 同一条链(决策 77)。
 		const authorName = displayNameOf(
 			{ eventName: facts.creator?.name, profileName: profile?.name },

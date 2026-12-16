@@ -822,6 +822,8 @@
 	"sourceUi.config.field.labels.getFieldLabel.186": "會員文案與圖片",
 	"sourceUi.config.field.labels.label.187": "{value1} · 預設更新提示",
 	"sourceUi.config.field.labels.hint.188": "記錄預設文案更新提示的處理結果，避免重複顯示。",
+	"sourceUi.config.field.labels.label.189": "不推送受限直播",
+	"sourceUi.config.field.labels.hint.190": "不推送需要密碼或口令才能觀看的受限直播（開播、直播中、下播與互動訊息）",
 	"sourceUi.config.field.labels.hint.143": "僅列出已啟用的外部投遞目標。",
 	"sourceUi.config.field.labels.label.144": "顯示名稱",
 	"sourceUi.config.field.labels.label.145": "連線方式",

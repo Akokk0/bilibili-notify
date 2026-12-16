@@ -56,7 +56,7 @@ const CONTRACT: readonly ContractRow[] = [
 	{
 		name: "上报:直播信号",
 		schema: ExtensionLiveSignalReportSchema,
-		digest: "ea415aee1b225eb5",
+		digest: "1952c5357e4184ca",
 	},
 	{
 		name: "上报:直播互动",
@@ -76,7 +76,7 @@ const CONTRACT: readonly ContractRow[] = [
 	{
 		name: "直播拉取结果",
 		schema: ExtensionLiveStatusResultSchema,
-		digest: "96baa3ae95e84eaa",
+		digest: "238be6e806471152",
 	},
 	{
 		name: "来源健康",
@@ -86,7 +86,7 @@ const CONTRACT: readonly ContractRow[] = [
 ];
 
 /** 上面那些摘要是在哪个契约小号上记的。 */
-const PINNED_REVISION = 10;
+const PINNED_REVISION = 11;
 
 const HOW_TO_FIX = [
 	"契约形状变了(或契约小号变了,而这里记的还是旧的)。",

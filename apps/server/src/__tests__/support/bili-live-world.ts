@@ -134,6 +134,7 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes?: number;
 		/** 周期「正在直播」的间隔(小时)。 */
 		streamingIntervalHours?: number;
+		isRestrictedLiveFilterEnabled?: boolean;
 		/** 醒目留言的金额门槛(元)。 */
 		minSuperchatAmount?: number;
 		/** 上舰用自定义文案(全局那份开着)。 */
@@ -158,6 +159,8 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes: opts.liveEndGraceMinutes ?? 2,
 	};
 	globals.defaults.liveStart.catchUpOnBoot = false;
+	globals.defaults.liveStart.isRestrictedLiveFilterEnabled =
+		opts.isRestrictedLiveFilterEnabled ?? false;
 	globals.defaults.liveStreaming.streamingIntervalHours = opts.streamingIntervalHours ?? 1;
 	globals.defaults.superchat = {
 		...(opts.minSuperchatAmount === undefined ? {} : { minAmount: opts.minSuperchatAmount }),
@@ -194,12 +197,15 @@ export async function bootBiliLiveWorld(
 	const bili = {
 		/** 0 没播 / 1 在播 / 2 轮播。 */
 		liveStatus: 0,
+		fetchEncrypted: async (): Promise<boolean> => false,
 		/** 北京时间,「yyyy-MM-dd HH:mm:ss」。 */
 		liveTime: "0000-00-00 00:00:00",
 		followers: 1000,
 		online: 321,
 		/** 取房间信息:正常 / 抛错 / 回一个空壳(没有 uid)。 */
 		roomInfo: "ok" as "ok" | "throws" | "empty",
+		/** 已经采到房态，但暂时不把这份快照返回给调用方。 */
+		roomInfoDelay: undefined as Promise<void> | undefined,
 		/** 取主播信息:正常 / 抛错。 */
 		masterInfo: "ok" as "ok" | "throws",
 		/** 上舰观众的头像地址(空串 = 接口没给)。 */
@@ -247,10 +253,11 @@ export async function bootBiliLiveWorld(
 		fetchCachedMyself: async () => ({ code: 0, data: { mid: 1, uname: "bot", face: "" } }),
 		fetchCachedBuvid3: async () => "test-buvid",
 		openDanmakuSocket,
+		fetchLiveRoomInit: async () => ok({ data: { encrypted: await bili.fetchEncrypted() } }),
 		fetchLiveRoomInfo: async () => {
 			if (bili.roomInfo === "throws") throw new Error("取房间信息炸了");
 			if (bili.roomInfo === "empty") return { code: 0, data: {} };
-			return {
+			const snapshot = {
 				code: 0,
 				data: {
 					uid: Number(BILI_LIVE_UID),
@@ -268,6 +275,8 @@ export async function bootBiliLiveWorld(
 					online: bili.online,
 				},
 			};
+			if (bili.roomInfoDelay) await bili.roomInfoDelay;
+			return snapshot;
 		},
 		fetchUpDetails: async () => {
 			if (bili.masterInfo === "throws") throw new Error("取主播信息炸了");
@@ -547,6 +556,12 @@ export async function bootBiliLiveWorld(
 		/** 服务器发来一帧业务消息(`{ cmd: … }`),用真的编解码器编好,喂给最新那条连接。 */
 		async frame(command: object): Promise<void> {
 			sockets.at(-1)?.fire("message", encodePacket(WsOp.Message, command));
+			await settle();
+		},
+		/** 模拟远端突然断开，等待重连到新套接字。 */
+		async reconnect(): Promise<void> {
+			sockets.at(-1)?.fire("close", 1006);
+			await vi.advanceTimersByTimeAsync(1_000);
 			await settle();
 		},
 		/** 改全局默认里的一把特性开关,并像配置仓那样发 `config-changed`(globals)。 */

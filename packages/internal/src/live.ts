@@ -32,6 +32,10 @@ export interface LiveDetails {
 	likes?: number;
 	description?: string;
 	creator?: Creator;
+	/**
+	 * 观看是否需要口令或权限。明确公开报 false，未知时省略，避免覆盖同场已知状态。
+	 */
+	isRestricted?: boolean;
 }
 
 /** 来源推送式上报的直播信号:发生了就报,`reportLive(externalId, signal)`。时刻一律是 ISO。 */

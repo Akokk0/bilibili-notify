@@ -56,18 +56,23 @@ export class RoomSession {
 	private bootstrapped = false;
 	private bootstrapInFlight = false;
 	private startingUp = false;
+	private pendingInteractions?: {
+		phase: "initial" | "start" | "recheck";
+		reports: LiveInteractionReport[];
+	};
 	/**
 	 * 本会话是否已经报过在播。标记属于这一个会话:会话没了(登录失效拆掉、订阅移除、放弃监听)
 	 * 它也就没了,不会像挂在 `RoomContext` 上那样带进下一个会话。
 	 */
 	private reportedLive = false;
+	private statusRevision = 0;
 	/**
 	 * 单调递增的下播序号:每次收到 `LIVE_END` 就 +1。每条「await 完了要宣布在播」的路在第一个 await
 	 * 之前记下它,最后一个 await 之后再比一次 —— 变了说明这期间来过下播,别再把状态翻回在播。
 	 * 这样以后再加一条要宣布在播的路,不需要记得配对任何开关。
 	 */
 	private liveEndSeq = 0;
-	private cancelled = false;
+	private readonly lifetime = new AbortController();
 	private reconnecting = false;
 	private reconnectAttempts = 0;
 	private reconnectTimer?: Disposable;
@@ -83,14 +88,20 @@ export class RoomSession {
 	) {}
 
 	private get alive(): boolean {
-		return !this.cancelled && !this.ctx.isDisposed();
+		return !this.lifetime.signal.aborted && !this.ctx.isDisposed();
 	}
 
-	/**
-	 * 直播间状态轮询核到的在播 / 不在播,由 `RoomSessionCoordinator` 转给当前活着的那一个会话。
-	 * 没有活着的会话时这一下就落空 —— 断线期间核到的在播不会写进下一个会话。
-	 */
+	/** 轮询只回写发起时的会话，不能拿迟到的离线快照盖掉后来的开播。 */
+	captureStatusRecorder(): (live: boolean, startedAt?: string) => void {
+		const revision = this.statusRevision;
+		return (live, startedAt) => {
+			if (this.alive && !this.startingUp && this.statusRevision === revision)
+				this.noteLiveStatus(live, startedAt);
+		};
+	}
+
 	noteLiveStatus(live: boolean, startedAt?: string): void {
+		this.statusRevision++;
 		if (!live || (this.startedAt && startedAt && this.startedAt !== startedAt)) {
 			this.watchedNumber = undefined;
 			this.lastViewersReportAt = 0;
@@ -106,7 +117,8 @@ export class RoomSession {
 	}
 
 	cancel(): void {
-		this.cancelled = true;
+		this.lifetime.abort();
+		this.pendingInteractions = undefined;
 		this.reconnecting = false;
 		this.watchdogTimer?.dispose();
 		this.watchdogTimer = undefined;
@@ -171,6 +183,11 @@ export class RoomSession {
 		roomInfo: Record<string, unknown>,
 		status: "start" | "streaming" = "start",
 	): Promise<LiveDetails> {
+		const restriction = this.ctx.fetchRoomRestricted(
+			this.room.roomId,
+			liveTimeToIso(roomInfo),
+			this.lifetime.signal,
+		);
 		const roomCover = typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "";
 		const keyframe = typeof roomInfo.keyframe === "string" ? roomInfo.keyframe : "";
 		const coverUrl = status === "streaming" ? keyframe || roomCover : roomCover || keyframe;
@@ -181,8 +198,10 @@ export class RoomSession {
 			});
 			if (fetched.ok) coverRef = fetched.ref;
 		}
+		const isRestricted = await restriction;
 		return liveDetailsFromRoomInfo(roomInfo, {
 			...(coverRef === undefined ? {} : { coverRef }),
+			...(isRestricted === undefined ? {} : { isRestricted }),
 			status,
 		});
 	}
@@ -192,6 +211,7 @@ export class RoomSession {
 		info: Record<string, unknown>,
 		details: LiveDetails,
 	): void {
+		if (!this.alive) return;
 		const startedAt = liveTimeToIso(info);
 		this.noteLiveStatus(true, startedAt);
 		if (this.watchedNumber !== undefined) details.totalViewers = this.watchedNumber;
@@ -200,9 +220,11 @@ export class RoomSession {
 			...(startedAt === undefined ? {} : { startedAt }),
 			details,
 		});
+		this.flushInteractions();
 	}
 
 	private reportLiveEnd(now = Date.now()): void {
+		this.finishPendingInteractions();
 		const wasLive = this.reportedLive;
 		const totalViewers = this.watchedNumber;
 		this.noteLiveStatus(false);
@@ -229,7 +251,7 @@ export class RoomSession {
 			listening = await this.ctx.startLiveRoomListener(
 				this.room.roomId,
 				this.buildEventHandler(),
-				() => this.cancelled,
+				() => this.lifetime.signal.aborted,
 			);
 		} catch (error) {
 			if (error instanceof LiveRoomAccessDeniedError) {
@@ -274,10 +296,18 @@ export class RoomSession {
 
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
 		this.bootstrapInFlight = true;
+		this.pendingInteractions ??= { phase: reportEnd ? "recheck" : "initial", reports: [] };
+		let ready = false;
 		try {
-			return await this.refreshLiveStatus(reportEnd);
+			ready = await this.refreshLiveStatus(reportEnd);
+			return ready;
 		} finally {
 			this.bootstrapInFlight = false;
+			// 未开播的直播间也能发弹幕。并发收到 LIVE 时由开播流程接手。
+			if (!this.startingUp) {
+				if (ready) this.flushInteractions();
+				else this.finishPendingInteractions();
+			}
 		}
 	}
 
@@ -290,7 +320,13 @@ export class RoomSession {
 	 */
 	private async refreshLiveStatus(reportEnd: boolean): Promise<boolean> {
 		const endSeq = this.liveEndSeq;
+		const pending = this.pendingInteractions;
 		const info = await this.fetchState();
+		// LIVE 已接手这个房间，之前发出的查询不能替新场次发布状态或停止监听。
+		if (pending !== this.pendingInteractions && this.liveEndSeq === endSeq) {
+			this.bootstrapped = true;
+			return true;
+		}
 		if (!info?.uid) return false;
 		this.bootstrapped = true;
 		this.resolveStopped(MONITOR_STOPPED_CODE);
@@ -304,6 +340,8 @@ export class RoomSession {
 			return true;
 		}
 
+		// 已确认在播后，重复 LIVE 前的互动也属于这一场，继续等权限。
+		if (pending?.phase === "initial") pending.phase = "start";
 		const [details] = await Promise.all([this.details(info, "streaming"), this.rememberFanClub()]);
 		if (this.liveEndSeq !== endSeq) {
 			if (reportEnd) {
@@ -342,7 +380,7 @@ export class RoomSession {
 					return;
 				case "closed":
 					this.markActivity("close");
-					if (!this.cancelled && !this.ctx.isDisposed()) void this.reconnect("close");
+					if (this.alive) void this.reconnect("close");
 					return;
 				case "error":
 					return this.reconnect("error", { error: event.error });
@@ -356,15 +394,16 @@ export class RoomSession {
 					return;
 				case "superchat":
 					this.markActivity("superchat");
-					return this.onSuperchat(event);
+					return this.onPaidInteraction(event);
 				case "guard-buy":
 					this.markActivity("guard");
-					return this.onMembership(event);
+					return this.onPaidInteraction(event);
 				case "watched":
 					this.markActivity("watched");
 					if (!this.reportedLive && !this.startingUp && !this.bootstrapInFlight) return;
 					this.watchedNumber = event.num;
-					this.reportViewers(event.num);
+					// 轮询可能已标记在播。首份完整详情会带上人数，避免裸人数先建场并触发补报。
+					if (!this.startingUp && !this.bootstrapInFlight) this.reportViewers(event.num);
 					return;
 				case "liked":
 					this.markActivity("liked");
@@ -396,11 +435,43 @@ export class RoomSession {
 
 	private reportInteraction(report: LiveInteractionReport): void {
 		if (!this.alive) return;
+		if (this.pendingInteractions) {
+			// 只暂存到本次房态核对结束。按条数截断会让密集弹幕挤掉后来的付费提醒和统计。
+			this.pendingInteractions.reports.push(report);
+			return;
+		}
 		this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 	}
 
-	private async onSuperchat(event: Extract<LiveEvent, { kind: "superchat" }>): Promise<void> {
-		if (!this.upName) await this.rememberFanClub();
+	/** 核对中的旧场还有已知权限，下播前先入统计。未建场的暂存不能带到下一场。 */
+	private finishPendingInteractions(): void {
+		if (this.pendingInteractions?.phase === "recheck") this.flushInteractions();
+		else this.pendingInteractions = undefined;
+	}
+
+	private flushInteractions(): void {
+		const pending = this.pendingInteractions;
+		if (!pending) return;
+		this.pendingInteractions = undefined;
+		for (const report of pending.reports) {
+			if (!this.alive) return;
+			this.ctx.source.reportLiveInteraction(this.room.externalId, report);
+		}
+	}
+
+	private async onPaidInteraction(
+		event: Extract<LiveEvent, { kind: "superchat" | "guard-buy" }>,
+	): Promise<void> {
+		if (!this.upName) {
+			const endSeq = this.liveEndSeq;
+			await this.rememberFanClub();
+			if (endSeq !== this.liveEndSeq || !this.alive) return;
+		}
+		if (event.kind === "superchat") this.onSuperchat(event);
+		else this.onMembership(event);
+	}
+
+	private onSuperchat(event: Extract<LiveEvent, { kind: "superchat" }>): void {
 		if (event.user.avatarUrl) {
 			this.ctx.rememberSuperchatAvatar(String(event.user.uid), event.user.avatarUrl);
 		}
@@ -419,8 +490,7 @@ export class RoomSession {
 		});
 	}
 
-	private async onMembership(event: Extract<LiveEvent, { kind: "guard-buy" }>): Promise<void> {
-		if (!this.upName) await this.rememberFanClub();
+	private onMembership(event: Extract<LiveEvent, { kind: "guard-buy" }>): void {
 		const translated = membershipEventFromLiveEvent(event, "");
 		if (!translated) {
 			this.ctx.logger.warn(logText("log.bilibili.live.unknownMembership"), {
@@ -469,6 +539,9 @@ export class RoomSession {
 		}
 		this.lastLiveStart = now;
 		this.startingUp = true;
+		// 首次核对尚未确认在播时，LIVE 之前的弹幕按场外互动处理。
+		if (this.pendingInteractions?.phase === "initial") this.flushInteractions();
+		this.pendingInteractions ??= { phase: "start", reports: [] };
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;
 		let info: Record<string, unknown> | undefined;
@@ -480,6 +553,7 @@ export class RoomSession {
 			}
 		} finally {
 			this.startingUp = false;
+			if (!details) this.finishPendingInteractions();
 		}
 		if (!info || !details || !this.alive) {
 			if (!info && this.alive) {
@@ -504,6 +578,7 @@ export class RoomSession {
 		// 先记序号,再看冷却:落在冷却期里的那条也算数(冷却是给重复帧用的,不是给新一场用的)。
 		this.liveEndSeq++;
 		if (now - this.lastLiveEnd < LIVE_EVENT_COOLDOWN) {
+			this.finishPendingInteractions();
 			this.ctx.logger.debug(logText("log.bilibili.live.endCooldown"), { roomId: this.room.roomId });
 			return;
 		}
@@ -517,9 +592,9 @@ export class RoomSession {
 	}
 
 	private startWatchdog(): void {
-		if (this.watchdogTimer || this.cancelled || this.ctx.isDisposed()) return;
+		if (this.watchdogTimer || this.lifetime.signal.aborted || this.ctx.isDisposed()) return;
 		this.watchdogTimer = this.ctx.liveContext.setInterval(() => {
-			if (this.cancelled || this.ctx.isDisposed() || this.reconnecting) return;
+			if (!this.alive || this.reconnecting) return;
 			const staleMs = Date.now() - this.lastActivityAt;
 			if (staleMs >= LIVE_WS_STALE_MS) {
 				void this.reconnect("watchdog", { staleMs, lastActivityReason: this.lastActivityReason });
@@ -593,7 +668,7 @@ export class RoomSession {
 				connected = await this.ctx.startLiveRoomListener(
 					this.room.roomId,
 					this.buildEventHandler(),
-					() => this.cancelled,
+					() => this.lifetime.signal.aborted,
 				);
 			} catch (error) {
 				if (error instanceof LiveRoomAccessDeniedError) {
