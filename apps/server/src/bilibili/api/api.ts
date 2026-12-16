@@ -821,9 +821,17 @@ export class Api {
 		own?: Readonly<Record<number, FailureCode>>,
 		successCodes?: ReadonlySet<number>,
 	): Promise<Result<{ data: D }>> {
+		return this.requestResult(this.retry(request, label), label, own, successCodes);
+	}
+
+	private async requestResult<D>(
+		request: Promise<unknown>,
+		label: string,
+		own?: Readonly<Record<number, FailureCode>>,
+		successCodes?: ReadonlySet<number>,
+	): Promise<Result<{ data: D }>> {
 		try {
-			const body = await this.retry(request, label);
-			return this.resultOf<D>(body, label, own, successCodes);
+			return this.resultOf<D>(await request, label, own, successCodes);
 		} catch (error) {
 			if (!(error instanceof RiskControlError)) throw error;
 			const upstreamCode = error.upstreamCode;
@@ -981,9 +989,13 @@ export class Api {
 		);
 	}
 
-	async fetchLiveRoomInit(roomId: string): Promise<LiveRoomInitResponse> {
-		return this.fetchJson(
-			`${EP.LIVE_ROOM_INIT_URL}?id=${encodeURIComponent(roomId)}`,
+	/** 直播访问限制是附加信息，单次请求失败就让场次继续，不在这里退避重试。 */
+	async fetchLiveRoomInit(
+		roomId: string,
+		signal?: AbortSignal,
+	): Promise<Result<{ data: LiveRoomInitResponse["data"] }>> {
+		return this.requestResult(
+			this.client.get(`${EP.LIVE_ROOM_INIT_URL}?id=${encodeURIComponent(roomId)}`, { signal }),
 			"fetchLiveRoomInit",
 		);
 	}

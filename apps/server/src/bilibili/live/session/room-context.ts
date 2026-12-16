@@ -18,6 +18,24 @@ import {
 	reasonOfFailure,
 } from "./room-helpers.js";
 
+// 仅查询观看限制。不能让这次附加请求耗尽宿主的在播查询预算。
+export const ROOM_ACCESS_TIMEOUT_MS = 1_500;
+
+/** 调用方停止等待时及时返回，即使底层还没响应中止信号。 */
+async function waitForAccess<T>(result: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+	let cancel!: () => void;
+	const cancelled = new Promise<undefined>((resolve) => {
+		cancel = () => resolve(undefined);
+	});
+	if (signal.aborted) cancel();
+	else signal.addEventListener("abort", cancel, { once: true });
+	try {
+		return await Promise.race([result, cancelled]);
+	} finally {
+		signal.removeEventListener("abort", cancel);
+	}
+}
+
 type LiveRoomDanmaku = LiveRoomDanmakuResponse["data"];
 
 export type LiveProblems = Pick<
@@ -34,7 +52,10 @@ export const liveRiskPath = (externalId: string): string => `live:${externalId}`
 export interface RoomContextOptions {
 	api: {
 		fetchLiveRoomInfo(roomId: string): Promise<LiveRoomResponse>;
-		fetchLiveRoomInit(roomId: string): Promise<LiveRoomInitResponse>;
+		fetchLiveRoomInit(
+			roomId: string,
+			signal?: AbortSignal,
+		): Promise<Result<{ data: LiveRoomInitResponse["data"] }>>;
 		fetchLiveRoomInfoStreamKey(roomId: string): Promise<Result<{ data: LiveRoomDanmaku }>>;
 		fetchUserInfo(externalId: string): Promise<Result<{ data: UserInfoResponse["data"] }>>;
 		fetchUpDetails(externalId: string): Promise<unknown>;
@@ -62,6 +83,14 @@ export class RoomContext {
 	readonly listenerRecord: Record<string, { close(): void; closed: boolean }> = {};
 
 	private disposed = false;
+	private readonly accessChecks = new Map<
+		string,
+		{
+			controller: AbortController;
+			result: Promise<boolean | undefined>;
+			readers: number;
+		}
+	>();
 	private readonly instanceId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 	private readonly hostRotation = new Map<string, number>();
 
@@ -82,6 +111,8 @@ export class RoomContext {
 
 	dispose(): void {
 		this.disposed = true;
+		for (const check of this.accessChecks.values()) check.controller.abort();
+		this.accessChecks.clear();
 		this.clearListeners();
 	}
 
@@ -196,15 +227,61 @@ export class RoomContext {
 	 * 直播间是不是受限房(需要密码/口令才能观看)。`room_init` 才有 `encrypted` 字段,`get_info` 没有;
 	 * 查询失败时返回 `undefined`(不阻止其它判断,详情里也不带受限标记)。
 	 */
-	async fetchRoomRestricted(roomId: string): Promise<boolean | undefined> {
-		try {
-			const response = await this.api.fetchLiveRoomInit(roomId);
-			const encrypted = response.data?.encrypted;
-			return typeof encrypted === "boolean" ? encrypted : undefined;
-		} catch (error) {
-			this.logger.warn(logText("log.bilibili.live.roomInitThrew"), { roomId, error });
-			return undefined;
+	async fetchRoomRestricted(
+		roomId: string,
+		startedAt: string | undefined,
+		parent: AbortSignal,
+	): Promise<boolean | undefined> {
+		if (this.disposed || this.liveContext.signal.aborted || parent.aborted) return undefined;
+
+		// 只合并同一场的并发请求。结果不缓存，下一次轮询要能识别中途上锁或解锁。
+		const key = `${roomId}:${startedAt ?? ""}`;
+		let check = this.accessChecks.get(key);
+		if (!check) {
+			const controller = new AbortController();
+			check = { controller, readers: 0, result: this.fetchAccess(roomId, controller) };
+			this.accessChecks.set(key, check);
 		}
+		check.readers++;
+		try {
+			return await waitForAccess(check.result, parent);
+		} finally {
+			if (--check.readers === 0) {
+				this.accessChecks.delete(key);
+				if (parent.aborted) check.controller.abort();
+			}
+		}
+	}
+
+	private async fetchAccess(
+		roomId: string,
+		controller: AbortController,
+	): Promise<boolean | undefined> {
+		const signal = AbortSignal.any([this.liveContext.signal, controller.signal]);
+		const timer = this.liveContext.setTimeout(() => {
+			this.logger.debug(logText("log.bilibili.live.roomAccessUnavailable"), {
+				roomId,
+				code: "timeout",
+			});
+			controller.abort();
+		}, ROOM_ACCESS_TIMEOUT_MS);
+		try {
+			const response = await waitForAccess(this.api.fetchLiveRoomInit(roomId, signal), signal);
+			if (!response) return undefined;
+			if (response.ok && typeof response.data?.encrypted === "boolean")
+				return response.data.encrypted;
+			this.logger.debug(logText("log.bilibili.live.roomAccessUnavailable"), {
+				roomId,
+				code: response.ok ? "unavailable" : response.code,
+				upstreamCode: response.ok ? undefined : response.upstreamCode,
+			});
+		} catch (error) {
+			if (!signal.aborted)
+				this.logger.debug(logText("log.bilibili.live.roomAccessUnavailable"), { roomId, error });
+		} finally {
+			timer.dispose();
+		}
+		return undefined;
 	}
 
 	async fetchUpProfile(externalId: string): Promise<{ name?: string; fanClubName?: string }> {

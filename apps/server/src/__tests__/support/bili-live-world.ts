@@ -250,7 +250,7 @@ export async function bootBiliLiveWorld(
 		fetchCachedMyself: async () => ({ code: 0, data: { mid: 1, uname: "bot", face: "" } }),
 		fetchCachedBuvid3: async () => "test-buvid",
 		openDanmakuSocket,
-		fetchLiveRoomInit: async () => ({ code: 0, data: { encrypted: await bili.fetchEncrypted() } }),
+		fetchLiveRoomInit: async () => ok({ data: { encrypted: await bili.fetchEncrypted() } }),
 		fetchLiveRoomInfo: async () => {
 			if (bili.roomInfo === "throws") throw new Error("取房间信息炸了");
 			if (bili.roomInfo === "empty") return { code: 0, data: {} };

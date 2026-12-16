@@ -12,6 +12,7 @@ import {
 	type SourceContext,
 	type SourceSubscriptionView,
 } from "@bilibili-notify/internal";
+import { LOOKUP_TIMEOUT_MS } from "../../../integrations/lookup-timeout.js";
 import { errorMessageOf } from "../../../util/error-message.js";
 import type { Api } from "../../api/index.js";
 import { failureFromBili } from "../../error-codes.js";
@@ -21,7 +22,7 @@ import { isLoginLost, watchLoginEdges } from "../../login-edges.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import type { RoomIds } from "../room-ids.js";
-import { type LiveProblems, RoomContext } from "./room-context.js";
+import { type LiveProblems, ROOM_ACCESS_TIMEOUT_MS, RoomContext } from "./room-context.js";
 import { RoomSessionCoordinator } from "./room-session-coordinator.js";
 
 const LIVE_STATUS_UNAVAILABLE = "live_status_unavailable";
@@ -106,6 +107,7 @@ export class BiliLiveRooms implements Disposable {
 		if (signal.aborted || !this.sourceCtx) {
 			return fail("unavailable", "bilibili live rooms are not running");
 		}
+		const accessDeadline = Date.now() + LOOKUP_TIMEOUT_MS - ROOM_ACCESS_TIMEOUT_MS;
 		const externalId = identity.externalId;
 		const resolved = await this.opts.roomIds.resolve(externalId);
 		if (!resolved.ok) {
@@ -133,7 +135,15 @@ export class BiliLiveRooms implements Disposable {
 			}
 			const startedAt = liveTimeToIso(data.live_time);
 			this.listener?.sessionFor(externalId)?.noteLiveStatus(true, startedAt);
-			const details = await this.details(data, externalId, roomId, startedAt);
+			const details = await this.details(
+				data,
+				externalId,
+				startedAt,
+				Date.now() < accessDeadline
+					? this.roomContext?.fetchRoomRestricted(roomId, startedAt, signal)
+					: undefined,
+			);
+			if (signal.aborted) return fail("indeterminate", "live status request was aborted");
 			const live: LiveStatusResult = ok<{
 				kind: "live";
 				startedAt?: string;
@@ -180,7 +190,8 @@ export class BiliLiveRooms implements Disposable {
 			const data = response.data;
 			if (!data) return fail("unavailable", t("bilibili.preview.roomInfoMissing"));
 			const startedAt = liveTimeToIso(data.live_time);
-			const details = await this.details(data, identity.externalId, resolved.roomId, startedAt);
+			// 预览不参与推送判定，不额外请求房间权限。
+			const details = await this.details(data, identity.externalId, startedAt);
 			return ok<PreviewReport>({
 				kind: "live",
 				...(startedAt === undefined ? {} : { startedAt }),
@@ -201,25 +212,11 @@ export class BiliLiveRooms implements Disposable {
 		});
 	}
 
-	private async restrictedOf(roomId: string): Promise<boolean | undefined> {
-		try {
-			const response = await this.opts.api.fetchLiveRoomInit(roomId);
-			const encrypted = response.data?.encrypted;
-			return typeof encrypted === "boolean" ? encrypted : undefined;
-		} catch (error) {
-			this.sourceCtx?.logger.warn(logText("log.bilibili.live.roomInitThrew"), {
-				roomId,
-				error,
-			});
-			return undefined;
-		}
-	}
-
 	private async details(
 		data: Record<string, unknown>,
 		externalId: string,
-		roomId: string,
 		startedAt: string | undefined,
+		restriction?: Promise<boolean | undefined>,
 	): Promise<LiveDetails> {
 		const coverUrl =
 			typeof data.keyframe === "string"
@@ -234,7 +231,7 @@ export class BiliLiveRooms implements Disposable {
 			});
 			if (fetched.ok) coverRef = fetched.ref;
 		}
-		const isRestricted = await this.restrictedOf(roomId);
+		const isRestricted = await restriction;
 		return liveDetailsFromRoomInfo(data, {
 			...(coverRef === undefined ? {} : { coverRef }),
 			...(isRestricted === undefined ? {} : { isRestricted }),

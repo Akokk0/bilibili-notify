@@ -244,7 +244,7 @@
 	"log.bilibili.live.selfInfoRejected": "个人信息请求失败，无法创建直播连接",
 	"log.bilibili.live.listenerCreated": "直播间连接已建立",
 	"log.bilibili.live.roomInfoThrew": "直播间信息请求异常",
-	"log.bilibili.live.roomInitThrew": "直播间初始化请求异常",
+	"log.bilibili.live.roomAccessUnavailable": "未能确认直播间的观看限制",
 	"log.bilibili.live.fanClubThrew": "主播粉丝团名称请求异常",
 	"log.bilibili.live.listenerMissing": "直播间连接不存在，跳过关闭",
 	"log.bilibili.live.listenerEnded": "直播间连接已结束，跳过关闭",

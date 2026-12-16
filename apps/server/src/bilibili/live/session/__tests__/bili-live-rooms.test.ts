@@ -99,7 +99,8 @@ function harness() {
 				},
 			};
 		},
-		fetchLiveRoomInit: async () => ({ code: 0, data: { encrypted } }),
+		fetchLiveRoomInit: async (_roomId: string, _signal?: AbortSignal) =>
+			ok({ data: { encrypted } }),
 		fetchLiveRoomInfo: async () => {
 			await roomInfoGate;
 			if (roomInfoMode === "throws") throw new Error("房间信息失败");
@@ -536,6 +537,91 @@ describe("BiliLiveRooms", () => {
 		h.rooms.stop();
 	});
 
+	it("移除订阅会中止无人等待的开播查询，不在旧房间发布结果", async () => {
+		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		const init = vi
+			.spyOn(h.api, "fetchLiveRoomInit")
+			.mockImplementation(() => new Promise(() => {}));
+		await h.frame(LIVE);
+		await h.changeSubscriptions([]);
+		expect(init.mock.calls[0]?.[1]?.aborted).toBe(true);
+		expect(h.reports).toEqual([]);
+		h.rooms.stop();
+	});
+
+	it("开播与轮询在同一场复用在途查询，取消轮询不影响开播判定", async () => {
+		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		let finish!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		const init = vi.spyOn(h.api, "fetchLiveRoomInit").mockImplementation(async () => {
+			await gate;
+			return ok({ data: { encrypted: true } });
+		});
+		await h.frame(LIVE);
+		const cancel = new AbortController();
+		const status = h.rooms.fetchLiveStatus(
+			{ sourceKey: "bilibili", externalId: EXTERNAL_ID },
+			cancel.signal,
+		);
+		await settle();
+		cancel.abort();
+		await expect(status).resolves.toMatchObject({ ok: false });
+		expect(init).toHaveBeenCalledTimes(1);
+		expect(init.mock.calls[0]?.[1]?.aborted).toBe(false);
+		finish();
+		await settle();
+		expect(h.reports.at(-1)?.report).toMatchObject({
+			kind: "start",
+			details: { isRestricted: true },
+		});
+		h.rooms.stop();
+	});
+
+	it("房间资料已经占用大部分查询预算时，不再等待额外的权限请求", async () => {
+		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		const release = h.holdRoomInfo();
+		const init = vi
+			.spyOn(h.api, "fetchLiveRoomInit")
+			.mockImplementation(() => new Promise(() => {}));
+		const status = h.rooms.fetchLiveStatus(
+			{ sourceKey: "bilibili", externalId: EXTERNAL_ID },
+			new AbortController().signal,
+		);
+		await vi.advanceTimersByTimeAsync(14_500);
+		release();
+		await settle();
+		expect(await Promise.race([status, "还在等"])).toMatchObject({ ok: true, kind: "live" });
+		expect(init).not.toHaveBeenCalled();
+		h.rooms.stop();
+	});
+
+	it("room_init 卡住时中止附加查询，在宿主超时前返回已知在播信息", async () => {
+		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		const init = vi
+			.spyOn(h.api, "fetchLiveRoomInit")
+			.mockImplementation(() => new Promise(() => {}));
+		const status = h.rooms.fetchLiveStatus(
+			{ sourceKey: "bilibili", externalId: EXTERNAL_ID },
+			new AbortController().signal,
+		);
+		await vi.advanceTimersByTimeAsync(2_000);
+		const result = await Promise.race([status, "还在等"]);
+		expect(result).toMatchObject({ ok: true, kind: "live", details: { title: "今晚直播" } });
+		expect(result).not.toHaveProperty("details.isRestricted");
+		expect(init.mock.calls[0]?.[1]?.aborted).toBe(true);
+		h.rooms.stop();
+	});
+
 	it("房间设了密码(encrypted)：开播报告与拉取式详情都带 isRestricted", async () => {
 		const h = harness();
 		await h.start();
@@ -565,6 +651,7 @@ describe("BiliLiveRooms", () => {
 		const signal = new AbortController().signal;
 		h.setOnline(false);
 		const reportsBefore = h.reports.length;
+		const fetchInit = vi.spyOn(h.api, "fetchLiveRoomInit");
 
 		const preview = await h.rooms.fetchPreview(
 			{ sourceKey: "bilibili", externalId: EXTERNAL_ID },
@@ -576,6 +663,7 @@ describe("BiliLiveRooms", () => {
 			details: { title: "今晚直播", category: "聊天", cover: { ref: COVER_REF } },
 		});
 		expect(preview).not.toHaveProperty("startedAt");
+		expect(fetchInit).not.toHaveBeenCalled();
 		// 关键帧是空串(没开播时 B 站就这样):封面拿直播间封面去抓。
 		expect(h.fetched.some((url) => url.startsWith("https://i0.hdslb.com/bfs/live/cover.jpg"))).toBe(
 			true,

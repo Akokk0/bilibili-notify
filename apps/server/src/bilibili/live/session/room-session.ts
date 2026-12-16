@@ -70,7 +70,7 @@ export class RoomSession {
 	 * 这样以后再加一条要宣布在播的路,不需要记得配对任何开关。
 	 */
 	private liveEndSeq = 0;
-	private cancelled = false;
+	private readonly lifetime = new AbortController();
 	private reconnecting = false;
 	private reconnectAttempts = 0;
 	private reconnectTimer?: Disposable;
@@ -86,7 +86,7 @@ export class RoomSession {
 	) {}
 
 	private get alive(): boolean {
-		return !this.cancelled && !this.ctx.isDisposed();
+		return !this.lifetime.signal.aborted && !this.ctx.isDisposed();
 	}
 
 	/**
@@ -109,7 +109,7 @@ export class RoomSession {
 	}
 
 	cancel(): void {
-		this.cancelled = true;
+		this.lifetime.abort();
 		this.pendingInteractions = undefined;
 		this.reconnecting = false;
 		this.watchdogTimer?.dispose();
@@ -175,6 +175,11 @@ export class RoomSession {
 		roomInfo: Record<string, unknown>,
 		status: "start" | "streaming" = "start",
 	): Promise<LiveDetails> {
+		const restriction = this.ctx.fetchRoomRestricted(
+			this.room.roomId,
+			liveTimeToIso(roomInfo),
+			this.lifetime.signal,
+		);
 		const roomCover = typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "";
 		const keyframe = typeof roomInfo.keyframe === "string" ? roomInfo.keyframe : "";
 		const coverUrl = status === "streaming" ? keyframe || roomCover : roomCover || keyframe;
@@ -185,7 +190,7 @@ export class RoomSession {
 			});
 			if (fetched.ok) coverRef = fetched.ref;
 		}
-		const isRestricted = await this.ctx.fetchRoomRestricted(this.room.roomId);
+		const isRestricted = await restriction;
 		return liveDetailsFromRoomInfo(roomInfo, {
 			...(coverRef === undefined ? {} : { coverRef }),
 			...(isRestricted === undefined ? {} : { isRestricted }),
@@ -238,7 +243,7 @@ export class RoomSession {
 			listening = await this.ctx.startLiveRoomListener(
 				this.room.roomId,
 				this.buildEventHandler(),
-				() => this.cancelled,
+				() => this.lifetime.signal.aborted,
 			);
 		} catch (error) {
 			if (error instanceof LiveRoomAccessDeniedError) {
@@ -358,7 +363,7 @@ export class RoomSession {
 					return;
 				case "closed":
 					this.markActivity("close");
-					if (!this.cancelled && !this.ctx.isDisposed()) void this.reconnect("close");
+					if (this.alive) void this.reconnect("close");
 					return;
 				case "error":
 					return this.reconnect("error", { error: event.error });
@@ -561,9 +566,9 @@ export class RoomSession {
 	}
 
 	private startWatchdog(): void {
-		if (this.watchdogTimer || this.cancelled || this.ctx.isDisposed()) return;
+		if (this.watchdogTimer || this.lifetime.signal.aborted || this.ctx.isDisposed()) return;
 		this.watchdogTimer = this.ctx.liveContext.setInterval(() => {
-			if (this.cancelled || this.ctx.isDisposed() || this.reconnecting) return;
+			if (!this.alive || this.reconnecting) return;
 			const staleMs = Date.now() - this.lastActivityAt;
 			if (staleMs >= LIVE_WS_STALE_MS) {
 				void this.reconnect("watchdog", { staleMs, lastActivityReason: this.lastActivityReason });
@@ -637,7 +642,7 @@ export class RoomSession {
 				connected = await this.ctx.startLiveRoomListener(
 					this.room.roomId,
 					this.buildEventHandler(),
-					() => this.cancelled,
+					() => this.lifetime.signal.aborted,
 				);
 			} catch (error) {
 				if (error instanceof LiveRoomAccessDeniedError) {

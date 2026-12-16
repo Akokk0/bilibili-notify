@@ -135,7 +135,7 @@
 	"log.bilibili.live.selfInfoRejected": "Personal info request rejected; unable to create the live connection",
 	"log.bilibili.live.listenerCreated": "Room connection established",
 	"log.bilibili.live.roomInfoThrew": "Room info request failed unexpectedly",
-	"log.bilibili.live.roomInitThrew": "Room init request failed unexpectedly",
+	"log.bilibili.live.roomAccessUnavailable": "Could not determine live room access restrictions",
 	"log.bilibili.live.fanClubThrew": "Creator fan club name request failed",
 	"log.bilibili.live.listenerMissing": "Room connection missing; skipping close",
 	"log.bilibili.live.listenerEnded": "Room connection already ended; skipping close",

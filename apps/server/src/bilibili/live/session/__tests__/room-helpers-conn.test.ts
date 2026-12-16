@@ -39,7 +39,7 @@ function makeCtx(streamKeyImpl: () => Promise<unknown>) {
 		fetchCachedMyself: vi.fn(async () => ({ code: 0, data: { mid: 42 } })),
 		fetchCachedBuvid3: vi.fn(async () => "buv"),
 		openDanmakuSocket: vi.fn(() => fakeSocket),
-		fetchLiveRoomInit: vi.fn(async () => ({ code: 0, data: { encrypted: false } })),
+		fetchLiveRoomInit: vi.fn(async () => ok({ data: { encrypted: false } })),
 		fetchLiveRoomInfo: vi.fn(),
 		fetchUpDetails: vi.fn(),
 		fetchUserInfo: vi.fn(async () => ok({ data: {} })),
