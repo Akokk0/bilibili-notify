@@ -1,24 +1,21 @@
-import type { LiveDetails, LiveInteractionReport } from "@bilibili-notify/internal";
-import { logText, t as serverText } from "../../i18n.js";
+import type { LiveDetails } from "@bilibili-notify/internal";
+import { logText } from "../../i18n.js";
 import { IMAGE_REQUEST_HEADERS, scaledImageUrl } from "../../images.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
-import { membershipEventFromLiveEvent } from "../membership-event.js";
-import type { LiveEvent } from "../protocol/events.js";
-import { superchatEventFromLiveEvent } from "../superchat-event.js";
 import type { RoomAccessCheck } from "./room-access.js";
 import { RoomConnection, type RoomEvent } from "./room-connection.js";
 import type { RoomContext } from "./room-context.js";
+import { RoomInteractions } from "./room-interactions.js";
 
 const LIVE_EVENT_COOLDOWN = 10 * 1000;
 const VIEWERS_EMIT_THROTTLE_MS = 2_000;
 
 interface PendingRoom {
 	phase: "initial" | "start" | "recheck" | "access";
-	reports?: LiveInteractionReport[];
 }
 
 export class RoomSession {
-	private upName = "";
+	private readonly interactions: RoomInteractions;
 	private watchedNumber: number | undefined;
 	private startedAt?: string;
 	private lastLiveStart = 0;
@@ -54,8 +51,10 @@ export class RoomSession {
 			onExhausted: () => this.reportLiveEnd(),
 			onCancel: () => {
 				this.pendingRoom = undefined;
+				this.interactions.end();
 			},
 		});
+		this.interactions = new RoomInteractions(ctx, room, this.connection);
 	}
 
 	bootstrap(): Promise<void> {
@@ -79,15 +78,16 @@ export class RoomSession {
 		if (!check) {
 			// 取消权限查询不能取消同一时间正在进行的房态核对。
 			if (this.pendingRoom?.phase === "access") this.flushInteractions();
-			else this.drainInteractions();
+			else this.interactions.flush();
 			return;
 		}
 		if (this.pendingRoom) {
-			this.pendingRoom.reports ??= [];
+			this.interactions.hold();
 			return;
 		}
 		if (!this.reportedLive || !this.connection.alive) return;
-		const pending: PendingRoom = { phase: "access", reports: [] };
+		this.interactions.hold();
+		const pending: PendingRoom = { phase: "access" };
 		this.pendingRoom = pending;
 		const startedAt = this.startedAt;
 		void check(this.room.roomId, startedAt, this.connection.signal).then((isRestricted) => {
@@ -144,7 +144,7 @@ export class RoomSession {
 		const [coverRef, restriction] = await Promise.all([
 			this.fetchCover(roomInfo, status),
 			access?.(this.room.roomId, startedAt, this.connection.signal),
-			this.rememberFanClub(),
+			this.interactions.refreshProfile(),
 		]);
 		// 拉封面或主播资料时可能切换过滤设置，不能沿用上一次的权限。
 		const isRestricted =
@@ -206,18 +206,13 @@ export class RoomSession {
 		return this.ctx.fetchRoomInfo(this.room.roomId);
 	}
 
-	private async rememberFanClub(): Promise<void> {
-		const up = await this.ctx.fetchUpProfile(this.room.externalId);
-		if (up.name && !this.upName) this.upName = up.name;
-	}
-
 	private async bootstrapState(reportEnd = false): Promise<boolean> {
 		this.bootstrapInFlight = true;
 		if (this.pendingRoom?.phase === "access") this.pendingRoom.phase = "recheck";
 		this.pendingRoom ??= {
 			phase: reportEnd ? "recheck" : "initial",
-			reports: this.checkAccess ? [] : undefined,
 		};
+		if (this.checkAccess) this.interactions.hold();
 		let ready = false;
 		try {
 			ready = await this.refreshLiveStatus(reportEnd);
@@ -226,7 +221,7 @@ export class RoomSession {
 			this.bootstrapInFlight = false;
 			// 未开播的直播间也能发弹幕。并发收到 LIVE 时由开播流程接手。
 			if (!this.startingUp) {
-				if (ready) this.flushInteractions();
+				if (ready || reportEnd) this.flushInteractions();
 				else this.finishPendingInteractions();
 			}
 		}
@@ -282,16 +277,6 @@ export class RoomSession {
 
 	private onEvent(event: RoomEvent): void | Promise<void> {
 		switch (event.kind) {
-			case "danmu":
-				this.reportInteraction({
-					kind: "viewerChat",
-					viewer: { id: String(event.user.uid), name: event.user.name },
-					text: event.content,
-				});
-				return;
-			case "superchat":
-			case "guard-buy":
-				return this.onPaidInteraction(event);
 			case "watched":
 				if (!this.reportedLive && !this.startingUp && !this.bootstrapInFlight) return;
 				this.watchedNumber = event.num;
@@ -302,97 +287,22 @@ export class RoomSession {
 				return this.onLiveStart();
 			case "live-end":
 				return this.onLiveEnd();
-			case "user-action":
-				this.reportInteraction({
-					kind: "viewerEnter",
-					viewer: { id: String(event.user.uid), name: event.user.name },
-				});
+			default:
+				return this.interactions.onEvent(event);
 		}
-	}
-
-	private reportInteraction(report: LiveInteractionReport): void {
-		if (!this.connection.alive) return;
-		if (this.pendingRoom?.reports) {
-			// 只暂存到本次房态核对结束。按条数截断会让密集弹幕挤掉后来的付费提醒和统计。
-			this.pendingRoom.reports.push(report);
-			return;
-		}
-		this.ctx.source.reportLiveInteraction(this.room.externalId, report);
 	}
 
 	/** 核对中的旧场还有已知权限，下播前先入统计。未建场的暂存不能带到下一场。 */
 	private finishPendingInteractions(): void {
 		if (this.pendingRoom?.phase === "recheck" || this.pendingRoom?.phase === "access")
-			this.flushInteractions();
-		else this.pendingRoom = undefined;
+			this.interactions.flush();
+		this.pendingRoom = undefined;
+		this.interactions.end();
 	}
 
 	private flushInteractions(): void {
-		this.drainInteractions();
+		this.interactions.flush();
 		this.pendingRoom = undefined;
-	}
-
-	private drainInteractions(): void {
-		const pending = this.pendingRoom;
-		if (!pending?.reports) return;
-		const reports = pending.reports;
-		pending.reports = undefined;
-		for (const report of reports) {
-			if (!this.connection.alive) return;
-			this.ctx.source.reportLiveInteraction(this.room.externalId, report);
-		}
-	}
-
-	private async onPaidInteraction(
-		event: Extract<LiveEvent, { kind: "superchat" | "guard-buy" }>,
-	): Promise<void> {
-		if (!this.upName) {
-			const endSeq = this.liveEndSeq;
-			await this.rememberFanClub();
-			if (endSeq !== this.liveEndSeq || !this.connection.alive) return;
-		}
-		if (event.kind === "superchat") this.onSuperchat(event);
-		else this.onMembership(event);
-	}
-
-	private onSuperchat(event: Extract<LiveEvent, { kind: "superchat" }>): void {
-		if (event.user.avatarUrl) {
-			this.ctx.rememberSuperchatAvatar(String(event.user.uid), event.user.avatarUrl);
-		}
-		const translated = superchatEventFromLiveEvent(event, "");
-		const { subscriptionId: _subscriptionId, ...report } = translated;
-		const name = this.upName;
-		this.reportInteraction({
-			kind: "superchat",
-			...report,
-			fallbackText: serverText("bilibili.live.session.room-session.text.2", {
-				value0: name,
-				value1: report.viewer.name,
-				value2: report.text,
-				value3: report.amount,
-			}),
-		});
-	}
-
-	private onMembership(event: Extract<LiveEvent, { kind: "guard-buy" }>): void {
-		const translated = membershipEventFromLiveEvent(event, "");
-		if (!translated) {
-			this.ctx.logger.warn(logText("log.bilibili.live.unknownMembership"), {
-				roomId: this.room.roomId,
-				guardLevel: event.guardLevel,
-			});
-			return;
-		}
-		const { subscriptionId: _subscriptionId, ...report } = translated;
-		this.reportInteraction({
-			kind: "membership",
-			...report,
-			fallbackText: serverText("bilibili.live.session.room-session.text.3", {
-				value0: this.upName,
-				value1: report.viewer.name,
-				value2: report.tier.name,
-			}),
-		});
 	}
 
 	private reportViewers(viewers: number): void {
@@ -425,7 +335,8 @@ export class RoomSession {
 		this.startingUp = true;
 		// 首次核对尚未确认在播时，LIVE 之前的弹幕按场外互动处理。
 		if (this.pendingRoom?.phase === "initial") this.flushInteractions();
-		this.pendingRoom ??= { phase: "start", reports: this.checkAccess ? [] : undefined };
+		this.pendingRoom ??= { phase: "start" };
+		if (this.checkAccess) this.interactions.hold();
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;
 		let info: Record<string, unknown> | undefined;
