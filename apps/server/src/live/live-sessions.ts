@@ -390,10 +390,12 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		}
 	}
 
-	/** 手里没场次的订阅问来源一次;在播就认出一场(`trigger: "poll"`)。 */
-	const probing = new Set<string>();
-	/** 此刻「在监听」的订阅:启用着、来源在跑、可拉取、要监听直播。只有新进来的才问一次。 */
-	const monitored = new Set<string>();
+	// 每次进入监听都拿独立的凭据。即便同一订阅立即重新启用，旧请求也不能替它写入。
+	interface Monitor {
+		sourceKey: string;
+		sawSignal: boolean;
+	}
+	const monitored = new Map<string, Monitor>();
 
 	/**
 	 * 重算「此刻在监听」的集合(`sourceKey` 缺省 = 全部来源):订阅变了、全局设置变了、来源登记完这三个时刻叫。
@@ -412,43 +414,35 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			if (!opts.sourceStatus.running(key) || !opts.wantsLive?.(sub)) continue;
 			nowIn.set(sub.id, sub);
 		}
-		for (const id of [...monitored]) {
-			const sub = opts.subscription(id);
-			const stillInScope = sub === undefined || inScope(subscriptionIdentityOf(sub).sourceKey);
-			if (stillInScope && !nowIn.has(id)) monitored.delete(id);
+		for (const [id, monitor] of monitored) {
+			if (inScope(monitor.sourceKey) && !nowIn.has(id)) monitored.delete(id);
 		}
 		for (const [id, sub] of nowIn) {
-			if (monitored.has(id)) continue;
-			monitored.add(id);
-			probeQuietly(sub);
+			const identity = subscriptionIdentityOf(sub);
+			if (monitored.get(id)?.sourceKey === identity.sourceKey) continue;
+			const monitor = { sourceKey: identity.sourceKey, sawSignal: false };
+			monitored.set(id, monitor);
+			if (sessions.has(id) || !trackable(id)) continue;
+			probe(id, identity, monitor, reader).catch((err) => {
+				log.error(
+					logText("log.live.sessionError"),
+					{ event: "live.session_error", subscriptionId: id, phase: "startup-check" },
+					err,
+				);
+			});
 		}
 	}
 
-	async function probe(sub: Subscription): Promise<void> {
-		const reader = opts.liveStatus;
-		const identity = subscriptionIdentityOf(sub);
-		if (!reader?.has(identity.sourceKey) || probing.has(sub.id)) return;
-		if (sessions.has(sub.id) || !trackable(sub.id) || !opts.wantsLive?.(sub)) return;
-		probing.add(sub.id);
-		try {
-			const result = await reader.fetch(identity, signalOf(identity.sourceKey));
-			// 等回答的时候信号可能已经开了一场,或订阅停用了。
-			if (!result.ok || result.kind !== "live" || sessions.has(sub.id) || !trackable(sub.id))
-				return;
-			observeLive(sub.id, identity.sourceKey, result.details, millisOf(result.startedAt), "poll");
-		} finally {
-			probing.delete(sub.id);
-		}
-	}
-
-	function probeQuietly(sub: Subscription): void {
-		probe(sub).catch((err) => {
-			log.error(
-				logText("log.live.sessionError"),
-				{ event: "live.session_error", subscriptionId: sub.id, phase: "startup-check" },
-				err,
-			);
-		});
+	async function probe(
+		id: string,
+		identity: Identity,
+		monitor: Monitor,
+		reader: LiveStatusReader,
+	): Promise<void> {
+		const result = await reader.fetch(identity, signalOf(identity.sourceKey));
+		if (!result.ok || result.kind !== "live") return;
+		if (monitored.get(id) !== monitor || monitor.sawSignal || !trackable(id)) return;
+		observeLive(id, identity.sourceKey, result.details, millisOf(result.startedAt), "poll");
 	}
 
 	function onStart(signal: StartSignal): void {
@@ -745,9 +739,8 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			abortSource(extensionId);
 			for (const [id, closed] of polledEnds)
 				if (closed.sourceKey === extensionId) polledEnds.delete(id);
-			for (const id of [...monitored]) {
-				const sub = opts.subscription(id);
-				if (!sub || subscriptionIdentityOf(sub).sourceKey === extensionId) monitored.delete(id);
+			for (const [id, monitor] of monitored) {
+				if (monitor.sourceKey === extensionId) monitored.delete(id);
 			}
 			for (const [id, session] of [...sessions]) {
 				if (session.sourceKey !== extensionId) continue;
@@ -802,6 +795,9 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			return isCurrent(session);
 		},
 		apply(signal) {
+			// 在途的启动核对早于这份信号。即使当场结束，也不再采纳它。
+			const monitor = monitored.get(signal.subscriptionId);
+			if (monitor) monitor.sawSignal = true;
 			switch (signal.kind) {
 				case "start":
 					onStart(signal);

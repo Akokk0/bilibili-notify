@@ -480,6 +480,40 @@ describe("来源停用 / 引擎关停:撤销在途的核对", () => {
 		return { signal: () => seen, release: (result: LiveStatusResult) => release(result) };
 	}
 
+	it("启动核对返回前已经开播又下播，迟到的在播结果不能重开旧场", async () => {
+		wanted.delete(SUB_B.id);
+		const hang = hangingFetch();
+		sessions.pollUnseen(POLL_KEY);
+		signalStart();
+		sessions.apply({
+			kind: "end",
+			subscriptionId: SUB.id,
+			identity: SUB.identity,
+			endedAt: iso(NOW),
+		});
+		hang.release(liveResult("旧场", STARTED));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(kinds()).toEqual(["start", "end"]);
+		expect(sessions.get(SUB.id)).toBeUndefined();
+		expect(table.get(SUB.id)).toBeUndefined();
+	});
+
+	it("来源立即重启，重新核对并忽略停用前的回答", async () => {
+		wanted.delete(SUB_B.id);
+		const hang = hangingFetch();
+		sessions.pollUnseen(POLL_KEY);
+		bus.emit("extension-stopped", { extensionId: POLL_KEY });
+		expect(hang.signal()?.aborted).toBe(true);
+		fetchStatus.mockResolvedValueOnce(liveResult("新场", NOW));
+		sessions.pollUnseen(POLL_KEY);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetchStatus).toHaveBeenCalledTimes(2);
+		hang.release(liveResult("旧场", STARTED));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(kinds()).toEqual(["start"]);
+		expect(table.get(SUB.id)?.details.title).toBe("新场");
+	});
+
 	it("来源停了:在途的那次收到 abort;回答回来后不改场次、不发 tick", async () => {
 		signalStart();
 		const hang = hangingFetch();
