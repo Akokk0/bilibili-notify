@@ -37,8 +37,8 @@ import type { LiveTable } from "./live-table.js";
  *   仍然接续同一场(决策 58)。接续过的那一场,接续时报的开播时刻也算这一场的(不再按它分场);在播表里的
  *   开播时刻一律是这一场第一次的,与场次、推送卡、统计说同一个。不在播 → 这一场不动:BN 不拿状态的翻转猜
  *   下播(决策 53)。
- * - **下播**只由信号触发(决策 53)。断流接续开着(按 UP 折好的 `liveEndGrace` / `liveEndGraceMinutes`)就先
- *   压着,等满了这一场才结束,结束时刻是**信号带的下播时刻**(等的那几分钟不算);没开立刻结束。
+ * - **下播**由下播信号或主动核对确认。断流接续开着(按 UP 折好的 `liveEndGrace` / `liveEndGraceMinutes`)就先
+ *   压着,等满了这一场才结束,结束时刻是**首次确认下播的时刻**(等的那几分钟不算);没开立刻结束。
  * - **作废**(决策 61):来源停了、订阅停用 / 删了、关机 → 这一场当场结束,等着的下播不再等。
  *
  * 每一种变化都同步发上总线(`live-session-changed`),载荷与进程内监听者拿到的是同一份纯数据投影。
@@ -239,12 +239,16 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		});
 	}
 
-	function begin(
+	/** 收掉上一场(如果有),整行换新,再按这一份信号宣布新的一场。 */
+	function startNewSession(
 		id: string,
-		details: LiveDetails,
 		sourceKey: string,
+		details: LiveDetails,
 		startedAt: number | undefined,
-	): LiveSessionState {
+		trigger: "start-signal" | "status-signal" | "poll",
+	): void {
+		end(id, "superseded");
+		opts.table.replace(id, sourceKey, startedAt, details);
 		const session = new LiveSessionState(
 			id,
 			sourceKey,
@@ -257,20 +261,6 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		session.noteViewers(details);
 		sessions.set(id, session);
 		armPoll(session);
-		return session;
-	}
-
-	/** 收掉上一场(如果有),整行换新,再按这一份信号宣布新的一场。 */
-	function startNewSession(
-		id: string,
-		sourceKey: string,
-		details: LiveDetails,
-		startedAt: number | undefined,
-		trigger: "start-signal" | "status-signal" | "poll",
-	): void {
-		end(id, "superseded");
-		opts.table.replace(id, sourceKey, startedAt, details);
-		const session = begin(id, details, sourceKey, startedAt);
 		announce(
 			{
 				kind: "start",
@@ -390,31 +380,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 				message: result.message,
 			});
 		} else if (result.kind === "live") {
-			const startedAt = millisOf(result.startedAt);
-			const changedStart = changedStartTimes(session, startedAt);
-			if (changedStart !== undefined) {
-				log.debug(logText("log.live.startChanged"), {
-					event: "live.start_changed",
-					subscriptionId: id,
-					origin: "poll",
-					previous: iso(changedStart.previous),
-					reported: iso(changedStart.reported),
-				});
-				startNewSession(id, session.sourceKey, result.details, startedAt, "poll");
-				return;
-			}
-			// 在播表与场次说同一个开播时刻:接续过的那一场,来源此刻报的是重开那次,场次认的是第一次的。
-			opts.table.merge(
-				id,
-				session.sourceKey,
-				session.startedAt ?? startedAt,
-				session.withKnownAccess(result.details),
-			);
-			session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
-			session.startedAt ??= startedAt;
-			session.sourceStartedAt ??= startedAt;
-			session.noteViewers(result.details);
-			announce({ kind: "tick", subscriptionId: id, session: session.snapshot() }, result.details);
+			observeLive(id, session.sourceKey, result.details, millisOf(result.startedAt), "poll");
 		} else {
 			log.info(logText("log.live.offlineDetected"), {
 				event: "live.offline_detected",
@@ -469,13 +435,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			// 等回答的时候信号可能已经开了一场,或订阅停用了。
 			if (!result.ok || result.kind !== "live" || sessions.has(sub.id) || !trackable(sub.id))
 				return;
-			const startedAt = millisOf(result.startedAt);
-			log.debug(logText("log.live.sessionRecognized"), {
-				event: "live.session_recognized",
-				subscriptionId: sub.id,
-				origin: "poll",
-			});
-			startNewSession(sub.id, identity.sourceKey, result.details, startedAt, "poll");
+			observeLive(sub.id, identity.sourceKey, result.details, millisOf(result.startedAt), "poll");
 		} finally {
 			probing.delete(sub.id);
 		}
@@ -506,25 +466,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		const startedAt = millisOf(signal.startedAt);
 		const current = sessions.get(id);
 		if (current?.pendingEnd) {
-			// 断流接续(决策 58):同一场。取消等待,开播时刻与粉丝基线沿用第一次的(第一次没记着时补上这份的)。
-			current.startedAt ??= startedAt;
-			// 来源此刻对这一场报的就是这一份的开播时刻;没带就空着,下一份带了的直接学。
-			current.sourceStartedAt = startedAt;
-			const details = current.withKnownAccess(signal.details);
-			opts.table.replace(id, sourceKey, current.startedAt, details);
-			current.pendingEnd.handle.dispose();
-			current.pendingEnd = undefined;
-			current.lastDetails = opts.table.get(id)?.details ?? current.lastDetails;
-			current.noteViewers(signal.details);
-			log.debug(logText("log.live.sessionResumed"), {
-				event: "live.session_resumed",
-				subscriptionId: id,
-			});
-			announce(
-				{ kind: "resume", subscriptionId: id, session: current.snapshot(), details },
-				details,
-			);
-			armPoll(current);
+			resume(current, signal.details, startedAt, "signal");
 			return;
 		}
 		startNewSession(id, sourceKey, signal.details, startedAt, "start-signal");
@@ -532,59 +474,116 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 
 	function onStatus(signal: StatusSignal): void {
 		const id = signal.subscriptionId;
-		const sub = trackable(id);
-		if (!sub) return;
-		const current = sessions.get(id);
-		const sourceKey = signal.identity.sourceKey;
-		const startedAt = millisOf(signal.startedAt);
-		const changedStart = current === undefined ? undefined : changedStartTimes(current, startedAt);
-		// 报了不在播:出表;BN 不拿它猜下播(决策 53),这一场等下播信号来收。
-		if (!signal.isLive) {
-			// 手里有这一场,报的人数就是它的(不在播的那份也是 —— 这一场还没等到下播信号)。
-			current?.noteViewers(signal.details);
-			opts.table.remove(id);
-			announce({ kind: "status", subscriptionId: id, isLive: false, session: current?.snapshot() });
+		if (!trackable(id)) return;
+		if (signal.isLive) {
+			observeLive(
+				id,
+				signal.identity.sourceKey,
+				signal.details,
+				millisOf(signal.startedAt),
+				"status-signal",
+			);
 			return;
 		}
-		if (current && !current.pendingEnd && changedStart !== undefined) {
+		// 来源报不在播只出表。下播由明确的下播信号或主动核对确认。
+		const current = sessions.get(id);
+		current?.noteViewers(signal.details);
+		opts.table.remove(id);
+		announce({ kind: "status", subscriptionId: id, isLive: false, session: current?.snapshot() });
+	}
+
+	/** 实时状态和主动核对用同一条分场规则。仅周期核对触发 tick。 */
+	function observeLive(
+		id: string,
+		sourceKey: string,
+		details: LiveDetails,
+		startedAt: number | undefined,
+		origin: "status-signal" | "poll",
+	): void {
+		const session = sessions.get(id);
+		if (!session) {
+			log.debug(logText("log.live.sessionRecognized"), {
+				event: "live.session_recognized",
+				subscriptionId: id,
+				origin,
+			});
+			startNewSession(id, sourceKey, details, startedAt, origin);
+			return;
+		}
+		const changed = !session.pendingEnd && changedStartTimes(session, startedAt);
+		if (changed) {
 			log.debug(logText("log.live.startChanged"), {
 				event: "live.start_changed",
 				subscriptionId: id,
-				origin: "status-signal",
-				previous: iso(changedStart.previous),
-				reported: iso(changedStart.reported),
+				origin,
+				previous: iso(changed.previous),
+				reported: iso(changed.reported),
 			});
-			startNewSession(id, sourceKey, signal.details, startedAt, "status-signal");
+			startNewSession(id, sourceKey, details, startedAt, origin);
 			return;
 		}
-		// 在播表与场次说同一个开播时刻:手里有这一场时用它的(接续过的仍是第一次的)。
-		opts.table.merge(
-			id,
-			sourceKey,
-			current?.startedAt ?? startedAt,
-			current ? current.withKnownAccess(signal.details) : signal.details,
-		);
-		if (current) {
-			current.noteViewers(signal.details);
-			current.lastDetails = opts.table.get(id)?.details ?? current.lastDetails;
-			// 之前没有开播时刻、这一份带了:计时从真开播时刻重新起算。
-			const learnedStartedAt = current.startedAt === undefined && startedAt !== undefined;
-			current.startedAt ??= startedAt;
-			current.sourceStartedAt ??= startedAt;
+		const learnedStart = session.startedAt === undefined && startedAt !== undefined;
+		recordLive(session, details, startedAt, "update");
+		if (origin === "poll") {
+			announce({ kind: "tick", subscriptionId: id, session: session.snapshot() }, details);
+		} else {
 			announce(
-				{ kind: "status", subscriptionId: id, isLive: true, session: current.snapshot() },
-				signal.details,
+				{ kind: "status", subscriptionId: id, isLive: true, session: session.snapshot() },
+				details,
 			);
-			if (learnedStartedAt) armPoll(current);
-			return;
+			if (learnedStart) armPoll(session);
 		}
-		// 没见过这一场的开播信号:BN 起来之前就开播了,或者来源停过又跑起来了。
-		log.debug(logText("log.live.sessionRecognized"), {
-			event: "live.session_recognized",
-			subscriptionId: id,
-			origin: "status-signal",
-		});
-		startNewSession(id, sourceKey, signal.details, startedAt, "status-signal");
+	}
+
+	/** 接续保留本场的起点和粉丝基线，来源报的重开时刻只用于日后分场。 */
+	function resume(
+		session: LiveSessionState,
+		report: LiveDetails,
+		startedAt: number | undefined,
+		origin: "signal" | "poll",
+	): void {
+		const id = session.subscriptionId;
+		session.pendingEnd?.handle.dispose();
+		session.pendingEnd = undefined;
+		const details = recordLive(
+			session,
+			report,
+			startedAt,
+			origin === "signal" ? "restart" : "confirmed",
+		);
+		if (origin === "signal") {
+			log.debug(logText("log.live.sessionResumed"), {
+				event: "live.session_resumed",
+				subscriptionId: id,
+			});
+		} else {
+			log.info(logText("log.live.graceResumed"), {
+				event: "live.grace_resumed",
+				subscriptionId: id,
+			});
+		}
+		announce({ kind: "resume", subscriptionId: id, session: session.snapshot(), details }, details);
+		if (origin === "signal") armPoll(session);
+	}
+
+	/** 重开信号重建整行，状态核对只补已上报的字段。在播表与场次始终使用首次开播时刻。 */
+	function recordLive(
+		session: LiveSessionState,
+		report: LiveDetails,
+		startedAt: number | undefined,
+		mode: "update" | "restart" | "confirmed",
+	): LiveDetails {
+		const { subscriptionId: id, sourceKey } = session;
+		const details = session.withKnownAccess(report);
+		const start = session.startedAt ?? startedAt;
+		if (mode === "restart") opts.table.replace(id, sourceKey, start, details);
+		else opts.table.merge(id, sourceKey, start, details);
+		session.startedAt = start;
+		session.sourceStartedAt =
+			mode === "update" ? (session.sourceStartedAt ?? startedAt) : startedAt;
+		session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
+		session.noteViewers(report);
+		return mode === "restart" ? details : report;
 	}
 
 	function onEnd(signal: EndSignal): void {
@@ -725,32 +724,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			// 等回答的时候开播信号到了(已经接续)、或这一场被收掉了:不用管。
 			if (!isCurrent(session) || session.pendingEnd !== pending) return;
 			if (result?.ok && result.kind === "live") {
-				session.pendingEnd = undefined;
-				const startedAt = millisOf(result.startedAt);
-				// 接续报的开播时刻记成这一场此刻见到的;场次自己的开播时刻仍是第一次的(决策 58)。
-				session.startedAt ??= startedAt;
-				session.sourceStartedAt = startedAt;
-				opts.table.merge(
-					id,
-					session.sourceKey,
-					session.startedAt,
-					session.withKnownAccess(result.details),
-				);
-				session.lastDetails = opts.table.get(id)?.details ?? session.lastDetails;
-				session.noteViewers(result.details);
-				log.info(logText("log.live.graceResumed"), {
-					event: "live.grace_resumed",
-					subscriptionId: id,
-				});
-				announce(
-					{
-						kind: "resume",
-						subscriptionId: id,
-						session: session.snapshot(),
-						details: result.details,
-					},
-					result.details,
-				);
+				resume(session, result.details, millisOf(result.startedAt), "poll");
 				return;
 			}
 		}
