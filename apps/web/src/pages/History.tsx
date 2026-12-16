@@ -112,7 +112,7 @@ export default function History() {
 		return m;
 	}, [targetsQuery.data]);
 
-	const entries = historyQuery.data?.entries ?? [];
+	const entries = useMemo(() => historyQuery.data?.entries ?? [], [historyQuery.data?.entries]);
 
 	// 每行的检索串只跟这一行有关,先算好:搜的是整行的每一条文案(总结正文就藏在后面
 	// 几条里,可以有几 KB),挂在过滤那个 memo 里的话,每敲一个字都要把两百行重拼一遍。

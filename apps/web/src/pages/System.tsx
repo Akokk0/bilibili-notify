@@ -146,7 +146,7 @@ export default function System() {
 	useEffect(() => {
 		const wanted = HASH_SECTION[location.hash] ?? integrationSection;
 		if (wanted) setSection(wanted);
-	}, [location.hash, location.key, integrationSection]);
+	}, [location.hash, location.key, integrationSection, setSection]);
 
 	const selectedIntegration = descriptors.find((entry) => `integration:${entry.key}` === section);
 	const targetsQuery = useQuery(TARGETS_QUERY);

@@ -856,7 +856,7 @@ export default function Cards() {
 		[globalsQuery.data],
 	);
 	const [globalKnobsDraft, setGSkinKnobs] = useSettingsDraft(globalKnobsBaseline, "cards.knobs");
-	const gSkinKnobs = globalKnobsDraft ?? {};
+	const gSkinKnobs = useMemo(() => globalKnobsDraft ?? {}, [globalKnobsDraft]);
 
 	// 删盘后清扫页面上所有仍引用该 id 的封面草稿(全局 / per-UP)。picker 自身的 onChange 只清
 	// 它绑定的那一个;另一份草稿若攥着这个 id 不放,下次保存就落盘成悬空引用(封面是幽灵占轮换位)。
@@ -951,7 +951,7 @@ export default function Cards() {
 	const puCover = perSubDraft?.liveCoverImageIds;
 	const puPostMaxLines = perSubDraft?.postMaxLines;
 	const puSkin = perSubDraft?.cardSkin;
-	const puKnobs = perSubDraft?.cardSkinKnobs ?? {};
+	const puKnobs = useMemo(() => perSubDraft?.cardSkinKnobs ?? {}, [perSubDraft?.cardSkinKnobs]);
 	const setPuCover = (liveCoverImageIds: string[] | undefined) =>
 		setPerSubDraft((d) => (d ? { ...d, liveCoverImageIds } : d));
 	const setPuPostMaxLines = (postMaxLines: number | undefined) =>

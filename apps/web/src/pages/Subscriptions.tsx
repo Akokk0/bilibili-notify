@@ -516,7 +516,7 @@ export default function Subscriptions() {
 	// 弹框也不许新建(PUT 整张换,拿不到旧表就建会把表洗空)。
 	const tagsQuery = useSubscriptionTags();
 	const tags = tagsQuery.data;
-	const subs = subsQuery.data ?? [];
+	const subs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
 	const targets = targetsQuery.data ?? [];
 	// 拓展列表只是锦上添花(平台选择、拓展订阅的平台与「没开」),拿不到就不重试 —— 同推送目标页。
 	/** 没回来(还在读 / 读失败)时是 `undefined`:那时不下「拓展没在跑」的结论。 */

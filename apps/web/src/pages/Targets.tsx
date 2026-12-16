@@ -32,7 +32,7 @@ import {
 	usePlatformTint,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelAddressPicker, SessionAddressPicker } from "../components/address-candidates";
 import { ConnectionAuthButton } from "../components/connection-auth";
 import { ConnectionCapabilitiesPanel } from "../components/connection-capabilities";
@@ -738,7 +738,7 @@ function ConnectionCandidatePicker({
 			),
 		retry: false,
 	});
-	const list = bots.data?.candidates ?? [];
+	const list = useMemo(() => bots.data?.candidates ?? [], [bots.data?.candidates]);
 	const chosen = JSON.stringify(value.settings ?? null);
 	const isChosen = (bot: ConnectionCandidatesResponse["candidates"][number]) =>
 		bot.platform.platform === value.platform && JSON.stringify(bot.settings) === chosen;

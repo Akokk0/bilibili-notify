@@ -46,5 +46,5 @@ export function useScrollToHash(
 			window.removeEventListener("touchstart", stop);
 			ro.disconnect();
 		};
-	}, [location.key, wanted, loaded]);
+	}, [location.key, wanted, loaded, anchorRef]);
 }

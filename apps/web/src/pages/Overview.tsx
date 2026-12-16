@@ -577,7 +577,10 @@ export function FansPanel({
 	// 同一个 uid 的两条订阅也分不开。
 	const lookup = useMemo(() => createSubscriptionLookup(subs), [subs]);
 
-	const entries: FollowersRefreshEntry[] = fansQuery.data?.entries ?? [];
+	const entries: FollowersRefreshEntry[] = useMemo(
+		() => fansQuery.data?.entries ?? [],
+		[fansQuery.data?.entries],
+	);
 	const sorted = useMemo(() => {
 		// 按 |deltaSubscribed| 降序;null delta 沉底。
 		return [...entries].sort((a, b) => {
