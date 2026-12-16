@@ -100,7 +100,6 @@ function templateOf(settings: LiveSettings, kind: LiveTextKind): string {
 /** 一张要推的卡。 */
 interface CardJob {
 	status: LiveCardInput["status"];
-	pushKind: LiveNotifyPushKind;
 	textKind: LiveTextKind;
 	/** 卡上与文案要的直播那几格(图是图库引用,含直播间链接)。 */
 	facts: LiveDetails;
@@ -125,8 +124,8 @@ type EndChange = Extract<LiveSessionChange, { kind: "end" | "unmatched-end" }>;
 export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 	const log = opts.logger;
 	const now = opts.now ?? Date.now;
-	/** 每条订阅一道闸。订阅删了就扔掉(还排着的照跑完,跑到时发现订阅不在了就不推)。 */
-	const gates = new Map<string, SerialGate>();
+	// 正常换场共用同一队列以保持顺序。只有停用、移除或关机才使旧队列失效。
+	const queues = new Map<string, { sourceKey: string; gate: SerialGate }>();
 	let disposed = false;
 
 	/** 这条订阅现在还该推吗:还在、启用着、来源在跑。关机之后一律不推。 */
@@ -136,21 +135,34 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 		return liveSubscriptionPushable(sub, opts.sourceStatus) ? sub : undefined;
 	};
 
-	function enqueue(id: string, pushKind: LiveNotifyPushKind, job: () => Promise<void>): void {
-		let gate = gates.get(id);
-		if (!gate) {
-			gate = createSerialGate();
-			gates.set(id, gate);
+	function enqueue(
+		id: string,
+		pushKind: LiveNotifyPushKind,
+		build: () => CardJob | undefined,
+	): void {
+		let queue = queues.get(id);
+		if (!queue) {
+			const sub = pushable(id);
+			if (!sub) return;
+			queue = { sourceKey: subscriptionIdentityOf(sub).sourceKey, gate: createSerialGate() };
+			queues.set(id, queue);
 		}
+		const { gate } = queue;
 		opts.serviceCtx.track(
-			gate.run(job).catch((err) => {
-				// 与作品上报同一条规矩(决策 77):不重试,记错误日志;发不出去的目标推送层自己接住、落历史「失败」。
-				log.error(
-					logText("log.live.pushFailed"),
-					{ event: "live.push_failed", subscriptionId: id, pushKind },
-					err,
-				);
-			}),
+			gate
+				.run(async () => {
+					if (queues.get(id)?.gate !== gate) return;
+					const job = build();
+					if (job) await pushCard(id, job, pushKind, gate);
+				})
+				.catch((err) => {
+					// 与作品上报同一条规矩(决策 77):不重试,记错误日志;发不出去的目标推送层自己接住、落历史「失败」。
+					log.error(
+						logText("log.live.pushFailed"),
+						{ event: "live.push_failed", subscriptionId: id, pushKind },
+						err,
+					);
+				}),
 		);
 	}
 
@@ -244,13 +256,18 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 	}
 
 	/** 出卡 → 套文案 → 按版式分组 → 发送。发送那一刻再核一次还该推(出卡要几秒,期间可能停了来源)。 */
-	async function pushCard(id: string, job: CardJob): Promise<void> {
+	async function pushCard(
+		id: string,
+		job: CardJob,
+		pushKind: LiveNotifyPushKind,
+		gate: SerialGate,
+	): Promise<void> {
 		const sub = pushable(id);
 		if (!sub) return;
 		const settings = opts.settings(sub);
 		const profile = opts.profile(id);
 		const { facts } = job;
-		if (skipRestricted(id, settings, facts, job.pushKind, job.current?.())) return;
+		if (skipRestricted(id, settings, facts, pushKind, job.current?.())) return;
 		// 作者名按决策 54 取好(事件名 → 资料名 → 身份标签),卡上与文案里的 `{name}` 同一条链(决策 77)。
 		const authorName = displayNameOf(
 			{ eventName: facts.creator?.name, profileName: profile?.name },
@@ -285,7 +302,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 				liveCover: opts.liveCover(sub, settings),
 				cardSkin: settings.cardSkin,
 				cardSkinKnobs: settings.cardSkinKnobs,
-				pushKind: job.pushKind,
+				pushKind,
 				extras: job.extras,
 				label: `sub=${id}`,
 			},
@@ -293,7 +310,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 				renderer: opts.renderer() ?? null,
 				send: async (groups, type, extras) => {
 					const target = pushable(id);
-					if (!target) {
+					if (!target || queues.get(id)?.gate !== gate) {
 						log.debug(logText("log.live.pushIneligible"), {
 							event: "live.push_ineligible",
 							subscriptionId: id,
@@ -310,7 +327,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 						return;
 					}
 					// 出卡期间可能才收到观看限制，发送前按同一场的最新状态再检查一次。
-					if (skipRestricted(id, opts.settings(target), facts, job.pushKind, current)) return;
+					if (skipRestricted(id, opts.settings(target), facts, pushKind, current)) return;
 					await send(groups, type, extras);
 				},
 				logger: log,
@@ -323,11 +340,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 	 * 已经不是当前那场(开播事件把它换掉了、下播收掉了)就不推。`pushKind`:周期那一档 `Live`,或者重启补报的
 	 * `CatchUp` —— 两者画的卡、用的文案一样,走的目标与历史不一样。
 	 */
-	function pushStreaming(
-		id: string,
-		current: () => LiveSession | undefined,
-		pushKind: StreamingKind,
-	): Promise<void> {
+	function streamingCard(id: string, current: () => LiveSession | undefined): CardJob | undefined {
 		const session = current();
 		if (!session) {
 			log.debug(logText("log.live.pushSessionChanged"), {
@@ -335,7 +348,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 				subscriptionId: id,
 				phase: "queued",
 			});
-			return Promise.resolve();
+			return undefined;
 		}
 		const row = opts.table.get(id);
 		const details = row?.details ?? session.lastDetails;
@@ -344,38 +357,34 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 				event: "live.push_details_missing",
 				subscriptionId: id,
 			});
-			return Promise.resolve();
+			return undefined;
 		}
 		const startedAt = millisOf(session.startedAt) ?? row?.startedAt;
-		return pushCard(id, {
+		return {
 			status: "streaming",
-			pushKind,
 			textKind: "liveStreaming",
 			facts: details,
 			startedAt,
 			time: startedAt === undefined ? "" : formatDuration(startedAt, now()),
 			fans: opts.profile(id)?.followers,
 			current,
-		});
+		};
 	}
 
 	function start(current: () => LiveSession, details: LiveDetails): void {
 		const session = current();
 		const id = session.subscriptionId;
 		const startedAt = millisOf(session.startedAt);
-		enqueue(id, LivePushKind.LiveStart, () =>
-			pushCard(id, {
-				status: "start",
-				current,
-				pushKind: LivePushKind.LiveStart,
-				textKind: "liveStart",
-				facts: details,
-				startedAt,
-				time:
-					startedAt === undefined ? "" : formatDuration(startedAt, Date.parse(session.detectedAt)),
-				fans: session.followersAtStart,
-			}),
-		);
+		enqueue(id, LivePushKind.LiveStart, () => ({
+			status: "start",
+			current,
+			textKind: "liveStart",
+			facts: details,
+			startedAt,
+			time:
+				startedAt === undefined ? "" : formatDuration(startedAt, Date.parse(session.detectedAt)),
+			fans: session.followersAtStart,
+		}));
 	}
 
 	function end(sub: Subscription, settings: LiveSettings, change: EndChange): void {
@@ -400,34 +409,36 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 			dateLabel,
 			followersDelta: fansChanged,
 		});
-		enqueue(id, LivePushKind.LiveEnd, () => {
-			return pushCard(id, {
-				status: "end",
-				pushKind: LivePushKind.LiveEnd,
-				textKind: "liveEnd",
-				facts,
-				startedAt,
-				endedAt,
-				time: duration ?? "",
-				fansChanged,
-				extras,
-			});
-		});
+		enqueue(id, LivePushKind.LiveEnd, () => ({
+			status: "end",
+			textKind: "liveEnd",
+			facts,
+			startedAt,
+			endedAt,
+			time: duration ?? "",
+			fansChanged,
+			extras,
+		}));
 	}
 
 	return {
 		pushable,
 		start,
 		streaming(id: string, kind: StreamingKind, current: () => LiveSession | undefined) {
-			enqueue(id, kind, () => pushStreaming(id, current, kind));
+			enqueue(id, kind, () => streamingCard(id, current));
 		},
 		end,
-		remove(id: string) {
-			gates.delete(id);
+		stopSource(sourceKey: string) {
+			for (const [id, queue] of queues) {
+				if (queue.sourceKey === sourceKey) queues.delete(id);
+			}
+		},
+		cancel(id: string) {
+			queues.delete(id);
 		},
 		dispose() {
 			disposed = true;
-			gates.clear();
+			queues.clear();
 		},
 	};
 }

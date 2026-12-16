@@ -1078,6 +1078,35 @@ describe("推送中途关掉又打开", () => {
 });
 
 describe("同一条订阅的推送按顺序", () => {
+	it.each(["拓展", "订阅"])(
+		"%s停用又启用，只送新场，旧场渲染中和排队中的卡都作废",
+		async (kind) => {
+			start();
+			const rendering = deferred();
+			slowNext = rendering.promise;
+			liveStart({ title: "旧场" });
+			liveEnd();
+			await settle();
+			expect(renderedInputs).toHaveLength(1);
+			if (kind === "拓展") {
+				running = false;
+				bus.emit("extension-stopped", { extensionId: EXT });
+				running = true;
+			} else {
+				for (const enabled of [false, true]) {
+					const sub = { ...SUB, enabled };
+					subs.set(SUB.id, sub);
+					bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+				}
+			}
+			liveStart({ title: "新场" });
+			rendering.resolve(undefined);
+			await settle();
+			expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+			expect(renderedInputs.map((input) => input.title)).toEqual(["旧场", "新场"]);
+		},
+	);
+
 	it("开播卡出卡慢、下播紧跟着到:送出去仍是先开播后下播", async () => {
 		start();
 		let release: () => void = () => {};

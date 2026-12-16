@@ -166,6 +166,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		// 拓展停了(决策 61):「见过」一并作废 —— 重新跑起来后靠直播状态接上,收到的第一份就是在播的照开机那样
 		// 补报(它停着的时候开的播)。它名下的场次由场次那边收掉,推送这头跟着放下。
 		opts.bus.on("extension-stopped", ({ extensionId }) => {
+			delivery.stopSource(extensionId);
 			for (const [id, owner] of [...seen]) {
 				if (owner === extensionId) seen.delete(id);
 			}
@@ -174,11 +175,13 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 			for (const op of ops) {
 				if (op.kind === "remove") {
 					dropRun(op.sub.id, "subscription-removed");
-					delivery.remove(op.sub.id);
+					delivery.cancel(op.sub.id);
 					seen.delete(op.sub.id);
 				} else if (op.kind === "update") {
-					if (!op.sub.enabled) dropRun(op.sub.id, "subscription-disabled");
-					else if (runs.has(op.sub.id)) pushSettings(op.sub.id);
+					if (!op.sub.enabled) {
+						dropRun(op.sub.id, "subscription-disabled");
+						delivery.cancel(op.sub.id);
+					} else if (runs.has(op.sub.id)) pushSettings(op.sub.id);
 				}
 			}
 		}),
