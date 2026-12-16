@@ -13,7 +13,6 @@
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -25,45 +24,16 @@ import type {
 } from "@bilibili-notify/contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
+import { JPEG_BYTES } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
-/** 假浏览器:截图恒交这串字节,灌进去的每一份 HTML 留下来。 */
-const CARD_BYTES = Buffer.from("fake-card-jpeg");
 const renderedHtml = vi.hoisted(() => [] as string[]);
 
-vi.mock("../runtime/puppeteer.js", async (importOriginal) => {
-	const real = await importOriginal<typeof import("../runtime/puppeteer.js")>();
-	const page = () => ({
-		setContent: async (html: string) => {
-			renderedHtml.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-card-jpeg"),
-		close: async () => {},
-		// 适配层给每一页开请求闸(只放行 data:);替身页不发请求,两样都是空操作。
-		on: () => {},
-		setRequestInterception: async () => {},
-	});
-	const browser = () => ({
-		connected: true,
-		newPage: async () => page(),
-		close: async () => {},
-		disconnect: () => {},
-		process: () => null,
-	});
-	return {
-		...real,
-		createPuppeteerAdapter: (opts: Parameters<typeof real.createPuppeteerAdapter>[0]) =>
-			real.createPuppeteerAdapter({
-				...opts,
-				launcher: { launch: async () => browser(), connect: async () => browser() },
-			}),
-	};
+vi.mock(import("../runtime/puppeteer.js"), async (importOriginal) => {
+	const { captureCards } = await import("./support/card-browser.js");
+	return captureCards(await importOriginal(), renderedHtml);
 });
 
 const FAKE = "fake-source";
@@ -90,22 +60,6 @@ interface Hook {
 		text?: string;
 		segments?: Array<{ type: string; text?: string; mime?: string; data?: string }>;
 	};
-}
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
 }
 
 describe("拓展直播 e2e:假源报开播 / 下播 → 出卡、按版式推到目标、落历史", () => {
@@ -275,7 +229,7 @@ describe("拓展直播 e2e:假源报开播 / 下播 → 出卡、按版式推到
 			expect(hook?.payload.segments?.[0]).toMatchObject({
 				type: "image",
 				mime: "image/jpeg",
-				data: CARD_BYTES.toString("base64"),
+				data: JPEG_BYTES.toString("base64"),
 			});
 		}
 		// 链接是事件的直播间地址(决策 77)。

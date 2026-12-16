@@ -10,7 +10,6 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LiveListeningEntry } from "@bilibili-notify/contract";
@@ -18,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { CONFIG_DIR, CORE_SETTINGS_FILE } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
 
@@ -55,22 +55,6 @@ export function activate(ctx) {
 	);
 }
 `;
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("拓展订阅的在播 e2e:报上来的进首页,拓展停了就出去", () => {
 	let dataDir: string;

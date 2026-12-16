@@ -11,7 +11,6 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -26,6 +25,7 @@ import { Api } from "../bilibili/api/index.js";
 import { CORE_SETTINGS_FILE } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { deferred } from "./support/track-context.js";
 
@@ -117,22 +117,6 @@ export function activate(ctx) {
   });
 }
 `;
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("拓展订阅源 e2e:经来源登记表,上报进到推送、在播、资料与上报出入", () => {
 	let dataDir: string;

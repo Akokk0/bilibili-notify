@@ -1,29 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeEmptySubscription } from "@bilibili-notify/internal";
 import { expect, it } from "vite-plus/test";
 import { CONFIG_DIR } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 import { openTestGeneration } from "./support/generation.js";
-
-async function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const server = createServer();
-		server.on("error", reject);
-		server.listen(0, "127.0.0.1", () => {
-			const address = server.address();
-			if (!address || typeof address === "string") {
-				server.close();
-				reject(new Error("No port"));
-				return;
-			}
-			server.close(() => resolve(address.port));
-		});
-	});
-}
 
 // Cutting either the startup sweep's config reader or the deletion sweep's reader loses this cache.
 it("boots with isolated rows, preserves their cache across startup and deletion, and rejects HTTP overwrites safely", async () => {
@@ -55,7 +39,7 @@ it("boots with isolated rows, preserves their cache across startup and deletion,
 				"--host",
 				"127.0.0.1",
 				"--port",
-				String(await freePort()),
+				String(await findFreePort()),
 				"--data-dir",
 				root,
 				"--log-level",

@@ -16,7 +16,6 @@
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -28,6 +27,7 @@ import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 const FAKE = "fake-source";
@@ -53,22 +53,6 @@ interface Hook {
 /** webhook 收到的一条消息的文字(纯文字或图文混合都取文字段)。 */
 const textOf = (hook: Hook | undefined): string =>
 	hook?.payload.text ?? hook?.payload.segments?.find((s) => s.type === "text")?.text ?? "";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同的正文", () => {
 	let dataDir: string;

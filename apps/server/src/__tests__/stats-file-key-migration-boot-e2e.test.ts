@@ -12,7 +12,6 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StatsOverviewResponse } from "@bilibili-notify/contract";
@@ -20,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { FOLLOWERS_DIR } from "../followers/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { zeroBiliRow } from "../migration/__tests__/zero-fixtures.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 
 const SUB_ID = "5a000000-0000-4000-8000-000000000101";
@@ -83,22 +83,6 @@ vi.mock("../runtime/pipeline.js", async (importOriginal) => {
 		},
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const p = createServer();
-		p.on("error", reject);
-		p.listen(0, "127.0.0.1", () => {
-			const address = p.address();
-			if (!address || typeof address === "string") {
-				p.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			p.close(() => resolve(port));
-		});
-	});
-}
 
 /** 老文件都已挪到订阅 id 名下的样子。 */
 const MIGRATED = {

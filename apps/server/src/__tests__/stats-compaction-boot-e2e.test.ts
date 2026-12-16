@@ -7,13 +7,13 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { FOLLOWERS_DIR } from "../followers/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { STATS_RECORDING_DIR } from "../stats/store.js";
+import { findFreePort } from "./support/free-port.js";
 import { openTestGeneration } from "./support/generation.js";
 
 const KEY = "b0000000-0000-4000-8000-000000000001";
@@ -48,22 +48,6 @@ const LEDGER_COMPACTED = `${[
 	entry("live", "2026-06-10T00:00:00.000Z", "2026-06-10T01:00:00.000Z"),
 	entry("posts", "2026-06-10T00:00:00.000Z", "2026-06-10T02:00:00.000Z"),
 ].join("\n")}\n`;
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("统计压缩 e2e:开机那一轮就压", () => {
 	let dataDir: string;

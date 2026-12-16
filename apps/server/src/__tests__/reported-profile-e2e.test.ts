@@ -10,7 +10,6 @@
  */
 
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SubscriptionView } from "@bilibili-notify/contract";
@@ -20,6 +19,7 @@ import { isValidImageRef } from "../images/image-store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { avatarDataUrl } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { openTestGeneration } from "./support/generation.js";
 
 /** bus 上旁听到的:资料变了的那几帧、配置变了的那几档。 */
@@ -94,22 +94,6 @@ export function activate(ctx) {
 	);
 }
 `;
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("资料更新 e2e:拓展报的名字 / 粉丝 / 头像落进了订阅列表", () => {
 	let dataDir: string;

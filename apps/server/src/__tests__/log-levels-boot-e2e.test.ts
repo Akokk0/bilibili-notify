@@ -9,7 +9,6 @@
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Logger } from "@bilibili-notify/internal";
@@ -17,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { type ServerHandle, startServer } from "../index.js";
 import type { NodeServiceContext } from "../runtime/service-context.js";
 import type { LogEntry } from "../ws/types.js";
+import { findFreePort } from "./support/free-port.js";
 import { openTestGeneration } from "./support/generation.js";
 
 /** 测试里装进去的拓展的 id(带命名空间,第三方的写法)与它把自己的 ctx.logger 留在全局上的那个名字。 */
@@ -48,22 +48,6 @@ vi.mock("../bilibili/source.js", async (importOriginal) => {
 		}),
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("日志等级表接在开机路径上", () => {
 	let dataDir: string;

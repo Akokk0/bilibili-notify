@@ -10,7 +10,6 @@
  */
 
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
@@ -31,6 +30,7 @@ import { STATS_LIVE_DIR, STATS_POSTS_DIR, STATS_RECORDING_DIR } from "../stats/s
 import { PNG_BYTES } from "./support/avatar-fixtures.js";
 import { distinctPng } from "./support/chat-images.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration, openTestGeneration } from "./support/generation.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
 
@@ -53,22 +53,6 @@ const OLD = new Date(Date.now() - 5 * 86_400_000);
  * 重推原件与老图先收走,这条测试要的是「清理由主人触发」而不是开机自己清了。
  */
 const DAY = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("存储占用 e2e:真 BN 上用量表与四类清理", () => {
 	let dataDir: string;

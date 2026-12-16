@@ -17,7 +17,6 @@
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -30,6 +29,7 @@ import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 /**
@@ -71,23 +71,6 @@ type SendPathId = (typeof SEND_PATHS)[number]["id"];
 
 /** 这条 e2e 里每个「驱动」用例实际驱动到的路径;末尾一条用例拿它对清单,免得清单与用例两边各写各的。 */
 const drivenInThisRun = new Set<SendPathId>();
-
-/** 一个回环上的空闲端口(取到就放掉,没人监听 —— 往上连一定被拒)。 */
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 const FAKE = "fake-source";
 const ID = {

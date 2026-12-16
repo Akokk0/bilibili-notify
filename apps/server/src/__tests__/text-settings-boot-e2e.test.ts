@@ -8,7 +8,6 @@
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
@@ -24,6 +23,7 @@ import { CORE_SETTINGS_FILE } from "../config/store.js";
 import { i18n } from "../i18n/index.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeZeroGlobals } from "../migration/__tests__/zero-fixtures.js";
+import { findFreePort } from "./support/free-port.js";
 import { openTestGeneration } from "./support/generation.js";
 
 vi.mock("../bilibili/source.js", async (importOriginal) => {
@@ -37,22 +37,6 @@ vi.mock("../bilibili/source.js", async (importOriginal) => {
 		}),
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("语言与口吻两项设置接在开机路径上", () => {
 	let dataDir: string;

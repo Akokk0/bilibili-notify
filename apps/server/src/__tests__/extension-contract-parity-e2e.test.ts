@@ -22,7 +22,6 @@
  */
 
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +54,7 @@ import { SOURCE_DEF_MEMBERS } from "../extensions/extension-source.js";
 import { isValidImageRef } from "../images/image-store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 /** 出卡浏览器替身灌进去的每一份 HTML(链接图标那一行要看出图器吃到了什么)。 */
@@ -64,38 +64,9 @@ const heard = vi.hoisted(() => [] as PostEvent[]);
 /** 总线上看到的 `extension-status-changed`(拓展喊「面板数据变了」,按拓展合并过)。 */
 const statusChanged = vi.hoisted(() => [] as string[]);
 
-vi.mock("../runtime/puppeteer.js", async (importOriginal) => {
-	const real = await importOriginal<typeof import("../runtime/puppeteer.js")>();
-	const page = () => ({
-		setContent: async (html: string) => {
-			renderedHtml.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-card-jpeg"),
-		close: async () => {},
-		// 适配层给每一页开请求闸(只放行 data:);替身页不发请求,两样都是空操作。
-		on: () => {},
-		setRequestInterception: async () => {},
-	});
-	const browser = () => ({
-		connected: true,
-		newPage: async () => page(),
-		close: async () => {},
-		disconnect: () => {},
-		process: () => null,
-	});
-	return {
-		...real,
-		createPuppeteerAdapter: (opts: Parameters<typeof real.createPuppeteerAdapter>[0]) =>
-			real.createPuppeteerAdapter({
-				...opts,
-				launcher: { launch: async () => browser(), connect: async () => browser() },
-			}),
-	};
+vi.mock(import("../runtime/puppeteer.js"), async (importOriginal) => {
+	const { captureCards } = await import("./support/card-browser.js");
+	return captureCards(await importOriginal(), renderedHtml);
 });
 
 vi.mock("../runtime/message-bus.js", async (importOriginal) => {
@@ -525,22 +496,6 @@ function step(title: string, run: () => Promise<void> | void, timeout = 30_000):
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 /** 假适配器记在拓展页视图里的发送账:读口的一块块积木。 */
 interface ViewBlock {

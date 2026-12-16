@@ -16,11 +16,11 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 
 const IN_FLIGHT_DELAY_MS = 1_500;
 const DURING_CLOSE_DELAY_MS = 50;
@@ -68,22 +68,6 @@ vi.mock("@bilibili-notify/storage", async (importOriginal) => {
 });
 
 const WEBHOOK = "5b000000-0000-4000-8000-00000000c0b2";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 /** 整棵目录的样子：每个条目的相对路径、大小、修改时刻、内容摘要。 */
 async function snapshot(root: string): Promise<string[]> {

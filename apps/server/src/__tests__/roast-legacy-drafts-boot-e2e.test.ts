@@ -16,7 +16,6 @@
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deterministicUuid } from "@bilibili-notify/internal";
@@ -24,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { zeroBiliRow } from "../migration/__tests__/zero-fixtures.js";
 import { ROAST_DRAFTS_FILE } from "../runtime/roast-draft-store.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 
 const S101 = "5b000000-0000-4000-8000-000000000101";
@@ -37,22 +37,6 @@ const MASTER_QQ = "10001";
 interface Hook {
 	targetId: string;
 	payload: { kind: string; text?: string };
-}
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
 }
 
 describe("老草稿开机翻译 e2e:按 uid 记的待审锐评,开机后批得动、发出去写的是对的人", () => {

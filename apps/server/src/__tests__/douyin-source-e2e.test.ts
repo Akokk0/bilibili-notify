@@ -1,4 +1,5 @@
 // ADR-0047. 跑市场包的实际入口。上游 API 和图床在回环服务器，截图驱动留下卡片 HTML。
+
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -24,39 +25,14 @@ import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { JPEG_BYTES, PNG_BYTES } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { postCardIcons } from "./support/post-card.js";
 
 const cards = vi.hoisted(() => [] as string[]);
-vi.mock("../runtime/puppeteer.js", async (importOriginal) => {
-	const real = await importOriginal<typeof import("../runtime/puppeteer.js")>();
-	const browser = {
-		connected: true,
-		newPage: async () => ({
-			setContent: async (html: string) => {
-				cards.push(html);
-			},
-			waitForFunction: async () => undefined,
-			$: async () => ({
-				boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-				dispose: async () => {},
-			}),
-			screenshot: async () => JPEG_BYTES,
-			close: async () => {},
-			on: () => {},
-			setRequestInterception: async () => {},
-		}),
-		close: async () => {},
-		disconnect: () => {},
-	};
-	return {
-		...real,
-		createPuppeteerAdapter: (opts: Parameters<typeof real.createPuppeteerAdapter>[0]) =>
-			real.createPuppeteerAdapter({
-				...opts,
-				launcher: { launch: async () => browser, connect: async () => browser },
-			}),
-	};
+vi.mock(import("../runtime/puppeteer.js"), async (importOriginal) => {
+	const { captureCards } = await import("./support/card-browser.js");
+	return captureCards(await importOriginal(), cards);
 });
 
 const identity = { sourceKey: "douyin", externalId: "MS4wSynthCreator123" };
@@ -132,13 +108,6 @@ async function listen(server: Server) {
 	server.listen(0, "127.0.0.1");
 	await once(server, "listening");
 	return (server.address() as AddressInfo).port;
-}
-
-async function findFreePort() {
-	const probe = createServer();
-	const port = await listen(probe);
-	await new Promise<void>((resolve) => probe.close(() => resolve()));
-	return port;
 }
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
