@@ -109,6 +109,7 @@ export class BiliLiveRooms implements Disposable {
 		}
 		const accessDeadline = Date.now() + LOOKUP_TIMEOUT_MS - ROOM_ACCESS_TIMEOUT_MS;
 		const externalId = identity.externalId;
+		const recordStatus = this.listener?.sessionFor(externalId)?.captureStatusRecorder();
 		const resolved = await this.opts.roomIds.resolve(externalId);
 		if (!resolved.ok) {
 			return resolved;
@@ -129,12 +130,12 @@ export class BiliLiveRooms implements Disposable {
 			}
 			this.opts.problems.resolveFailure({ externalId, code: LIVE_STATUS_UNAVAILABLE });
 			if (status !== 1) {
-				this.listener?.sessionFor(externalId)?.noteLiveStatus(false);
+				recordStatus?.(false);
 				const offline: LiveStatusResult = ok<{ kind: "offline" }>({ kind: "offline" });
 				return offline;
 			}
 			const startedAt = liveTimeToIso(data.live_time);
-			this.listener?.sessionFor(externalId)?.noteLiveStatus(true, startedAt);
+			recordStatus?.(true, startedAt);
 			const details = await this.details(
 				data,
 				externalId,

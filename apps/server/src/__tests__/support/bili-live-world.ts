@@ -204,6 +204,8 @@ export async function bootBiliLiveWorld(
 		online: 321,
 		/** 取房间信息:正常 / 抛错 / 回一个空壳(没有 uid)。 */
 		roomInfo: "ok" as "ok" | "throws" | "empty",
+		/** 已经采到房态，但暂时不把这份快照返回给调用方。 */
+		roomInfoDelay: undefined as Promise<void> | undefined,
 		/** 取主播信息:正常 / 抛错。 */
 		masterInfo: "ok" as "ok" | "throws",
 		/** 上舰观众的头像地址(空串 = 接口没给)。 */
@@ -255,7 +257,7 @@ export async function bootBiliLiveWorld(
 		fetchLiveRoomInfo: async () => {
 			if (bili.roomInfo === "throws") throw new Error("取房间信息炸了");
 			if (bili.roomInfo === "empty") return { code: 0, data: {} };
-			return {
+			const snapshot = {
 				code: 0,
 				data: {
 					uid: Number(BILI_LIVE_UID),
@@ -273,6 +275,8 @@ export async function bootBiliLiveWorld(
 					online: bili.online,
 				},
 			};
+			if (bili.roomInfoDelay) await bili.roomInfoDelay;
+			return snapshot;
 		},
 		fetchUpDetails: async () => {
 			if (bili.masterInfo === "throws") throw new Error("取主播信息炸了");

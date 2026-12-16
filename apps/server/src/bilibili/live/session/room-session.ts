@@ -67,6 +67,7 @@ export class RoomSession {
 	 * 它也就没了,不会像挂在 `RoomContext` 上那样带进下一个会话。
 	 */
 	private reportedLive = false;
+	private statusRevision = 0;
 	/**
 	 * 单调递增的下播序号:每次收到 `LIVE_END` 就 +1。每条「await 完了要宣布在播」的路在第一个 await
 	 * 之前记下它,最后一个 await 之后再比一次 —— 变了说明这期间来过下播,别再把状态翻回在播。
@@ -92,11 +93,17 @@ export class RoomSession {
 		return !this.lifetime.signal.aborted && !this.ctx.isDisposed();
 	}
 
-	/**
-	 * 直播间状态轮询核到的在播 / 不在播,由 `RoomSessionCoordinator` 转给当前活着的那一个会话。
-	 * 没有活着的会话时这一下就落空 —— 断线期间核到的在播不会写进下一个会话。
-	 */
+	/** 轮询只回写发起时的会话，不能拿迟到的离线快照盖掉后来的开播。 */
+	captureStatusRecorder(): (live: boolean, startedAt?: string) => void {
+		const revision = this.statusRevision;
+		return (live, startedAt) => {
+			if (this.alive && !this.startingUp && this.statusRevision === revision)
+				this.noteLiveStatus(live, startedAt);
+		};
+	}
+
 	noteLiveStatus(live: boolean, startedAt?: string): void {
+		this.statusRevision++;
 		if (!live || (this.startedAt && startedAt && this.startedAt !== startedAt)) {
 			this.watchedNumber = undefined;
 			this.lastViewersReportAt = 0;
@@ -314,7 +321,13 @@ export class RoomSession {
 	 */
 	private async refreshLiveStatus(reportEnd: boolean): Promise<boolean> {
 		const endSeq = this.liveEndSeq;
+		const pending = this.pendingInteractions;
 		const info = await this.fetchState();
+		// LIVE 已接手这个房间，之前发出的查询不能替新场次发布状态或停止监听。
+		if (pending !== this.pendingInteractions && this.liveEndSeq === endSeq) {
+			this.bootstrapped = true;
+			return true;
+		}
 		if (!info?.uid) return false;
 		this.bootstrapped = true;
 		this.resolveStopped(MONITOR_STOPPED_CODE);
@@ -328,6 +341,8 @@ export class RoomSession {
 			return true;
 		}
 
+		// 已确认在播后，重复 LIVE 前的互动也属于这一场，继续等权限。
+		if (pending?.phase === "initial") pending.phase = "start";
 		const [details] = await Promise.all([this.details(info, "streaming"), this.rememberFanClub()]);
 		if (this.liveEndSeq !== endSeq) {
 			if (reportEnd) {
@@ -526,6 +541,8 @@ export class RoomSession {
 		}
 		this.lastLiveStart = now;
 		this.startingUp = true;
+		// 首次核对尚未确认在播时，LIVE 之前的弹幕按场外互动处理。
+		if (this.pendingInteractions?.phase === "initial") this.flushInteractions();
 		this.pendingInteractions ??= { phase: "start", reports: [] };
 		this.watchedNumber = undefined;
 		const endSeq = this.liveEndSeq;

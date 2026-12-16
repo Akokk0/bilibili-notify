@@ -940,6 +940,39 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	it.each(["先", "后"])(
+		"开播前弹幕留在场外，首次离线快照比开播结果%s到也不影响新场",
+		async (order) => {
+			const w = await boot({
+				specialViewers: [{ id: "777", features: ["viewerChat"] }],
+				isRestrictedLiveFilterEnabled: true,
+			});
+			let release!: () => void;
+			w.bili.roomInfoDelay = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			await w.setSubscriptionFeature("viewerChat", true);
+			await w.setSubscriptionFeature("liveEnd", true);
+			await w.frame(danmaku(777, "观众甲", "开播前"));
+			w.bili.roomInfoDelay = undefined;
+			const reply = holdRestriction(w);
+			await startLive(w);
+			await w.frame(danmaku(777, "观众甲", "开播后"));
+			if (order === "先") release();
+			await w.advance(1);
+			reply(true);
+			await w.advance(1);
+			if (order === "后") release();
+			await w.advance(1);
+			await endLive(w);
+			expect(w.sent).toEqual(["测试主播 的关注用户 观众甲 发送弹幕：开播前"]);
+			expect(liveSessions(w).at(-1)).toMatchObject({
+				kind: "end",
+				session: { interactions: { viewerChatCount: 1 } },
+			});
+		},
+	);
+
 	it.each([true, false])(
 		"重连核对中途下播，已在播场次的互动照常统计并按已知权限推送（受限=%s）",
 		async (isRestricted) => {
