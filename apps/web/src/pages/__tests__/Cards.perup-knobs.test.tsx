@@ -9,15 +9,13 @@
  * 零件的测试证明不了线接上了。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { editPreview, renderCards, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), upload: vi.fn() },
@@ -27,10 +25,7 @@ vi.mock("../../services/api", () => ({
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 
-// This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
-beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-});
+setupCards();
 
 const SKIN_LIST = {
 	skins: [
@@ -82,26 +77,6 @@ function mockApi(sub: Subscription): void {
 	vi.mocked(api.patch).mockResolvedValue(sub);
 }
 
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-}
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 /** 切到这位 UP 的 per-UP 作用域。 */
 async function openPerUp(uid: string): Promise<void> {
 	await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
@@ -130,15 +105,7 @@ async function saveAndReadOverrides(subId: string): Promise<Record<string, unkno
 }
 
 beforeEach(() => {
-	resetStore();
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
-});
-
-afterEach(() => {
-	cleanup();
-	resetStore();
-	vi.clearAllMocks();
 });
 
 describe("per-UP 那侧的旋钮面板", () => {
@@ -238,8 +205,10 @@ describe("per-UP 那侧的旋钮面板", () => {
 		await openPerUp("123456");
 
 		const row = await knobRow("glass-opacity");
-		fireEvent.change(row.querySelector('input[type="range"]') as HTMLInputElement, {
-			target: { value: "0.3" },
+		await editPreview(() => {
+			fireEvent.change(row.querySelector('input[type="range"]') as HTMLInputElement, {
+				target: { value: "0.3" },
+			});
 		});
 		await waitFor(() => expect(within(row).queryByText("跟随全局")).toBeNull());
 		expect(within(row).getByText("还原")).toBeTruthy();

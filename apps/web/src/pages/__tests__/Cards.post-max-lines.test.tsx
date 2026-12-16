@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { i18n } from "../../i18n";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { editPreview, pickKindTab, renderCards, setupCards, toggleOf } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: {
@@ -24,38 +21,7 @@ vi.mock("../../services/api", () => ({
 
 import { api } from "../../services/api";
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-}
-
-function pickKindTab(desc: string): void {
-	const btn = screen.getByText(desc).closest("button");
-	if (!btn) throw new Error(`找不到类型 tab「${desc}」`);
-	fireEvent.click(btn);
-}
-
-function toggleOf(title: string): HTMLButtonElement {
-	const box = screen.getByText(title).closest(".bn-glass");
-	const btn = box?.querySelector("button");
-	if (!btn) throw new Error(`找不到「${title}」的开关`);
-	return btn as HTMLButtonElement;
-}
+setupCards();
 
 function setupApi(subs: Subscription[], postMaxLines?: number) {
 	vi.mocked(api.get).mockImplementation((url: string) => {
@@ -87,17 +53,8 @@ function setupApi(subs: Subscription[], postMaxLines?: number) {
 }
 
 beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
 	vi.mocked(api.patch).mockResolvedValue({});
-});
-
-afterEach(() => {
-	cleanup();
-	resetStore();
-	vi.clearAllMocks();
 });
 
 describe("Cards 作品正文行数限制 (postMaxLines)", () => {
@@ -111,7 +68,9 @@ describe("Cards 作品正文行数限制 (postMaxLines)", () => {
 		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 
 		// 切到 不限制
-		fireEvent.click(screen.getByRole("button", { name: "不限制" }));
+		await editPreview(() => {
+			fireEvent.click(screen.getByRole("button", { name: "不限制" }));
+		});
 		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		await waitFor(() =>
 			expect(vi.mocked(api.post).mock.calls).toContainEqual([
@@ -128,7 +87,9 @@ describe("Cards 作品正文行数限制 (postMaxLines)", () => {
 		fireEvent.click(screen.getByRole("button", { name: "自定义" }));
 		expect(document.querySelector('[data-code="postMaxLines"]')).toBeTruthy();
 		const input = screen.getByRole("spinbutton", { name: "最大行数" });
-		fireEvent.change(input, { target: { value: "20" } });
+		await editPreview(() => {
+			fireEvent.change(input, { target: { value: "20" } });
+		});
 		await waitFor(() =>
 			expect(vi.mocked(api.post).mock.calls).toContainEqual([
 				"/api/cards/preview",

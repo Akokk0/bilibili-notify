@@ -1,21 +1,14 @@
 // @vitest-environment jsdom
 
-/**
- * 卡片页发给服务端的 SC / 上舰预览内容(㉓e):金额叫 `amount`、上舰那一档叫 `tierKey`(档的 key,不再是 B 站的 1–3 等级)。
- * 外层的卡种键 `sc` / `guard` 不动(归 ㉔)。
- */
-
 import type { SourcesResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults } from "../rules/__tests__/fixtures";
+import { editPreview, previewBodies, renderCards, setupCards } from "./cards-fixture";
 
 const tierPicker = () =>
 	document.querySelector('[data-code="tierKey"] [role="combobox"]') as HTMLButtonElement;
@@ -29,10 +22,7 @@ vi.mock("../../services/api", () => ({
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 
-// This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
-beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-});
+setupCards();
 
 const GLOBALS = { logging: {}, master: {}, defaults: makeDefaults() } as unknown as GlobalSettings;
 const SOURCES: SourcesResponse = {
@@ -58,39 +48,7 @@ const SOURCES: SourcesResponse = {
 	],
 };
 
-interface PreviewBody {
-	kind: string;
-	content?: Record<string, unknown>;
-}
-
-function previewBodies(kind: string): PreviewBody[] {
-	return vi
-		.mocked(api.post)
-		.mock.calls.filter(([url]) => url === "/api/cards/preview")
-		.map(([, body]) => body as PreviewBody)
-		.filter((b) => b.kind === kind);
-}
-
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-	return { ...view, qc };
-}
-
 beforeEach(() => {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		if (url.includes("/api/subscriptions")) return Promise.resolve([]);
 		if (url.includes("/api/targets")) return Promise.resolve([]);
@@ -98,11 +56,6 @@ beforeEach(() => {
 		return Promise.resolve({ core: GLOBALS });
 	});
 	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
-});
-
-afterEach(() => {
-	cleanup();
-	vi.clearAllMocks();
 });
 
 describe("预览请求体里的 SC 金额与上舰档", () => {
@@ -129,11 +82,14 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			renderCards();
 			fireEvent.click((await screen.findAllByRole("button", { name: "SC 提醒" }))[0]);
 			const duration = await screen.findByRole("spinbutton", { name: "展示时长（秒）" });
-			fireEvent.change(duration, { target: { value: "17" } });
-			fireEvent.click(screen.getByRole("button", { name: "6" }));
 			const message = screen.getByPlaceholderText("留空就用示例留言");
-			fireEvent.change(message, { target: { value: "Original message 原文" } });
-			act(() => i18n.set({ locale, voice: "maid" }));
+			await editPreview(() => {
+				fireEvent.change(duration, { target: { value: "17" } });
+				fireEvent.click(screen.getByRole("button", { name: "6" }));
+
+				fireEvent.change(message, { target: { value: "Original message 原文" } });
+				act(() => i18n.set({ locale, voice: "maid" }));
+			});
 			expect(screen.getByText(hint)).toBeTruthy();
 			expect(screen.getByText(amountHint)).toBeTruthy();
 			expect(screen.getByText(skinHint)).toBeTruthy();
@@ -151,7 +107,9 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			);
 			fireEvent.click(screen.getAllByRole("button", { name: membershipTab })[0]);
 			expect(await screen.findByText(membershipHint)).toBeTruthy();
-			chooseSelect(tierPicker(), "Gold");
+			await editPreview(() => {
+				chooseSelect(tierPicker(), "Gold");
+			});
 			await waitFor(
 				() =>
 					expect(previewBodies("membership").at(-1)?.content).toMatchObject({
@@ -242,11 +200,14 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			renderCards();
 			fireEvent.click((await screen.findAllByRole("button", { name: "SC 提醒" }))[0]);
 			const duration = await screen.findByRole("spinbutton", { name: "展示时长（秒）" });
-			fireEvent.change(duration, { target: { value: "17" } });
-			fireEvent.click(screen.getByRole("button", { name: "6" }));
 			const message = screen.getByPlaceholderText("留空就用示例留言");
-			fireEvent.change(message, { target: { value: "Original message 原文" } });
-			act(() => i18n.set({ locale, voice: "plain" }));
+			await editPreview(() => {
+				fireEvent.change(duration, { target: { value: "17" } });
+				fireEvent.click(screen.getByRole("button", { name: "6" }));
+
+				fireEvent.change(message, { target: { value: "Original message 原文" } });
+				act(() => i18n.set({ locale, voice: "plain" }));
+			});
 			expect(screen.getByRole("spinbutton", { name: durationLabel })).toBe(duration);
 			expect(screen.getByText(amountLabel)).toBeTruthy();
 			expect(screen.getByPlaceholderText(messagePlaceholder)).toBe(message);
@@ -265,7 +226,9 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			expect(screen.getByText(memberLabel)).toBeTruthy();
 			const member = screen.getByPlaceholderText(memberPlaceholder);
 			fireEvent.change(member, { target: { value: "Original member 原文" } });
-			chooseSelect(tierPicker(), "Gold");
+			await editPreview(() => {
+				chooseSelect(tierPicker(), "Gold");
+			});
 			await waitFor(
 				() =>
 					expect(previewBodies("membership").at(-1)?.content).toMatchObject({
@@ -278,7 +241,7 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			expect(api.patch).not.toHaveBeenCalled();
 		},
 	);
-	it("全家福:sc 带 amount、guard 带 program 与 tierKey(默认最低一档舰长),都不再带 price / level", async () => {
+	it("全家福预览传入醒目留言金额和来源最低会员档，不再带 price / level", async () => {
 		renderCards();
 		await waitFor(
 			() => {
@@ -303,10 +266,12 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 		const duration = await screen.findByRole("spinbutton", { name: "展示时长（秒）" });
 		expect(screen.queryByText("决定背景色与时长 (30/50/100/500/1000)")).toBeNull();
 		expect(screen.getByText("示例金额（CNY）")).toBeTruthy();
-		fireEvent.change(duration, { target: { value: "17" } });
-		fireEvent.click(screen.getByRole("button", { name: "6" }));
-		const amount = document.querySelector('[data-code="amount"] input') as HTMLInputElement;
-		fireEvent.change(amount, { target: { value: "1" } });
+		await editPreview(() => {
+			fireEvent.change(duration, { target: { value: "17" } });
+			fireEvent.click(screen.getByRole("button", { name: "6" }));
+			const amount = document.querySelector('[data-code="amount"] input') as HTMLInputElement;
+			fireEvent.change(amount, { target: { value: "1" } });
+		});
 		await waitFor(
 			() =>
 				expect(previewBodies("superchat").at(-1)?.content).toMatchObject({
@@ -316,7 +281,9 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 				}),
 			{ timeout: 5000 },
 		);
-		fireEvent.change(duration, { target: { value: "0" } });
+		await editPreview(() => {
+			fireEvent.change(duration, { target: { value: "0" } });
+		});
 		await waitFor(
 			() =>
 				expect(previewBodies("superchat").at(-1)?.content).toMatchObject({
@@ -329,7 +296,7 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 	});
 
 	// 验红:给 Cards.tsx 的档位选项加回 `.reverse()`,这条红。
-	it("单卡上舰:档位钮由低到高摆(舰长 → 提督 → 总督),与规则页同序", async () => {
+	it("会员预览按来源的档位等级从低到高排列", async () => {
 		renderCards();
 		await waitFor(() => expect(screen.getAllByText("会员提醒").length).toBeGreaterThan(0), {
 			timeout: 5000,
@@ -342,14 +309,16 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 		]);
 	});
 
-	it("单卡上舰:点「总督」后请求带 tierKey governor", async () => {
+	it("会员预览按来源选择 Gold 后提交 readers 体系的 gold 档", async () => {
 		renderCards();
 		await waitFor(() => expect(screen.getAllByText("会员提醒").length).toBeGreaterThan(0), {
 			timeout: 5000,
 		});
 		fireEvent.click(screen.getAllByText("会员提醒")[0]);
 		await waitFor(() => expect(tierPicker()).not.toBeNull());
-		chooseSelect(tierPicker(), "Gold");
+		await editPreview(() => {
+			chooseSelect(tierPicker(), "Gold");
+		});
 		await waitFor(
 			() =>
 				expect(
@@ -490,7 +459,9 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			expect(element).not.toBeNull();
 			return element as HTMLButtonElement;
 		});
-		chooseSelect(picker, "Patrons");
+		await editPreview(() => {
+			chooseSelect(picker, "Patrons");
+		});
 		await waitFor(() => expect(tierPicker().textContent).toBe("Patron silver"));
 		await waitFor(() =>
 			expect(previewBodies("membership").at(-1)?.content).toMatchObject({
@@ -507,7 +478,9 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 		await screen.findAllByText("会员提醒");
 		fireEvent.click(screen.getAllByText("会员提醒")[0]);
 		await waitFor(() => expect(tierPicker()).not.toBeNull());
-		chooseSelect(tierPicker(), "Gold");
+		await editPreview(() => {
+			chooseSelect(tierPicker(), "Gold");
+		});
 		await waitFor(() => expect(previewBodies("membership").at(-1)?.content?.tierKey).toBe("gold"));
 		act(() =>
 			qc.setQueryData(["sources"], {
@@ -568,7 +541,9 @@ describe("预览请求体里的 SC 金额与上舰档", () => {
 			if (!el) throw new Error("金额输入框还没出来");
 			return el as HTMLInputElement;
 		});
-		fireEvent.change(input, { target: { value: "500" } });
+		await editPreview(() => {
+			fireEvent.change(input, { target: { value: "500" } });
+		});
 		await waitFor(
 			() => expect(previewBodies("superchat").some((b) => b.content?.amount === 500)).toBe(true),
 			{
