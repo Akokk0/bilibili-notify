@@ -104,14 +104,14 @@ describe("resolve()", () => {
 			globals.defaults,
 		);
 		expect(onlyInterval.liveStreaming).toEqual({ streamingIntervalHours: 5 });
-		expect(onlyInterval.liveStart).toEqual({ catchUpOnBoot: true });
+		expect(onlyInterval.liveStart).toEqual({ catchUpOnBoot: true, skipRestricted: false });
 
 		// 只覆盖补报:间隔继承全局的 3。
 		const onlyCatchUp = resolve(
 			{ ...SUB_BASE, overrides: { liveStart: { catchUpOnBoot: false } } },
 			globals.defaults,
 		);
-		expect(onlyCatchUp.liveStart).toEqual({ catchUpOnBoot: false });
+		expect(onlyCatchUp.liveStart).toEqual({ catchUpOnBoot: false, skipRestricted: false });
 		expect(onlyCatchUp.liveStreaming).toEqual({ streamingIntervalHours: 3 });
 	});
 
@@ -445,7 +445,7 @@ describe("直播拆键(⑬d):全局的出厂值与范围", () => {
 		const { defaults } = makeDefaultGlobalSettings();
 		expect(defaults.features.liveStreaming).toBe(false);
 		expect(defaults.liveStreaming).toEqual({ streamingIntervalHours: 1 });
-		expect(defaults.liveStart).toEqual({ catchUpOnBoot: false });
+		expect(defaults.liveStart).toEqual({ catchUpOnBoot: false, skipRestricted: false });
 		// schedule 只拿走这两格:静音时段与断流接续原样留着(随 3a)。
 		expect(Object.keys(defaults.schedule)).toEqual([
 			"quietHours",

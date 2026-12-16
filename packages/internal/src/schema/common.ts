@@ -132,13 +132,16 @@ export type ScheduleSettingsPartial = z.infer<typeof ScheduleSettingsPartialSche
  */
 export const LiveStartSettingsSchema = z.object({
 	catchUpOnBoot: z.boolean(),
+	/** 不推送来源标记为受限(需要口令/密码才能观看)的直播。缺省 `false` = 照旧推送。 */
+	skipRestricted: z.boolean().default(false),
 });
 export type LiveStartSettings = z.infer<typeof LiveStartSettingsSchema>;
 
-// per-UP 那份是「无默认的纯可选」(同 ScheduleSettingsPartialSchema 的理由):这一段今天没有 `.default()`,
-// `.partial()` 就够;将来谁给全局那份某一格补了 `.default()`,partial 不会剥它 —— 到时照 schedule 的写法
-// 在这里 `.extend` 成纯可选,别让 per-UP 落盘多出没设的字段、再在 resolve 里盖掉全局。
-export const LiveStartSettingsPartialSchema = LiveStartSettingsSchema.partial();
+// per-UP 那份是「无默认的纯可选」(同 ScheduleSettingsPartialSchema 的理由)。`skipRestricted` 在全局那份带
+// `.default()`,这里必须 `.extend` 成纯可选,别让 per-UP 落盘多出没设的字段、再在 resolve 里盖掉全局。
+export const LiveStartSettingsPartialSchema = LiveStartSettingsSchema.partial().extend({
+	skipRestricted: z.boolean().optional(),
+});
 export type LiveStartSettingsPartial = z.infer<typeof LiveStartSettingsPartialSchema>;
 
 /**
@@ -569,7 +572,10 @@ export const DEFAULT_SCHEDULE: ScheduleSettings = {
 };
 
 /** 出厂:启动时不补报(与拆键前的出厂行为一致)。 */
-export const DEFAULT_LIVE_START: LiveStartSettings = { catchUpOnBoot: false };
+export const DEFAULT_LIVE_START: LiveStartSettings = {
+	catchUpOnBoot: false,
+	skipRestricted: false,
+};
 
 /** 出厂:每小时一次(旧的「间隔 0 = 关」换成开关 `features.liveStreaming`,出厂关;间隔填 1)。 */
 export const DEFAULT_LIVE_STREAMING: LiveStreamingSettings = { streamingIntervalHours: 1 };

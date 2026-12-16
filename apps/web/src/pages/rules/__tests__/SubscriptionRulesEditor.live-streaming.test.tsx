@@ -102,12 +102,33 @@ describe("B 站「直播阈值覆盖」× 周期间隔与启动补报", () => {
 		expect(diff.find((d) => d.code === "liveStreaming")?.newValue).toEqual({
 			streamingIntervalHours: 1,
 		});
-		expect(diff.find((d) => d.code === "liveStart")?.newValue).toEqual({ catchUpOnBoot: false });
+		expect(diff.find((d) => d.code === "liveStart")?.newValue).toEqual({
+			catchUpOnBoot: false,
+			skipRestricted: false,
+		});
 		// 两个门槛(㉓d)钉成全局值:没配 → 金额 0、上舰 rank 1(全推)。
 		expect(diff.find((d) => d.code === "superchat")?.newValue).toEqual({ minAmount: 0 });
 		expect(diff.find((d) => d.code === "membership")?.newValue).toEqual({
 			minRank: { guard: 1 },
 		});
+	});
+
+	it("「不推送受限直播」:点开关 → diff 带 liveStart.skipRestricted,保存落在 overrides.liveStart", async () => {
+		const sub = biliSub({ liveStart: { catchUpOnBoot: false } });
+		const { field } = renderEditor(sub, "live");
+		const toggle = field("liveStart.skipRestricted")?.querySelector("button");
+		expect(toggle).not.toBeNull();
+		fireEvent.click(toggle as HTMLButtonElement);
+		await waitFor(() => expect(diffCodes()).toContain("liveStart.skipRestricted"));
+		await useDraftStore.getState().current?.onSave();
+		expect(api.patch).toHaveBeenCalledWith(
+			`/api/subscriptions/${sub.id}`,
+			expect.objectContaining({
+				overrides: expect.objectContaining({
+					liveStart: expect.objectContaining({ skipRestricted: true }),
+				}),
+			}),
+		);
 	});
 
 	it("覆盖里只写了周期间隔(没碰阈值与 schedule)→ 这一节算「覆盖中」,输入显示这条的值,上下限 1–24", () => {

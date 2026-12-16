@@ -45,6 +45,7 @@ function harness() {
 	let liveTime = "2026-03-01 11:58:30";
 	let roomInfoGate: Promise<void> | undefined;
 	let roomInfoMode: "ok" | "throws" | "empty" = "ok";
+	let encrypted = false;
 	let preflight = {
 		ok: true as const,
 		data: { token: "token", host_list: [{ host: "danmaku.test", wss_port: 443 }] },
@@ -98,6 +99,7 @@ function harness() {
 				},
 			};
 		},
+		fetchLiveRoomInit: async () => ({ code: 0, data: { encrypted } }),
 		fetchLiveRoomInfo: async () => {
 			await roomInfoGate;
 			if (roomInfoMode === "throws") throw new Error("房间信息失败");
@@ -230,6 +232,9 @@ function harness() {
 		},
 		setRoomInfoMode(value: typeof roomInfoMode) {
 			roomInfoMode = value;
+		},
+		setEncrypted(value: boolean) {
+			encrypted = value;
 		},
 		setPreflight(value: typeof preflight) {
 			preflight = value;
@@ -527,6 +532,32 @@ describe("BiliLiveRooms", () => {
 			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
 		).resolves.toMatchObject({ ok: true, kind: "live" });
 		expect(h.problems.present()).toEqual([]);
+		h.rooms.stop();
+	});
+
+	it("房间设了密码(encrypted)：开播报告与拉取式详情都带 restricted", async () => {
+		const h = harness();
+		await h.start();
+		const signal = new AbortController().signal;
+		h.setOnline(true);
+		h.setEncrypted(true);
+
+		await h.frame(LIVE);
+		expect(h.reports.at(-1)).toMatchObject({
+			externalId: EXTERNAL_ID,
+			report: { kind: "start", details: { restricted: true } },
+		});
+		await expect(
+			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
+		).resolves.toMatchObject({ ok: true, kind: "live", details: { restricted: true } });
+
+		h.setEncrypted(false);
+		await expect(
+			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
+		).resolves.toMatchObject({ ok: true, kind: "live" });
+		await expect(
+			h.rooms.fetchLiveStatus({ sourceKey: "bilibili", externalId: EXTERNAL_ID }, signal),
+		).resolves.not.toHaveProperty("details.restricted");
 		h.rooms.stop();
 	});
 

@@ -531,6 +531,15 @@ export function LiveThresholdsSection({
 						/>
 					</div>
 				</Field>
+				<Field code="liveStart.skipRestricted">
+					<div className="flex h-7.5 items-center">
+						<Toggle
+							value={liveStart.skipRestricted}
+							onChange={(v) => onPatch({ defaults: { liveStart: { skipRestricted: v } } })}
+							size="sm"
+						/>
+					</div>
+				</Field>
 				<Field code="schedule.liveEndGrace" hint={tx("sourceUi.pages.rules.sections.hint.37")}>
 					<div className="flex h-7.5 items-center">
 						<Toggle

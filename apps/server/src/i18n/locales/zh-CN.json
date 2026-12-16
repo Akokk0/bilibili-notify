@@ -1386,6 +1386,8 @@
 	"log.live.interactionLookupFailed": "未取得直播互动图片，本次不带该图片",
 	"log.live.interactionPushFailed": "直播互动推送处理失败，不自动重试",
 	"log.live.interactionSkipped": "订阅不符合推送条件，丢弃互动上报",
+	"log.live.pushSkippedRestricted": "直播受限，跳过推送",
+	"log.live.interactionSkippedRestricted": "直播受限，跳过互动推送",
 	"log.live.membershipProgramUnknown": "会员体系无法识别，丢弃会员上报",
 	"log.live.membershipTierUnknown": "会员档位无法识别，丢弃会员上报",
 	"log.live.recapStarted": "开始制作下播回顾",

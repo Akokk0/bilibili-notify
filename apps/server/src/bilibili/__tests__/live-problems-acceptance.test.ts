@@ -107,6 +107,7 @@ function makeWorld(
 				socket.closed = true;
 			},
 		})),
+		fetchLiveRoomInit: vi.fn(async () => ({ code: 0, data: { encrypted: false } })),
 		fetchLiveRoomInfo: vi.fn(
 			options.roomInfo ??
 				(async () => ({

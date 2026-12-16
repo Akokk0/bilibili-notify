@@ -23,6 +23,7 @@ import { RiskControlError } from "./risk-control";
 import { createMyselfCache, type MyselfCache } from "./self-info-cache";
 import type {
 	LiveRoomDanmakuResponse,
+	LiveRoomInitResponse,
 	LiveRoomResponse,
 	LiveUpResponse,
 	LoginQrCodeResponse,
@@ -977,6 +978,13 @@ export class Api {
 		return this.fetchJson(
 			`${EP.LIVE_ROOM_INFO_URL}?room_id=${encodeURIComponent(roomId)}`,
 			"fetchLiveRoomInfo",
+		);
+	}
+
+	async fetchLiveRoomInit(roomId: string): Promise<LiveRoomInitResponse> {
+		return this.fetchJson(
+			`${EP.LIVE_ROOM_INIT_URL}?id=${encodeURIComponent(roomId)}`,
+			"fetchLiveRoomInit",
 		);
 	}
 

@@ -133,7 +133,7 @@ export class BiliLiveRooms implements Disposable {
 			}
 			const startedAt = liveTimeToIso(data.live_time);
 			this.listener?.sessionFor(externalId)?.noteLiveStatus(true, startedAt);
-			const details = await this.details(data, externalId, startedAt);
+			const details = await this.details(data, externalId, roomId, startedAt);
 			const live: LiveStatusResult = ok<{
 				kind: "live";
 				startedAt?: string;
@@ -180,7 +180,7 @@ export class BiliLiveRooms implements Disposable {
 			const data = response.data;
 			if (!data) return fail("unavailable", t("bilibili.preview.roomInfoMissing"));
 			const startedAt = liveTimeToIso(data.live_time);
-			const details = await this.details(data, identity.externalId, startedAt);
+			const details = await this.details(data, identity.externalId, resolved.roomId, startedAt);
 			return ok<PreviewReport>({
 				kind: "live",
 				...(startedAt === undefined ? {} : { startedAt }),
@@ -201,9 +201,24 @@ export class BiliLiveRooms implements Disposable {
 		});
 	}
 
+	private async restrictedOf(roomId: string): Promise<boolean | undefined> {
+		try {
+			const response = await this.opts.api.fetchLiveRoomInit(roomId);
+			const encrypted = response.data?.encrypted;
+			return typeof encrypted === "boolean" ? encrypted : undefined;
+		} catch (error) {
+			this.sourceCtx?.logger.warn(logText("log.bilibili.live.roomInitThrew"), {
+				roomId,
+				error,
+			});
+			return undefined;
+		}
+	}
+
 	private async details(
 		data: Record<string, unknown>,
 		externalId: string,
+		roomId: string,
 		startedAt: string | undefined,
 	): Promise<LiveDetails> {
 		const coverUrl =
@@ -219,8 +234,10 @@ export class BiliLiveRooms implements Disposable {
 			});
 			if (fetched.ok) coverRef = fetched.ref;
 		}
+		const restricted = await this.restrictedOf(roomId);
 		return liveDetailsFromRoomInfo(data, {
 			...(coverRef === undefined ? {} : { coverRef }),
+			...(restricted === undefined ? {} : { restricted }),
 			totalViewers:
 				Number(data.live_status) === 1
 					? this.listener?.sessionFor(externalId)?.watchedAt(startedAt)

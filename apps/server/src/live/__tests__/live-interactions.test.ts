@@ -71,6 +71,7 @@ type InteractionSettings = Pick<
 	| "cardSkinKnobs"
 	| "specialViewerChat"
 	| "specialViewerEnter"
+	| "skipRestricted"
 >;
 
 const CHAT_TEMPLATE = "{name} 的直播间里 {viewer} 说:{msg}";
@@ -125,6 +126,7 @@ function settingsWith(
 		liveEnd: true,
 		liveEndGrace: false,
 		liveEndGraceMinutes: 2,
+		skipRestricted: false,
 		liveStreaming: false,
 		streamingIntervalHours: 1,
 		membership: true,
@@ -448,6 +450,46 @@ describe("特别弹幕", () => {
 		subs.clear();
 		expect(() => chat("123")).not.toThrow();
 		expect(sent).toEqual([]);
+	});
+});
+
+describe("受限直播", () => {
+	const startRestricted = () =>
+		sessions.apply({
+			kind: "start",
+			subscriptionId: SUB.id,
+			identity: SUB.identity,
+			startedAt: new Date(T0).toISOString(),
+			details: { title: "一场", restricted: true },
+		});
+
+	it("skipRestricted 开着：受限场的聊天、进场与醒目留言都不推", async () => {
+		settings = settingsWith([{ id: "123", features: ["viewerChat", "viewerEnter"] }], {
+			skipRestricted: true,
+		});
+		startRestricted();
+		chat("123");
+		enter("123");
+		interactions.apply(SUB.id, {
+			kind: "superchat",
+			viewer: { id: "42", name: "粉丝" },
+			text: "加油",
+			amount: 50,
+			currency: "CNY",
+			tier: { rank: 2, durationSec: 120 },
+		});
+		await flush();
+		expect(sent).toEqual([]);
+	});
+
+	it("skipRestricted 关着：受限场的互动照常推", async () => {
+		settings = settingsWith([{ id: "123", features: ["viewerChat"] }], {
+			skipRestricted: false,
+		});
+		startRestricted();
+		chat("123");
+		await flush();
+		expect(sent).toHaveLength(1);
 	});
 });
 

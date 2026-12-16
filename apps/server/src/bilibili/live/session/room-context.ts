@@ -1,6 +1,7 @@
 import type { Logger, Result, ServiceContext, SourceContext } from "@bilibili-notify/internal";
 import type {
 	LiveRoomDanmakuResponse,
+	LiveRoomInitResponse,
 	LiveRoomResponse,
 	MyselfResponse,
 	UserInfoResponse,
@@ -33,6 +34,7 @@ export const liveRiskPath = (externalId: string): string => `live:${externalId}`
 export interface RoomContextOptions {
 	api: {
 		fetchLiveRoomInfo(roomId: string): Promise<LiveRoomResponse>;
+		fetchLiveRoomInit(roomId: string): Promise<LiveRoomInitResponse>;
 		fetchLiveRoomInfoStreamKey(roomId: string): Promise<Result<{ data: LiveRoomDanmaku }>>;
 		fetchUserInfo(externalId: string): Promise<Result<{ data: UserInfoResponse["data"] }>>;
 		fetchUpDetails(externalId: string): Promise<unknown>;
@@ -186,6 +188,21 @@ export class RoomContext {
 			return response.data;
 		} catch (error) {
 			this.logger.error(logText("log.bilibili.live.roomInfoThrew"), { roomId, error });
+			return undefined;
+		}
+	}
+
+	/**
+	 * 直播间是不是受限房(需要密码/口令才能观看)。`room_init` 才有 `encrypted` 字段,`get_info` 没有;
+	 * 查询失败时返回 `undefined`(不阻止其它判断,详情里也不带受限标记)。
+	 */
+	async fetchRoomRestricted(roomId: string): Promise<boolean | undefined> {
+		try {
+			const response = await this.api.fetchLiveRoomInit(roomId);
+			const encrypted = response.data?.encrypted;
+			return typeof encrypted === "boolean" ? encrypted : undefined;
+		} catch (error) {
+			this.logger.warn(logText("log.bilibili.live.roomInitThrew"), { roomId, error });
 			return undefined;
 		}
 	}

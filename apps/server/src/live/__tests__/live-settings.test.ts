@@ -137,6 +137,24 @@ describe("createLiveSettingsCache", () => {
 	});
 });
 
+it("不推送受限直播：默认关，订阅 overrides.liveStart.skipRestricted 可以覆盖", () => {
+	const bus = createNodeMessageBus();
+	const globals = makeDefaultGlobalSettings();
+	const sub = makeEmptySubscription({
+		id: "s1",
+		identity: { sourceKey: "acme", externalId: "room-1" },
+	});
+	const cache = createLiveSettingsCache({ bus, getGlobals: () => globals });
+	expect(cache.of(sub).skipRestricted).toBe(false);
+
+	const overridden = {
+		...sub,
+		overrides: { ...sub.overrides, liveStart: { skipRestricted: true } },
+	};
+	expect(cache.of(overridden).skipRestricted).toBe(true);
+	cache.dispose();
+});
+
 it("直播出厂模板取自当前来源，保留用户的全局及订阅覆盖", () => {
 	const bus = createNodeMessageBus();
 	const globals = makeDefaultGlobalSettings();

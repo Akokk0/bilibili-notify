@@ -697,15 +697,26 @@ function TimingFields({
 				</Field>
 			) : null}
 			{timing.catchUp ? (
-				<Field code="liveStart.catchUpOnBoot">
-					<div className="flex h-7.5 items-center">
-						<Toggle
-							value={liveStart.catchUpOnBoot ?? baseline.liveStart.catchUpOnBoot}
-							onChange={(v) => onLiveStart({ ...liveStart, catchUpOnBoot: v })}
-							size="sm"
-						/>
-					</div>
-				</Field>
+				<>
+					<Field code="liveStart.catchUpOnBoot">
+						<div className="flex h-7.5 items-center">
+							<Toggle
+								value={liveStart.catchUpOnBoot ?? baseline.liveStart.catchUpOnBoot}
+								onChange={(v) => onLiveStart({ ...liveStart, catchUpOnBoot: v })}
+								size="sm"
+							/>
+						</div>
+					</Field>
+					<Field code="liveStart.skipRestricted">
+						<div className="flex h-7.5 items-center">
+							<Toggle
+								value={liveStart.skipRestricted ?? baseline.liveStart.skipRestricted}
+								onChange={(v) => onLiveStart({ ...liveStart, skipRestricted: v })}
+								size="sm"
+							/>
+						</div>
+					</Field>
+				</>
 			) : null}
 			{timing.grace ? (
 				<>

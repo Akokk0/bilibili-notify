@@ -1015,6 +1015,15 @@ export const FIELD_LABELS = {
 		},
 		section: "schedule",
 	},
+	"liveStart.skipRestricted": {
+		get label() {
+			return i18n.t("sourceUi.config.field.labels.label.189");
+		},
+		get hint() {
+			return i18n.t("sourceUi.config.field.labels.hint.190");
+		},
+		section: "schedule",
+	},
 	"schedule.liveEndGrace": {
 		get label() {
 			return i18n.t("sourceUi.config.field.labels.label.116");

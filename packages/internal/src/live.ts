@@ -32,6 +32,11 @@ export interface LiveDetails {
 	likes?: number;
 	description?: string;
 	creator?: Creator;
+	/**
+	 * 受限直播:需要口令、密码或权限才能观看的场次。来源在详情里报 `true` 表示这一场受限(例如 B 站
+	 * 需要密码的直播间);订阅可在开播设置里选择不推送受限直播。缺省或 `false` 表示普通直播。
+	 */
+	restricted?: boolean;
 }
 
 /** 来源推送式上报的直播信号:发生了就报,`reportLive(externalId, signal)`。时刻一律是 ISO。 */

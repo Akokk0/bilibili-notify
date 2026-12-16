@@ -1170,6 +1170,8 @@
 	"sourceUi.config.field.labels.getFieldLabel.186": "会员文案与图片",
 	"sourceUi.config.field.labels.label.187": "{value1} · 默认更新提示",
 	"sourceUi.config.field.labels.hint.188": "记录对默认文案更新提示的处理结果，避免重复提示",
+	"sourceUi.config.field.labels.label.189": "不推送受限直播",
+	"sourceUi.config.field.labels.hint.190": "不推送需要密码或口令才能观看的受限直播（开播、直播中、下播与互动消息）",
 	"targets.message.text1": "群组",
 	"targets.message.text2": "私聊",
 	"targets.message.text3": "频道",

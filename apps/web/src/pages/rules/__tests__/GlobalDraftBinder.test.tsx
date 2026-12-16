@@ -95,7 +95,7 @@ describe("GlobalDraftBinder — 全局 island 互斥 binder", () => {
 		const draft = makeDefaults();
 		draft.features = { ...draft.features, liveStreaming: true };
 		draft.liveStreaming = { streamingIntervalHours: 2 };
-		draft.liveStart = { catchUpOnBoot: true };
+		draft.liveStart = { catchUpOnBoot: true, skipRestricted: false };
 		render(
 			<GlobalDraftBinder
 				defaults={draft}

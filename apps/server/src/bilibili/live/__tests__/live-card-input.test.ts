@@ -34,6 +34,14 @@ describe("liveDetailsFromRoomInfo", () => {
 		});
 	});
 
+	it("受限直播只在调用方说 true 时带 restricted", () => {
+		expect(liveDetailsFromRoomInfo(ROOM, { restricted: true })).toMatchObject({
+			restricted: true,
+		});
+		expect(liveDetailsFromRoomInfo(ROOM, { restricted: false })).not.toHaveProperty("restricted");
+		expect(liveDetailsFromRoomInfo(ROOM)).not.toHaveProperty("restricted");
+	});
+
 	it("缺房间数据时不抛，空值不补成 0 或空串", () => {
 		expect(liveDetailsFromRoomInfo(null)).toStrictEqual({});
 		expect(liveDetailsFromRoomInfo({ ...ROOM, online: "" })).not.toHaveProperty("currentViewers");
