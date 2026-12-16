@@ -385,7 +385,8 @@ export class RoomSession {
 					this.markActivity("watched");
 					if (!this.reportedLive && !this.startingUp && !this.bootstrapInFlight) return;
 					this.watchedNumber = event.num;
-					this.reportViewers(event.num);
+					// 轮询可能已标记在播。首份完整详情会带上人数，避免裸人数先建场并触发补报。
+					if (!this.startingUp && !this.bootstrapInFlight) this.reportViewers(event.num);
 					return;
 				case "liked":
 					this.markActivity("liked");

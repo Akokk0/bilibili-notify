@@ -940,6 +940,26 @@ const danmaku = (uid: number, name: string, content: string) => ({
 });
 
 describe("受限直播", () => {
+	it.each([true, false])(
+		"启动补报先收到观看人数，也要等权限核对后再决定是否推送（受限=%s）",
+		async (isRestricted) => {
+			const w = await boot({ isRestrictedLiveFilterEnabled: true });
+			w.globals.defaults.liveStart.catchUpOnBoot = true;
+			w.goLive(LIVE_TIME);
+			const reply = holdRestriction(w);
+			await w.setSubscriptionFeature("liveStart", true);
+			await w.frame({ cmd: "WATCHED_CHANGE", data: { num: 321 } });
+			expect(w.sent).toEqual([]);
+			reply(isRestricted);
+			await w.advance(1);
+			expect(w.sent).toHaveLength(isRestricted ? 0 : 1);
+			expect(liveSessions(w)[0]).toMatchObject({
+				kind: "start",
+				details: { isRestricted, totalViewers: 321 },
+			});
+		},
+	);
+
 	function holdRestriction(w: World) {
 		let reply!: (value: boolean) => void;
 		const pending = new Promise<boolean>((resolve) => {
