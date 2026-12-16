@@ -18,7 +18,13 @@ export default defineConfig({
 		// 分支的整个包副本),从仓库根跑 `vp test` 会把那些副本也跑一遍。在 vitest 默认
 		// 排除基础上追加 .claude,只跑当前分支自己的测试。.bn-design 是 gitignore 掉的本地设计
 		// 原型,里面的测试依赖没装、CI 里也不存在,同样排除。
-		exclude: [...configDefaults.exclude, "**/.claude/**", ".bn-design/**"],
+		exclude: [
+			...configDefaults.exclude,
+			"**/.claude/**",
+			".bn-design/**",
+			// 本地（含发版门禁）不启动浏览器。GitHub Actions 仍在装有 Chrome 时跑真机用例。
+			...(process.env.GITHUB_ACTIONS === "true" ? [] : ["**/*.browser.test.*"]),
+		],
 		// 测试拦外网:连非本机地址直接报错,见 scripts/network-guard.mjs。
 		setupFiles: ["./scripts/vitest-setup.mjs"],
 		sequence: { sequencer: PackageTestSequencer },
