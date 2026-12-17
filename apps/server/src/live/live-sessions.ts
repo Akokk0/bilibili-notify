@@ -458,8 +458,15 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 			});
 			return;
 		}
-		session.lastDetails = lastRow?.details ?? session.lastDetails;
 		const settings = opts.settings(sub);
+		// 下播信号也能首次确认观看限制。等待期间的互动和未发出的卡都要看到它。
+		const isRestricted = details?.isRestricted;
+		session.lastDetails = lastRow?.details ?? session.lastDetails;
+		if (isRestricted !== undefined && isRestricted !== session.lastDetails?.isRestricted) {
+			session.lastDetails = { ...session.lastDetails, isRestricted };
+			if (settings.liveEndGrace && lastRow)
+				opts.table.merge(id, session.sourceKey, lastRow.startedAt, { isRestricted });
+		}
 		if (!settings.liveEndGrace) {
 			end(id, reason, endedAt, { startedAt: reportedStartedAt, details });
 			return;

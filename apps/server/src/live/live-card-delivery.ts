@@ -392,6 +392,9 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 		const session = change.kind === "end" ? change.session : undefined;
 		// 信号没带的格用这一场最后一份状态补;开播时刻先认 BN 自己记着的(决策 56)。
 		const facts: LiveDetails = { ...defined(session?.lastDetails), ...defined(change.details) };
+		// 场次已吸收下播时的权限，断流等待中还可能再次更新。原信号只保留当时的值。
+		if (session?.lastDetails?.isRestricted !== undefined)
+			facts.isRestricted = session.lastDetails.isRestricted;
 		// 回顾会同步读取弹幕并启动总结，必须在排队出卡之前就检查限制。
 		if (skipRestricted(id, settings, facts, LivePushKind.LiveEnd)) return;
 		const startedAt = millisOf(session?.startedAt) ?? millisOf(change.reportedStartedAt);

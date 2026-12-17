@@ -100,6 +100,9 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 	function onChange(change: LiveSessionChange): void {
 		const id = change.subscriptionId;
 		if (change.kind === "end") {
+			// 开播卡可能仍在渲染。移除这一场之前，先交给它最后确认的权限。
+			const run = runs.get(id);
+			if (run) run.session = change.session;
 			dropRun(id, "session-ended");
 			// 换场、停用和关机只清理状态，不补下播卡。
 			if (

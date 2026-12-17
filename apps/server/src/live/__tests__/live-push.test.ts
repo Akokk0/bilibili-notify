@@ -399,6 +399,34 @@ describe("受限直播", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it.each([false, true])(
+		"下播才确认受限时拦下渲染中的开播卡，断流接续 %s",
+		async (liveEndGrace) => {
+			settings = baseSettings({ isRestrictedLiveFilterEnabled: true, liveEndGrace });
+			start();
+			const rendering = deferred();
+			slowNext = rendering.promise;
+			liveStart();
+			await settle();
+			expect(renderedInputs).toHaveLength(1);
+			liveEnd({ details: { isRestricted: true } });
+			rendering.resolve(undefined);
+			await vi.advanceTimersByTimeAsync(2 * MINUTE);
+			expect(sent).toEqual([]);
+		},
+	);
+
+	it("断流等待期间新确认的限制优先于下播信号中的公开状态", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true, liveEndGrace: true });
+		start();
+		liveStart();
+		await settle();
+		liveEnd({ details: { isRestricted: false } });
+		liveStatus({ isRestricted: true });
+		await vi.advanceTimersByTimeAsync(2 * MINUTE);
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+	});
+
 	it("新一场的限制不会拦下上一场仍在渲染的公开开播卡", async () => {
 		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
 		start();
