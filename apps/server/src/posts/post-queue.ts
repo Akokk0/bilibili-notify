@@ -49,6 +49,7 @@ export function createPostQueue(options: PostQueueOptions): PostQueue {
 	const deps: DeliverPostDeps = {
 		...options.deps,
 		settings: (subscriptionId) => (disposed ? undefined : options.deps.settings(subscriptionId)),
+		isActive: (id) => !disposed && options.deps.isActive(id),
 	};
 
 	const gateOf = (subscriptionId: string): SerialGate => {
@@ -66,10 +67,10 @@ export function createPostQueue(options: PostQueueOptions): PostQueue {
 
 	return {
 		enqueue(event) {
-			// 关了之后:`deps.settings` 回 undefined,下面第一步就丢掉。
+			// 关停后第一步就丢弃。
 			const id = event.subscriptionId;
 			try {
-				if (deps.settings(id) === undefined) {
+				if (!deps.isActive(id)) {
 					logger.debug(logText("log.posts.queueSkipped"), {
 						event: "post.queue_skipped",
 						subscriptionId: id,

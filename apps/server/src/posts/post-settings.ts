@@ -103,33 +103,44 @@ export function postSettingsOf(
 	};
 }
 
-/**
- * 核心装配用的「这条订阅此刻的作品设置」读口(`DeliverPostDeps.settings`):不该推就回 `undefined` ——
- * 订阅不在、停用、作品开关关着、来源没在跑。**每次现折**:入口问一次、装配开头问一次、回问再问一次。
- * 导出它是为了让这一跳有自己的测试。
- */
+export interface PostSettingsReader {
+	/** 入队和异步阶段之间只检查订阅、作品开关和来源，不解析模板、版式与 AI 目标。 */
+	isActive(subscriptionId: string): boolean;
+	/** 排到这条作品时取一次完整设置，不可推送时返回 undefined。 */
+	settings(subscriptionId: string): PostSettings | undefined;
+}
+
 export function makePostSettingsReader(deps: {
 	subscription: (id: string) => Subscription | undefined;
 	globals: () => GlobalSettings;
+	/** 运行时随设置热更维护的默认作品开关，检查状态时无需深拷贝全局配置。 */
+	defaultPostEnabled: () => boolean;
 	/** 这条订阅的来源还在跑吗(问来源登记表:内置来源登着就在;拓展看它自己在不在跑)。 */
 	sourceRunning: (sub: Subscription) => boolean;
 	postTemplates: (sub: Subscription) => PostTemplates | undefined;
 	/** 现存目标的 id:AI 正文的例外只数还在的目标,指向已删目标的例外不算开着。 */
 	targetIds: () => Iterable<string>;
-}): (subscriptionId: string) => PostSettings | undefined {
-	return (subscriptionId) => {
-		const sub = deps.subscription(subscriptionId);
-		if (sub === undefined || !sub.enabled) return undefined;
-		const g = deps.globals();
-		const eff = resolve(sub, g.defaults);
-		if (!eff.features.post) return undefined;
-		if (!deps.sourceRunning(sub)) return undefined;
-		return postSettingsOf(
-			sub,
-			g,
-			aiWritingNeeded(g.ai.writing.post, deps.targetIds()),
-			eff,
-			deps.postTemplates(sub),
-		);
+}): PostSettingsReader {
+	function activeSubscription(id: string, defaultEnabled: boolean) {
+		const sub = deps.subscription(id);
+		if (!sub?.enabled) return;
+		if (!(sub.overrides.features?.post ?? defaultEnabled)) return;
+		if (!deps.sourceRunning(sub)) return;
+		return sub;
+	}
+	return {
+		isActive: (id) => activeSubscription(id, deps.defaultPostEnabled()) !== undefined,
+		settings(id) {
+			const globals = deps.globals();
+			const sub = activeSubscription(id, globals.defaults.features.post);
+			if (!sub) return;
+			return postSettingsOf(
+				sub,
+				globals,
+				aiWritingNeeded(globals.ai.writing.post, deps.targetIds()),
+				resolve(sub, globals.defaults),
+				deps.postTemplates(sub),
+			);
+		},
 	};
 }

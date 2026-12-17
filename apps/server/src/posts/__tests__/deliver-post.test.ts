@@ -147,6 +147,7 @@ function harness(
 	const deps: DeliverPostDeps = {
 		logger: { info: rec("info"), warn: rec("warn"), error: rec("error"), debug: rec("debug") },
 		settings: () => current,
+		isActive: () => current !== undefined,
 		image: () => (over.withImage === false ? undefined : image),
 		ai: () => (over.withAi === false || over.withAi === undefined ? undefined : { comment }),
 		cardFailures: over.cardFailures ?? createCardFailureTracker(),
@@ -885,9 +886,34 @@ describe("deliverPost — 订阅状态", () => {
 		expect(segsOf(h, 1)).toEqual([{ kind: "text", text: "第二份 阿绫" }]);
 	});
 
-	it("出卡期间停用，不发主卡和图集", async () => {
+	it.each(["放行", "拦截", "异常"])(
+		"语义过滤期间停用，%s结果都不再出卡、记历史或推送",
+		async (outcome) => {
+			const h = harness({
+				withAi: true,
+				post: { text: "正文" },
+				settings: {
+					filter: { ...DEFAULT_CONTENT_FILTERS, semanticEnabled: true, semanticRules: ["广告"] },
+				},
+			});
+			h.semanticFilter.mockImplementationOnce(async () => {
+				h.setSettings(undefined);
+				if (outcome === "异常") throw new Error("offline");
+				return { ok: true, blocked: outcome === "拦截" };
+			});
+			await run(h);
+			expect(h.semanticFilter).toHaveBeenCalledOnce();
+			expect(h.generatePostCard).not.toHaveBeenCalled();
+			expect(h.recordFiltered).not.toHaveBeenCalled();
+			expect(h.comment).not.toHaveBeenCalled();
+			expect(h.push).not.toHaveBeenCalled();
+		},
+	);
+
+	it("出卡期间停用，不再调用 AI，不发主卡和图集", async () => {
 		const h = harness({
-			post: { images: [{ url: "http://a/1.jpg" }] },
+			withAi: true,
+			post: { text: "正文", images: [{ url: "http://a/1.jpg" }] },
 			settings: { imageGroup: { enabled: true, mergeForward: false } },
 		});
 		h.generatePostCard.mockImplementationOnce(async () => {
@@ -896,17 +922,64 @@ describe("deliverPost — 订阅状态", () => {
 		});
 		await run(h);
 		expect(h.generatePostCard).toHaveBeenCalledTimes(1);
+		expect(h.comment).not.toHaveBeenCalled();
 		expect(h.push).not.toHaveBeenCalled();
 	});
 
-	it("点评期间停用，不再推送", async () => {
-		const h = harness({ withAi: true, post: { text: "正文" } });
-		h.comment.mockImplementationOnce(async () => {
+	it.each(["读图", "读取记忆", "生成点评", "写入近期点评"])(
+		"%s期间停用，停止后续调用和推送",
+		async (step) => {
+			const h = harness({
+				withAi: true,
+				withCreatorMemory: true,
+				post: { text: "正文", images: [{ ref: refOf(1) }, { ref: refOf(2) }] },
+				settings: { aiMemoryEnabled: true },
+			});
+			const stop = () => h.setSettings(undefined);
+			if (step === "读图")
+				h.readImage.mockImplementationOnce(async () => {
+					stop();
+					throw new Error("unavailable");
+				});
+			if (step === "读取记忆")
+				h.readCreatorMemory.mockImplementationOnce(async () => {
+					stop();
+					return { memories: [], recentComments: [] };
+				});
+			if (step === "生成点评")
+				h.comment.mockImplementationOnce(async () => {
+					stop();
+					return "点评";
+				});
+			if (step === "写入近期点评") h.recordPostComment.mockImplementationOnce(async () => stop());
+			await run(h);
+			expect(h.readImage).toHaveBeenCalledTimes(step === "读图" ? 1 : 2);
+			expect(h.readCreatorMemory).toHaveBeenCalledTimes(step === "读图" ? 0 : 1);
+			expect(h.comment).toHaveBeenCalledTimes(
+				step === "生成点评" || step === "写入近期点评" ? 1 : 0,
+			);
+			expect(h.recordPostComment).toHaveBeenCalledTimes(step === "写入近期点评" ? 1 : 0);
+			expect(h.push).not.toHaveBeenCalled();
+		},
+	);
+
+	it("生成点评时停用，模型发起的记忆操作也失效", async () => {
+		const h = harness({
+			withAi: true,
+			withCreatorMemory: true,
+			post: { text: "正文" },
+			settings: { aiMemoryEnabled: true },
+		});
+		let result: unknown;
+		h.comment.mockImplementationOnce(async (_text, _kind, _images, override) => {
 			h.setSettings(undefined);
+			result = await override.onCreatorMemoryOp({ action: "add", content: "新记录" });
 			return "点评";
 		});
 		await run(h);
-		expect(h.comment).toHaveBeenCalledTimes(1);
+		expect(result).toMatchObject({ ok: false, code: "unavailable" });
+		expect(h.applyCreatorMemoryOp).not.toHaveBeenCalled();
+		expect(h.recordPostComment).not.toHaveBeenCalled();
 		expect(h.push).not.toHaveBeenCalled();
 	});
 });

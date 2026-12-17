@@ -79,6 +79,7 @@ async function deliveredPostText(video: boolean): Promise<string> {
 	const anchors: PostPushAnchor[] = [];
 	await deliverPost(postEventOf(video), {
 		logger,
+		isActive: () => true,
 		settings: () => ({
 			...POST_SETTINGS,
 			template: PROBE_TEMPLATE,

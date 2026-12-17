@@ -8,21 +8,17 @@ import { type PostCardDeps, renderPostCard } from "./post-card.js";
 import { commentOnPost, type PostCommentDeps } from "./post-comment.js";
 import { filterPost } from "./post-filter.js";
 import { assemblePostPush, type FilteredPost, type PostPushAnchor } from "./post-push.js";
-import type { PostSettings } from "./post-settings.js";
+import type { PostSettings, PostSettingsReader } from "./post-settings.js";
 import { postText } from "./post-text.js";
 
 export interface PostDelivery {
 	event: PostEvent;
+	isActive(): boolean;
 	settings: PostSettings;
 	logContext: Pick<PostEvent, "subscriptionId" | "identity" | "postId">;
 }
 
-export interface DeliverPostDeps extends PostCardDeps, PostCommentDeps {
-	/**
-	 * 这条订阅此刻折好的作品设置;不该推(订阅不在 / 停用 / 作品开关关着 / 来源没在跑)回 `undefined`。
-	 * **每次现折**:装配里问两次(开头与回问),入口也问一次。
-	 */
-	settings(subscriptionId: string): PostSettings | undefined;
+export interface DeliverPostDeps extends PostCardDeps, PostCommentDeps, PostSettingsReader {
 	/**
 	 * 绑到一条订阅上的推送口:一条作品只调一次,主卡(本体)与图集(附加项)是同一次推送的锚点,历史落同一行。
 	 * 本体发完时返回;图集在推送层的后台接着发,发不出也不往这边抛。
@@ -55,65 +51,43 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 		return;
 	}
 
-	const delivery = { event, settings, logContext };
+	// 一旦停用，这条作品作废。后续检查不再查询或重复记录。
+	let cancelled = false;
+	const isActive = () => {
+		if (cancelled) return false;
+		if (deps.isActive(subscriptionId)) return true;
+		cancelled = true;
+		logger.debug(logText("log.posts.deliveryCancelled"), {
+			event: "post.delivery_cancelled",
+			...logContext,
+		});
+		return false;
+	};
+	const delivery = { event, settings, logContext, isActive };
 	// 过滤:吃中立的 `Post`,一份实现所有来源同一个。挡下的只在推送历史里留一行,不出卡、不点评、不推。
-	const plainText = postText(post, "plain");
 	const filtered = filterPost(post, settings.filter, logger);
 	if (filtered.blocked && filtered.reason) {
-		recordFilteredPost(delivery, deps, filtered.reason, plainText);
+		recordFilteredPost(delivery, deps, filtered.reason, postText(post, "plain"));
 		return;
 	}
 
-	// 同步过滤通过后再跑异步语义过滤（独立于 ai.enabled 开关，仅传纯文本，任何异常/失败 fail-open 放行）。
 	if (settings.filter.semanticEnabled && deps.semanticFilter) {
 		const rules = (settings.filter.semanticRules ?? []).map((r) => r.trim()).filter(Boolean);
-		if (rules.length > 0 && plainText.trim().length > 0) {
-			try {
-				const semantic = await deps.semanticFilter(plainText, rules);
-				if (semantic.ok) {
-					if (semantic.blocked) {
-						recordFilteredPost(delivery, deps, PostFilterReason.SemanticFilter, plainText, {
-							matchedRule: semantic.matchedRule,
-							score: semantic.score,
-						});
-						return;
-					}
-				} else if (semantic.code === "not_configured") {
-					logger.debug(logText("log.posts.semanticFilterFailed"), {
-						event: "post.semantic_filter_skipped",
-						...logContext,
-						code: semantic.code,
-						message: semantic.message,
-					});
-				} else {
-					logger.warn(logText("log.posts.semanticFilterFailed"), {
-						event: "post.semantic_filter_failed",
-						...logContext,
-						code: semantic.code,
-						message: semantic.message,
-					});
-				}
-			} catch (e) {
-				logger.warn(
-					logText("log.posts.semanticFilterFailed"),
-					{ event: "post.semantic_filter_failed", ...logContext },
-					e,
-				);
+		const text = postText(post, "plain");
+		if (rules.length > 0 && text.trim()) {
+			const match = await semanticMatch(deps.semanticFilter, text, rules, logger, logContext);
+			if (!isActive()) return;
+			if (match) {
+				recordFilteredPost(delivery, deps, PostFilterReason.SemanticFilter, text, match);
+				return;
 			}
 		}
 	}
 
 	const card = await renderPostCard(delivery, deps);
+	if (!isActive()) return;
 	const aiComment = await commentOnPost(delivery, deps);
-	// 回问:跨出卡 / 点评几个 await 之后,订阅可能已停用 / 删掉 / 来源停了。给已退订的推送是打扰。
-	// 模板与版式仍用开头折的那一份(拿陈旧的设置推也不对,但这一条已经装配到这儿了)。
-	if (deps.settings(subscriptionId) === undefined) {
-		logger.debug(logText("log.posts.deliveryCancelled"), {
-			event: "post.delivery_cancelled",
-			...logContext,
-		});
-		return;
-	}
+	if (!isActive()) return;
 
 	const anchors = assemblePostPush(event, settings, card, aiComment);
 	if (anchors[0]?.role !== "main") {
@@ -123,6 +97,41 @@ export async function deliverPost(event: PostEvent, deps: DeliverPostDeps): Prom
 		});
 	}
 	if (anchors.length > 0) await deps.push(subscriptionId, anchors);
+}
+
+/** 语义服务失败时放行。订阅状态检查在调用方，不能随服务异常一起跳过。 */
+async function semanticMatch(
+	filter: NonNullable<DeliverPostDeps["semanticFilter"]>,
+	text: string,
+	rules: readonly string[],
+	logger: DeliverPostDeps["logger"],
+	logContext: PostDelivery["logContext"],
+) {
+	try {
+		const result = await filter(text, rules);
+		if (result.ok) {
+			return result.blocked ? { matchedRule: result.matchedRule, score: result.score } : undefined;
+		}
+		const details = { ...logContext, code: result.code, message: result.message };
+		if (result.code === "not_configured") {
+			logger.debug(logText("log.posts.semanticFilterFailed"), {
+				event: "post.semantic_filter_skipped",
+				...details,
+			});
+		} else {
+			logger.warn(logText("log.posts.semanticFilterFailed"), {
+				event: "post.semantic_filter_failed",
+				...details,
+			});
+		}
+	} catch (e) {
+		logger.warn(
+			logText("log.posts.semanticFilterFailed"),
+			{ event: "post.semantic_filter_failed", ...logContext },
+			e,
+		);
+	}
+	return undefined;
 }
 
 function recordFilteredPost(

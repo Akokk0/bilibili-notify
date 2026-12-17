@@ -648,15 +648,18 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
 	const creatorMemoryStore = opts.creatorMemoryStore;
+	// 与热更新共用已应用的全局快照。getGlobals() 深拷贝整份配置，读图、读记忆等回问不必重复拷贝。
+	let appliedGlobals = initialGlobals;
 	const postQueue = createPostQueue({
 		logger: postsCtx.logger,
 		bus: opts.bus,
 		serviceCtx: opts.serviceCtx,
 		deps: {
 			logger: postsCtx.logger,
-			settings: makePostSettingsReader({
+			...makePostSettingsReader({
 				subscription: (id) => opts.subscriptionStore.findById(id),
 				globals,
+				defaultPostEnabled: () => appliedGlobals.defaults.features.post,
 				// 「来源还在跑吗」:登记表里有它。拓展停止时撤销登记,还在队列里的作品不再补推。
 				sourceRunning: (sub) => sourceStatus.running(subscriptionIdentityOf(sub).sourceKey),
 				postTemplates: (sub) => opts.sources.get(sub.identity.sourceKey)?.descriptor.postTemplates,
@@ -786,11 +789,6 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		logger: log,
 	});
 
-	// config-changed:globals handler 的「上次已应用的 globals」快照。用来 diff 出本次
-	// 实际改了哪些 section,只热更受影响的子系统 —— 否则改 AI 人设也会重排
-	// 健康检查定时器(无谓扇出 + 日志噪音)。
-	let prevGlobals = initialGlobals;
-
 	// 链接卡(群里贴链接自动出的那张)的呈现与开关。呈现就是全局那套皮肤。做成随
 	// config-changed 刷新的快照 ——
 	// 群里每句带链接的话都要读开关,而 `globals()` 是整份深拷贝,不该按条付这个钱。
@@ -836,8 +834,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			}
 			if (scope === "globals") {
 				const g = globals();
-				const prev = prevGlobals;
-				prevGlobals = g;
+				const prev = appliedGlobals;
+				appliedGlobals = g;
 				linkCard = linkCardViewOf(g);
 				linkPolicies = linkPoliciesOf();
 				// 只热更本次真正改了的 section,避免编辑一个模块扇出到其它模块。

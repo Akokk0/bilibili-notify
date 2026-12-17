@@ -103,6 +103,7 @@ function makeQueue(
 	const deps: DeliverPostDeps = {
 		logger,
 		settings: over.settings ?? (() => SETTINGS),
+		isActive: (id) => !over.settings || over.settings(id) !== undefined,
 		image: () => undefined,
 		ai: () => undefined,
 		cardFailures: createCardFailureTracker(),

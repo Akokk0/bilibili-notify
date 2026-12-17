@@ -14,7 +14,6 @@ import {
 	type ImageRef,
 	isBlockVisible,
 	type Logger,
-	type Post,
 	type PostImage,
 	type Result,
 } from "@bilibili-notify/internal";
@@ -64,7 +63,7 @@ export async function commentOnPost(
 	delivery: PostDelivery,
 	deps: PostCommentDeps,
 ): Promise<string | undefined> {
-	const { event, settings, logContext } = delivery;
+	const { event, settings, logContext, isActive } = delivery;
 	const { post } = event;
 	const { logger } = deps;
 	if (!settings.aiEnabled || !isBlockVisible(settings.messageLayout, "text")) return;
@@ -79,12 +78,18 @@ export async function commentOnPost(
 		return;
 	}
 
-	const imageUrls = await commentImagesOf(post, deps);
-	const memorySnapshot = settings.aiMemoryEnabled ? await readMemory(delivery, deps) : undefined;
+	const imageUrls = await commentImagesOf(delivery, deps);
+	if (!isActive()) return;
+	let memorySnapshot: CreatorMemorySnapshot | undefined;
+	if (settings.aiMemoryEnabled && deps.readCreatorMemory) {
+		memorySnapshot = await readMemory(delivery, deps);
+		if (!isActive()) return;
+	}
 	let memoryOpsApplied = 0;
 	const onCreatorMemoryOp: CreatorMemoryOpExecutor | undefined =
 		settings.aiMemoryEnabled && deps.applyCreatorMemoryOp
 			? async (op) => {
+					if (!isActive()) return fail("unavailable", "post delivery cancelled");
 					try {
 						const res = await deps.applyCreatorMemoryOp?.(event.identity, op);
 						if (!res) return fail("unavailable", "creator memory unavailable");
@@ -143,7 +148,7 @@ export async function commentOnPost(
 			});
 			return;
 		}
-		if (aiComment && settings.aiMemoryEnabled) {
+		if (aiComment && settings.aiMemoryEnabled && isActive()) {
 			await rememberComment(delivery, deps, commentText, aiComment, memoryOpsApplied);
 		}
 		return aiComment;
@@ -209,7 +214,10 @@ async function rememberComment(
  * 与 B 站从前给的是同一批地址);只有图库引用的读出字节、不超过 {@link POST_COMMENT_IMAGE_MAX_BYTES} 才编成
  * data URL,太大或已不在图库的跳过、让后面的顶上;凑够 {@link POST_COMMENT_IMAGES_MAX} 张就停。
  */
-async function commentImagesOf(post: Post, deps: PostCommentDeps): Promise<string[]> {
+async function commentImagesOf(
+	{ event: { post }, isActive }: PostDelivery,
+	deps: PostCommentDeps,
+): Promise<string[]> {
 	const candidates: PostImage[] = [
 		...(post.images ?? []),
 		...(post.article?.images ?? []),
@@ -224,17 +232,19 @@ async function commentImagesOf(post: Post, deps: PostCommentDeps): Promise<strin
 			continue;
 		}
 		if (image.ref === undefined) continue;
+		let found;
 		try {
-			const found = await deps.readImage(image.ref);
-			if (found && found.bytes.byteLength <= POST_COMMENT_IMAGE_MAX_BYTES) {
-				urls.push(bytesDataUrl(found.mime, found.bytes));
-			}
+			found = await deps.readImage(image.ref);
 		} catch (e) {
 			deps.logger.debug(
 				logText("log.posts.commentImageReadFailed"),
 				{ event: "post.comment_image_read_failed", imageRef: image.ref },
 				e,
 			);
+		}
+		if (!isActive()) break;
+		if (found && found.bytes.byteLength <= POST_COMMENT_IMAGE_MAX_BYTES) {
+			urls.push(bytesDataUrl(found.mime, found.bytes));
 		}
 	}
 	return urls;
