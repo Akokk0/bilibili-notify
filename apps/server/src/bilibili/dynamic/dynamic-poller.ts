@@ -566,21 +566,22 @@ export class DynamicPoller {
 			return (time ?? Infinity) > since;
 		};
 		let page = first.data;
-		const items = [...page.items];
-		const ids = new Set(items.map((item) => item?.id_str));
+		const items: Dynamic[] = [];
+		const ids = new Set<string>();
 		const offsets = new Set<string>();
-		while (page.has_more && page.items.every(unread)) {
+		for (;;) {
+			for (const item of page.items) {
+				if (!item || ids.has(item.id_str)) continue;
+				ids.add(item.id_str);
+				items.push(item);
+			}
+			if (!page.has_more || !page.items.every(unread)) break;
 			if (!page.offset || offsets.has(page.offset))
 				throw new Error("Dynamic feed cursor did not advance");
 			offsets.add(page.offset);
 			const next = await this.api.fetchAllDynamic(page.offset);
 			if (!next.ok || generation !== this.detectorGeneration) return next;
 			page = next.data;
-			for (const item of page.items) {
-				if (!item || ids.has(item.id_str)) continue;
-				ids.add(item.id_str);
-				items.push(item);
-			}
 		}
 		// B 站时间戳只精确到秒。同一秒的新作品仍可能在下一页，只有已读 ID 才能截断。
 		const head = first.data.items.reduce(

@@ -856,6 +856,28 @@ describe("DynamicPoller — 登录失效时的 cron", () => {
 	});
 });
 
+describe("DynamicPoller — 同一订阅的作品判新", () => {
+	function startPolling() {
+		vi.useFakeTimers({ toFake: ["Date"], now: 900_000 });
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		b.engine.start();
+		vi.setSystemTime(1100_000);
+		return b;
+	}
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("首页重复出现同一动态，只交一次", async () => {
+		const b = startPolling();
+		const post = makeItem({ pubTs: 1000 });
+		b.fetchAllDynamic.mockResolvedValue(resp([post, { ...post }]));
+		await b.engine.detectNow();
+		expect(b.reportPost).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 	it("timeline >= pub_ts → 已处理过,跳过不交", async () => {
 		const b = makeEngine();
@@ -978,7 +1000,10 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 		const b = makeEngine();
 		// 新→旧
 		b.fetchAllDynamic.mockResolvedValue(
-			resp([makeItem({ uid: 1, pubTs: 200 }), makeItem({ uid: 1, pubTs: 100 })]),
+			resp([
+				makeItem({ uid: 1, pubTs: 200 }),
+				{ ...makeItem({ uid: 1, pubTs: 100 }), id_str: "older" },
+			]),
 		);
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
@@ -1085,7 +1110,7 @@ describe("DynamicPoller.detectDynamics — 把作品交给核心入口", () => {
 		b.fetchAllDynamic.mockResolvedValue(
 			resp([
 				makeItem({ uid: 1, pubTs: 1500, name: "阿伟", text: "新的" }),
-				makeItem({ uid: 1, pubTs: 1200, name: "阿伟", text: "旧的" }),
+				{ ...makeItem({ uid: 1, pubTs: 1200, name: "阿伟", text: "旧的" }), id_str: "older" },
 			]),
 		);
 		seed(b.engine, "1", 0);
@@ -1367,8 +1392,10 @@ describe("DynamicPoller.detectDynamics — 每条越过时间线的动态恰好�
 // 一位的图抓得慢不再堵住别人;一轮仍是所有链都跑完才算结束。
 describe("DynamicPoller.detectDynamics — 按创作者分组并行生产", () => {
 	const picUrl = (uid: number, n = 1) => `https://i0.hdslb.com/bfs/new_dyn/u${uid}-${n}.jpg`;
-	const picOf = (uid: number, pubTs: number, n = 1) =>
-		makeItem({ uid, pubTs, drawPics: [picUrl(uid, n)] });
+	const picOf = (uid: number, pubTs: number, n = 1) => ({
+		...makeItem({ uid, pubTs, drawPics: [picUrl(uid, n)] }),
+		id_str: `pic-${uid}-${n}`,
+	});
 	/** 让已经能往前走的微任务 / 定时器都跑完(手动放行的 promise 之外不真等时间)。 */
 	const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 	/** 给指定地址的抓图挂一道手动放行的闸;没挂闸的地址立刻回。 */
