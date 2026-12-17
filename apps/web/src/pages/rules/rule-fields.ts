@@ -1,0 +1,58 @@
+import type { OverridesShape, Subscription } from "../../types/domain";
+import type { GlobalDefaults, GlobalSettings } from "../../types/globals";
+
+// 只列高级规则拥有的字段。订阅开关、统计和卡片即使出现在同一份 overrides 里也不能写回或清除。
+const commonKeys = [
+	"filters",
+	"schedule",
+	"liveStart",
+	"liveStreaming",
+	"superchat",
+	"membership",
+	"templates",
+	"imageGroup",
+	"messageLayout",
+] as const satisfies readonly (keyof OverridesShape & keyof GlobalDefaults)[];
+const subscriptionKeys = [...commonKeys, "ai"] as const;
+export type SubscriptionRuleKey = (typeof subscriptionKeys)[number];
+
+function pick<T extends object, K extends keyof T>(source: T, keys: readonly K[]): Pick<T, K> {
+	return Object.fromEntries(
+		keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]),
+	) as Pick<T, K>;
+}
+
+export function ruleOverrides(overrides: OverridesShape) {
+	return pick(overrides, subscriptionKeys);
+}
+
+export function hasRuleCustomization(sub: Pick<Subscription, "overrides" | "specialViewers">) {
+	return (
+		sub.specialViewers.length > 0 ||
+		subscriptionKeys.some((key) => sub.overrides[key] !== undefined)
+	);
+}
+
+export function globalRules(
+	defaults: GlobalDefaults,
+	templatesSeen: GlobalSettings["templatesSeen"],
+) {
+	return {
+		defaults: {
+			...pick(defaults, commonKeys),
+			features: { liveStreaming: defaults.features.liveStreaming },
+		},
+		templatesSeen,
+	};
+}
+
+export function projectGlobalIsland(
+	defaults: GlobalDefaults,
+	seen: GlobalSettings["templatesSeen"],
+) {
+	const {
+		defaults: { filters, ...rules },
+		templatesSeen,
+	} = globalRules(defaults, seen);
+	return { ...filters, ...rules, templatesSeen };
+}

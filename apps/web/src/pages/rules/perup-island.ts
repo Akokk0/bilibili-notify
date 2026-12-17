@@ -16,24 +16,13 @@
  */
 
 import type { OverridesShape, SpecialViewer } from "../../types/domain";
+import { ruleOverrides } from "./rule-fields";
 
 export function projectPerUpIsland(
 	overrides: OverridesShape,
 	specialViewers: SpecialViewer[],
 ): Record<string, unknown> {
-	return {
-		...overrides.filters,
-		// 没有图集覆盖时给一个空对象而不是 undefined:开 / 关整段覆盖时 diff 照旧按格报(`imageGroup.enabled` /
-		// `imageGroup.mergeForward` 各一条),不会塌成一条没有名字的整段 `imageGroup`。
-		imageGroup: overrides.imageGroup ?? {},
-		schedule: overrides.schedule,
-		liveStart: overrides.liveStart,
-		liveStreaming: overrides.liveStreaming,
-		superchat: overrides.superchat,
-		membership: overrides.membership,
-		templates: overrides.templates,
-		ai: overrides.ai,
-		messageLayout: overrides.messageLayout,
-		specialViewers,
-	};
+	const { filters, imageGroup, ...rules } = ruleOverrides(overrides);
+	// 空对象让开关整段图集时仍按每一格报告差异。
+	return { ...filters, ...rules, imageGroup: imageGroup ?? {}, specialViewers };
 }

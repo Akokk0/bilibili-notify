@@ -64,6 +64,7 @@ import {
 import { MessageLayoutEditor } from "./MessageLayoutEditor";
 import { buildOverridesPatch, type OverridesPatch } from "./overrides-patch";
 import { projectPerUpIsland } from "./perup-island";
+import type { SubscriptionRuleKey } from "./rule-fields";
 import {
 	FILTER_CONTENT_KEYS,
 	hasAiPersonaOverride,
@@ -85,26 +86,6 @@ import {
 } from "./sections";
 
 /* -------------------------------------------------------------------------- */
-
-/**
- * Override 切片名;Rules.tsx 用它判定 sub 是否"已定制"。
- * cardStyle / cardSkin 不在此列 —— 卡片相关覆盖已统一迁到 /cards 页编辑,
- * 由 Cards 自管 tab 与计数,Rules 不再surface 卡片定制。
- */
-export const subscriptionOverrideKeys = [
-	"filters",
-	"schedule",
-	"liveStart",
-	"liveStreaming",
-	// 醒目留言与会员的门槛(㉓d,原先是 `filters` 里的两个字段):自己两个切片,漏了的话只覆盖了门槛的订阅会从 tab 栏里消失。
-	"superchat",
-	"membership",
-	"templates",
-	"ai",
-	"imageGroup",
-	"messageLayout",
-] as const;
-export type SubscriptionOverrideKey = (typeof subscriptionOverrideKeys)[number];
 
 interface SubPatch {
 	// overrides 走清除哨兵线格式:被关闭的 slice 显式 null(见 buildOverridesPatch / store SY1)。
@@ -225,7 +206,7 @@ export function SubscriptionRulesEditor({
 		onDiscard: discard,
 	});
 
-	function setSlice<K extends keyof OverridesShape>(
+	function setSlice<K extends SubscriptionRuleKey>(
 		key: K,
 		value: OverridesShape[K] | undefined,
 	): void {

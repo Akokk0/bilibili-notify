@@ -31,6 +31,12 @@ import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
 import { buildOverridesPatch } from "./rules/overrides-patch";
+import {
+	globalRules,
+	hasRuleCustomization,
+	projectGlobalIsland,
+	ruleOverrides,
+} from "./rules/rule-fields";
 import { isSectionCustomized } from "./rules/section-scope";
 import {
 	DynamicMsgSection,
@@ -45,11 +51,7 @@ import {
 	type SectionMeta,
 	SummarySection,
 } from "./rules/sections";
-import {
-	type SubscriptionOverrideKey,
-	SubscriptionRulesEditor,
-	subscriptionOverrideKeys,
-} from "./rules/SubscriptionRulesEditor";
+import { SubscriptionRulesEditor } from "./rules/SubscriptionRulesEditor";
 import { displayName } from "./subscriptions/helpers";
 import {
 	type SubscriptionPlatform,
@@ -71,27 +73,6 @@ function nestByPath(path: string, value: string | null): Record<string, unknown>
 	for (let i = segs.length - 2; i >= 0; i -= 1) node = { [segs[i] as string]: node };
 	return node;
 }
-
-/** Slices on Subscription.overrides that are populated; per-UP "已覆盖" 状态来源。 */
-function overrideKeysOf(sub: Subscription): Set<SubscriptionOverrideKey> {
-	const keys = new Set<SubscriptionOverrideKey>();
-	for (const key of subscriptionOverrideKeys) {
-		if (sub.overrides[key] !== undefined) keys.add(key);
-	}
-	return keys;
-}
-
-/** 特别关注是订阅的公共格;来源不支持的(今天只有 B 站支持)这一格恒空,所以恒 false。 */
-function hasSpecialViewers(sub: Subscription): boolean {
-	return sub.specialViewers.length > 0;
-}
-
-function hasAnyCustomization(sub: Subscription): boolean {
-	return overrideKeysOf(sub).size > 0 || hasSpecialViewers(sub);
-}
-
-// isSectionCustomized 已抽到 ./rules/section-scope(与 SubscriptionRulesEditor 的 toggle 判定共用
-// 同一份字段分域常量,避免 filter/live 共享 overrides.filters 切片时口径不一致)。
 
 // ── Sidebar (规则分类) ─────────────────────────────────────────────────────
 
@@ -159,38 +140,11 @@ export function GlobalDraftBinder({
 }): null {
 	const tx = useT();
 	const islandDraft = useMemo(
-		() => ({
-			...defaults.filters,
-			imageGroup: defaults.imageGroup,
-			schedule: defaults.schedule,
-			liveStart: defaults.liveStart,
-			liveStreaming: defaults.liveStreaming,
-			// 醒目留言与会员的门槛(㉓d):漏了的话改了门槛保存条不亮,离开页面改动就丢。
-			superchat: defaults.superchat,
-			membership: defaults.membership,
-			features: { liveStreaming: defaults.features.liveStreaming },
-			templates: defaults.templates,
-			messageLayout: defaults.messageLayout,
-			// 账本也算脏:点「保持我的」时**只有**它变,不纳进来保存条就不亮,
-			// 主人一离开页面这个决定就丢了,下次进来还被问同一件事。
-			templatesSeen,
-		}),
+		() => projectGlobalIsland(defaults, templatesSeen),
 		[defaults, templatesSeen],
 	);
 	const islandBaseline = useMemo(
-		() => ({
-			...baseline.filters,
-			imageGroup: baseline.imageGroup,
-			schedule: baseline.schedule,
-			liveStart: baseline.liveStart,
-			liveStreaming: baseline.liveStreaming,
-			superchat: baseline.superchat,
-			membership: baseline.membership,
-			features: { liveStreaming: baseline.features.liveStreaming },
-			templates: baseline.templates,
-			messageLayout: baseline.messageLayout,
-			templatesSeen: baselineTemplatesSeen,
-		}),
+		() => projectGlobalIsland(baseline, baselineTemplatesSeen),
 		[baseline, baselineTemplatesSeen],
 	);
 	useDirtyDraft({
@@ -222,52 +176,12 @@ export default function Rules() {
 
 	const save = useMutation({
 		mutationFn: async (next: GlobalSettingsView) => {
-			// Only the scopes this page actually edits — filter / live thresholds /
-			// templates / imageGroup。Posting the full draft would put
-			// `defaults.cards` and `ai` into the body and trigger the
-			// backend enable-check (puppeteer launch + chat.completions probe)
-			// every save, even though nothing here touches those scopes.
-			// 与基线 diff 而不是整份回传:这几片眼下全是必填字段,整份发也不会出事,
-			// 但哪天有人往里加一个可选字段,「清空」就会又一次变成「什么都没说」。
-			// 统一走 buildPatch,不给这个坑留复发的机会。
 			const base = globalsQuery.data;
+			if (!base) return;
 			await patchCoreSettings(
 				buildPatch(
-					{
-						defaults: {
-							filters: next.defaults.filters,
-							schedule: next.defaults.schedule,
-							liveStart: next.defaults.liveStart,
-							liveStreaming: next.defaults.liveStreaming,
-							superchat: next.defaults.superchat,
-							membership: next.defaults.membership,
-							// 特性开关这一页只编辑周期那一把;整个 features 对象带上也只会被 diff 成这一格,
-							// 不过只列它,免得哪天别的格被谁顺手改了、悄悄跟着下发。
-							features: { liveStreaming: next.defaults.features.liveStreaming },
-							templates: next.defaults.templates,
-							imageGroup: next.defaults.imageGroup,
-							messageLayout: next.defaults.messageLayout,
-						},
-						// 账本必须跟模板同批下发:主人点「保持我的」时**只有**账本变了,
-						// 不带上它这一下就等于什么都没保存,下次进来还问同一件事。
-						// 它在核心设置顶层、不在 defaults 里 —— 写进 defaults 会被服务端悄悄剥掉。
-						templatesSeen: next.templatesSeen,
-					},
-					{
-						defaults: {
-							filters: base?.defaults.filters,
-							schedule: base?.defaults.schedule,
-							liveStart: base?.defaults.liveStart,
-							liveStreaming: base?.defaults.liveStreaming,
-							superchat: base?.defaults.superchat,
-							membership: base?.defaults.membership,
-							features: { liveStreaming: base?.defaults.features.liveStreaming },
-							templates: base?.defaults.templates,
-							imageGroup: base?.defaults.imageGroup,
-							messageLayout: base?.defaults.messageLayout,
-						},
-						templatesSeen: base?.templatesSeen,
-					},
+					globalRules(next.defaults, next.templatesSeen),
+					globalRules(base.defaults, base.templatesSeen),
 				),
 			);
 		},
@@ -393,7 +307,7 @@ export default function Rules() {
 	const tabSubs = useMemo(() => {
 		const result: Subscription[] = [];
 		for (const s of allSubs) {
-			if (hasAnyCustomization(s) || addedSubIds.has(s.id)) result.push(s);
+			if (hasRuleCustomization(s) || addedSubIds.has(s.id)) result.push(s);
 		}
 		return result;
 	}, [allSubs, addedSubIds]);
@@ -425,7 +339,7 @@ export default function Rules() {
 	function handleRemoveSub(id: string): void {
 		const sub = allSubs.find((s) => s.id === id);
 		// 已有 backend 覆盖项 → 销毁性操作(清空 overrides + specialViewers),先弹确认再执行。
-		if (sub && hasAnyCustomization(sub)) {
+		if (sub && hasRuleCustomization(sub)) {
 			setPendingRemoval(sub);
 			return;
 		}
@@ -516,7 +430,9 @@ export default function Rules() {
 				availableSubs={availableSubs}
 				onAddSub={handleAddSub}
 				onRemoveSub={handleRemoveSub}
-				overridesCountFor={(s) => overrideKeysOf(s).size + (hasSpecialViewers(s) ? 1 : 0)}
+				overridesCountFor={(s) =>
+					Object.keys(ruleOverrides(s.overrides)).length + (s.specialViewers.length ? 1 : 0)
+				}
 				platformOf={(identity) => subscriptionPlatformOf(identity, sources)}
 			/>
 

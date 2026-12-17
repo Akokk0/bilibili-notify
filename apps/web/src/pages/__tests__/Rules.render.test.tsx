@@ -25,7 +25,15 @@ import { api } from "../../services/api";
 
 const CUSTOMIZED: Subscription = {
 	...makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" }),
-	overrides: { imageGroup: { enabled: true, mergeForward: false } },
+	overrides: {
+		imageGroup: { enabled: true, mergeForward: false },
+		features: { post: false, extras: { atAllLiveStart: true } },
+		stats: { videoViews: false },
+		cards: { liveCoverImageIds: ["cover"] },
+		cardSkin: "aurora",
+		cardSkinKnobs: { aurora: { neon: "#123456" } },
+	},
+	specialViewers: [{ id: "7", features: ["viewerEnter"] }],
 };
 
 const GLOBALS = {
@@ -108,7 +116,7 @@ describe("高级规则 tab 关闭确认", () => {
 		expect(api.patch).not.toHaveBeenCalled();
 	});
 
-	it("确认 dialog 点『移除』→ PATCH 清空 overrides + specialViewers", async () => {
+	it("确认移除只清空高级规则和特别关注，保留推送开关、统计与卡片配置", async () => {
 		renderRules();
 		fireEvent.click(await screen.findByTitle(/移除 .* 的个性化配置/));
 		await screen.findByText("移除该订阅的个性化配置?");

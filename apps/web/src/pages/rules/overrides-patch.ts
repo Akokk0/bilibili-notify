@@ -8,12 +8,13 @@
 
 import { buildPatch, type DeepPatch } from "@bilibili-notify/internal/patch";
 import type { OverridesShape } from "../../types/domain";
+import { ruleOverrides, type SubscriptionRuleKey } from "./rule-fields";
 
 /** 线格式:每个 slice(及其内部任意深度的字段)都可显式为 `null`。 */
 export type OverridesPatch = {
-	[K in keyof OverridesShape]?: DeepPatch<NonNullable<OverridesShape[K]>> | null;
+	[K in SubscriptionRuleKey]?: DeepPatch<NonNullable<OverridesShape[K]>> | null;
 };
 
 export function buildOverridesPatch(draft: OverridesShape, base: OverridesShape): OverridesPatch {
-	return buildPatch(draft, base) as OverridesPatch;
+	return buildPatch(ruleOverrides(draft), ruleOverrides(base));
 }
