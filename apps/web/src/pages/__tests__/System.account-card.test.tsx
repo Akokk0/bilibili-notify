@@ -297,6 +297,34 @@ describe("扫码方式", () => {
 		fireEvent.click(startButton());
 		expect(screen.getByRole("button", { name: "官网扫码" })).toBeTruthy();
 	});
+	it.each(["sms", "waiting"] as const)(
+		"发码后停在 %s 时限时提示未确认，后续验证页仍可接管",
+		async (phase) => {
+			const socket = website();
+			await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+			fireEvent.click(startButton());
+			fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+			fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+			await waitFor(() => expect(socket().send).toHaveBeenCalled());
+			const ws = socket();
+			ws.push({ type: "sms", view: 2, canSend: true });
+			vi.useFakeTimers();
+			try {
+				fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+				ws.push({ type: "sms", view: 2, canSend: false, sendState: "waiting" });
+				if (phase === "waiting") ws.push({ type: "waiting" });
+				await act(async () => vi.advanceTimersByTimeAsync(10000));
+				expect(screen.getByText(/官网尚未确认发码/)).toBeTruthy();
+				expect(ws.send).toHaveBeenCalledTimes(2);
+				expect(ws.close).not.toHaveBeenCalled();
+				ws.push({ type: "frame", view: 3, image: "data:image/jpeg;base64,AAAA" });
+				expect(screen.getByAltText("官网安全验证")).toBeTruthy();
+				expect(screen.queryByText(/官网尚未确认发码/)).toBeNull();
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
 	it("验证连接超时会关闭并提示重新扫码", async () => {
 		const socket = website();
 		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
