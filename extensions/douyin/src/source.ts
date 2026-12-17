@@ -245,16 +245,19 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 					const { ok: _, ...report } = info;
 					source.reportProfile(id, report);
 				}
-				if (live && !signal.aborted && !live.controller.signal.aborted) {
+				if (
+					live &&
+					live.revision === liveRevision &&
+					!signal.aborted &&
+					!live.controller.signal.aborted
+				) {
 					const liveSignal = AbortSignal.any([signal, live.controller.signal]);
-					const observed = record(
-						id,
-						"live",
-						await observeLive(ctx, client, found.user, liveSignal),
-						liveSignal,
-					);
-					if (!liveSignal.aborted && observed.ok && live.revision === liveRevision)
-						noteLive(source, id, entry, observed.observation);
+					const observed = await observeLive(ctx, client, found.user, liveSignal);
+					// 过期轮询既不能改变场次，也不能重新登记或清除新场次的问题。
+					if (!liveSignal.aborted && live.revision === liveRevision) {
+						record(id, "live", observed, liveSignal);
+						if (observed.ok) noteLive(source, id, entry, observed.observation);
+					}
 				}
 			} else record(id, "profile", found, signal);
 			if (!postWatch) continue;
@@ -330,15 +333,10 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 			);
 			if (signal.aborted) return fail("indeterminate", ctx.i18n.t("error.stopped"));
 			const found = await directory.lookup(externalId, signal);
-			if (!found.ok) return record(externalId, "live", found, signal);
-			const observed = record(
-				externalId,
-				"live",
-				await observeLive(ctx, client, found.user, signal),
-				signal,
-			);
+			const observed = found.ok ? await observeLive(ctx, client, found.user, signal) : found;
 			if (signal.aborted) return fail("indeterminate", ctx.i18n.t("error.stopped"));
 			if (live?.observation && live.revision !== liveRevision) return liveStatus(live.observation);
+			record(externalId, "live", observed, signal);
 			if (!observed.ok) return observed;
 			if (entry && live && active) {
 				noteLive(active, externalId, entry, observed.observation);

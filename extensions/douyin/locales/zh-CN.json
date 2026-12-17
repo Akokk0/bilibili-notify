@@ -34,7 +34,11 @@
 	"error.homepage": "请粘贴抖音作者主页或主页分享短链。",
 	"error.stopped": "请求已取消。",
 	"error.posts": "作品列表不完整，将在下一轮从最新一页重查。",
-	"error.live": "暂时无法确认直播间状态。",
+	"error.live": "抖音博主资料中缺少可识别的开播状态。",
+	"error.liveReference": "抖音显示博主在播，但未提供完整的直播间地址和场次编号。",
+	"error.liveRoomMissing": "抖音显示博主在播，但直播间查询未返回房间信息。",
+	"error.liveMismatch": "抖音返回的直播场次或主播与订阅不符，已忽略本次结果。",
+	"error.liveRoomStatus": "抖音直播间返回了无法识别的直播状态。",
 	"error.poll": "本轮检查未完成，将在下次轮询时重试。",
 	"live.socketUnavailable": "直播间实时连接不可用，正在用轮询检查开播和下播。",
 	"$manifest": {
