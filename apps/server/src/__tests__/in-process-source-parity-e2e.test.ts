@@ -1592,7 +1592,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		drove("P09");
 	});
 
-	// 验红:`source-context.ts` 里不抄 `postNoun`,AI 请求里没有「帖子」,第一段红;`deliver-post.ts` 的缺省改回「动态」,第二段红。
+	// 验红:`source-context.ts` 里不抄 `postNoun`,AI 请求里没有「帖子」,第一段红;`post-comment.ts` 的缺省改回「动态」,第二段红。
 	it("P10 作品叫法进 AI:描述符声明的叫法进提示词;没声明的缺省叫「作品」", async () => {
 		await patchCore({ ai: { enabled: true } });
 		try {
@@ -1629,7 +1629,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		drove("P10");
 	});
 
-	// 验红:`runtime/pipeline.ts` 不给生成器接叫法,或 `deliver-post.ts` 不递这条订阅,这句系统提示词里没有「博主」。
+	// 验红:`runtime/pipeline.ts` 不给生成器接叫法,或 `post-comment.ts` 不递这条订阅,这句系统提示词里没有「博主」。
 	it("P44 提示词里的叫法:推送点评按这条订阅取创作者叫法,不混平台词", async () => {
 		await patchCore({ ai: { enabled: true } });
 		try {
@@ -2181,7 +2181,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		drove("P27");
 	});
 
-	// 验红:`deliver-post.ts` 的 `commentImagesOf` 跳过只有引用的图,AI 那一问里没有 data URL,这条红;
+	// 验红:`post-comment.ts` 的 `commentImagesOf` 跳过只有引用的图,AI 那一问里没有 data URL,这条红;
 	// 把断言里的 data URL 换成另一张图的,这条也红(比的是这张图的字节,不只是有没有图)。
 	it("P28 看图从图库引用:只有图库引用、没有地址的配图,喂给 AI 的是这张图的 data URL", async () => {
 		const probe = currentProbe();
@@ -2267,7 +2267,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 	});
 
 	// 验红:`post-filter.ts` 只拿正文过滤(不调 `postText`),标题 / 视频标题 / 转发原文命中的屏蔽词放行,第一段红;
-	// `deliver-post.ts` 的 AI 输入换成只给正文,第二段红。
+	// `post-comment.ts` 的 AI 输入换成只给正文,第二段红。
 	it("P49 过滤与点评共用 postText:假来源作品的正文 / 标题 / 视频标题 / 转发原文,过滤吃得到非正文段,AI 输入带齐同一组字段", async () => {
 		const BODY = "正文标记P49";
 		const TITLE = "标题标记P49";

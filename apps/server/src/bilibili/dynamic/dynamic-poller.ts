@@ -62,7 +62,7 @@ function parseUid(raw: unknown): string | undefined {
  * sets logger level externally via {@link ServiceContext}.
  *
  * 动态轮询只管生产:轮询节奏与视频链接怎么写是它自己的两样;模板 / 图集 / 出图 / AI / 过滤那些都是核心装配的事
- * (`posts/deliver-post.ts` 的 `PostSettings`,每条作品现折),不再经动态轮询。
+ * (`posts/post-settings.ts` 的 `PostSettings`,每条作品现折),不再经动态轮询。
  */
 export interface DynamicPollerSettings {
 	timezone: string;
