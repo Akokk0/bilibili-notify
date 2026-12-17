@@ -71,7 +71,13 @@ function globals(): GlobalSettings {
 	const defaults = makeDefaults();
 	delete defaults.templates.postVideo;
 	defaults.schedule.quietHours = [{ start: 23, end: 7 }];
-	return { logging: {}, master: {}, defaults, ai: makeAi() } as unknown as GlobalSettings;
+	return {
+		timezone: "Asia/Shanghai",
+		logging: {},
+		master: {},
+		defaults,
+		ai: makeAi(),
+	} as unknown as GlobalSettings;
 }
 
 let subs: Subscription[];
@@ -149,7 +155,7 @@ describe("高级规则 × 拓展订阅:能加 tab", () => {
 });
 
 describe("高级规则 × 拓展订阅:露哪几节", () => {
-	it("只报作品:过滤 / 作品消息 / 版式 / 推送时段 / AI 人格;图集、直播那几节、B 站独有的都不露", async () => {
+	it("只报作品:作品相关规则、消息版式、推送时段与 AI 人格", async () => {
 		const { container } = renderRules();
 		await addExtensionTab();
 		await waitFor(() =>
@@ -164,7 +170,7 @@ describe("高级规则 × 拓展订阅:露哪几节", () => {
 		);
 	});
 
-	it("报作品也报直播:多出直播消息;直播阈值、直播总结、会员提示、特别关注照样不露", async () => {
+	it("报作品也报直播:多出直播设置和直播消息;直播阈值、直播总结、会员提示、特别关注照样不露", async () => {
 		features = ["post", "liveStart", "liveStreaming", "liveEnd"];
 		const { container } = renderRules();
 		await addExtensionTab();
@@ -175,6 +181,7 @@ describe("高级规则 × 拓展订阅:露哪几节", () => {
 				"作品消息",
 				"消息版式",
 				"推送时段",
+				"直播设置",
 				"直播消息",
 				"AI 人格",
 			]),
@@ -186,7 +193,13 @@ describe("高级规则 × 拓展订阅:露哪几节", () => {
 		const { container } = renderRules();
 		await addExtensionTab();
 		await waitFor(() =>
-			expect(railLabels(container)).toEqual(["消息版式", "推送时段", "直播消息", "AI 人格"]),
+			expect(railLabels(container)).toEqual([
+				"消息版式",
+				"推送时段",
+				"直播设置",
+				"直播消息",
+				"AI 人格",
+			]),
 		);
 	});
 
@@ -200,6 +213,7 @@ describe("高级规则 × 拓展订阅:露哪几节", () => {
 			"作品图集",
 			"作品消息",
 			"消息版式",
+			"推送时段",
 			"直播阈值",
 			"直播总结",
 			"直播消息",
@@ -249,15 +263,20 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 		}
 	});
 
-	it("推送时段(报直播):免扰 + 推送频率那几格,仍然没有 SC / 上舰阈值", async () => {
+	it("推送时段和直播设置独立覆盖，继承时显示当前时区和跨夜时段", async () => {
 		features = ["post", "liveStart", "liveStreaming", "liveEnd"];
 		const { container } = renderRules();
 		await addExtensionTab();
 		await waitFor(() => expect(railLabels(container)).toContain("直播消息"));
 		pickSection(container, "推送时段");
+		expect(screen.getByText(/23:00–07:00/)).toBeTruthy();
+		expect(screen.getByText(/Asia\/Shanghai/)).toBeTruthy();
 		fireEvent.click(await screen.findByLabelText("覆盖:推送时段覆盖"));
-
 		expect(await screen.findByText("免扰时段")).toBeTruthy();
+		expect(screen.queryByText("状态推送间隔")).toBeNull();
+		pickSection(container, "直播设置");
+		fireEvent.click(screen.getByLabelText("覆盖:直播设置覆盖"));
+		expect(screen.queryByText("免扰时段")).toBeNull();
 		expect(screen.getByText("状态推送间隔")).toBeTruthy();
 		expect(screen.getByText("断流接续")).toBeTruthy();
 		expect(screen.queryByText("SC 最低金额")).toBeNull();
@@ -316,7 +335,7 @@ it.each([
 	});
 });
 
-it("只报下播时，恢复直播消息与推送时段继承不清掉历史开播、周期设置", async () => {
+it("只报下播时，恢复直播继承不清掉单独保存的免扰、历史开播与周期设置", async () => {
 	features = ["liveEnd"];
 	const ext = extSub({
 		overrides: {
@@ -333,20 +352,19 @@ it("只报下播时，恢复直播消息与推送时段继承不清掉历史开�
 	pickSection(container, "直播消息");
 	expect(screen.getByDisplayValue("下播模板")).toBeTruthy();
 	fireEvent.click(screen.getByLabelText("覆盖:直播消息覆盖"));
-	pickSection(container, "推送时段");
-	fireEvent.click(screen.getByLabelText("覆盖:推送时段覆盖"));
-	expect(container.querySelector('[data-section-nav="rail"] [data-rail-dot]')).toBeNull();
+	pickSection(container, "直播设置");
+	fireEvent.click(screen.getByLabelText("覆盖:直播设置覆盖"));
+	expect(container.querySelectorAll('[data-section-nav="rail"] [data-rail-dot]')).toHaveLength(1);
 	await saveIsland();
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
 		overrides: {
 			templates: { liveEnd: null },
 			liveStart: { isRestrictedLiveFilterEnabled: null },
-			schedule: null,
 		},
 	});
 });
 
-it("只报开播时，推送时段保留隐藏的断流接续与周期，不固定下播选项", async () => {
+it("只报开播时，直播设置保留隐藏的断流接续与周期，不固定免扰或下播选项", async () => {
 	features = ["liveStart"];
 	const ext = extSub({
 		overrides: {
@@ -358,14 +376,13 @@ it("只报开播时，推送时段保留隐藏的断流接续与周期，不固�
 	const { container } = renderRules();
 	fireEvent.click(await screen.findByText("抖音乙"));
 	await screen.findByText("抖音乙 · 覆盖项");
-	pickSection(container, "推送时段");
+	pickSection(container, "直播设置");
 	expect(container.querySelector('[data-section-nav="rail"] [data-rail-dot]')).toBeNull();
-	fireEvent.click(screen.getByLabelText("覆盖:推送时段覆盖"));
+	fireEvent.click(screen.getByLabelText("覆盖:直播设置覆盖"));
 	expect(screen.queryByText("断流接续")).toBeNull();
 	await saveIsland();
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
 		overrides: {
-			schedule: { quietHours: [{ start: 23, end: 7 }] },
 			liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: false },
 		},
 	});
@@ -393,7 +410,6 @@ it("只有分档会员的来源只设置会员门槛，隐藏的 SC 金额不计
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
 		overrides: {
 			membership: { minRank: { readers: 4 } },
-			schedule: { quietHours: [{ start: 23, end: 7 }] },
 		},
 	});
 });
@@ -452,6 +468,45 @@ it("按订阅编辑白名单正则时只提交变更的正则", async () => {
 	await saveIsland();
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
 		overrides: { filters: { allowRegex: ["^新规则"] } },
+	});
+});
+
+it("修改直播阈值不再把全局免扰时段固定到订阅里", async () => {
+	features = ["superchat"];
+	const { container } = renderRules();
+	await addExtensionTab();
+	pickSection(container, "直播阈值");
+	fireEvent.click(screen.getByLabelText("覆盖:直播阈值覆盖"));
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(expect.any(String), {
+		overrides: { superchat: { minAmount: 0 } },
+	});
+});
+
+it("全局推送时段显示时区和免扰编辑器，不包含断流设置", async () => {
+	const { container } = renderRules();
+	await waitFor(() => expect(railLabels(container)).toContain("推送时段"));
+	pickSection(container, "推送时段");
+	expect(screen.getByText("Asia/Shanghai")).toBeTruthy();
+	expect(container.querySelector('[data-code="schedule.quietHours"]')).toBeTruthy();
+	expect(container.querySelector('[data-code="schedule.liveEndGrace"]')).toBeNull();
+});
+
+it("关闭订阅免扰只移除 quietHours，保留断流接续并显示全局时段", async () => {
+	features = ["liveEnd"];
+	const ext = extSub({
+		overrides: { schedule: { quietHours: [], liveEndGrace: true, liveEndGraceMinutes: 4 } },
+	});
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	pickSection(container, "推送时段");
+	fireEvent.click(screen.getByLabelText("覆盖:推送时段覆盖"));
+	expect(screen.getByText(/23:00–07:00/)).toBeTruthy();
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: { schedule: { quietHours: null } },
 	});
 });
 

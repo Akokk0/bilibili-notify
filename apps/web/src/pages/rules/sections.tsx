@@ -11,7 +11,6 @@ import {
 export type SectionId =
 	| "filter"
 	| "live"
-	// 拓展订阅那一节「推送时段」(免扰 + 直播的推送频率),见 perUpSectionsFor。
 	| "schedule"
 	| "summary"
 	| "msg"
@@ -28,6 +27,15 @@ export interface SectionMeta {
 	label: string;
 	icon: ReactNode;
 	desc: string;
+}
+
+function scheduleSection(desc: string): SectionMeta {
+	return {
+		id: "schedule",
+		label: i18n.t("sourceUi.pages.rules.sections.label.27"),
+		icon: <Icon.sliders size={14} />,
+		desc,
+	};
 }
 
 /** 全局分类按面板展示顺序排列，描述保持简短，适配窄侧栏。 */
@@ -50,6 +58,7 @@ export const globalSectionsOf = (): SectionMeta[] => [
 		icon: <Icon.chat size={14} />,
 		desc: i18n.t("sourceUi.pages.rules.sections.desc.5"),
 	},
+	scheduleSection(i18n.t("sourceUi.pages.rules.sections.desc.28")),
 	{
 		id: "live",
 		label: i18n.t("sourceUi.pages.rules.sections.label.6"),
@@ -83,12 +92,14 @@ export function liveMessageCaption(keys: readonly LiveTemplateKey[]) {
 		: keys.map((key) => featureLabelOf(key, undefined)).join(" / ");
 }
 
-export function thresholdCaption({ superchat, ranked }: SubscriptionRuleScope) {
+export function thresholdCaption({ superchat, ranked, msg }: SubscriptionRuleScope) {
 	if (superchat && ranked.length) return undefined;
-	return [
-		superchat ? i18n.t("sources.features.superchat") : i18n.t("sources.features.membership"),
-		i18n.t("sourceUi.pages.rules.sections.label.27"),
-	].join(" / ");
+	const labels: string[] = [];
+	if (superchat) labels.push(i18n.t("sources.features.superchat"));
+	if (ranked.length) labels.push(i18n.t("sources.features.membership"));
+	if (msg.length)
+		labels.push(liveMessageCaption(msg) ?? i18n.t("sourceUi.pages.rules.PerUpEditor.subtitle.19"));
+	return labels.join(" / ");
 }
 
 export function summaryCaption(keys: SubscriptionRuleScope["summary"]) {
@@ -123,9 +134,13 @@ const subscriptionSectionsOf = (scope: SubscriptionRuleScope): SectionMeta[] => 
 		icon: <Icon.list size={14} />,
 		desc: i18n.t("sourceUi.pages.rules.sections.desc.18"),
 	},
+	scheduleSection(i18n.t("sourceUi.pages.rules.sections.desc.29")),
 	{
 		id: "live",
-		label: i18n.t("sourceUi.pages.rules.sections.label.6"),
+		label:
+			scope.superchat || scope.ranked.length
+				? i18n.t("sourceUi.pages.rules.sections.label.6")
+				: i18n.t("rules.liveTiming"),
 		icon: <Icon.mic size={14} />,
 		desc: thresholdCaption(scope) ?? i18n.t("sourceUi.pages.rules.sections.desc.19"),
 	},
@@ -167,7 +182,7 @@ const subscriptionSectionsOf = (scope: SubscriptionRuleScope): SectionMeta[] => 
 	},
 ];
 
-/** 直播门槛和推送时段共用一个导航位置。没有可调门槛时，仍可单独设置免扰和推送频率。 */
+/** 免扰适用于全部订阅推送。只有来源提供直播事件或门槛时才需要直播设置。 */
 export function perUpSectionsFor(scope: SubscriptionRuleScope): SectionMeta[] {
 	const post = scope.dynamicMsg.length > 0;
 	const live = scope.msg.length > 0;
@@ -190,15 +205,7 @@ export function perUpSectionsFor(scope: SubscriptionRuleScope): SectionMeta[] {
 			case "specialEnter":
 				return scope.viewerEnter ? section : [];
 			case "live":
-				if (scope.superchat || scope.ranked.length) return section;
-				return {
-					id: "schedule",
-					label: i18n.t("sourceUi.pages.rules.sections.label.27"),
-					icon: <Icon.sliders size={14} />,
-					desc: live
-						? i18n.t("sourceUi.pages.rules.sections.desc.28")
-						: i18n.t("sourceUi.pages.rules.sections.desc.29"),
-				};
+				return live || scope.superchat || scope.ranked.length ? section : [];
 			default:
 				return section;
 		}

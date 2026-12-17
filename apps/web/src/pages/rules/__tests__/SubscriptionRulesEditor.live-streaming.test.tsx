@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
  * per-UP 编辑器里直播拆键(⑬d)的那几格:周期间隔落在 `overrides.liveStreaming`、启动补报落在
  * `overrides.liveStart`,不再往 `overrides.schedule` 里写。
  *
- * - B 站「直播阈值覆盖」:打开 = 把阈值、免扰 / 断流接续、周期间隔、补报都钉成当前全局值(一份快照),关掉 = 全部清掉;
+ * - B 站「直播阈值覆盖」:打开 = 把阈值、断流接续、周期间隔、补报都钉成当前全局值(一份快照),关掉 = 全部清掉;
  *   只覆盖了周期间隔或补报的订阅,这一节也算「覆盖中」;
  * - 间隔输入的上下限是 1 与 24;
- * - 拓展订阅「推送时段」:声明了开播与下播的源才有这两格(同弹层那一行「直播中」的规则),只报作品的源只有免扰时段。
+ * - 拓展订阅的直播设置按事件声明显示，免扰在「推送时段」独立设置。
  */
 import { resetDraftStore } from "../../../__tests__/draft-store";
 import { renderWithQueryClient } from "../../../__tests__/test-query";
@@ -78,7 +78,7 @@ afterEach(() => {
 });
 
 describe("B 站「直播阈值覆盖」× 周期间隔与启动补报", () => {
-	it("打开覆盖 → 阈值、免扰 / 断流接续、周期间隔、补报各段一并钉成全局值(整段从无到有,diff 按段报)", async () => {
+	it("打开覆盖 → 阈值、断流接续、周期间隔、补报各段一并钉成全局值(整段从无到有,diff 按段报)", async () => {
 		const { container } = renderEditor(biliSub(), "live");
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => expect(diffCodes()).toContain("liveStreaming"));
@@ -180,14 +180,14 @@ describe("B 站「直播阈值覆盖」× 周期间隔与启动补报", () => {
 	});
 });
 
-describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", () => {
-	// 覆盖开着(盘上有 schedule)格子才展开。
-	const enabledExt = (): Subscription => extSub({ schedule: { quietHours: [] } });
+describe("拓展订阅「直播设置覆盖」× 周期间隔与启动补报", () => {
+	// 免扰和直播设置各有独立的覆盖开关。
+	const enabledExt = (): Subscription => extSub({ liveStart: { catchUpOnBoot: true } });
 
-	it("声明了开播与下播的源:有周期间隔与补报两格;间隔上下限 1–24", () => {
+	it("声明了开播、直播中与下播的源:有周期间隔与补报两格;间隔上下限 1–24", () => {
 		const { field } = renderEditor(
 			enabledExt(),
-			"schedule",
+			"live",
 			platformOf(["post", "liveStart", "liveStreaming", "liveEnd"]),
 		);
 		const input = field("liveStreaming.streamingIntervalHours")?.querySelector("input");
@@ -197,7 +197,11 @@ describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", (
 	});
 
 	it("只报作品的源:只有免扰时段,没有这两格", () => {
-		const { field } = renderEditor(enabledExt(), "schedule", platformOf(["post"]));
+		const { field } = renderEditor(
+			extSub({ schedule: { quietHours: [] } }),
+			"schedule",
+			platformOf(["post"]),
+		);
 		expect(field("schedule.quietHours")).not.toBeNull();
 		expect(field("liveStreaming.streamingIntervalHours")).toBeNull();
 		expect(field("liveStart.catchUpOnBoot")).toBeNull();
@@ -205,7 +209,7 @@ describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", (
 	});
 
 	it("只报下播时可单独覆盖受限直播，快照不包含开播补报", async () => {
-		const { container, field } = renderEditor(extSub(), "schedule", platformOf(["liveEnd"]));
+		const { container, field } = renderEditor(extSub(), "live", platformOf(["liveEnd"]));
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => expect(diffCodes()).toContain("schedule"));
 		expect(field("liveStart.catchUpOnBoot")).toBeNull();
@@ -217,17 +221,17 @@ describe("拓展订阅「推送时段覆盖」× 周期间隔与启动补报", (
 	});
 
 	it("只报开播、没有下播的源:有补报、没有周期;开覆盖只钉画出来的那几段", async () => {
-		const { container } = renderEditor(extSub(), "schedule", platformOf(["post", "liveStart"]));
+		const { container } = renderEditor(extSub(), "live", platformOf(["post", "liveStart"]));
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => expect(diffCodes()).toContain("liveStart"));
-		expect(diffCodes()).toContain("schedule");
+		expect(diffCodes()).not.toContain("schedule");
 		expect(diffCodes()).not.toContain("liveStreaming");
 	});
 
-	it("只有周期间隔覆盖的拓展订阅,这一节也算开着(推送时段覆盖不止看 schedule)", () => {
+	it("只有周期间隔覆盖的拓展订阅,直播设置也算开着", () => {
 		const { field } = renderEditor(
 			extSub({ liveStreaming: { streamingIntervalHours: 5 } }),
-			"schedule",
+			"live",
 			platformOf(["post", "liveStart", "liveStreaming", "liveEnd"]),
 		);
 		const input = field("liveStreaming.streamingIntervalHours")?.querySelector(

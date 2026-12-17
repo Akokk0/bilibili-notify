@@ -37,14 +37,14 @@ export function hasFilterContentOverride(f: ContentFiltersOverride | undefined):
 
 /** 同一套时间字段用于展示、覆盖判定、固定全局值和恢复继承。 */
 export interface LiveTimingFields {
-	schedule: (keyof ScheduleOverride)[];
+	schedule: Exclude<keyof ScheduleOverride, "quietHours">[];
 	liveStart: (keyof LiveStartOverride)[];
 	liveStreaming: (keyof LiveStreamingOverride)[];
 }
 
 type LiveTimingSlices = Pick<Subscription["overrides"], keyof LiveTimingFields>;
 
-export function hasLiveTimingOverride(slices: LiveTimingSlices, timing: LiveTimingFields) {
+function hasLiveTimingOverride(slices: LiveTimingSlices, timing: LiveTimingFields) {
 	return (
 		timing.schedule.some((key) => slices.schedule?.[key] !== undefined) ||
 		timing.liveStart.some((key) => slices.liveStart?.[key] !== undefined) ||
@@ -108,7 +108,7 @@ export function subscriptionRuleScope({
 }: Pick<SubscriptionPlatform, "features" | "supportedExtras" | "membershipPrograms">) {
 	const programs = features.includes("membership") ? membershipPrograms : [];
 	const msg = LIVE_TEMPLATE_KEYS.filter((key) => features.includes(key));
-	const timing: LiveTimingFields = { schedule: ["quietHours"], liveStart: [], liveStreaming: [] };
+	const timing: LiveTimingFields = { schedule: [], liveStart: [], liveStreaming: [] };
 	if (msg.length) timing.liveStart.push("isRestrictedLiveFilterEnabled");
 	if (msg.includes("liveStart")) timing.liveStart.push("catchUpOnBoot");
 	if (msg.includes("liveEnd")) timing.schedule.push("liveEndGrace", "liveEndGraceMinutes");
@@ -181,7 +181,7 @@ export function isSectionCustomized(
 		case "live":
 			return hasLiveThresholdOverride(sub.overrides, scope);
 		case "schedule":
-			return hasLiveTimingOverride(sub.overrides, scope.timing);
+			return sub.overrides.schedule?.quietHours !== undefined;
 		case "summary":
 		case "msg":
 		case "dynamicMsg":

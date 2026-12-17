@@ -24,12 +24,13 @@ import {
 	subscriptionPlatformOf,
 } from "../subscriptions/subscription-source";
 import { AiOverrideBox, CreatorPromptMemoryBox } from "./AiRules";
-import { LiveOverrideBox, ScheduleOverrideBox } from "./LiveRules";
+import { LiveOverrideBox } from "./LiveRules";
 import { GuardOverrideBox } from "./MembershipRules";
 import { MessageOverrideBox, MessageLayoutOverrideBox } from "./MessageRules";
 import { buildSubscriptionRulesPatch } from "./overrides-patch";
 import { projectPerUpIsland } from "./perup-island";
 import { FilterOverrideBox, ImageGroupOverrideBox } from "./PostRules";
+import { QuietHoursOverrideBox } from "./QuietHoursRules";
 import { SummaryOverrideBox } from "./RecapRules";
 import type { SubscriptionRuleKey } from "./rule-fields";
 import { subscriptionRuleScope } from "./section-scope";
@@ -42,14 +43,15 @@ import { SpecialViewerBox } from "./ViewerRules";
 
 export interface SubscriptionRulesEditorProps {
 	/**
-	 * 来源订阅露哪几节由调用方按 `perUpSectionsFor` 挑,
-	 * 这里只管节内的差别:推送时段按源报不报直播给格、版式只给源报得出的那套(过滤的四个类型开关对所有来源都画)。
+	 * 调用方按 `perUpSectionsFor` 选择分类。直播设置和消息版式随来源能力显示，
+	 * 推送时段适用于该订阅的所有自动推送。
 	 */
 	sub: Subscription;
 	drafts?: SubscriptionRuleDrafts;
 	/** 当前来源描述符投影；未取得时不猜测能力。 */
 	platform?: SubscriptionPlatform;
 	defaults: GlobalDefaults;
+	timezone?: string;
 	/** 当前语言的出厂文字:全局没存的文字格,订阅覆盖的基线取它。 */
 	factory: BuiltinTemplates;
 	/** 全局的人格库(没删的内置 + 主人自己的,内置取当前语言):「AI 人格」那一节从里面挑一份。 */
@@ -65,6 +67,7 @@ export function SubscriptionRulesEditor({
 	drafts: sharedDrafts,
 	platform,
 	defaults,
+	timezone,
 	factory,
 	presets,
 	section,
@@ -81,7 +84,7 @@ export function SubscriptionRulesEditor({
 	const identity = subscriptionIdentityOf(sub);
 	const displayPlatform = platform ?? subscriptionPlatformOf(identity, undefined);
 	const scope = subscriptionRuleScope(displayPlatform);
-	const { programs, msg, summary, timing } = scope;
+	const { programs, msg, summary } = scope;
 	const specialViewers = sub.specialViewers;
 	// 仅按当前来源声明的事件给格；来源表未知时保留草稿，不推断额外能力。
 	const features = platform?.features;
@@ -140,7 +143,6 @@ export function SubscriptionRulesEditor({
 
 	const color = subscriptionColor(sub, platform);
 
-	const liveProps = { overrides: draft.overrides, baseline: defaults, setSlice };
 	const templateProps = {
 		value: draft.overrides.templates,
 		onChange: (v: TemplateOverride | undefined) => setSlice("templates", v),
@@ -183,8 +185,22 @@ export function SubscriptionRulesEditor({
 					jevConfigured={jevConfigured}
 				/>
 			) : null}
-			{section === "live" ? <LiveOverrideBox scope={scope} {...liveProps} /> : null}
-			{section === "schedule" ? <ScheduleOverrideBox timing={timing} {...liveProps} /> : null}
+			{section === "live" ? (
+				<LiveOverrideBox
+					scope={scope}
+					overrides={draft.overrides}
+					baseline={defaults}
+					setSlice={setSlice}
+				/>
+			) : null}
+			{section === "schedule" ? (
+				<QuietHoursOverrideBox
+					value={draft.overrides.schedule}
+					baseline={defaults.schedule.quietHours}
+					timezone={timezone}
+					onChange={(v) => setSlice("schedule", v)}
+				/>
+			) : null}
 			{section === "summary" ? <SummaryOverrideBox keys={summary} {...templateProps} /> : null}
 			{section === "msg" || section === "dynamicMsg" ? (
 				<MessageOverrideBox section={section} scope={scope} {...templateProps} />

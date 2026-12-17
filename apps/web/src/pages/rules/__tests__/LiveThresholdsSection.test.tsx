@@ -116,10 +116,10 @@ describe("LiveThresholdsSection · 直播拆键", () => {
 		expect(on.onPatch).toHaveBeenCalledWith({ defaults: { features: { liveStreaming: false } } });
 	});
 
-	it("schedule 里留着的几格(断流接续、免扰时段)照旧在这一节", () => {
+	it("直播阈值保留断流接续，全局免扰独立设置", () => {
 		const { field } = renderSection();
 		expect(field("schedule.liveEndGrace")).not.toBeNull();
-		expect(field("schedule.quietHours")).not.toBeNull();
+		expect(field("schedule.quietHours")).toBeNull();
 	});
 });
 

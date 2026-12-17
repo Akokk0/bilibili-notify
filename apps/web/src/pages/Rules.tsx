@@ -36,6 +36,7 @@ import { GuardSection } from "./rules/MembershipRules";
 import { DynamicMsgSection, LiveMsgSection } from "./rules/MessageRules";
 import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/overrides-patch";
 import { FilterSection, ImageGroupSection } from "./rules/PostRules";
+import { QuietHoursSection } from "./rules/QuietHoursRules";
 import { SummarySection } from "./rules/RecapRules";
 import { globalRules, hasRuleCustomization, projectGlobalIsland } from "./rules/rule-fields";
 import {
@@ -474,6 +475,7 @@ export default function Rules() {
 								drafts={drafts}
 								platform={focusedPlatform}
 								defaults={globalsQuery.data.defaults}
+								timezone={globalsQuery.data.timezone}
 								factory={{
 									...factory,
 									...focusedSource?.postTemplates,
@@ -492,6 +494,12 @@ export default function Rules() {
 							/>
 						) : section === "imageGroup" ? (
 							<ImageGroupSection value={draft.defaults.imageGroup} onPatch={patchDraft} />
+						) : section === "schedule" ? (
+							<QuietHoursSection
+								timezone={draft.timezone}
+								value={draft.defaults.schedule.quietHours}
+								onPatch={patchDraft}
+							/>
 						) : section === "live" ? (
 							<LiveThresholdsSection
 								programs={programs}

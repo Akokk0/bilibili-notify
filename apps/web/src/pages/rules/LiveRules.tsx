@@ -1,5 +1,5 @@
 import { GlassBox, Icon, Toggle } from "@bilibili-notify/ui";
-import { Field, QuietHoursEditor, TNum, TSelect } from "../../components/forms";
+import { Field, TNum, TSelect } from "../../components/forms";
 import { OverrideBox } from "../../components/override-box";
 import { type MembershipProgram, rankedMembershipPrograms } from "../../config/membership-programs";
 import { useT } from "../../i18n";
@@ -17,7 +17,6 @@ import {
 	type SubscriptionRuleScope,
 	type LiveTimingFields,
 	hasLiveThresholdOverride,
-	hasLiveTimingOverride,
 } from "./section-scope";
 import { thresholdCaption } from "./sections";
 
@@ -140,9 +139,6 @@ export function LiveThresholdsSection({
 						/>
 					</Field>
 				) : null}
-				<Field code="schedule.quietHours" full>
-					<QuietHoursEditor value={schedule.quietHours} onChange={(v) => setS("quietHours", v)} />
-				</Field>
 			</div>
 		</GlassBox>
 	);
@@ -241,7 +237,11 @@ export function LiveOverrideBox({
 	}
 	return (
 		<OverrideBox
-			title={tx("sourceUi.pages.rules.PerUpEditor.title.10")}
+			title={
+				showSuperchat || ranked.length
+					? tx("sourceUi.pages.rules.PerUpEditor.title.10")
+					: tx("rules.liveTimingOverride")
+			}
 			subtitle={thresholdCaption(scope) ?? tx("sourceUi.pages.rules.PerUpEditor.subtitle.11")}
 			accent="var(--color-bn-pink)"
 			icon={<Icon.mic size={14} />}
@@ -360,46 +360,6 @@ function TimingFields({
 					) : null}
 				</>
 			) : null}
-			<Field code="schedule.quietHours" hint={tx("sourceUi.pages.rules.PerUpEditor.hint.17")} full>
-				<QuietHoursEditor
-					value={schedule.quietHours ?? baseline.schedule.quietHours}
-					onChange={(v) => setSlice("schedule", { ...schedule, quietHours: v })}
-				/>
-			</Field>
 		</>
-	);
-}
-
-/** 没有可编辑门槛的来源也可以设置免扰和支持的直播时段。 */
-export function ScheduleOverrideBox({
-	timing,
-	...props
-}: { timing: LiveTimingFields } & LiveRuleProps) {
-	const tx = useT();
-	function toggle(on: boolean): void {
-		toggleTiming(props, timing, on);
-	}
-	return (
-		<OverrideBox
-			title={tx("sourceUi.pages.rules.PerUpEditor.title.18")}
-			subtitle={
-				timing.liveStart.length > 0
-					? tx("sourceUi.pages.rules.PerUpEditor.subtitle.19")
-					: tx("sourceUi.pages.rules.PerUpEditor.subtitle.20")
-			}
-			accent="var(--color-bn-pink)"
-			icon={<Icon.sliders size={14} />}
-			enabled={hasLiveTimingOverride(props.overrides, timing)}
-			onToggle={toggle}
-			inheritNote={
-				timing.liveStart.length
-					? tx("sourceUi.pages.rules.PerUpEditor.inheritNote.21")
-					: tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.50")
-			}
-		>
-			<div className="grid grid-cols-1 gap-0 sm:grid-cols-2">
-				<TimingFields {...props} timing={timing} />
-			</div>
-		</OverrideBox>
 	);
 }
