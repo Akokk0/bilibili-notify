@@ -306,6 +306,10 @@ describe("source account", () => {
 			expect(options.verificationOrigins).not.toContain("https://verify.zijieapi.com");
 			expect(options.verificationOrigins).toContain("https://rmc.bytedance.com");
 			expect(options.verificationOrigins).not.toContain("https://live.douyin.com");
+			for (const origin of options.verificationOrigins ?? []) {
+				expect(options.verificationSelector).toContain(`iframe[src^="${origin}/"]`);
+			}
+			expect(options.verificationSelector).not.toContain("verify.zijieapi.com");
 			expect(request).toBe(owner);
 			return {
 				ok: true,
