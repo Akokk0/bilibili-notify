@@ -17,7 +17,7 @@ import { fetchPostImages, type ImagesDeps, runLimited } from "../images";
 import { watchLoginEdges } from "../login-edges.js";
 import type { ProblemLayers } from "../problem-layers";
 import { PROBLEM_TEXTS } from "../problem-texts";
-import { DynamicCursor } from "./dynamic-progress";
+import { DynamicCursor, DynamicProgress } from "./dynamic-progress";
 import { emojiUrlsOf, postFromDynamic, repostAvatarUrlOf } from "./post-from-dynamic";
 import type { AllDynamicResponse, Dynamic } from "./types";
 
@@ -223,7 +223,7 @@ export class DynamicPoller {
 	 * cron 停没停 —— 名单里没别人开着作品时 cron 停、锚点冻结,再打开会把关着期间的动态全补推;有别人开着时 cron 不停、
 	 * 锚点前移,再打开就不补。同一个操作两种结果,看不出规律。现在一律:关了再开不补推关着期间的动态。
 	 */
-	private readonly postAnchors = new Map<string, DynamicCursor>();
+	private readonly postAnchors = new Map<string, DynamicProgress>();
 	/**
 	 * 上次**成功**拉到动态列表的时刻。`undefined` = 起来以后一次都没成功过。
 	 *
@@ -399,7 +399,7 @@ export class DynamicPoller {
 		}
 		for (const uid of next) {
 			if (this.postAnchors.has(uid)) continue;
-			this.postAnchors.set(uid, new DynamicCursor(Math.floor(DateTime.now().toSeconds())));
+			this.postAnchors.set(uid, new DynamicProgress(Math.floor(DateTime.now().toSeconds())));
 			opened++;
 			this.logger.debug(logText("log.bilibili.poller.anchorCreated"), { externalId: uid });
 		}
@@ -556,8 +556,7 @@ export class DynamicPoller {
 		const first = await this.api.fetchAllDynamic();
 		if (!first.ok || generation !== this.detectorGeneration) return first;
 		const previous = this.feedThrough;
-		const earliest = Math.min(...Array.from(this.postAnchors.values(), (cursor) => cursor.time));
-		const since = previous && previous.time >= earliest ? previous : new DynamicCursor(earliest);
+		const since = DynamicProgress.feedStart(previous, this.postAnchors.values());
 		const postTime = (item: Dynamic) => {
 			const author = item?.modules?.module_author;
 			return author && getDynamicPostTime(author);
@@ -626,16 +625,13 @@ export class DynamicPoller {
 		this.lastSuccessfulFetchAt = Date.now();
 		this.logger.debug(logText("log.bilibili.poller.fetched"));
 
-		// 同一轮可能先交新作品再交旧作品，全部完成后才推进判新位置。
-		const advanced = new Map<string, Map<string, number>>();
-		const markAdvance = (uid: string, id: string, time: number) => {
-			let processed = advanced.get(uid);
-			if (!processed) advanced.set(uid, (processed = new Map()));
-			processed.set(id, time);
-		};
-
-		// 过了闸、等着生产的动态,按创作者分组(Map 保持各位第一次出现的次序,组内保持动态流的次序)。
-		const pending = new Map<string, Array<{ item: Dynamic; postTime: number }>>();
+		const pending = new Map<
+			string,
+			{
+				progress: DynamicProgress;
+				entries: Array<{ item: Dynamic; postTime: number }>;
+			}
+		>();
 
 		for (const item of content.data.items) {
 			if (!item) continue;
@@ -649,7 +645,8 @@ export class DynamicPoller {
 				continue;
 			}
 
-			if (!this.postAnchors.has(uid)) continue; // 不在要推的人里(没订阅 / 停用 / 作品开关关着)
+			const progress = this.postAnchors.get(uid);
+			if (!progress) continue;
 
 			const postTime = getDynamicPostTime(author);
 			if (postTime === undefined) {
@@ -673,28 +670,31 @@ export class DynamicPoller {
 				publishedAt: DateTime.fromSeconds(postTime).toFormat("yyyy-MM-dd HH:mm:ss"),
 			});
 
-			if (!this.isDue(uid, postTime, item.id_str)) continue; // already pushed
+			if (!progress.isDue(postTime, item.id_str)) continue;
 
 			// 开播伪动态:开播由直播引擎推,动态这边不交作品(推进锚点就算处理完)。按类型认、放在翻译之前 ——
 			// 翻译对它会抛。
 			if (item.type === DYNAMIC_TYPE_LIVE_RCMD) {
-				markAdvance(uid, item.id_str, postTime);
+				progress.record(postTime, item.id_str);
 				continue;
 			}
 
 			const group = pending.get(uid);
-			if (group) group.push({ item, postTime });
-			else pending.set(uid, [{ item, postTime }]);
+			if (group) group.entries.push({ item, postTime });
+			else pending.set(uid, { progress, entries: [{ item, postTime }] });
 		}
 
-		// 一位创作者的图抓得慢,不该堵住别人:组内照旧一条接一条(交出的先后与动态流一致),组与组之间同时跑(有上限)。
-		// 一轮仍是所有链都跑完才算结束、锚点在这之后才回写。`produce` 自己不抛;这里再兜一层,
-		// 免得意外的拒绝把整轮拖垮 —— 出错那条照样前移(恰好一次)。
+		// 同一位创作者按关注流顺序交出，创作者之间限并发。名单重算保留原进度，
+		// 退订再订则创建新进度，旧任务既不能上报，也不能替新订阅记账。
 		await runLimited(
-			[...pending].map(([uid, entries]) => async () => {
+			[...pending].map(([uid, { progress, entries }]) => async () => {
+				const active = () =>
+					generation === this.detectorGeneration && this.postAnchors.get(uid) === progress;
 				for (const { item, postTime } of entries) {
+					if (!active()) return;
+					let report: PostReport | undefined;
 					try {
-						await this.produce(item, uid, postTime, generation);
+						report = await this.produce(item, uid, postTime);
 					} catch (e) {
 						this.logger.error(logText("log.bilibili.poller.produceFailed"), {
 							externalId: uid,
@@ -702,45 +702,53 @@ export class DynamicPoller {
 							error: e,
 						});
 					}
-					markAdvance(uid, item.id_str, postTime);
+					if (!active()) {
+						this.logger.debug(
+							logText(
+								generation === this.detectorGeneration
+									? "log.bilibili.poller.replacedPost"
+									: "log.bilibili.poller.stalePost",
+							),
+							{ externalId: uid },
+						);
+						return;
+					}
+					// 翻译失败、同步入口抛错也不重试。只有失效的任务不记为已处理。
+					progress.record(postTime, item.id_str);
+					if (report) {
+						try {
+							this.reportPost(uid, report);
+						} catch (error) {
+							this.logger.warn(logText("log.bilibili.poller.reportFailed"), {
+								externalId: uid,
+								postId: item.id_str,
+								error,
+							});
+						}
+					}
 				}
 			}),
 			POST_PRODUCE_CONCURRENCY,
 		);
 
-		for (const [uid, processed] of advanced) {
-			const cursor = this.postAnchors.get(uid);
-			if (!cursor) {
-				this.logger.debug(logText("log.bilibili.poller.anchorWriteSkipped"), { externalId: uid });
-				continue;
-			}
-			const before = cursor.time;
-			for (const [id, time] of processed) cursor.advance(time, id);
-			if (cursor.time === before) continue;
+		if (generation !== this.detectorGeneration) return this.discardStaleRound();
+		let creators = 0;
+		for (const [uid, progress] of this.postAnchors) {
+			if (!progress.commit()) continue;
+			creators++;
 			this.logger.debug(logText("log.bilibili.poller.anchorAdvanced"), {
 				externalId: uid,
-				publishedAt: DateTime.fromSeconds(cursor.time).toFormat("yyyy-MM-dd HH:mm:ss"),
+				publishedAt: DateTime.fromSeconds(progress.time).toFormat("yyyy-MM-dd HH:mm:ss"),
 			});
 		}
-
-		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators: advanced.size });
+		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators });
 	}
 
-	/** 拉到关注流时和抓图后都按当前订阅校验。 */
-	private isDue(uid: string, postTime: number, id: string): boolean {
-		return this.postAnchors.get(uid)?.isUnread(postTime, id) ?? false;
-	}
-
-	/**
-	 * 生产一条动态:翻成中立作品 → 覆写发布时间 → 抓图 → 重校还轮不轮得到它 → 交给核心入口。
-	 * 任何一步出错只记 warn(翻译失败的动态重试也是同一个结果;入口抛了核心不替来源重放),调用方照常前移锚点。
-	 */
 	private async produce(
 		item: Dynamic,
 		uid: string,
 		postTime: number,
-		generation: number,
-	): Promise<void> {
+	): Promise<PostReport | undefined> {
 		// 翻译只做一次(ADR-0021 决策 43)。翻译是宽容的、不该抛;真抛了(接口出了没见过的残条)是这条动态本身没法判,
 		// 重试也是同一个结果 —— 记一笔 warn 跳过,别让它卡住这位 UP、也别每一轮把同批更新的动态再处理一遍。
 		let post: Post;
@@ -765,23 +773,11 @@ export class DynamicPoller {
 				{ images: { fetchImage: this.fetchImage }, logger: this.logger },
 				{ repostAvatarUrl: repostAvatarUrlOf(item), emojiUrls: emojiUrlsOf(item) },
 			);
-			// 抓图的 await 期间名单可能已去掉该 UID(退订、停用、关作品开关、停下),或「删了再加」成另一条订阅:动态轮询只交 uid,
-			// 接线按身份现查订阅 —— 不重校的话旧动态会被推给新订阅。把进门时的闸再过一遍(锚点还在且仍早于这条动态),
-			// 不交,锚点由调用方照常前移。不用对象身份:update / 重建名单也会换对象,那样会把同一条订阅的动态丢掉。
-			// 抓图那几个 await 期间检测器可能已经被拆掉(停下 / 登录失效 / 重启):旧一轮的结果不再算数。
-			if (this.detectorGeneration !== generation) {
-				this.logger.debug(logText("log.bilibili.poller.stalePost"), { externalId: uid });
-				return;
-			}
-			if (!this.isDue(uid, postTime, item.id_str)) {
-				this.logger.debug(logText("log.bilibili.poller.replacedPost"), { externalId: uid });
-				return;
-			}
-			this.reportPost(uid, {
+			return {
 				postId: item.id_str,
 				url: dynamicLink(item, item.type === "DYNAMIC_TYPE_AV", this.settings.dynamicVideoUrlToBV),
 				post: withImages,
-			});
+			};
 		} catch (e) {
 			this.logger.warn(logText("log.bilibili.poller.reportFailed"), {
 				externalId: uid,

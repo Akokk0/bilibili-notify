@@ -36,7 +36,7 @@ import { failureFromBili } from "../../error-codes.js";
 import { createProblemLayers, type ProblemLayers } from "../../problem-layers";
 import { PROBLEM_TEXTS } from "../../problem-texts";
 import { DynamicPoller, type DynamicPoller as DynamicPollerType } from "../dynamic-poller";
-import { DynamicCursor } from "../dynamic-progress";
+import { DynamicProgress } from "../dynamic-progress";
 import { postFromDynamic } from "../post-from-dynamic";
 import type { AllDynamicResponse, Dynamic } from "../types";
 
@@ -96,7 +96,7 @@ vi.mock("../post-from-dynamic", async (importOriginal) => {
 // ---------------------------------------------------------------------------
 
 interface Priv {
-	postAnchors: Map<string, DynamicCursor>;
+	postAnchors: Map<string, DynamicProgress>;
 	detectDynamics(): Promise<void>;
 }
 const priv = (e: DynamicPollerType): Priv => e as unknown as Priv;
@@ -377,7 +377,7 @@ function makeEngine(
 
 /** 播种一个订阅视图(推送名单里有它),并给它一个时间线锚点。 */
 function seed(engine: DynamicPollerType, uid: string, timeline: number): void {
-	priv(engine).postAnchors.set(uid, new DynamicCursor(timeline));
+	priv(engine).postAnchors.set(uid, new DynamicProgress(timeline));
 }
 
 const detect = (engine: DynamicPollerType): Promise<void> => priv(engine).detectDynamics();
@@ -893,6 +893,47 @@ describe("DynamicPoller — 同一订阅的作品判新", () => {
 		await b.engine.detectNow();
 		await b.engine.detectNow();
 		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["a", "b", "c"]);
+	});
+
+	it("抓图时登录失效，恢复后补交被中断的作品，不重交此前已经交出的作品", async () => {
+		const b = startPolling();
+		const first = { ...makeItem({ pubTs: 1010 }), id_str: "first" };
+		const photo = {
+			...makeItem({ pubTs: 1000, drawPics: ["https://i0.hdslb.com/bfs/a.jpg"] }),
+			id_str: "photo",
+		};
+		b.fetchAllDynamic.mockResolvedValue(resp([first, photo]));
+		b.fetchImage.mockImplementationOnce(async () => {
+			b.loseLogin();
+			return ok({ ref: `${"a".repeat(64)}.jpg` as ImageRef });
+		});
+
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["first"]);
+		b.restoreLogin();
+		await b.engine.detectNow();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["first", "photo"]);
+	});
+
+	it("登录恢复重读关注流，翻过与上次作品同秒的新 ID", async () => {
+		const b = startPolling();
+		const seen = { ...makeItem({ pubTs: 1000 }), id_str: "seen" };
+		const first = { ...seen, id_str: "first" };
+		const next = { ...seen, id_str: "next" };
+		b.fetchAllDynamic
+			.mockResolvedValueOnce(resp([seen]))
+			.mockResolvedValueOnce(ok({ data: { items: [first], has_more: true, offset: "next" } }))
+			.mockResolvedValueOnce(resp([next, seen]));
+		await b.engine.detectNow();
+		b.loseLogin();
+		b.restoreLogin();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual([
+			"seen",
+			"first",
+			"next",
+		]);
 	});
 });
 
@@ -1505,12 +1546,12 @@ describe("DynamicPoller.detectDynamics — 按创作者分组并行生产", () =
 		for (const uid of ["1", "2", "3"]) seed(b.engine, uid, 0);
 		// produce 自己吞错;这里直接让它在甲那条上拒绝,验的是并发那一层不把一个拒绝变成整轮失败。
 		const engine = b.engine as unknown as {
-			produce: (item: Dynamic, uid: string, postTime: number, generation: number) => Promise<void>;
+			produce: (item: Dynamic, uid: string, postTime: number) => Promise<PostReport | undefined>;
 		};
 		const realProduce = engine.produce.bind(engine);
-		engine.produce = async (item, uid, postTime, generation) => {
+		engine.produce = async (item, uid, postTime) => {
 			if (uid === "1" && postTime === 100) throw new Error("意外炸了");
-			return realProduce(item, uid, postTime, generation);
+			return realProduce(item, uid, postTime);
 		};
 
 		await expect(detect(b.engine)).resolves.toBeUndefined();
