@@ -17,8 +17,9 @@ import { fetchPostImages, type ImagesDeps, runLimited } from "../images";
 import { watchLoginEdges } from "../login-edges.js";
 import type { ProblemLayers } from "../problem-layers";
 import { PROBLEM_TEXTS } from "../problem-texts";
+import { DynamicCursor } from "./dynamic-progress";
 import { emojiUrlsOf, postFromDynamic, repostAvatarUrlOf } from "./post-from-dynamic";
-import type { AllDynamicResponse, Dynamic, DynamicAnchors } from "./types";
+import type { AllDynamicResponse, Dynamic } from "./types";
 
 /**
  * 风控/瞬时错误停 cron 后的退避重启间隔。原实现:任何非鉴权错误(限流 -509 等
@@ -222,7 +223,7 @@ export class DynamicPoller {
 	 * cron 停没停 —— 名单里没别人开着作品时 cron 停、锚点冻结,再打开会把关着期间的动态全补推;有别人开着时 cron 不停、
 	 * 锚点前移,再打开就不补。同一个操作两种结果,看不出规律。现在一律:关了再开不补推关着期间的动态。
 	 */
-	private postAnchors: DynamicAnchors = new Map();
+	private readonly postAnchors = new Map<string, DynamicCursor>();
 	/**
 	 * 上次**成功**拉到动态列表的时刻。`undefined` = 起来以后一次都没成功过。
 	 *
@@ -231,7 +232,7 @@ export class DynamicPoller {
 	 * 问状态的场合。
 	 */
 	private lastSuccessfulFetchAt?: number;
-	private feedThrough?: { time: number; ids: Set<string> };
+	private feedThrough?: DynamicCursor;
 	private authWatch?: Disposable;
 
 	constructor(opts: DynamicPollerOptions) {
@@ -248,7 +249,7 @@ export class DynamicPoller {
 
 	/** 启动钩子。由来源的 `start` 调;名单现读,启动时就能开跑。 */
 	start(): void {
-		this.postAnchors = new Map();
+		this.postAnchors.clear();
 		this.feedThrough = undefined;
 		this.running = true;
 
@@ -302,7 +303,7 @@ export class DynamicPoller {
 		}
 		this.releaseDetectLock();
 		// 表清空:关停那一刻还在抓图的那条动态过不了交出前的重校,不会在停下之后再上报。
-		this.postAnchors = new Map();
+		this.postAnchors.clear();
 		this.authWatch?.dispose();
 		this.authWatch = undefined;
 	}
@@ -398,7 +399,7 @@ export class DynamicPoller {
 		}
 		for (const uid of next) {
 			if (this.postAnchors.has(uid)) continue;
-			this.postAnchors.set(uid, Math.floor(DateTime.now().toSeconds()));
+			this.postAnchors.set(uid, new DynamicCursor(Math.floor(DateTime.now().toSeconds())));
 			opened++;
 			this.logger.debug(logText("log.bilibili.poller.anchorCreated"), { externalId: uid });
 		}
@@ -555,15 +556,15 @@ export class DynamicPoller {
 		const first = await this.api.fetchAllDynamic();
 		if (!first.ok || generation !== this.detectorGeneration) return first;
 		const previous = this.feedThrough;
-		const since = Math.max(previous?.time ?? 0, Math.min(...this.postAnchors.values()));
+		const earliest = Math.min(...Array.from(this.postAnchors.values(), (cursor) => cursor.time));
+		const since = previous && previous.time >= earliest ? previous : new DynamicCursor(earliest);
 		const postTime = (item: Dynamic) => {
 			const author = item?.modules?.module_author;
 			return author && getDynamicPostTime(author);
 		};
 		const unread = (item: Dynamic) => {
 			const time = postTime(item);
-			if (time === since && previous?.time === since) return !previous.ids.has(item.id_str);
-			return (time ?? Infinity) > since;
+			return time === undefined || since.isUnread(time, item.id_str);
 		};
 		let page = first.data;
 		const items: Dynamic[] = [];
@@ -584,17 +585,12 @@ export class DynamicPoller {
 			page = next.data;
 		}
 		// B 站时间戳只精确到秒。同一秒的新作品仍可能在下一页，只有已读 ID 才能截断。
-		const head = first.data.items.reduce(
-			(latest, item) => Math.max(latest, postTime(item) ?? 0),
-			previous?.time ?? 0,
-		);
-		if (head > 0) {
-			const boundary = previous?.time === head ? previous : { time: head, ids: new Set<string>() };
-			for (const item of items) {
-				if (postTime(item) === head) boundary.ids.add(item.id_str);
-			}
-			this.feedThrough = boundary;
+		const boundary = previous ?? new DynamicCursor(0);
+		for (const item of items) {
+			const time = postTime(item);
+			if (time !== undefined) boundary.advance(time, item.id_str);
 		}
+		this.feedThrough = boundary;
 		return { ...first, data: { ...first.data, items } };
 	}
 
@@ -630,12 +626,12 @@ export class DynamicPoller {
 		this.lastSuccessfulFetchAt = Date.now();
 		this.logger.debug(logText("log.bilibili.poller.fetched"));
 
-		// per-uid 记账:每条越过时间线闸的动态**恰好前移一次** —— 交出去的、翻译失败的、抓图/入口出错的、
-		// 开播伪动态、名单外的,一律记它的 pub_ts。作品交出去就算(核心不替来源重放,留着不前移只会下一轮重交一遍)。
-		// 回写时每个 uid 取 max(现值, 本轮记下的最大 pub_ts),绝不回退。
-		const advanced = new Map<string, number>();
-		const markAdvance = (u: string, ts: number) => {
-			advanced.set(u, Math.max(advanced.get(u) ?? 0, ts));
+		// 同一轮可能先交新作品再交旧作品，全部完成后才推进判新位置。
+		const advanced = new Map<string, Map<string, number>>();
+		const markAdvance = (uid: string, id: string, time: number) => {
+			let processed = advanced.get(uid);
+			if (!processed) advanced.set(uid, (processed = new Map()));
+			processed.set(id, time);
 		};
 
 		// 过了闸、等着生产的动态,按创作者分组(Map 保持各位第一次出现的次序,组内保持动态流的次序)。
@@ -677,12 +673,12 @@ export class DynamicPoller {
 				publishedAt: DateTime.fromSeconds(postTime).toFormat("yyyy-MM-dd HH:mm:ss"),
 			});
 
-			if (!this.isDue(uid, postTime)) continue; // already pushed
+			if (!this.isDue(uid, postTime, item.id_str)) continue; // already pushed
 
 			// 开播伪动态:开播由直播引擎推,动态这边不交作品(推进锚点就算处理完)。按类型认、放在翻译之前 ——
 			// 翻译对它会抛。
 			if (item.type === DYNAMIC_TYPE_LIVE_RCMD) {
-				markAdvance(uid, postTime);
+				markAdvance(uid, item.id_str, postTime);
 				continue;
 			}
 
@@ -706,39 +702,33 @@ export class DynamicPoller {
 							error: e,
 						});
 					}
-					markAdvance(uid, postTime);
+					markAdvance(uid, item.id_str, postTime);
 				}
 			}),
 			POST_PRODUCE_CONCURRENCY,
 		);
 
-		// per-uid 锚点单调推进:取 max(现值, 本轮记下的最大 pub_ts),绝不回退。
-		for (const [uid, latest] of advanced) {
-			// 本轮抓图途中名单对过、已经不在表里的 UID(退订、停用、关作品开关):锚点已被清掉,这里再 set 等于
-			// 复活孤儿锚点,跳过(A7)。
-			if (!this.postAnchors.has(uid)) {
+		for (const [uid, processed] of advanced) {
+			const cursor = this.postAnchors.get(uid);
+			if (!cursor) {
 				this.logger.debug(logText("log.bilibili.poller.anchorWriteSkipped"), { externalId: uid });
 				continue;
 			}
-			const existing = this.postAnchors.get(uid) ?? 0;
-			if (latest <= existing) continue;
-			this.postAnchors.set(uid, latest);
+			const before = cursor.time;
+			for (const [id, time] of processed) cursor.advance(time, id);
+			if (cursor.time === before) continue;
 			this.logger.debug(logText("log.bilibili.poller.anchorAdvanced"), {
 				externalId: uid,
-				publishedAt: DateTime.fromSeconds(latest).toFormat("yyyy-MM-dd HH:mm:ss"),
+				publishedAt: DateTime.fromSeconds(cursor.time).toFormat("yyyy-MM-dd HH:mm:ss"),
 			});
 		}
 
 		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators: advanced.size });
 	}
 
-	/**
-	 * 这条动态还轮得到处理吗:这个人在表里(锚点在),而且锚点仍早于它的发布时间。循环开头(越过时间线闸)与抓图之后的重校共用这一个判据。
-	 * 退订、停用、关作品开关:锚点没了;删了 / 停用 / 关了开关后又加回来:锚点被重置成「现在」(晚于旧动态)—— 都不再是 true。
-	 */
-	private isDue(uid: string, postTime: number): boolean {
-		const timeline = this.postAnchors.get(uid);
-		return timeline !== undefined && timeline < postTime;
+	/** 拉到关注流时和抓图后都按当前订阅校验。 */
+	private isDue(uid: string, postTime: number, id: string): boolean {
+		return this.postAnchors.get(uid)?.isUnread(postTime, id) ?? false;
 	}
 
 	/**
@@ -783,7 +773,7 @@ export class DynamicPoller {
 				this.logger.debug(logText("log.bilibili.poller.stalePost"), { externalId: uid });
 				return;
 			}
-			if (!this.isDue(uid, postTime)) {
+			if (!this.isDue(uid, postTime, item.id_str)) {
 				this.logger.debug(logText("log.bilibili.poller.replacedPost"), { externalId: uid });
 				return;
 			}

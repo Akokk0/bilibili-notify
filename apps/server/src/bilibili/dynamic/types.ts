@@ -81,6 +81,3 @@ export type AllDynamicResponse = {
 		update_num: number;
 	};
 };
-
-/** 要推动态的人(作品开关开着的 uid)→ 「看到哪一刻为止」(秒)。 */
-export type DynamicAnchors = Map<string, number>;
