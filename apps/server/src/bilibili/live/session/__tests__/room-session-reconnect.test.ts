@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { deferred } from "../../../../__tests__/support/track-context.js";
 import { i18n } from "../../../../i18n/index.js";
 import { PROBLEM_TEXTS } from "../../../problem-texts.js";
 import { LiveRoomAccessDeniedError, LiveRoomPreflightBlockedError } from "../room-helpers.js";
@@ -217,6 +218,32 @@ describe("RoomSession 重连竞态 — L1/L3", () => {
 });
 
 describe("RoomSession 重连成功后的直播状态", () => {
+	it.each([
+		{ kind: "closed" },
+		{ kind: "error", error: new Error("lost replacement socket") },
+		{ kind: "auth-failed", code: -1 },
+	] as const)("重连核对房态时又收到 $kind，继续秒级退避，不等待保活检查", async (event) => {
+		const h = makeSessionHarness({ liveStatus: 1 });
+		await h.bootstrap();
+		const gate = deferred();
+		h.fetchRoomInfo.mockImplementationOnce(async () => {
+			await gate.promise;
+			return { uid: 1, live_status: 1 };
+		});
+		await h.dispatch({ kind: "closed" });
+		await h.runTimeouts();
+		expect(h.fetchRoomInfo).toHaveBeenCalledTimes(2);
+		await h.dispatch(event);
+		await h.dispatch({ kind: "closed" });
+		gate.resolve(undefined);
+		await h.settle();
+		expect(h.timeoutDelays).toEqual([1_000, 2_000]);
+		await h.flushTimeouts();
+		expect(h.startLiveRoomListener).toHaveBeenCalledTimes(3);
+		await h.dispatch({ kind: "live-end" });
+		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "end" });
+	});
+
 	it("重连时房态查询失败，已收到的弹幕仍交给原场次一次", async () => {
 		const h = makeSessionHarness({ liveStatus: 1, isRestricted: false });
 		await h.bootstrap();

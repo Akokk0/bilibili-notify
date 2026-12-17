@@ -66,6 +66,7 @@ interface RoomConnectionHandlers {
 export class RoomConnection {
 	private readonly lifetime = new AbortController();
 	private reconnecting = false;
+	private retryRequested = false;
 	private watchdogTimer?: Disposable;
 	private lastActivityAt = 0;
 	private lastActivityReason: ActivityReason = "connected";
@@ -306,7 +307,12 @@ export class RoomConnection {
 	}
 
 	private async reconnect(reason: ReconnectReason, detail?: ReconnectDetails): Promise<void> {
-		if (!this.alive || this.reconnecting) return;
+		if (!this.alive) return;
+		if (this.reconnecting) {
+			// 新连接核对房态时也可能断开。由当前循环接手，错误与关闭只算一次。
+			this.retryRequested = true;
+			return;
+		}
 		this.reconnecting = true;
 		try {
 			await this.reconnectLoop(reason, detail);
@@ -354,7 +360,10 @@ export class RoomConnection {
 			await this.sleep(delay);
 			if (!this.alive) return;
 
+			// 退避期间的重复通知属于上一条连接。
+			this.retryRequested = false;
 			next = await this.connect("reconnect");
+			if (next === "done" && this.retryRequested) next = "retry";
 			if (next === "done") return;
 		}
 		this.giveUp(reason, detail);
