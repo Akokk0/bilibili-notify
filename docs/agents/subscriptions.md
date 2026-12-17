@@ -162,7 +162,10 @@ schema 在 `packages/internal/src/schema/extension-manifest.ts`，接受 1.0 契
 
 ## 高级规则与女仆查订阅（决策 64）
 
-- **高级规则「按订阅定制」**：`apps/web/src/pages/rules/sections.tsx` 的 `perUpSectionsFor` 与 `rules/section-scope.ts` 从当前来源投影取能力，不按来源身份分叉。作品声明控制过滤与作品消息，直播事件控制直播消息与对应调度，SC / 会员控制直播阈值，附加项声明控制作品图集、词云与总结，特别关注看 `viewerChat` / `viewerEnter`。会员体系逐套编辑，非固定档位只提供体系默认内容；没有描述符时不臆造能力。隐藏值仍保留在草稿与保存内容中。
+- **高级规则「按订阅定制」**由 `apps/web/src/pages/rules/section-scope.ts` 的 `subscriptionRuleScope` 从来源声明推导可编辑字段。`sections.tsx` 生成导航，各业务的 `*Rules.tsx` 处理全局设置和订阅覆盖。分类标记、表单和恢复继承使用同一份字段范围。
+  - 声明作品后可配置过滤、图集和作品消息。直播文案按开播、直播中、下播分别显示。启动补报跟随开播，周期间隔跟随直播中，断流接续跟随下播。免扰时段始终可用。
+  - SC 金额、会员体系和固定档位各自判断。没有可调门槛时显示「推送时段」。下播词云和总结分别看 `supportedExtras`，特别关注分别看 `viewerChat` 和 `viewerEnter`。
+  - 关闭单个分类时保留当前来源不可编辑的历史字段。消息版式按契约整份覆盖，编辑时只显示适用的版式。明确移除整条订阅的个性化配置仍会清除该页拥有的覆盖项。
 - **女仆查订阅**：`apps/server/src/ai/read-only-tools.ts` 的 `buildAiSubsView` 按订阅 `id` 为键收两支，停用的不进。B 站条目带 `uid`；拓展条目带平台名（`extensionPlatformLabel`：清单 `label` → 拓展名 → 拓展 id）与外部 id，工具那头据此不拿它去问 B 站。「女仆查直播状态」经 `LiveNowReader`（接线处叫 `liveNow`）对所有订阅都从在播表回答；来源没在跑时答「不知道」。
 
 ## 要改的时候

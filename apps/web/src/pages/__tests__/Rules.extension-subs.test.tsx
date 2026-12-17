@@ -400,6 +400,46 @@ it("只有分档会员的来源只设置会员门槛，隐藏的 SC 金额不计
 	});
 });
 
+it("同时支持词云和总结时，关闭总结正文后只保存词云", async () => {
+	features = ["liveStart", "liveEnd", "viewerChat"];
+	capabilities = { supportedExtras: ["wordcloud", "liveSummary"] };
+	const { container } = renderRules();
+	await addExtensionTab();
+	pickSection(container, "直播总结");
+	fireEvent.click(screen.getByLabelText("覆盖:直播总结覆盖"));
+	const summary = screen.getByLabelText("自定义直播总结正文 · 仅此订阅");
+	expect(summary.getAttribute("aria-pressed")).toBe("false");
+	fireEvent.change(screen.getByRole("textbox"), { target: { value: "早安,晚安" } });
+	fireEvent.click(summary);
+	expect(container.querySelector('[data-code="templates.liveSummary"] textarea')).toBeTruthy();
+	fireEvent.click(summary);
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(expect.any(String), {
+		overrides: { templates: { wordcloudStopWords: "早安,晚安" } },
+	});
+});
+
+it("只支持特别关注弹幕时，关闭弹幕仍保留同一观众的进房名单与文案", async () => {
+	features = ["liveStart", "liveEnd", "viewerChat"];
+	const ext = extSub({
+		overrides: { templates: { viewerChat: "发言", viewerEnter: "进房" } },
+		specialViewers: [{ id: "7", features: ["viewerChat", "viewerEnter"] }],
+	});
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	expect(railLabels(container)).not.toContain("特别关注进房");
+	pickSection(container, "特别关注弹幕");
+	expect(screen.getByDisplayValue("发言")).toBeTruthy();
+	fireEvent.click(container.querySelector('[data-bn~="switch-on"]') as HTMLButtonElement);
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: { templates: { viewerChat: null } },
+		specialViewers: [{ id: "7", features: ["viewerEnter"] }],
+	});
+});
+
 it("标签按可见分类统计覆盖，关闭、切换、丢弃与侧栏标记同步", async () => {
 	features = ["post", "liveStart"];
 	const ext = extSub({

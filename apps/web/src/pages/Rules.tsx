@@ -31,7 +31,12 @@ import { api } from "../services/api";
 import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
+import { LiveThresholdsSection } from "./rules/LiveRules";
+import { GuardSection } from "./rules/MembershipRules";
+import { DynamicMsgSection, LiveMsgSection } from "./rules/MessageRules";
 import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/overrides-patch";
+import { FilterSection, ImageGroupSection } from "./rules/PostRules";
+import { SummarySection } from "./rules/RecapRules";
 import { globalRules, hasRuleCustomization, projectGlobalIsland } from "./rules/rule-fields";
 import {
 	isSectionCustomized,
@@ -39,17 +44,10 @@ import {
 	type SubscriptionRuleScope,
 } from "./rules/section-scope";
 import {
-	DynamicMsgSection,
-	FilterSection,
-	GuardSection,
 	globalSectionsOf,
-	ImageGroupSection,
-	LiveMsgSection,
-	LiveThresholdsSection,
 	perUpSectionsFor,
 	type SectionId,
 	type SectionMeta,
-	SummarySection,
 } from "./rules/sections";
 import { SubscriptionRulesEditor } from "./rules/SubscriptionRulesEditor";
 import { useSubscriptionRuleDrafts } from "./rules/useSubscriptionRuleDrafts";

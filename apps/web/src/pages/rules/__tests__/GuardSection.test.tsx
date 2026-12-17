@@ -14,7 +14,7 @@ beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
 });
 
-import { GuardSection } from "../sections";
+import { GuardSection } from "../MembershipRules";
 import { makeDefaults, makeSource } from "./fixtures";
 
 afterEach(cleanup);

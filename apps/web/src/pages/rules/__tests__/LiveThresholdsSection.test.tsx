@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 
 import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
-import { LiveThresholdsSection } from "../sections";
+import { LiveThresholdsSection } from "../LiveRules";
 import { makeDefaults, makeSource } from "./fixtures";
 
 afterEach(cleanup);

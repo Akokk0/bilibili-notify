@@ -8,8 +8,8 @@ import { i18n } from "../../../i18n";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import { subscriptionPlatformOf } from "../../subscriptions/subscription-source";
+import { FilterSection } from "../PostRules";
 import { isSectionCustomized, subscriptionRuleScope } from "../section-scope";
-import { FilterSection } from "../sections";
 import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults, makeSource } from "./fixtures";
 

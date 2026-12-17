@@ -22,6 +22,14 @@ function pick<T extends object, K extends keyof T>(source: T, keys: readonly K[]
 	) as Pick<T, K>;
 }
 
+/**
+ * 文字模板输入框的下发值(ADR-0037 决策 10):编辑到与当前语言的默认一字不差 = 回到「没存」(`null` 删键),
+ * 否则存主人写的这句。草稿合并认 `null` 删键,`buildPatch` 据此下发 `null`。
+ */
+export function templateValueToStore(value: string, factoryText: string): string | null {
+	return value === factoryText ? null : value;
+}
+
 export function ruleOverrides(overrides: OverridesShape) {
 	return pick(overrides, subscriptionKeys);
 }
