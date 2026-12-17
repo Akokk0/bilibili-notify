@@ -33,7 +33,11 @@ import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
 import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/overrides-patch";
 import { globalRules, hasRuleCustomization, projectGlobalIsland } from "./rules/rule-fields";
-import { isSectionCustomized } from "./rules/section-scope";
+import {
+	isSectionCustomized,
+	subscriptionRuleScope,
+	type SubscriptionRuleScope,
+} from "./rules/section-scope";
 import {
 	DynamicMsgSection,
 	FilterSection,
@@ -53,7 +57,6 @@ import { displayName } from "./subscriptions/helpers";
 import {
 	type SubscriptionPlatform,
 	subscriptionPlatformOf,
-	visibleFeaturesOf,
 } from "./subscriptions/subscription-source";
 
 // 账本(「默认文案有更新」)按简体原文算,不随语言变:换语言不亮,以后补上别的语言的译文也不亮。
@@ -295,15 +298,19 @@ export default function Rules() {
 	const platformOf = (s: Subscription): SubscriptionPlatform =>
 		subscriptionPlatformOf(subscriptionIdentityOf(s), sources);
 	// 同一来源的分类和会员体系相同。计算整条标签栏时，每个来源只生成一次导航。
-	const sectionsBySource = new Map<string, SectionMeta[]>();
-	function sectionsOf(sub: Subscription, platform: SubscriptionPlatform): SectionMeta[] {
+	const rulesBySource = new Map<
+		string,
+		{ scope: SubscriptionRuleScope; sections: SectionMeta[] }
+	>();
+	function rulesOf(sub: Subscription) {
 		const key = sub.identity.sourceKey;
-		let list = sectionsBySource.get(key);
-		if (!list) {
-			list = perUpSectionsFor(sub, visibleFeaturesOf(sub, platform), platform);
-			sectionsBySource.set(key, list);
+		let rules = rulesBySource.get(key);
+		if (!rules) {
+			const scope = subscriptionRuleScope(platformOf(sub));
+			rules = { scope, sections: perUpSectionsFor(scope) };
+			rulesBySource.set(key, rules);
 		}
-		return list;
+		return rules;
 	}
 
 	// 后台清空了覆盖时，仍保留有本地草稿的标签。
@@ -372,7 +379,7 @@ export default function Rules() {
 	function sectionsFor(next: Scope): SectionMeta[] {
 		if (next === "__global") return globalSectionsOf();
 		const sub = allSubs.find((s) => s.id === next);
-		return sub ? sectionsOf(sub, platformOf(sub)) : [];
+		return sub ? rulesOf(sub).sections : [];
 	}
 
 	function handleScopeChange(next: Scope): void {
@@ -400,11 +407,11 @@ export default function Rules() {
 
 	// 页签数字和侧栏标记只统计来源能显示的分类，并即时反映尚未保存的修改。
 	function customizedSections(sub: Subscription) {
-		const platform = platformOf(sub);
+		const { scope: ruleScope, sections } = rulesOf(sub);
 		const current = drafts.get(sub);
 		const ids = new Set<SectionId>();
-		for (const { id } of sectionsOf(sub, platform)) {
-			if (isSectionCustomized(current, id, personaList, platform.membershipPrograms ?? [])) {
+		for (const { id } of sections) {
+			if (isSectionCustomized(current, id, personaList, ruleScope)) {
 				ids.add(id);
 			}
 		}

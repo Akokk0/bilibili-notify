@@ -1,4 +1,4 @@
-import type { TEMPLATE_VARIABLES, TemplateKey } from "@bilibili-notify/internal/template-variables";
+import { TEMPLATE_VARIABLES, type TemplateKey } from "@bilibili-notify/internal/template-variables";
 /**
  * Rules page sections — bound to live GlobalSettings.defaults shapes. Each
  * section accepts the relevant slice + an `onPatch` that builds a deep-partial
@@ -29,7 +29,7 @@ import {
 } from "../../config/membership-programs";
 import { SECTION_ACCENT, sectionTitleColor } from "../../config/section-accents";
 import { i18n, useT } from "../../i18n";
-import type { FeatureKey, MessageKindLayoutFull, Subscription } from "../../types/domain";
+import type { MessageKindLayoutFull } from "../../types/domain";
 import type {
 	ContentFilters,
 	GlobalSettingsPatch,
@@ -42,7 +42,13 @@ import type {
 	SuperchatSettings,
 	TemplateBundle,
 } from "../../types/globals";
+import { featureLabelOf } from "../subscriptions/subscription-source";
 import { MessageLayoutEditor } from "./MessageLayoutEditor";
+import {
+	LIVE_TEMPLATE_KEYS,
+	type LiveTemplateKey,
+	type SubscriptionRuleScope,
+} from "./section-scope";
 
 /**
  * 文字模板输入框的下发值(ADR-0037 决策 10):编辑到与当前语言的默认一字不差 = 回到「没存」(`null` 删键),
@@ -128,11 +134,29 @@ export const globalSectionsOf = (): SectionMeta[] => [
 	},
 ];
 
-/**
- * per-UP 9 个分类:全局 5 个 + 特别关注弹幕 / 进房 / 卡片样式 / AI 人格。
- * 每项独立 toggle 到「覆盖中」才会写入 Subscription.overrides;关闭即继承全局。
- */
-const subscriptionSectionsOf = (): SectionMeta[] => [
+/** 非完整能力的来源只列出实际支持的项目，完整来源沿用原有的说明。 */
+export function liveMessageCaption(keys: readonly LiveTemplateKey[]) {
+	return keys.length === LIVE_TEMPLATE_KEYS.length
+		? undefined
+		: keys.map((key) => featureLabelOf(key, undefined)).join(" / ");
+}
+
+export function thresholdCaption({ superchat, ranked }: SubscriptionRuleScope) {
+	if (superchat && ranked.length) return undefined;
+	return [
+		superchat ? i18n.t("sources.features.superchat") : i18n.t("sources.features.membership"),
+		i18n.t("sourceUi.pages.rules.sections.label.27"),
+	].join(" / ");
+}
+
+export function summaryCaption(keys: SubscriptionRuleScope["summary"]) {
+	if (keys.length !== 1) return undefined;
+	return keys.includes("liveSummary")
+		? i18n.t("sources.extras.liveSummary")
+		: i18n.t("sources.extras.wordcloud");
+}
+
+const subscriptionSectionsOf = (scope: SubscriptionRuleScope): SectionMeta[] => [
 	{
 		id: "filter",
 		label: i18n.t("sourceUi.pages.rules.sections.label.1"),
@@ -161,19 +185,19 @@ const subscriptionSectionsOf = (): SectionMeta[] => [
 		id: "live",
 		label: i18n.t("sourceUi.pages.rules.sections.label.6"),
 		icon: <Icon.mic size={14} />,
-		desc: i18n.t("sourceUi.pages.rules.sections.desc.19"),
+		desc: thresholdCaption(scope) ?? i18n.t("sourceUi.pages.rules.sections.desc.19"),
 	},
 	{
 		id: "summary",
 		label: i18n.t("sourceUi.pages.rules.sections.label.8"),
 		icon: <Icon.list size={14} />,
-		desc: i18n.t("sourceUi.pages.rules.sections.desc.20"),
+		desc: summaryCaption(scope.summary) ?? i18n.t("sourceUi.pages.rules.sections.desc.20"),
 	},
 	{
 		id: "msg",
 		label: i18n.t("sourceUi.pages.rules.sections.label.21"),
 		icon: <Icon.chat size={14} />,
-		desc: i18n.t("sourceUi.pages.rules.sections.desc.22"),
+		desc: liveMessageCaption(scope.msg) ?? i18n.t("sourceUi.pages.rules.sections.desc.22"),
 	},
 	{
 		id: "guard",
@@ -201,73 +225,42 @@ const subscriptionSectionsOf = (): SectionMeta[] => [
 	},
 ];
 
-/** 拓展订阅露得出的那几节(ADR-0019 决策 64):看内容、看文案、看时段的,不看 B 站的东西。 */
-const EXTENSION_POST_SECTIONS = new Set<SectionId>(["filter", "dynamicMsg"]);
-const EXTENSION_LIVE_SECTIONS = new Set<SectionId>(["msg"]);
-const EXTENSION_ANY_SECTIONS = new Set<SectionId>(["messageLayout", "ai"]);
-
-/**
- * 这条订阅在高级规则页上露哪几节。
- *
- * B 站订阅全露,一切照旧。拓展订阅只露通用的(ADR-0019 决策 64):
- * - 过滤(关键词 / 正则 / 白名单与四个类型开关,过滤吃 `Post`、对所有来源一视同仁,ADR-0021 决策 43)与动态消息 —— 源报作品才露;
- * - 直播消息 —— 源报开播或下播才露;
- * - 消息版式、AI 人格 —— 都露;
- * - 「直播阈值」换成「推送时段」:免扰时段对动态和直播一样生效(推送层那道闸不看是哪种推送),
- *   所以只报作品的源也要能设;SC / 上舰阈值是 B 站独有的(决策 5),不露。报直播时这一节再加上
- *   推送频率那几格(决策 57 / 58:周期推送、重启补推、断流接续对拓展订阅照样生效)。
- * - 动态图集(决策 72)、直播总结、上舰提示、特别关注弹幕 / 进房不露。
- *
- * `features` 是这个源报得出的那几把特性(`visibleFeaturesOf` 的结果);认不出是哪个源时,调用方按
- * 拓展订阅最多能有的那几种给,同配置弹层。
- */
-export function perUpSectionsFor(
-	_sub: Subscription,
-	features: readonly FeatureKey[],
-	platform?: {
-		membershipPrograms?: readonly MembershipProgram[];
-		supportedExtras: readonly string[];
-	},
-): SectionMeta[] {
-	const post = features.includes("post");
-	const live = features.includes("liveStart") || features.includes("liveEnd");
-	const out: SectionMeta[] = [];
-	for (const s of subscriptionSectionsOf()) {
-		if (s.id === "guard" && platform?.membershipPrograms?.length) {
-			out.push(s);
-		} else if (
-			s.id === "summary" &&
-			platform?.supportedExtras.some((key) => key === "liveSummary" || key === "wordcloud")
-		) {
-			out.push(s);
-		} else if (
-			(s.id === "specialDanmaku" && features.includes("viewerChat")) ||
-			(s.id === "specialEnter" && features.includes("viewerEnter")) ||
-			(s.id === "imageGroup" && post)
-		) {
-			out.push(s);
-		} else if (s.id === "live") {
-			if (features.includes("superchat") || features.includes("membership")) {
-				out.push(s);
-				continue;
-			}
-			out.push({
-				id: "schedule",
-				label: i18n.t("sourceUi.pages.rules.sections.label.27"),
-				icon: <Icon.sliders size={14} />,
-				desc: live
-					? i18n.t("sourceUi.pages.rules.sections.desc.28")
-					: i18n.t("sourceUi.pages.rules.sections.desc.29"),
-			});
-		} else if (
-			EXTENSION_ANY_SECTIONS.has(s.id) ||
-			(post && EXTENSION_POST_SECTIONS.has(s.id)) ||
-			(live && EXTENSION_LIVE_SECTIONS.has(s.id))
-		) {
-			out.push(s);
+/** 直播门槛和推送时段共用一个导航位置。没有可调门槛时，仍可单独设置免扰和推送频率。 */
+export function perUpSectionsFor(scope: SubscriptionRuleScope): SectionMeta[] {
+	const post = scope.dynamicMsg.length > 0;
+	const live = scope.msg.length > 0;
+	return subscriptionSectionsOf(scope).flatMap<SectionMeta>((section) => {
+		switch (section.id) {
+			case "filter":
+			case "imageGroup":
+			case "dynamicMsg":
+				return post ? section : [];
+			case "messageLayout":
+				return post || live ? section : [];
+			case "msg":
+				return live ? section : [];
+			case "guard":
+				return scope.programs.length ? section : [];
+			case "summary":
+				return scope.summary.length ? section : [];
+			case "specialDanmaku":
+				return scope.viewerChat ? section : [];
+			case "specialEnter":
+				return scope.viewerEnter ? section : [];
+			case "live":
+				if (scope.superchat || scope.ranked.length) return section;
+				return {
+					id: "schedule",
+					label: i18n.t("sourceUi.pages.rules.sections.label.27"),
+					icon: <Icon.sliders size={14} />,
+					desc: live
+						? i18n.t("sourceUi.pages.rules.sections.desc.28")
+						: i18n.t("sourceUi.pages.rules.sections.desc.29"),
+				};
+			default:
+				return section;
 		}
-	}
-	return out;
+	});
 }
 
 // ── 1. Filter section ────────────────────────────────────────────────────────
@@ -670,18 +663,13 @@ function varsOf<K extends TemplateKey>(_key: K, desc: VariableDescriptions<K>): 
 	}));
 }
 
-/**
- * 几条文案共用一条提示时把变量并起来。`keys` 只用来把说明表钉到这几条文案的变量名上;
- * 提示条的展示次序照说明表(沿用改造前),不跟着表的字段顺序漂。
- */
 function mergedVars<K extends readonly TemplateKey[]>(
-	_keys: K,
+	keys: K,
 	desc: UnionDescriptions<K>,
 ): VarSpec[] {
-	return Object.keys(desc).map((name) => ({
-		code: `{${name}}`,
-		desc: desc[name as UnionVariableName<K>],
-	}));
+	return Object.keys(desc)
+		.filter((name) => keys.some((key) => Object.hasOwn(TEMPLATE_VARIABLES[key], name)))
+		.map((name) => ({ code: `{${name}}`, desc: desc[name as UnionVariableName<K>] }));
 }
 
 const summaryDescOf = () =>
@@ -732,17 +720,18 @@ const liveEndDescOf = () =>
 	}) satisfies VariableDescriptions<"liveEnd">;
 const liveEndVarsOf = () => varsOf("liveEnd", liveEndDescOf());
 
-const liveMsgDescOf = () =>
+const liveMsgDescOf = (keys: readonly LiveTemplateKey[]) =>
 	({
 		name: i18n.t("sourceUi.pages.rules.sections.name.53"),
 		follower: i18n.t("sourceUi.pages.rules.sections.follower.57"),
 		follower_change: i18n.t("sourceUi.pages.rules.sections.followerchange.58"),
-		time: i18n.t("sourceUi.pages.rules.sections.time.59"),
+		time:
+			keys.length === LIVE_TEMPLATE_KEYS.length
+				? i18n.t("sourceUi.pages.rules.sections.time.59")
+				: liveTimeDescOf(),
 		watched: i18n.t("sourceUi.pages.rules.sections.watched.60"),
 		vipViewers: i18n.t("rules.liveTemplates.vipViewers"),
 	}) satisfies UnionDescriptions<readonly ["liveStart", "liveStreaming", "liveEnd"]>;
-const liveMsgVarsOf = () =>
-	mergedVars(["liveStart", "liveStreaming", "liveEnd"] as const, liveMsgDescOf());
 
 /** 动态模板已进消息版式:链接是独立部件,不是模板变量。 */
 const dynamicDescOf = () =>
@@ -847,8 +836,17 @@ export function SummaryVariableHints() {
 	return <VariableHints vars={summaryVarsOf} />;
 }
 
-export function LiveMsgVariableHints() {
-	return <VariableHints vars={liveMsgVarsOf} accent="var(--color-bn-pink)" />;
+export function LiveMsgVariableHints({
+	keys = LIVE_TEMPLATE_KEYS,
+}: {
+	keys?: readonly LiveTemplateKey[];
+}) {
+	return (
+		<VariableHints
+			vars={() => mergedVars(keys, liveMsgDescOf(keys))}
+			accent="var(--color-bn-pink)"
+		/>
+	);
 }
 
 export function DynamicMsgVariableHints() {

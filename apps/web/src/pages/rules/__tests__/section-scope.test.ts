@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { makeEmptySubscription, type Subscription } from "../../../types/domain";
-import { isSectionCustomized as customized } from "../section-scope";
+import { FEATURE_KEYS, makeEmptySubscription, type Subscription } from "../../../types/domain";
+import { isSectionCustomized as customized, subscriptionRuleScope } from "../section-scope";
 
 const SAMPLE_PROGRAMS = [
 	{ id: "guard", name: "Sample", tiers: [{ key: "lowest", name: "Lowest", rank: 1 }] },
@@ -9,8 +9,18 @@ const isSectionCustomized = (
 	sub: Subscription,
 	section: Parameters<typeof customized>[1],
 	presets: readonly { id: string }[] = [],
-	programs: Parameters<typeof customized>[3] = SAMPLE_PROGRAMS,
-) => customized(sub, section, presets, programs);
+	programs = SAMPLE_PROGRAMS,
+) =>
+	customized(
+		sub,
+		section,
+		presets,
+		subscriptionRuleScope({
+			supportedExtras: [],
+			features: FEATURE_KEYS,
+			membershipPrograms: programs,
+		}),
+	);
 
 /**
  * 「动态过滤」(overrides.filters:block* / allow*)与「直播阈值」(overrides.superchat / membership 两个门槛切片,外加

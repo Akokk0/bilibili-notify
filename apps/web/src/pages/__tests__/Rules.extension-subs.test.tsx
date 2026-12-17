@@ -53,6 +53,7 @@ function source(supportedFeatures: Declared): SourceEntry {
 			shortLabel: "抖音",
 			color: "#161823",
 			postNoun: "作品",
+			...capabilities,
 			postTemplates: { postVideo: "{name}发布了新的抖音视频" },
 			supportedFeatures,
 		},
@@ -78,12 +79,14 @@ function globals(): GlobalSettings {
 
 let subs: Subscription[];
 let features: Declared;
+let capabilities: Pick<SourceEntry["descriptor"], "supportedExtras" | "membershipPrograms">;
 
 beforeEach(() => {
 	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	subs = [BILI, extSub()];
 	features = ["post"];
+	capabilities = {};
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		// `/api/subscriptions/tags` 也以 `/api/subscriptions` 开头:订阅列表那条必须精确匹配,别让标签表串味进来。
 		if (url === "/api/subscriptions/tags") return Promise.resolve([]);
@@ -271,6 +274,129 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 
 		expect(await screen.findByText("作品消息版式")).toBeTruthy();
 		expect(screen.queryByText("直播消息版式")).toBeNull();
+	});
+});
+
+it("只报开播时，旧下播模板不点亮分类，开启只编辑并保存开播文案", async () => {
+	features = ["liveStart"];
+	const ext = extSub({ overrides: { templates: { liveEnd: "保留下播模板" } } });
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	pickSection(container, "直播消息");
+	expect(container.querySelector('[data-section-nav="rail"] [data-rail-dot]')).toBeNull();
+	fireEvent.click(screen.getByLabelText("覆盖:直播消息覆盖"));
+	expect(container.querySelector('[data-code="templates.liveStreaming"]')).toBeNull();
+	expect(container.querySelector('[data-code="templates.liveEnd"]')).toBeNull();
+	expect(screen.queryByText("{follower_change}")).toBeNull();
+	expect(container.textContent).not.toContain("下播");
+	expect(container.textContent).not.toContain("直播中");
+	fireEvent.change(screen.getByRole("textbox"), { target: { value: "开播啦" } });
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: { templates: { liveStart: "开播啦" } },
+	});
+});
+
+it.each([
+	["liveSummary", "liveSummary", "wordcloudStopWords"],
+	["wordcloud", "wordcloudStopWords", "liveSummary"],
+] as const)("只支持 %s 时，开启覆盖只显示和固定对应字段", async (extra, field, hidden) => {
+	features = ["liveStart", "liveEnd"];
+	capabilities = { supportedExtras: [extra] };
+	const { container } = renderRules();
+	await addExtensionTab();
+	pickSection(container, "直播总结");
+	fireEvent.click(screen.getByLabelText("覆盖:直播总结覆盖"));
+	expect(container.querySelector(`[data-code="templates.${field}"] textarea`)).toBeTruthy();
+	expect(container.querySelector(`[data-code="templates.${hidden}"]`)).toBeNull();
+	expect(screen.queryByText("自定义直播总结正文 · 仅此订阅")).toBeNull();
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(expect.any(String), {
+		overrides: { templates: { [field]: "" } },
+	});
+});
+
+it("只报下播时，恢复直播消息与推送时段继承不清掉历史开播、周期设置", async () => {
+	features = ["liveEnd"];
+	const ext = extSub({
+		overrides: {
+			templates: { liveStart: "老开播", liveStreaming: "老周期", liveEnd: "下播模板" },
+			liveStart: { catchUpOnBoot: true, isRestrictedLiveFilterEnabled: true },
+			liveStreaming: { streamingIntervalHours: 4 },
+			schedule: { quietHours: [] },
+		},
+	});
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	pickSection(container, "直播消息");
+	expect(screen.getByDisplayValue("下播模板")).toBeTruthy();
+	fireEvent.click(screen.getByLabelText("覆盖:直播消息覆盖"));
+	pickSection(container, "推送时段");
+	fireEvent.click(screen.getByLabelText("覆盖:推送时段覆盖"));
+	expect(container.querySelector('[data-section-nav="rail"] [data-rail-dot]')).toBeNull();
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: {
+			templates: { liveEnd: null },
+			liveStart: { isRestrictedLiveFilterEnabled: null },
+			schedule: null,
+		},
+	});
+});
+
+it("只报开播时，推送时段保留隐藏的断流接续与周期，不固定下播选项", async () => {
+	features = ["liveStart"];
+	const ext = extSub({
+		overrides: {
+			schedule: { liveEndGrace: true, liveEndGraceMinutes: 8 },
+			liveStreaming: { streamingIntervalHours: 5 },
+		},
+	});
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	pickSection(container, "推送时段");
+	expect(container.querySelector('[data-section-nav="rail"] [data-rail-dot]')).toBeNull();
+	fireEvent.click(screen.getByLabelText("覆盖:推送时段覆盖"));
+	expect(screen.queryByText("断流接续")).toBeNull();
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: {
+			schedule: { quietHours: [{ start: 23, end: 7 }] },
+			liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: false },
+		},
+	});
+});
+
+it("只有分档会员的来源只设置会员门槛，隐藏的 SC 金额不计数也不改写", async () => {
+	features = ["membership"];
+	capabilities = {
+		membershipPrograms: [
+			{ id: "readers", name: "Readers", tiers: [{ key: "silver", name: "Silver", rank: 4 }] },
+		],
+	};
+	const ext = extSub({ overrides: { superchat: { minAmount: 99 } } });
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	expect(railLabels(container)).not.toContain("消息版式");
+	pickSection(container, "直播阈值");
+	expect(container.querySelector('[data-section-nav="rail"] [data-rail-dot]')).toBeNull();
+	fireEvent.click(screen.getByLabelText("覆盖:直播阈值覆盖"));
+	expect(container.textContent).not.toContain("SC");
+	expect(screen.getByText("Readers")).toBeTruthy();
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: {
+			membership: { minRank: { readers: 4 } },
+			schedule: { quietHours: [{ start: 23, end: 7 }] },
+		},
 	});
 });
 

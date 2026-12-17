@@ -33,7 +33,7 @@ import {
 import { InheritNote } from "../../components/inherit-note";
 import { OverrideBox } from "../../components/override-box";
 import { AI_PURPLE } from "../../config/colors";
-import { type MembershipProgram, rankedMembershipPrograms } from "../../config/membership-programs";
+import type { MembershipProgram } from "../../config/membership-programs";
 import { SECTION_ACCENT } from "../../config/section-accents";
 import { useDirtyDraft } from "../../hooks/useDirtyDraft";
 import { useT } from "../../i18n";
@@ -42,7 +42,6 @@ import { SUBSCRIPTIONS_QUERY } from "../../services/list-queries";
 import {
 	type AiOverrides,
 	type ContentFiltersOverride,
-	type FeatureKey,
 	type ImageGroupOverride,
 	type LiveStartOverride,
 	type LiveStreamingOverride,
@@ -68,6 +67,11 @@ import { projectPerUpIsland } from "./perup-island";
 import type { SubscriptionRuleKey } from "./rule-fields";
 import {
 	FILTER_CONTENT_KEYS,
+	type LiveTemplateKey,
+	type LiveTimingFields,
+	POST_TEMPLATE_KEYS,
+	type SubscriptionRuleScope,
+	subscriptionRuleScope,
 	hasAiPersonaOverride,
 	hasFilterContentOverride,
 	hasLiveThresholdOverride,
@@ -78,6 +82,9 @@ import {
 } from "./section-scope";
 import {
 	DynamicMsgVariableHints,
+	liveMessageCaption,
+	thresholdCaption,
+	summaryCaption,
 	GuardTemplateFields,
 	GuardVariableHints,
 	LiveMsgVariableHints,
@@ -135,19 +142,11 @@ export function SubscriptionRulesEditor({
 	);
 	const identity = subscriptionIdentityOf(sub);
 	const displayPlatform = platform ?? subscriptionPlatformOf(identity, undefined);
-	const programs = platform?.membershipPrograms ?? [];
+	const scope = subscriptionRuleScope(displayPlatform);
+	const { programs, msg, summary, timing } = scope;
 	const specialViewers = sub.specialViewers;
 	// 仅按当前来源声明的事件给格；来源表未知时保留草稿，不推断额外能力。
 	const features = platform?.features;
-	const reports = (k: FeatureKey): boolean => features?.includes(k) ?? false;
-	const reportsPost = reports("post");
-	const reportsLive = reports("liveStart") || reports("liveEnd");
-	// 推送频率那几格各看各的事件:补报是开播的子项,周期间隔要有 `liveStreaming` 这一把(声明了开播与下播)。
-	const timing: LiveTimingShown = {
-		live: reportsLive,
-		catchUp: reports("liveStart"),
-		streaming: reports("liveStreaming"),
-	};
 	// 页面持有各标签草稿。单独挂载的编辑器只管理本订阅。
 	const standalone = useMemo(() => (sharedDrafts ? undefined : [sub]), [sharedDrafts, sub]);
 	const localDrafts = useSubscriptionRuleDrafts(standalone);
@@ -257,20 +256,20 @@ export function SubscriptionRulesEditor({
 			) : null}
 			{section === "live" ? (
 				<LiveOverrideBox
-					programs={programs}
+					scope={scope}
 					superchat={draft.overrides.superchat}
 					onSuperchat={(v) => setSlice("superchat", v)}
 					baselineSuperchat={defaults.superchat}
 					membership={draft.overrides.membership}
 					onMembership={(v) => setSlice("membership", v)}
 					baselineMembership={defaults.membership}
-					timing={timing}
 					{...timingBoxProps}
 				/>
 			) : null}
 			{section === "schedule" ? <ScheduleOverrideBox timing={timing} {...timingBoxProps} /> : null}
 			{section === "summary" ? (
 				<SummaryOverrideBox
+					keys={summary}
 					value={draft.overrides.templates}
 					onChange={(v) => setSlice("templates", v)}
 					baseline={baselineTemplates}
@@ -278,6 +277,7 @@ export function SubscriptionRulesEditor({
 			) : null}
 			{section === "msg" ? (
 				<MsgOverrideBox
+					keys={msg}
 					value={draft.overrides.templates}
 					onChange={(v) => setSlice("templates", v)}
 					baseline={baselineTemplates}
@@ -295,8 +295,8 @@ export function SubscriptionRulesEditor({
 					value={draft.overrides.messageLayout}
 					onChange={(v) => setSlice("messageLayout", v)}
 					baseline={defaults.messageLayout}
-					showDynamic={reportsPost}
-					showLive={reportsLive}
+					showDynamic={scope.dynamicMsg.length > 0}
+					showLive={msg.length > 0}
 				/>
 			) : null}
 			{section === "guard"
@@ -461,19 +461,6 @@ function FilterOverrideBox({
 /* -------- 推送时间那几段:免扰 / 断流接续、周期间隔、启动补报 ----------------- */
 
 /**
- * 推送时间这几段里画哪几格，由当前来源声明的直播事件决定。
- * 免扰时段对所有推送生效,恒画。
- */
-interface LiveTimingShown {
-	/** 受限直播与断流接续(来源上报开播或下播)。 */
-	live: boolean;
-	/** 启动补报(开播的子项,源报开播)。 */
-	catchUp: boolean;
-	/** 周期「正在直播」的间隔(源声明了开播与下播,有 `liveStreaming` 这一把)。 */
-	streaming: boolean;
-}
-
-/**
  * 推送时间的几段覆盖:免扰 / 断流接续(`schedule`),外加直播拆键(⑬d)从 `schedule` 里搬出来的周期间隔
  * (`liveStreaming`)与启动补报(`liveStart`)。「直播阈值」(B 站)与「推送时段」(拓展订阅)两节共用。
  */
@@ -493,27 +480,28 @@ interface TimingBoxProps {
 	};
 }
 
-/** 开覆盖:把画出来的那几段钉成当前全局值(一份快照)。`schedule` 里免扰时段恒钉,断流接续只在画出来时钉。 */
-function seedTiming(
-	{ onSchedule, onLiveStart, onLiveStreaming, baseline }: TimingBoxProps,
-	shown: LiveTimingShown,
-): void {
-	onSchedule(shown.live ? { ...baseline.schedule } : { quietHours: baseline.schedule.quietHours });
-	if (shown.live) {
-		onLiveStart(
-			shown.catchUp
-				? { ...baseline.liveStart }
-				: { isRestrictedLiveFilterEnabled: baseline.liveStart.isRestrictedLiveFilterEnabled },
-		);
+/** 只更新当前来源可编辑的字段。来源能力变动后，同段里的其他历史覆盖保持原样。 */
+function toggleTiming(
+	{ overrides, baseline, onSchedule, onLiveStart, onLiveStreaming }: TimingBoxProps,
+	timing: LiveTimingFields,
+	on: boolean,
+) {
+	function update<T extends object>(
+		value: Partial<T> | undefined,
+		defaults: T,
+		keys: readonly (keyof T)[],
+	) {
+		if (!keys.length) return value;
+		const next: Partial<T> = { ...value };
+		for (const key of keys) {
+			if (on) next[key] = defaults[key];
+			else delete next[key];
+		}
+		return Object.keys(next).length ? next : undefined;
 	}
-	if (shown.streaming) onLiveStreaming({ ...baseline.liveStreaming });
-}
-
-/** 关覆盖:几段全部清掉(回到继承全局)。 */
-function clearTiming({ onSchedule, onLiveStart, onLiveStreaming }: TimingBoxProps): void {
-	onSchedule(undefined);
-	onLiveStart(undefined);
-	onLiveStreaming(undefined);
+	onSchedule(update(overrides.schedule, baseline.schedule, timing.schedule));
+	onLiveStart(update(overrides.liveStart, baseline.liveStart, timing.liveStart));
+	onLiveStreaming(update(overrides.liveStreaming, baseline.liveStreaming, timing.liveStreaming));
 }
 
 /* -------- Live thresholds (superchat.minAmount / membership.minRank + 推送时间) ---- */
@@ -532,14 +520,13 @@ function withoutProgramRanks(
 }
 
 function LiveOverrideBox({
-	programs,
+	scope,
 	superchat,
 	onSuperchat,
 	baselineSuperchat,
 	membership,
 	onMembership,
 	baselineMembership,
-	timing,
 	...timingProps
 }: {
 	superchat: SuperchatOverride | undefined;
@@ -548,21 +535,20 @@ function LiveOverrideBox({
 	membership: MembershipOverride | undefined;
 	onMembership: (next: MembershipOverride | undefined) => void;
 	baselineMembership: GlobalDefaults["membership"];
-	programs: readonly MembershipProgram[];
-	timing: LiveTimingShown;
+	scope: SubscriptionRuleScope;
 } & TimingBoxProps) {
 	const tx = useT();
+	const { timing, ranked, superchat: showSuperchat } = scope;
 	const enabled = hasLiveThresholdOverride(
 		{ superchat, membership, ...timingProps.overrides },
-		programs,
+		scope,
 	);
 	/** 这个订阅生效的上舰门槛(rank):覆盖有就用覆盖,否则全局,都没配 = 全推 = 最低一档。 */
-	const ranked = rankedMembershipPrograms(programs);
 	const baselineRank = (id: string, lowest: number) => baselineMembership.minRank?.[id] ?? lowest;
 	function toggle(on: boolean): void {
 		if (on) {
 			// 写成显式的值(跟全局一样也写):覆盖开着就是「这个订阅自己说了算」,以后全局再改也不跟着变。
-			onSuperchat({ ...superchat, minAmount: baselineSuperchat.minAmount ?? 0 });
+			if (showSuperchat) onSuperchat({ ...superchat, minAmount: baselineSuperchat.minAmount ?? 0 });
 			if (ranked.length)
 				onMembership({
 					...membership,
@@ -576,23 +562,23 @@ function LiveOverrideBox({
 						),
 					},
 				});
-			seedTiming(timingProps, timing);
 		} else {
 			// 整段拿掉(下发时编成显式 null,服务端才真的删):金额门槛一段只有一个字段；会员门槛只清当前可编辑体系。
-			onSuperchat(undefined);
-			onMembership(
-				withoutProgramRanks(
-					membership,
-					ranked.map(({ program }) => program.id),
-				),
-			);
-			clearTiming(timingProps);
+			if (showSuperchat) onSuperchat(undefined);
+			if (ranked.length)
+				onMembership(
+					withoutProgramRanks(
+						membership,
+						ranked.map(({ program }) => program.id),
+					),
+				);
 		}
+		toggleTiming(timingProps, timing, on);
 	}
 	return (
 		<OverrideBox
 			title={tx("sourceUi.pages.rules.PerUpEditor.title.10")}
-			subtitle={tx("sourceUi.pages.rules.PerUpEditor.subtitle.11")}
+			subtitle={thresholdCaption(scope) ?? tx("sourceUi.pages.rules.PerUpEditor.subtitle.11")}
 			accent="var(--color-bn-pink)"
 			icon={<Icon.mic size={14} />}
 			enabled={enabled}
@@ -600,14 +586,16 @@ function LiveOverrideBox({
 			inheritNote={tx("sourceUi.pages.rules.PerUpEditor.inheritNote.12")}
 		>
 			<div className="grid grid-cols-1 gap-0 sm:grid-cols-2">
-				<Field code="superchat.minAmount">
-					<TNum
-						value={superchat?.minAmount ?? baselineSuperchat.minAmount ?? 0}
-						onChange={(v) => onSuperchat({ ...superchat, minAmount: v })}
-						min={0}
-						suffix={tx("sourceUi.pages.rules.PerUpEditor.suffix.13")}
-					/>
-				</Field>
+				{showSuperchat ? (
+					<Field code="superchat.minAmount">
+						<TNum
+							value={superchat?.minAmount ?? baselineSuperchat.minAmount ?? 0}
+							onChange={(v) => onSuperchat({ ...superchat, minAmount: v })}
+							min={0}
+							suffix={tx("sourceUi.pages.rules.PerUpEditor.suffix.13")}
+						/>
+					</Field>
+				) : null}
 				{ranked.map(({ program, tiers, lowestRank }) => (
 					<Field key={program.id} code={`membership.minRank.${program.id}`} label={program.name}>
 						<TSelect
@@ -632,7 +620,7 @@ function LiveOverrideBox({
 
 /**
  * 推送时间那几格 —— B 站的「直播阈值」与拓展订阅的「推送时段」共用。返回一串同级的格(Fragment),
- * 由外面那张两列网格排版。`timing` 说画哪几格(见 {@link LiveTimingShown});免扰时段恒画。
+ * 由外面那张两列网格排版。`timing` 说画哪几格(见 {@link LiveTimingFields});免扰时段恒画。
  */
 function TimingFields({
 	overrides,
@@ -641,14 +629,14 @@ function TimingFields({
 	onLiveStreaming,
 	baseline,
 	timing,
-}: TimingBoxProps & { timing: LiveTimingShown }) {
+}: TimingBoxProps & { timing: LiveTimingFields }) {
 	const tx = useT();
 	const schedule = overrides.schedule ?? {};
 	const liveStart = overrides.liveStart ?? {};
 	const liveStreaming = overrides.liveStreaming ?? {};
 	return (
 		<>
-			{timing.streaming ? (
+			{timing.liveStreaming.includes("streamingIntervalHours") ? (
 				<Field code="liveStreaming.streamingIntervalHours">
 					<TNum
 						value={
@@ -661,7 +649,7 @@ function TimingFields({
 					/>
 				</Field>
 			) : null}
-			{timing.catchUp ? (
+			{timing.liveStart.includes("catchUpOnBoot") ? (
 				<Field code="liveStart.catchUpOnBoot">
 					<div className="flex h-7.5 items-center">
 						<Toggle
@@ -672,20 +660,22 @@ function TimingFields({
 					</div>
 				</Field>
 			) : null}
-			{timing.live ? (
+			{timing.liveStart.includes("isRestrictedLiveFilterEnabled") ? (
+				<Field code="liveStart.isRestrictedLiveFilterEnabled">
+					<div className="flex h-7.5 items-center">
+						<Toggle
+							value={
+								liveStart.isRestrictedLiveFilterEnabled ??
+								baseline.liveStart.isRestrictedLiveFilterEnabled
+							}
+							onChange={(v) => onLiveStart({ ...liveStart, isRestrictedLiveFilterEnabled: v })}
+							size="sm"
+						/>
+					</div>
+				</Field>
+			) : null}
+			{timing.schedule.includes("liveEndGrace") ? (
 				<>
-					<Field code="liveStart.isRestrictedLiveFilterEnabled">
-						<div className="flex h-7.5 items-center">
-							<Toggle
-								value={
-									liveStart.isRestrictedLiveFilterEnabled ??
-									baseline.liveStart.isRestrictedLiveFilterEnabled
-								}
-								onChange={(v) => onLiveStart({ ...liveStart, isRestrictedLiveFilterEnabled: v })}
-								size="sm"
-							/>
-						</div>
-					</Field>
 					<Field code="schedule.liveEndGrace" hint={tx("sourceUi.pages.rules.PerUpEditor.hint.15")}>
 						<div className="flex h-7.5 items-center">
 							<Toggle
@@ -729,25 +719,28 @@ function TimingFields({
 function ScheduleOverrideBox({
 	timing,
 	...timingProps
-}: { timing: LiveTimingShown } & TimingBoxProps) {
+}: { timing: LiveTimingFields } & TimingBoxProps) {
 	const tx = useT();
 	function toggle(on: boolean): void {
-		if (on) seedTiming(timingProps, timing);
-		else clearTiming(timingProps);
+		toggleTiming(timingProps, timing, on);
 	}
 	return (
 		<OverrideBox
 			title={tx("sourceUi.pages.rules.PerUpEditor.title.18")}
 			subtitle={
-				timing.live
+				timing.liveStart.length > 0
 					? tx("sourceUi.pages.rules.PerUpEditor.subtitle.19")
 					: tx("sourceUi.pages.rules.PerUpEditor.subtitle.20")
 			}
 			accent="var(--color-bn-pink)"
 			icon={<Icon.sliders size={14} />}
-			enabled={hasLiveTimingOverride(timingProps.overrides)}
+			enabled={hasLiveTimingOverride(timingProps.overrides, timing)}
 			onToggle={toggle}
-			inheritNote={tx("sourceUi.pages.rules.PerUpEditor.inheritNote.21")}
+			inheritNote={
+				timing.liveStart.length
+					? tx("sourceUi.pages.rules.PerUpEditor.inheritNote.21")
+					: tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.50")
+			}
 		>
 			<div className="grid grid-cols-1 gap-0 sm:grid-cols-2">
 				<TimingFields {...timingProps} timing={timing} />
@@ -756,80 +749,78 @@ function ScheduleOverrideBox({
 	);
 }
 
-/* ----- Summary section (overrides.templates.{wordcloudStopWords,liveSummary}) ----- */
-
-/**
- * 「直播总结」per-UP 覆盖框 —— 总开关 + 总结正文二级开关。
- *
- * 总开关(与其它覆盖项一致)= 是否覆盖本段:关 → 两键全清、整段继承全局;开 → seed
- * 停用词为 baseline(=当前全局值,直接显示),总结正文另由内部二级 CollapseBlock 单独
- * 控制。停用词短、随总开关直接可见;总结正文长,折进二级开关,层级清爽。
- *
- * seed 用 baseline(全局值)而非空串:故「开了但没动」== 等同继承(merge 后 eff === 全局
- * 值,无副作用);用户改谁谁生效,语义与其它模板覆盖一致(覆盖即钉住快照、不跟随全局热更)。
- */
+/** 两项都可用时，总结正文沿用独立开关。单项直接由分类开关控制。 */
 function SummaryOverrideBox({
+	keys,
 	value,
 	onChange,
 	baseline,
 }: {
+	keys: SubscriptionRuleScope["summary"];
 	value: TemplateOverride | undefined;
 	onChange: (next: TemplateOverride | undefined) => void;
 	baseline: EffectiveTemplates;
 }) {
 	const tx = useT();
 	const cur = value ?? {};
-	const enabled = hasTemplateGroup(value, "summary");
-	const summaryOn = cur.liveSummary !== undefined;
-
-	function toggle(on: boolean): void {
-		onChange(toggleTemplateGroup(value, "summary", baseline, on));
-	}
-	function toggleSummary(on: boolean): void {
-		if (on) onChange({ ...cur, liveSummary: baseline.liveSummary });
-		else {
-			const { liveSummary: _l, ...rest } = cur;
-			onChange(Object.keys(rest).length > 0 ? rest : undefined);
-		}
-	}
-
+	const wordcloud = keys.includes("wordcloudStopWords");
+	const summary = keys.includes("liveSummary");
+	const summaryFields = summary ? (
+		<>
+			<SummaryVariableHints />
+			<Field code="templates.liveSummary" full>
+				<TArea
+					value={cur.liveSummary ?? baseline.liveSummary}
+					onChange={(v) => onChange({ ...cur, liveSummary: v })}
+					rows={8}
+					mono
+				/>
+			</Field>
+		</>
+	) : null;
 	return (
 		<OverrideBox
 			title={tx("sourceUi.pages.rules.PerUpEditor.title.22")}
-			subtitle={tx("sourceUi.pages.rules.PerUpEditor.subtitle.23")}
+			subtitle={summaryCaption(keys) ?? tx("sourceUi.pages.rules.PerUpEditor.subtitle.23")}
 			accent="var(--color-bn-purple)"
 			icon={<Icon.list size={14} />}
-			enabled={enabled}
-			onToggle={toggle}
-			inheritNote={tx("sourceUi.pages.rules.PerUpEditor.inheritNote.24")}
+			enabled={hasTemplateGroup(value, keys)}
+			onToggle={(on) => onChange(toggleTemplateGroup(value, keys, baseline, on))}
+			inheritNote={
+				wordcloud && summary
+					? tx("sourceUi.pages.rules.PerUpEditor.inheritNote.24")
+					: tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.50")
+			}
 		>
-			<StopWordsHint />
-			<Field code="templates.wordcloudStopWords" full>
-				<TArea
-					value={cur.wordcloudStopWords ?? baseline.wordcloudStopWords}
-					onChange={(v) => onChange({ ...cur, wordcloudStopWords: v })}
-					rows={2}
-					mono
-					placeholder={tx("sourceUi.pages.rules.PerUpEditor.placeholder.25")}
-				/>
-			</Field>
-			<div className="my-3 border-t border-bn-border-subtle" />
-			<CollapseBlock
-				label={tx("sourceUi.pages.rules.PerUpEditor.label.26")}
-				enabled={summaryOn}
-				onToggle={toggleSummary}
-				accent="var(--color-bn-purple)"
-			>
-				<SummaryVariableHints />
-				<Field code="templates.liveSummary" full>
-					<TArea
-						value={cur.liveSummary ?? baseline.liveSummary}
-						onChange={(v) => onChange({ ...cur, liveSummary: v })}
-						rows={8}
-						mono
-					/>
-				</Field>
-			</CollapseBlock>
+			{wordcloud ? (
+				<>
+					<StopWordsHint />
+					<Field code="templates.wordcloudStopWords" full>
+						<TArea
+							value={cur.wordcloudStopWords ?? baseline.wordcloudStopWords}
+							onChange={(v) => onChange({ ...cur, wordcloudStopWords: v })}
+							rows={2}
+							mono
+							placeholder={tx("sourceUi.pages.rules.PerUpEditor.placeholder.25")}
+						/>
+					</Field>
+				</>
+			) : null}
+			{wordcloud && summary ? (
+				<>
+					<div className="my-3 border-t border-bn-border-subtle" />
+					<CollapseBlock
+						label={tx("sourceUi.pages.rules.PerUpEditor.label.26")}
+						enabled={cur.liveSummary !== undefined}
+						onToggle={(on) => onChange(toggleTemplateGroup(value, ["liveSummary"], baseline, on))}
+						accent="var(--color-bn-purple)"
+					>
+						{summaryFields}
+					</CollapseBlock>
+				</>
+			) : (
+				summaryFields
+			)}
 		</OverrideBox>
 	);
 }
@@ -837,58 +828,44 @@ function SummaryOverrideBox({
 /* -------- Msg templates (liveStart / liveStreaming / liveEnd) ----------- */
 
 function MsgOverrideBox({
+	keys,
 	value,
 	onChange,
 	baseline,
 }: {
+	keys: readonly LiveTemplateKey[];
 	value: TemplateOverride | undefined;
 	onChange: (next: TemplateOverride | undefined) => void;
 	baseline: EffectiveTemplates;
 }) {
 	const tx = useT();
-	const enabled = hasTemplateGroup(value, "msg");
+	const enabled = hasTemplateGroup(value, keys);
 	const cur = value ?? {};
-	function set<K extends "liveStart" | "liveStreaming" | "liveEnd">(k: K, v: string): void {
-		onChange({ ...cur, [k]: v });
-	}
+
 	function toggle(on: boolean): void {
-		onChange(toggleTemplateGroup(value, "msg", baseline, on));
+		onChange(toggleTemplateGroup(value, keys, baseline, on));
 	}
 	return (
 		<OverrideBox
 			title={tx("sourceUi.pages.rules.PerUpEditor.title.27")}
-			subtitle={tx("sourceUi.pages.rules.PerUpEditor.subtitle.28")}
+			subtitle={liveMessageCaption(keys) ?? tx("sourceUi.pages.rules.PerUpEditor.subtitle.28")}
 			accent="var(--color-bn-pink)"
 			icon={<Icon.chat size={14} />}
 			enabled={enabled}
 			onToggle={toggle}
 			inheritNote={tx("sourceUi.pages.rules.PerUpEditor.inheritNote.29")}
 		>
-			<LiveMsgVariableHints />
-			<Field code="templates.liveStart" full>
-				<TArea
-					value={cur.liveStart ?? baseline.liveStart}
-					onChange={(v) => set("liveStart", v)}
-					rows={3}
-					mono
-				/>
-			</Field>
-			<Field code="templates.liveStreaming" full>
-				<TArea
-					value={cur.liveStreaming ?? baseline.liveStreaming}
-					onChange={(v) => set("liveStreaming", v)}
-					rows={3}
-					mono
-				/>
-			</Field>
-			<Field code="templates.liveEnd" full>
-				<TArea
-					value={cur.liveEnd ?? baseline.liveEnd}
-					onChange={(v) => set("liveEnd", v)}
-					rows={2}
-					mono
-				/>
-			</Field>
+			<LiveMsgVariableHints keys={keys} />
+			{keys.map((key) => (
+				<Field key={key} code={`templates.${key}`} full>
+					<TArea
+						value={cur[key] ?? baseline[key]}
+						onChange={(text) => onChange({ ...cur, [key]: text })}
+						rows={key === "liveEnd" ? 2 : 3}
+						mono
+					/>
+				</Field>
+			))}
 		</OverrideBox>
 	);
 }
@@ -905,13 +882,13 @@ function DynamicMsgOverrideBox({
 	baseline: EffectiveTemplates;
 }) {
 	const tx = useT();
-	const enabled = hasTemplateGroup(value, "dynamicMsg");
+	const enabled = hasTemplateGroup(value, POST_TEMPLATE_KEYS);
 	const cur = value ?? {};
 	function set<K extends "post" | "postVideo">(k: K, v: string): void {
 		onChange({ ...cur, [k]: v });
 	}
 	function toggle(on: boolean): void {
-		onChange(toggleTemplateGroup(value, "dynamicMsg", baseline, on));
+		onChange(toggleTemplateGroup(value, POST_TEMPLATE_KEYS, baseline, on));
 	}
 	return (
 		<OverrideBox
@@ -964,7 +941,11 @@ function MessageLayoutOverrideBox({
 	return (
 		<OverrideBox
 			title={tx("sourceUi.pages.rules.PerUpEditor.title.33")}
-			subtitle={tx("sourceUi.pages.rules.PerUpEditor.subtitle.34")}
+			subtitle={
+				showDynamic && showLive
+					? tx("sourceUi.pages.rules.PerUpEditor.subtitle.34")
+					: tx("sourceUi.pages.rules.sections.desc.18")
+			}
 			accent={SECTION_ACCENT.message}
 			icon={<Icon.list size={14} />}
 			enabled={enabled}
@@ -998,9 +979,11 @@ function MessageLayoutOverrideBox({
 					/>
 				</>
 			) : null}
-			<div className="mt-2 text-bn-xs text-bn-text-tertiary">
-				{tx("sourceUi.pages.rules.PerUpEditor.MessageLayoutOverrideBox.38")}
-			</div>
+			{showDynamic && showLive ? (
+				<div className="mt-2 text-bn-xs text-bn-text-tertiary">
+					{tx("sourceUi.pages.rules.PerUpEditor.MessageLayoutOverrideBox.38")}
+				</div>
+			) : null}
 		</OverrideBox>
 	);
 }

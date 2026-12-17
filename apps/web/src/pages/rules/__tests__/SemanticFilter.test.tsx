@@ -8,7 +8,7 @@ import { i18n } from "../../../i18n";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import { subscriptionPlatformOf } from "../../subscriptions/subscription-source";
-import { isSectionCustomized } from "../section-scope";
+import { isSectionCustomized, subscriptionRuleScope } from "../section-scope";
 import { FilterSection } from "../sections";
 import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults, makeSource } from "./fixtures";
@@ -72,14 +72,15 @@ describe("Semantic filter UI in Rules", () => {
 	});
 
 	it("isSectionCustomized lights up filter when only semantic fields are overridden", () => {
+		const scope = subscriptionRuleScope({ supportedExtras: [], features: ["post"] });
 		expect(
-			isSectionCustomized(makeSub({ filters: { semanticEnabled: true } }), "filter", [], []),
+			isSectionCustomized(makeSub({ filters: { semanticEnabled: true } }), "filter", [], scope),
 		).toBe(true);
 		expect(
-			isSectionCustomized(makeSub({ filters: { semanticEnabled: true } }), "live", [], []),
+			isSectionCustomized(makeSub({ filters: { semanticEnabled: true } }), "live", [], scope),
 		).toBe(false);
 		expect(
-			isSectionCustomized(makeSub({ filters: { semanticRules: ["仅广告"] } }), "filter", [], []),
+			isSectionCustomized(makeSub({ filters: { semanticRules: ["仅广告"] } }), "filter", [], scope),
 		).toBe(true);
 	});
 
