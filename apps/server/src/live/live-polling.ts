@@ -44,7 +44,7 @@ export interface LivePollingOptions {
 	now?: () => number;
 }
 
-interface PollHooks {
+interface PollHandlers {
 	session(id: string): LiveSessionState | undefined;
 	trackable(id: string): Subscription | undefined;
 	live(id: string, sourceKey: string, result: Extract<LiveStatusResult, { kind: "live" }>): void;
@@ -52,11 +52,11 @@ interface PollHooks {
 }
 
 /** 只调度核对、撤销请求并丢弃过期结果。场次的创建、接续、结束和在播表都由引擎决定。 */
-export function createLivePolling(opts: LivePollingOptions, hooks: PollHooks) {
+export function createLivePolling(opts: LivePollingOptions, handlers: PollHandlers) {
 	const log = opts.logger;
 	const now = opts.now ?? Date.now;
 	const isCurrent = (session: LiveSessionState) =>
-		hooks.session(session.subscriptionId) === session;
+		handlers.session(session.subscriptionId) === session;
 
 	/**
 	 * 下一次该问来源的时刻:`开播时刻 + k × 间隔`(没有开播时刻用认出这一场的那一刻),取第一个**严格在此刻
@@ -161,12 +161,15 @@ export function createLivePolling(opts: LivePollingOptions, hooks: PollHooks) {
 		const reader = opts.liveStatus;
 		const id = session.subscriptionId;
 		if (!reader || !isCurrent(session) || session.pendingEnd) return;
-		const sub = hooks.trackable(id);
+		const sub = handlers.trackable(id);
 		if (!sub) return;
+		const accessRevision = session.accessRevision;
 		const result = await reader.fetch(subscriptionIdentityOf(sub), signalOf(session.sourceKey));
 		// 等回答的这段时间里这一场可能换了、结束了、进了断流等待:回答作废。
 		if (!isCurrent(session) || cycles.get(session) !== cycle || session.pendingEnd) return;
-		const current = hooks.trackable(id);
+		// 重连可能在旧查询下载封面时重新确认权限。人数帧不影响周期核对。
+		if (session.accessRevision !== accessRevision) return;
+		const current = handlers.trackable(id);
 		if (!current) return;
 		if (!result.ok) {
 			// 核心不替来源报问题(它自己报);计时器留着,下一轮再问。
@@ -177,13 +180,13 @@ export function createLivePolling(opts: LivePollingOptions, hooks: PollHooks) {
 				message: result.message,
 			});
 		} else if (result.kind === "live") {
-			hooks.live(id, session.sourceKey, result);
+			handlers.live(id, session.sourceKey, result);
 		} else {
 			log.info(logText("log.live.offlineDetected"), {
 				event: "live.offline_detected",
 				subscriptionId: id,
 			});
-			hooks.offline(id, current);
+			handlers.offline(id, current);
 		}
 	}
 
@@ -219,7 +222,7 @@ export function createLivePolling(opts: LivePollingOptions, hooks: PollHooks) {
 			if (monitored.get(id)?.sourceKey === identity.sourceKey) continue;
 			const monitor = { sourceKey: identity.sourceKey, sawSignal: false };
 			monitored.set(id, monitor);
-			if (hooks.session(id) || !hooks.trackable(id)) continue;
+			if (handlers.session(id) || !handlers.trackable(id)) continue;
 			probe(id, identity, monitor, reader).catch((err) => {
 				log.error(
 					logText("log.live.sessionError"),
@@ -238,8 +241,8 @@ export function createLivePolling(opts: LivePollingOptions, hooks: PollHooks) {
 	): Promise<void> {
 		const result = await reader.fetch(identity, signalOf(identity.sourceKey));
 		if (!result.ok || result.kind !== "live") return;
-		if (monitored.get(id) !== monitor || monitor.sawSignal || !hooks.trackable(id)) return;
-		hooks.live(id, identity.sourceKey, result);
+		if (monitored.get(id) !== monitor || monitor.sawSignal || !handlers.trackable(id)) return;
+		handlers.live(id, identity.sourceKey, result);
 	}
 
 	async function fetchGrace(

@@ -514,6 +514,30 @@ describe("来源停用 / 引擎关停:撤销在途的核对", () => {
 		expect(table.get(SUB.id)?.details.title).toBe("新场");
 	});
 
+	it("断流期满核对期间收到受限状态，接续时保留最新权限", async () => {
+		settings.liveEndGrace = true;
+		signalStart();
+		const hang = hangingFetch();
+		sessions.apply({
+			kind: "end",
+			subscriptionId: SUB.id,
+			identity: SUB.identity,
+			endedAt: iso(NOW),
+		});
+		await vi.advanceTimersByTimeAsync(2 * MINUTE);
+		sessions.apply({
+			kind: "status",
+			isLive: true,
+			subscriptionId: SUB.id,
+			identity: SUB.identity,
+			details: { isRestricted: true },
+		});
+		hang.release({ ok: true, kind: "live", details: { isRestricted: false } });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(kinds()).toEqual(["start", "ending", "status", "resume"]);
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(true);
+	});
+
 	it("断流接续前发出的周期核对不能把已经恢复的直播再判为下播", async () => {
 		settings.liveEndGrace = true;
 		signalStart();

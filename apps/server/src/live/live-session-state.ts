@@ -54,6 +54,8 @@ function projectInteractions(
 
 /** 仅属于一场的可变状态。对外只交付纯数据，观众标识和计时器都留在场内。 */
 export class LiveSessionState {
+	// 明确确认权限时才递增。即使值没变，也要挡住更早发出的相反判定。
+	accessRevision = 0;
 	private interactions?: SessionInteractionsState;
 	private peakTotalViewers?: number;
 	// 来源在断流接续后可能报另一个时刻。分场看它，时长和统计始终按第一次开播算。

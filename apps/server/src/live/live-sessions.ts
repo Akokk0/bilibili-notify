@@ -377,6 +377,7 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		mode: "update" | "restart" | "confirmed",
 	): LiveDetails {
 		const { subscriptionId: id, sourceKey } = session;
+		if (report.isRestricted !== undefined) session.accessRevision++;
 		const details = session.withKnownAccess(report);
 		const start = session.startedAt ?? startedAt;
 		if (mode === "restart") opts.table.replace(id, sourceKey, start, details);
@@ -508,11 +509,17 @@ export function createLiveSessionEngine(opts: CreateLiveSessionEngineOptions): L
 		const id = session.subscriptionId;
 		const pending = session.pendingEnd;
 		if (!isCurrent(session) || !pending) return;
+		const accessRevision = session.accessRevision;
 		const check = polling.checkGrace(session);
 		if (check) {
 			const result = await check;
 			// 等回答的时候开播信号到了(已经接续)、或这一场被收掉了:不用管。
 			if (!isCurrent(session) || session.pendingEnd !== pending) return;
+			// 等待期间收到过更新的在播权限，按最新状态接续，不再采纳旧查询。
+			if (session.accessRevision !== accessRevision) {
+				resume(session, session.lastDetails ?? {}, session.sourceStartedAt, "poll");
+				return;
+			}
 			if (result?.ok && result.kind === "live") {
 				resume(session, result.details, millisOf(result.startedAt), "poll");
 				return;

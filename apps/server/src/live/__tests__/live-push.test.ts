@@ -329,6 +329,34 @@ describe("开播", () => {
 });
 
 describe("受限直播", () => {
+	it("同场已报受限，迟到的公开核对不能解锁或推周期卡，下一次核对仍可解锁", async () => {
+		settings = baseSettings({ liveStreaming: true, isRestrictedLiveFilterEnabled: true });
+		const pending = deferred<LiveStatusResult>();
+		statusReader = { has: () => true, fetch: () => pending.promise };
+		start();
+		liveStart({ isRestricted: false });
+		await settle();
+		const tick = sessions.tickNow(SUB.id);
+		liveStatus({ isRestricted: true });
+		// 人数帧可能紧跟在权限之后。
+		liveStatus({ totalViewers: 42 });
+		pending.resolve({ ok: true, kind: "live", details: { isRestricted: false } });
+		await tick;
+		await settle();
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(true);
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+
+		const next = sessions.tickNow(SUB.id);
+		liveStatus({ totalViewers: 43 });
+		await next;
+		await settle();
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(false);
+		expect(sent.map((card) => card.type)).toEqual([
+			LivePushKind.LiveStart,
+			LivePushKind.LiveStreaming,
+		]);
+	});
+
 	it("isRestrictedLiveFilterEnabled 开着:受限场的开播、下播与回顾都不推", async () => {
 		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
 		start();
