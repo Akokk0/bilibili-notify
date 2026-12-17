@@ -16,7 +16,7 @@ import { fetchPostImages, type ImagesDeps, runLimited } from "../images";
 import { watchLoginEdges } from "../login-edges.js";
 import type { ProblemLayers } from "../problem-layers";
 import { PROBLEM_TEXTS } from "../problem-texts";
-import { readDynamicFeed } from "./dynamic-feed";
+import { type DynamicFeedEntry, readDynamicFeed } from "./dynamic-feed";
 import { DynamicCursor, DynamicProgress } from "./dynamic-progress";
 import { emojiUrlsOf, postFromDynamic, repostAvatarUrlOf } from "./post-from-dynamic";
 import type { Dynamic } from "./types";
@@ -42,6 +42,12 @@ const POST_PRODUCE_CONCURRENCY = 4;
 
 /** B 站的开播伪动态:开播由直播引擎推,动态这边不交作品。 */
 const DYNAMIC_TYPE_LIVE_RCMD = "DYNAMIC_TYPE_LIVE_RCMD";
+
+interface CreatorBatch {
+	uid: string;
+	progress: DynamicProgress;
+	entries: Array<{ item: Dynamic; postTime: number }>;
+}
 
 function parseUid(raw: unknown): string | undefined {
 	if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.trunc(raw));
@@ -404,15 +410,33 @@ export class DynamicPoller {
 		this.lastSuccessfulFetchAt = Date.now();
 		this.logger.debug(logText("log.bilibili.poller.fetched"));
 
-		const pending = new Map<
-			string,
-			{
-				progress: DynamicProgress;
-				entries: Array<{ item: Dynamic; postTime: number }>;
-			}
-		>();
+		const batches = this.groupByCreator(content.entries);
+		await runLimited(
+			batches.map((batch) => () => this.produceBatch(batch, isCurrent)),
+			POST_PRODUCE_CONCURRENCY,
+		);
 
+		if (!isCurrent()) return this.discardStaleRound();
+		// 一轮失效时，只保留实际处理的 ID，绝不让关注流的分页位置跳过未交的作品。
+		this.feedThrough ??= new DynamicCursor(0);
 		for (const { item, postTime } of content.entries) {
+			if (postTime !== undefined) this.feedThrough.advance(postTime, item.id_str);
+		}
+		let creators = 0;
+		for (const [uid, progress] of this.postAnchors) {
+			if (!progress.commit()) continue;
+			creators++;
+			this.logger.debug(logText("log.bilibili.poller.anchorAdvanced"), {
+				externalId: uid,
+				publishedAt: DateTime.fromSeconds(progress.time).toFormat("yyyy-MM-dd HH:mm:ss"),
+			});
+		}
+		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators });
+	}
+
+	private groupByCreator(entries: readonly DynamicFeedEntry[]): CreatorBatch[] {
+		const pending = new Map<string, CreatorBatch>();
+		for (const { item, postTime } of entries) {
 			const author = item.modules?.module_author;
 			const uid = parseUid(author?.mid);
 			if (!uid) {
@@ -457,71 +481,50 @@ export class DynamicPoller {
 
 			const group = pending.get(uid);
 			if (group) group.entries.push({ item, postTime });
-			else pending.set(uid, { progress, entries: [{ item, postTime }] });
+			else pending.set(uid, { uid, progress, entries: [{ item, postTime }] });
 		}
 
-		// 同一位创作者按关注流顺序交出，创作者之间限并发。名单重算保留原进度，
-		// 退订再订则创建新进度，旧任务既不能上报，也不能替新订阅记账。
-		await runLimited(
-			[...pending].map(([uid, { progress, entries }]) => async () => {
-				const active = () => isCurrent() && this.postAnchors.get(uid) === progress;
-				for (const { item, postTime } of entries) {
-					if (!active()) return;
-					let report: PostReport | undefined;
-					try {
-						report = await this.produce(item, uid, postTime);
-					} catch (e) {
-						this.logger.error(logText("log.bilibili.poller.produceFailed"), {
-							externalId: uid,
-							postId: item.id_str ?? "?",
-							error: e,
-						});
-					}
-					if (!active()) {
-						this.logger.debug(
-							logText(
-								generation === this.detectorGeneration
-									? "log.bilibili.poller.replacedPost"
-									: "log.bilibili.poller.stalePost",
-							),
-							{ externalId: uid },
-						);
-						return;
-					}
-					// 翻译失败、同步入口抛错也不重试。只有失效的任务不记为已处理。
-					progress.record(postTime, item.id_str);
-					if (report) {
-						try {
-							this.reportPost(uid, report);
-						} catch (error) {
-							this.logger.warn(logText("log.bilibili.poller.reportFailed"), {
-								externalId: uid,
-								postId: item.id_str,
-								error,
-							});
-						}
-					}
-				}
-			}),
-			POST_PRODUCE_CONCURRENCY,
-		);
+		return [...pending.values()];
+	}
 
-		if (!isCurrent()) return this.discardStaleRound();
-		// 一轮失效时，只保留实际处理的 ID，绝不让关注流的分页位置跳过未交的作品。
-		this.feedThrough ??= new DynamicCursor(0);
-		for (const { item, postTime } of content.entries) {
-			if (postTime !== undefined) this.feedThrough.advance(postTime, item.id_str);
+	/** 名单重算保留原进度，退订再订则创建新进度，旧任务不得上报或替新订阅记账。 */
+	private async produceBatch(
+		{ uid, progress, entries }: CreatorBatch,
+		isCurrent: () => boolean,
+	): Promise<void> {
+		const active = () => isCurrent() && this.postAnchors.get(uid) === progress;
+		for (const { item, postTime } of entries) {
+			if (!active()) return;
+			let report: PostReport | undefined;
+			try {
+				report = await this.produce(item, uid, postTime);
+			} catch (error) {
+				this.logger.error(logText("log.bilibili.poller.produceFailed"), {
+					externalId: uid,
+					postId: item.id_str ?? "?",
+					error,
+				});
+			}
+			if (!active()) {
+				const message = isCurrent()
+					? logText("log.bilibili.poller.replacedPost")
+					: logText("log.bilibili.poller.stalePost");
+				this.logger.debug(message, { externalId: uid });
+				return;
+			}
+			// 翻译失败、同步入口抛错也不重试。只有失效的任务不记为已处理。
+			progress.record(postTime, item.id_str);
+			if (!report) continue;
+			try {
+				this.reportPost(uid, report);
+			} catch (error) {
+				this.logger.warn(logText("log.bilibili.poller.reportFailed"), {
+					externalId: uid,
+					postId: item.id_str,
+					error,
+				});
+			}
 		}
-		let creators = 0;
-		for (const [uid, progress] of this.postAnchors) {
-			if (!progress.commit()) continue;
-			creators++;
-			this.logger.debug(logText("log.bilibili.poller.anchorAdvanced"), {
-				externalId: uid,
-				publishedAt: DateTime.fromSeconds(progress.time).toFormat("yyyy-MM-dd HH:mm:ss"),
-			});
-		}
-		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators });
 	}
 
 	private async produce(
