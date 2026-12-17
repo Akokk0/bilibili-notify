@@ -156,7 +156,12 @@ function WebsiteSession({
 							default:
 								return disconnect();
 						}
-						if (next.type !== "waiting" && !(next.type === "sms" && next.sendState === "waiting"))
+						// 官网切页时会再次发来 waiting，保留已经收到的未确认提示。
+						if (next.type === "sms" && next.sendState === "unconfirmed") setSendStatus("delayed");
+						else if (
+							next.type !== "waiting" &&
+							!(next.type === "sms" && next.sendState === "waiting")
+						)
 							setSendStatus(undefined);
 						setStep(next);
 					} catch {
@@ -189,11 +194,7 @@ function WebsiteSession({
 				<div className="grid gap-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<p role="status" className="min-w-0 flex-1 text-bn-sm text-bn-text-secondary">
-							{step.sendState === "waiting" || sendStatus
-								? waitingText
-								: step.sendState === "unconfirmed"
-									? tx("accounts.websiteSendUnconfirmed")
-									: tx("accounts.websiteSms")}
+							{step.sendState === "waiting" || sendStatus ? waitingText : tx("accounts.websiteSms")}
 						</p>
 						{(step.canSend || step.sendState) && !step.phoneRequired && (
 							<Btn
