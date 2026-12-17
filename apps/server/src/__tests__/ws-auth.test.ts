@@ -1,40 +1,13 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server as HttpServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { MessageBus, SourceAuth } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { SourceAuth } from "@bilibili-notify/internal";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 import { createWsTicketStore } from "../auth/ws-ticket.js";
-import type { BootstrapConfig } from "../config/schema.js";
-import { type ConfigStore, createConfigStore } from "../config/store.js";
-import { createNodeMessageBus } from "../runtime/message-bus.js";
-import { createNodeServiceContext, type NodeServiceContext } from "../runtime/service-context.js";
-import { createWsServer, type WsServer } from "../ws/server.js";
+import { createWsTestHost } from "./support/ws-test-host.js";
 
-// ---------------------------------------------------------------------------
-// Helpers (mirror of ws-server.test.ts; kept local so tests run independently)
-// ---------------------------------------------------------------------------
-
-async function startHttpServer(): Promise<{ server: HttpServer; port: number }> {
-	const server = createServer((_req, res) => {
-		res.writeHead(404);
-		res.end();
-	});
-	await new Promise<void>((resolve) => {
-		server.listen(0, "127.0.0.1", () => resolve());
-	});
-	const addr = server.address() as AddressInfo;
-	return { server, port: addr.port };
-}
-
-async function stopHttpServer(server: HttpServer): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 0 }, dataDir, logLevel: "silent" };
+function testTicketStore() {
+	const store = createWsTicketStore({ ttlMs: 30_000 });
+	onTestFinished(() => store.dispose());
+	return store;
 }
 
 function basicToken(user: string, pass: string): string {
@@ -138,39 +111,8 @@ function collectFrames(ws: WebSocket): {
 // ---------------------------------------------------------------------------
 
 describe("WS upgrade gate", () => {
-	let dataDir: string;
-	let bus: MessageBus;
-	let store: ConfigStore;
-	let serviceCtx: NodeServiceContext;
-	let httpServer: HttpServer;
-	let port: number;
-	let wsServer: WsServer;
-
-	beforeEach(async () => {
-		dataDir = await mkdtemp(join(tmpdir(), "bn-ws-auth-"));
-		serviceCtx = createNodeServiceContext({ name: "ws-auth", level: "silent", pretty: false });
-		bus = createNodeMessageBus();
-		store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx,
-		});
-		await store.load();
-		const started = await startHttpServer();
-		httpServer = started.server;
-		port = started.port;
-	});
-
-	afterEach(async () => {
-		wsServer?.dispose();
-		await stopHttpServer(httpServer);
-		await serviceCtx.dispose();
-		await rm(dataDir, { recursive: true, force: true });
-	});
-
 	it("官网扫码需要一次性票据，单独占用连接，断开后取消，别的连接不能接管", async () => {
-		const wsTicketStore = createWsTicketStore({ ttlMs: 30000 });
+		const wsTicketStore = testTicketStore();
 		let cancelled = false;
 		let rejectLogin = false;
 		const auth: SourceAuth = {
@@ -194,10 +136,8 @@ describe("WS upgrade gate", () => {
 			logout: async () => ({ ok: true }),
 			onChange: () => ({ dispose() {} }),
 		};
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
+		const { port, start } = await createWsTestHost();
+		start({
 			authRequired: true,
 			wsTicketStore,
 			loginSource: (key) => (key === "sample" ? auth : undefined),
@@ -261,12 +201,8 @@ describe("WS upgrade gate", () => {
 		}
 	});
 	it("auth required: upgrade without a ticket is rejected (401)", async () => {
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const { port, start } = await createWsTestHost();
+		start({
 			authRequired: true,
 		});
 
@@ -276,12 +212,8 @@ describe("WS upgrade gate", () => {
 	});
 
 	it("auth required: Authorization: Basic is NO LONGER accepted (regression, Q7d)", async () => {
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const { port, start } = await createWsTestHost();
+		start({
 			authRequired: true,
 		});
 
@@ -293,12 +225,8 @@ describe("WS upgrade gate", () => {
 	});
 
 	it("auth required: ?token=<b64> is NO LONGER accepted (regression, Q7d)", async () => {
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const { port, start } = await createWsTestHost();
+		start({
 			authRequired: true,
 		});
 
@@ -309,12 +237,8 @@ describe("WS upgrade gate", () => {
 	});
 
 	it("origin gate: upgrade from non-whitelisted origin is destroyed (no 401, just dropped)", async () => {
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const { port, start } = await createWsTestHost();
+		start({
 			allowedOrigins: ["https://dashboard.example.com"],
 		});
 
@@ -331,12 +255,8 @@ describe("WS upgrade gate", () => {
 		// once the gate was enabled. `node`'s `ws` client sends no Origin header
 		// by default, so this exercises exactly that path through the shared
 		// `isOriginAllowed` helper — must still be a hard reject.
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const { port, start } = await createWsTestHost();
+		start({
 			allowedOrigins: ["https://dashboard.example.com"],
 		});
 
@@ -347,13 +267,8 @@ describe("WS upgrade gate", () => {
 	it("origin gate disabled (no allowedOrigins): upgrade with NO Origin header succeeds (legacy parity)", async () => {
 		// The other half of the equivalence: gate off → missing Origin is fine
 		// (old impl returned true before even looking at the header).
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
-		});
+		const { port, start } = await createWsTestHost();
+		start();
 
 		const result = await tryConnect(`ws://127.0.0.1:${port}/ws`);
 		expect(result.outcome).toBe("open");
@@ -361,12 +276,8 @@ describe("WS upgrade gate", () => {
 	});
 
 	it("origin gate: upgrade from whitelisted origin succeeds", async () => {
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const { port, start } = await createWsTestHost();
+		start({
 			allowedOrigins: ["https://dashboard.example.com"],
 		});
 
@@ -381,13 +292,9 @@ describe("WS upgrade gate", () => {
 	// 反代日志)。下面两个 case 锁住 ticket 路径接进 checkAuth + 一次性消费语义。
 
 	it("auth required + valid one-shot ticket: upgrade succeeds, ticket then unusable", async () => {
-		const wsTicketStore = createWsTicketStore({ ttlMs: 30_000 });
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const wsTicketStore = testTicketStore();
+		const { port, start } = await createWsTestHost();
+		start({
 			authRequired: true,
 			wsTicketStore,
 		});
@@ -405,18 +312,12 @@ describe("WS upgrade gate", () => {
 		);
 		expect(second.outcome).toBe("rejected");
 		expect(second.statusCode).toBe(401);
-
-		wsTicketStore.dispose();
 	});
 
 	it("auth required + unknown ticket: rejected (401)", async () => {
-		const wsTicketStore = createWsTicketStore({ ttlMs: 30_000 });
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		const wsTicketStore = testTicketStore();
+		const { port, start } = await createWsTestHost();
+		start({
 			authRequired: true,
 			wsTicketStore,
 		});
@@ -424,18 +325,12 @@ describe("WS upgrade gate", () => {
 		const result = await tryConnect(`ws://127.0.0.1:${port}/ws?ticket=fabricated-token`);
 		expect(result.outcome).toBe("rejected");
 		expect(result.statusCode).toBe(401);
-
-		wsTicketStore.dispose();
 	});
 
 	it("desktop token configured: upgrade requires ?desktopToken= and still honors Origin gate", async () => {
+		const { port, start } = await createWsTestHost();
 		const allowedOrigin = `http://127.0.0.1:${port}`;
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
+		start({
 			allowedOrigins: [allowedOrigin],
 			desktopToken: "desktop-secret",
 		});
@@ -460,13 +355,8 @@ describe("WS upgrade gate", () => {
 	});
 
 	it("no auth + no origin gate: upgrade succeeds (local dev mode)", async () => {
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
-		});
+		const { port, start } = await createWsTestHost();
+		start();
 
 		const result = await tryConnect(`ws://127.0.0.1:${port}/ws`);
 		expect(result.outcome).toBe("open");
@@ -479,48 +369,12 @@ describe("WS upgrade gate", () => {
 // ---------------------------------------------------------------------------
 
 describe("WS subscription-auth-changed frame", () => {
-	let dataDir: string;
-	let bus: MessageBus;
-	let store: ConfigStore;
-	let serviceCtx: NodeServiceContext;
-	let httpServer: HttpServer;
-	let port: number;
-	let wsServer: WsServer;
-
-	beforeEach(async () => {
-		dataDir = await mkdtemp(join(tmpdir(), "bn-ws-redact-"));
-		serviceCtx = createNodeServiceContext({ name: "ws-redact", level: "silent", pretty: false });
-		bus = createNodeMessageBus();
-		store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx,
-		});
-		await store.load();
-		const started = await startHttpServer();
-		httpServer = started.server;
-		port = started.port;
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
-		});
-	});
-
-	afterEach(async () => {
-		wsServer?.dispose();
-		await stopHttpServer(httpServer);
-		await serviceCtx.dispose();
-		await rm(dataDir, { recursive: true, force: true });
-	});
-
 	// The cookie itself never rides the bus: the login event carries only `{ sourceKey, state }`
 	// (the account goes through `GET /api/sources/:sourceKey/auth`), so the frame is exactly those two fields —
 	// nothing to strip on the way to the dashboard.
 	it("puts only { sourceKey, state } on the WS envelope", async () => {
+		const { port, bus, start } = await createWsTestHost();
+		start();
 		const result = await tryConnect(`ws://127.0.0.1:${port}/ws`);
 		expect(result.outcome).toBe("open");
 		const ws = result.ws as WebSocket;

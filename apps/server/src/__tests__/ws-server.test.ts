@@ -1,46 +1,18 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type Server as HttpServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ResourceSample, ResourcesHydrate } from "@bilibili-notify/contract";
-import type {
-	ConfigScope,
-	Disposable,
-	MessageBus,
-	PushTarget,
-	Subscription,
-} from "@bilibili-notify/internal";
+import type { MessageBus } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { WebSocket } from "ws";
-import type { BootstrapConfig } from "../config/schema.js";
-import { type ConfigStore, createConfigStore } from "../config/store.js";
 import { i18n } from "../i18n/index.js";
-import { createNodeMessageBus } from "../runtime/message-bus.js";
-import { createNodeServiceContext, type NodeServiceContext } from "../runtime/service-context.js";
-import { createWsServer, type WsServer } from "../ws/server.js";
+import type { NodeServiceContext } from "../runtime/service-context.js";
+import { createTestConfigStore } from "./support/config-store.js";
+import { testDataDir } from "./support/test-data-dir.js";
+import { createWsTestHost } from "./support/ws-test-host.js";
 
 afterEach(() => i18n.set({ locale: "zh-CN", voice: "maid" }));
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-async function startHttpServer(): Promise<{ server: HttpServer; port: number }> {
-	const server = createServer((_req, res) => {
-		res.writeHead(404);
-		res.end();
-	});
-	await new Promise<void>((resolve) => {
-		server.listen(0, "127.0.0.1", () => resolve());
-	});
-	const addr = server.address() as AddressInfo;
-	return { server, port: addr.port };
-}
-
-async function stopHttpServer(server: HttpServer): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-}
 
 /** `auth` 频道现在唯一的一种帧的载荷。 */
 const AUTH_CHANGED = {
@@ -122,10 +94,6 @@ function send(ws: WebSocket, obj: unknown): void {
 	ws.send(JSON.stringify(obj));
 }
 
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 0 }, dataDir, logLevel: "info" };
-}
-
 // ---------------------------------------------------------------------------
 // Suite
 // ---------------------------------------------------------------------------
@@ -173,50 +141,16 @@ function fakeResourceMonitor() {
 }
 
 describe("WS server", () => {
-	let dataDir: string;
 	let bus: MessageBus;
-	let store: ConfigStore;
 	let serviceCtx: NodeServiceContext;
-	let httpServer: HttpServer;
 	let port: number;
-	let wsServer: WsServer;
 	let resources: ReturnType<typeof fakeResourceMonitor>;
-	let logHookDisposable: Disposable | undefined;
 
 	beforeEach(async () => {
-		dataDir = await mkdtemp(join(tmpdir(), "bn-ws-test-"));
-		serviceCtx = createNodeServiceContext({ name: "ws-test", level: "fatal", pretty: false });
-		bus = createNodeMessageBus();
-		store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx,
-		});
-		await store.load();
-		const started = await startHttpServer();
-		httpServer = started.server;
-		port = started.port;
+		const host = await createWsTestHost();
+		({ port, bus, serviceCtx } = host);
 		resources = fakeResourceMonitor();
-		wsServer = createWsServer({
-			httpServer,
-			bus,
-			serviceCtx,
-			resources: resources.monitor,
-			// Fast heartbeat for the heartbeat test; 0 disables for tests that don't need it.
-			heartbeatIntervalMs: 0,
-			heartbeatTimeoutMs: 0,
-		});
-		serviceCtx.setLogHook((entry) => wsServer.logChannel.push(entry));
-		logHookDisposable = { dispose: () => serviceCtx.setLogHook(undefined) };
-	});
-
-	afterEach(async () => {
-		logHookDisposable?.dispose();
-		wsServer.dispose();
-		await stopHttpServer(httpServer);
-		await serviceCtx.dispose();
-		await rm(dataDir, { recursive: true, force: true });
+		host.start({ resources: resources.monitor });
 	});
 
 	it("subscribe to state → receives subscribed + state/hydrate immediately", async () => {
@@ -383,6 +317,8 @@ describe("WS server", () => {
 	});
 
 	it("config-changed on state channel carries the scope marker only", async () => {
+		const store = createTestConfigStore(await testDataDir("bn-ws-config-"), { bus, serviceCtx });
+		await store.load();
 		const ws = await connect(port);
 		const c = collect(ws);
 		send(ws, { type: "subscribe", channels: ["state"] });
@@ -483,96 +419,45 @@ describe("WS server", () => {
 
 describe("WS server heartbeat", () => {
 	it("client that never replies pong gets terminated within the timeout window", async () => {
-		const dataDir = await mkdtemp(join(tmpdir(), "bn-ws-hb-"));
-		const serviceCtx = createNodeServiceContext({ name: "hb", level: "fatal", pretty: false });
-		const bus = createNodeMessageBus();
-		const store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx,
-		});
-		await store.load();
-		const { server, port } = await startHttpServer();
-		const wsServer = createWsServer({
-			httpServer: server,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 200,
-			heartbeatTimeoutMs: 500,
-		});
-
-		try {
-			const ws = await connect(port);
-			// Suppress automatic pong replies: ws (client) replies to control-frame
-			// PINGs automatically, but our heartbeat is application-level so the
-			// client must reply with a JSON `{type:'pong'}` itself. By NOT sending
-			// one we should be terminated within ~700ms (1× ping + timeout window).
-			const closed = new Promise<void>((resolve) => ws.once("close", () => resolve()));
-			await Promise.race([
-				closed,
-				new Promise<void>((_resolve, reject) =>
-					setTimeout(() => reject(new Error("heartbeat did not terminate stale client")), 2000),
-				),
-			]);
-			expect(ws.readyState).toBe(WebSocket.CLOSED);
-		} finally {
-			wsServer.dispose();
-			await stopHttpServer(server);
-			await serviceCtx.dispose();
-			await rm(dataDir, { recursive: true, force: true });
-		}
+		const { port, start } = await createWsTestHost();
+		start({ heartbeatIntervalMs: 200, heartbeatTimeoutMs: 500 });
+		const ws = await connect(port);
+		// Suppress automatic pong replies: ws (client) replies to control-frame
+		// PINGs automatically, but our heartbeat is application-level so the
+		// client must reply with a JSON `{type:'pong'}` itself. By NOT sending
+		// one we should be terminated within ~700ms (1× ping + timeout window).
+		const closed = new Promise<void>((resolve) => ws.once("close", () => resolve()));
+		await Promise.race([
+			closed,
+			new Promise<void>((_resolve, reject) =>
+				setTimeout(() => reject(new Error("heartbeat did not terminate stale client")), 2000),
+			),
+		]);
+		expect(ws.readyState).toBe(WebSocket.CLOSED);
 	});
 
 	it("client that replies pong stays connected", async () => {
-		const dataDir = await mkdtemp(join(tmpdir(), "bn-ws-hb2-"));
-		const serviceCtx = createNodeServiceContext({ name: "hb2", level: "fatal", pretty: false });
-		const bus = createNodeMessageBus();
-		const store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx,
+		const { port, start } = await createWsTestHost();
+		start({ heartbeatIntervalMs: 100, heartbeatTimeoutMs: 300 });
+		const ws = await connect(port);
+		ws.on("message", (raw: Buffer) => {
+			let msg: unknown;
+			try {
+				msg = JSON.parse(raw.toString("utf8"));
+			} catch {
+				return;
+			}
+			if (
+				typeof msg === "object" &&
+				msg !== null &&
+				(msg as Record<string, unknown>).type === "ping"
+			) {
+				send(ws, { type: "pong" });
+			}
 		});
-		await store.load();
-		const { server, port } = await startHttpServer();
-		const wsServer = createWsServer({
-			httpServer: server,
-			bus,
-			serviceCtx,
-			heartbeatIntervalMs: 100,
-			heartbeatTimeoutMs: 300,
-		});
-
-		try {
-			const ws = await connect(port);
-			ws.on("message", (raw: Buffer) => {
-				let msg: unknown;
-				try {
-					msg = JSON.parse(raw.toString("utf8"));
-				} catch {
-					return;
-				}
-				if (
-					typeof msg === "object" &&
-					msg !== null &&
-					(msg as Record<string, unknown>).type === "ping"
-				) {
-					send(ws, { type: "pong" });
-				}
-			});
-			// Idle for ~700ms — well past the 300ms timeout. We should still be open.
-			await new Promise((r) => setTimeout(r, 700));
-			expect(ws.readyState).toBe(WebSocket.OPEN);
-			ws.close();
-		} finally {
-			wsServer.dispose();
-			await stopHttpServer(server);
-			await serviceCtx.dispose();
-			await rm(dataDir, { recursive: true, force: true });
-		}
+		// Idle for ~700ms — well past the 300ms timeout. We should still be open.
+		await new Promise((r) => setTimeout(r, 700));
+		expect(ws.readyState).toBe(WebSocket.OPEN);
+		ws.close();
 	});
 });
-
-// silence unused
-void ((_: Subscription[], __: PushTarget[], ___: ConfigScope) => undefined);
