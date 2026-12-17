@@ -4,11 +4,8 @@
  * 高级规则页 × 拓展订阅(ADR-0019 决策 64 / 72,ADR-0021 决策 43)。
  *
  * - 拓展订阅也能加 tab、能单独定制。
- * - 只露通用的几节:作品过滤(关键词 / 正则 / 白名单,**四个类型开关也露**:过滤吃 `Post`、类型开关对所有来源生效)、作品消息 /
- *   直播消息的文案、消息版式、推送时段(免扰;报直播时再加推送频率那几格,SC / 上舰阈值不露)、
- *   AI 人格。作品图集(决策 72)、直播总结、会员提示、特别关注不露。
- * - 源没声明的特性对应的节也不露(只报作品就不露直播消息)。
- * - 存得进、清得掉:发出去的 patch 只带 overrides(拓展订阅没有特别关注那一格)。
+ * - 导航、表单和覆盖标记跟随来源声明，恢复继承时保留不可见的同组字段。
+ * - 经由实际保存入口检查 overrides 和特别关注名单的增量。
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
@@ -230,6 +227,7 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 			"blockKeywords",
 			"blockRegex",
 			"allowKeywords",
+			"allowRegex",
 			"blockReposts",
 			"blockArticles",
 			"blockImages",
@@ -437,6 +435,23 @@ it("只支持特别关注弹幕时，关闭弹幕仍保留同一观众的进房�
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
 		overrides: { templates: { viewerChat: null } },
 		specialViewers: [{ id: "7", features: ["viewerEnter"] }],
+	});
+});
+
+it("按订阅编辑白名单正则时只提交变更的正则", async () => {
+	const ext = extSub({
+		overrides: { filters: { allowRegex: ["^旧规则"], allowKeywords: ["保留关键词"] } },
+	});
+	subs = [ext];
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await screen.findByText("抖音乙 · 覆盖项");
+	pickSection(container, "作品过滤");
+	expect(screen.getByText("白名单正则")).toBeTruthy();
+	fireEvent.change(screen.getByDisplayValue("^旧规则"), { target: { value: "^新规则" } });
+	await saveIsland();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
+		overrides: { filters: { allowRegex: ["^新规则"] } },
 	});
 });
 

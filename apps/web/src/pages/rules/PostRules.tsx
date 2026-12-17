@@ -12,6 +12,27 @@ import type {
 } from "../../types/globals";
 import { FILTER_CONTENT_KEYS, hasFilterContentOverride } from "./section-scope";
 
+function AllowListFields({
+	keywords,
+	regex,
+	onChange,
+}: {
+	keywords: string[];
+	regex: string[];
+	onChange: (key: "allowKeywords" | "allowRegex", values: string[]) => void;
+}) {
+	return (
+		<>
+			<Field code="allowKeywords" full>
+				<ArrayEditor value={keywords} onChange={(n) => onChange("allowKeywords", n)} />
+			</Field>
+			<Field code="allowRegex" full>
+				<ArrayEditor value={regex} onChange={(n) => onChange("allowRegex", n)} />
+			</Field>
+		</>
+	);
+}
+
 function SemanticFilterCollapse({
 	enabled,
 	rules,
@@ -130,12 +151,7 @@ export function FilterSection({
 				onToggle={toggleWhitelist}
 				accent="var(--color-bn-pink)"
 			>
-				<Field code="allowKeywords" full>
-					<ArrayEditor value={value.allowKeywords} onChange={(n) => set("allowKeywords", n)} />
-				</Field>
-				<Field code="allowRegex" full>
-					<ArrayEditor value={value.allowRegex} onChange={(n) => set("allowRegex", n)} />
-				</Field>
+				<AllowListFields keywords={value.allowKeywords} regex={value.allowRegex} onChange={set} />
 			</CollapseBlock>
 			<SemanticFilterCollapse
 				enabled={value.semanticEnabled}
@@ -229,9 +245,7 @@ export function FilterOverrideBox({
 			<Field code="blockRegex" full>
 				<ArrayEditor value={get("blockRegex")} onChange={(n) => set("blockRegex", n)} />
 			</Field>
-			<Field code="allowKeywords" full>
-				<ArrayEditor value={get("allowKeywords")} onChange={(n) => set("allowKeywords", n)} />
-			</Field>
+			<AllowListFields keywords={get("allowKeywords")} regex={get("allowRegex")} onChange={set} />
 			<div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
 				<Field code="blockReposts">
 					<div className="flex h-7.5 items-center">
