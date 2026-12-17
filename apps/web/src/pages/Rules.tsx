@@ -192,7 +192,7 @@ export default function Rules() {
 			const patch = buildSubscriptionRulesPatch(
 				{ overrides: {}, specialViewers: [] },
 				sub,
-				platformOf(sub),
+				platformOf(sub).features,
 			);
 			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
@@ -550,7 +550,7 @@ export default function Rules() {
 								{displayName(pendingRemoval, platformOf(pendingRemoval))}
 							</b>
 							{tx("sourceUi.pages.Rules.message.8")}
-							{supportsSpecialViewers(platformOf(pendingRemoval))
+							{supportsSpecialViewers(platformOf(pendingRemoval).features)
 								? tx("sourceUi.pages.Rules.message.9")
 								: ""}
 							{tx("sourceUi.pages.Rules.message.10")}

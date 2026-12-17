@@ -115,20 +115,9 @@ export interface SubscriptionRulesEditorProps {
 	globalMemoryEnabled?: boolean;
 }
 
-export function SubscriptionRulesEditor(props: SubscriptionRulesEditorProps) {
-	if (props.drafts) return <RuleEditor {...props} drafts={props.drafts} />;
-	return <StandaloneRuleEditor {...props} />;
-}
-
-function StandaloneRuleEditor(props: SubscriptionRulesEditorProps) {
-	const subs = useMemo(() => [props.sub], [props.sub]);
-	const drafts = useSubscriptionRuleDrafts(subs);
-	return <RuleEditor {...props} drafts={drafts} />;
-}
-
-function RuleEditor({
+export function SubscriptionRulesEditor({
 	sub,
-	drafts,
+	drafts: sharedDrafts,
 	platform,
 	defaults,
 	factory,
@@ -136,7 +125,7 @@ function RuleEditor({
 	section,
 	jevConfigured,
 	globalMemoryEnabled = false,
-}: SubscriptionRulesEditorProps & { drafts: SubscriptionRuleDrafts }) {
+}: SubscriptionRulesEditorProps) {
 	const tx = useT();
 	const qc = useQueryClient();
 	// 订阅覆盖的文字基线 = 全局生效值(存的 ?? 当前语言的默认)。
@@ -159,11 +148,15 @@ function RuleEditor({
 		catchUp: reports("liveStart"),
 		streaming: reports("liveStreaming"),
 	};
+	// 页面持有各标签草稿。单独挂载的编辑器只管理本订阅。
+	const standalone = useMemo(() => (sharedDrafts ? undefined : [sub]), [sharedDrafts, sub]);
+	const localDrafts = useSubscriptionRuleDrafts(standalone);
+	const drafts = sharedDrafts ?? localDrafts;
 	const draft = drafts.get(sub);
 
 	const save = useMutation({
 		mutationFn: async () => {
-			const patch = buildSubscriptionRulesPatch(draft, sub, platform);
+			const patch = buildSubscriptionRulesPatch(draft, sub, features);
 			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
 		onSuccess: () => qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey }),

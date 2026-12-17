@@ -1,14 +1,12 @@
 import { buildPatch } from "@bilibili-notify/internal/patch";
-import type { Subscription } from "../../types/domain";
-import type { SubscriptionPlatform } from "../subscriptions/subscription-source";
+import type { FeatureKey, Subscription } from "../../types/domain";
 import { ruleOverrides } from "./rule-fields";
 
 export type SubscriptionRulesDraft = Pick<Subscription, "overrides" | "specialViewers">;
 
-export function supportsSpecialViewers(platform: SubscriptionPlatform | undefined) {
+export function supportsSpecialViewers(features: readonly FeatureKey[] | undefined) {
 	return (
-		platform?.features.some((feature) => feature === "viewerChat" || feature === "viewerEnter") ??
-		false
+		features?.some((feature) => feature === "viewerChat" || feature === "viewerEnter") ?? false
 	);
 }
 
@@ -16,9 +14,9 @@ export function supportsSpecialViewers(platform: SubscriptionPlatform | undefine
 export function buildSubscriptionRulesPatch(
 	draft: SubscriptionRulesDraft,
 	base: SubscriptionRulesDraft,
-	platform?: SubscriptionPlatform,
+	features?: readonly FeatureKey[],
 ) {
-	const viewers = supportsSpecialViewers(platform);
+	const viewers = supportsSpecialViewers(features);
 	const project = (value: SubscriptionRulesDraft) => ({
 		overrides: ruleOverrides(value.overrides),
 		...(viewers ? { specialViewers: value.specialViewers } : {}),
