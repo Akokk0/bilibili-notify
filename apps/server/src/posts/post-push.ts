@@ -3,12 +3,19 @@
  * 宿主把它们交给推送层(`boundPostPush`)。
  */
 
-import type {
-	ExtraKey,
-	PostFilterReason,
-	PostImage,
-	PushMessageRole,
+import {
+	assembleMessageGroups,
+	isBlockVisible,
+	type PostEvent,
+	type ExtraKey,
+	type PostFilterReason,
+	type PostImage,
+	type PushMessageRole,
 } from "@bilibili-notify/internal";
+import { t } from "../i18n/index.js";
+import { renderTemplate } from "../util/render-template.js";
+import type { PostSettings } from "./post-settings.js";
+import { postNounsOf } from "./post-text.js";
 
 /**
  * 一条被过滤挡下的作品,交给宿主留痕(推送历史里的一行 `filtered`,ADR-0021 决策 34 的 🔗)。它不是推送:
@@ -68,4 +75,55 @@ export interface PostPushAnchor {
 	 * 推送层按目标在两份里挑。没有就是没做 AI 版,所有目标用 `messages`。
 	 */
 	aiMessages?: PushSegment[][] | Promise<PushSegment[][] | undefined>;
+}
+
+/** 只组装一次。模板版、AI 版与朗读去正文版共用同一份布局，由推送层按目标挑选。 */
+export function assemblePostPush(
+	event: PostEvent,
+	settings: PostSettings,
+	card: Buffer | undefined,
+	aiComment: string | undefined,
+): PostPushAnchor[] {
+	const layout = settings.messageLayout;
+	const template = event.post.video !== undefined ? settings.videoTemplate : settings.template;
+	const text = isBlockVisible(layout, "text")
+		? renderTemplate(template, {
+				name: event.post.creator.name,
+				postNoun: postNounsOf(event, {
+					creatorNoun: t("nouns.creator"),
+					postNoun: t("nouns.post"),
+					sources: t("nouns.sources"),
+				}).postNoun,
+			})
+		: "";
+	const groups = (body: string) =>
+		assembleMessageGroups(layout, { card, text: body, link: event.url });
+	const messages = groups(text);
+	const anchors: PostPushAnchor[] = [];
+	if (messages.length > 0) {
+		const main: PostPushAnchor = { role: "main", messages };
+		if (aiComment) {
+			main.aiMessages = groups(aiComment);
+			main.narration = { text: aiComment, withoutText: groups("") };
+		}
+		anchors.push(main);
+	}
+	if (!settings.imageGroup.enabled) return anchors;
+	// 图集:从外层 `post.images` 推出来,只有带公网网址的图进(只有图库引用的,适配器没有链接可给)。
+	// 元素只取 url / 宽 / 高三格(宽高透传给需要原始尺寸的平台,如 QQ 原生 markdown 多图)。
+	const gallery: PostImage[] = [];
+	for (const img of event.post.images ?? []) {
+		if (img.url) gallery.push({ url: img.url, width: img.width, height: img.height });
+	}
+	if (gallery.length > 0) {
+		// 单张图永远不走合并转发(1 张图包成「聊天记录」卡片无意义)。
+		const mergeForward = settings.imageGroup.mergeForward && gallery.length > 1;
+		// 图集是主卡的**附属物**:附加项锚点永不带 @全体,在推送层的后台发。它走 forward/NapCat
+		// 长消息通道(不稳),发不出只记在那个目标的历史里,不往这边抛。
+		anchors.push({
+			role: "extra",
+			messages: [[{ kind: "image-group", mergeForward, images: gallery }]],
+		});
+	}
+	return anchors;
 }

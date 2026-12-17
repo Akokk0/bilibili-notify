@@ -21,8 +21,10 @@ import {
 	stillPending,
 } from "../../__tests__/support/track-context.js";
 import { i18n } from "../../i18n/index.js";
-import { createCardFailureTracker, type DeliverPostDeps, type PostSettings } from "../deliver-post";
+import type { DeliverPostDeps } from "../deliver-post";
+import { createCardFailureTracker } from "../post-card.js";
 import { createPostQueue } from "../post-queue";
+import type { PostSettings } from "../post-settings.js";
 
 const SETTINGS: PostSettings = {
 	filter: DEFAULT_CONTENT_FILTERS,

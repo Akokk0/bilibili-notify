@@ -1,7 +1,10 @@
+import type { CommentaryCallOverride } from "@bilibili-notify/ai";
+import type { CardSkinChoice } from "@bilibili-notify/image";
 import {
 	aiWritingNeeded,
 	type EffectiveSubscription,
 	type GlobalSettings,
+	type MessageKindLayout,
 	type PostTemplates,
 	resolve,
 	resolveCreatorMemoryEnabled,
@@ -11,7 +14,50 @@ import {
 import { textSettingsOf } from "@bilibili-notify/internal/i18n";
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
 import { builtinPersonasOf, resolveAiOverride } from "../runtime/ai-config.js";
-import type { PostSettings } from "./deliver-post.js";
+import type { PostFilterRules } from "./post-filter.js";
+
+/**
+ * 这条订阅**折好的**作品设置(订阅覆盖与全局已折成一层,每条作品现折)。
+ * 模板、图集、出图、AI 各格都是定值:全局那几格的兜底在折的那一头做完,这里不再有「留空继承」。
+ *
+ * 皮肤两格来自 {@link CardSkinChoice}:`cardSkin` 是这条订阅生效的卡片皮肤 id(ADR-0014),undefined =
+ * 内置默认皮肤;`cardSkinKnobs` 是这条订阅自己那层**皮肤旋钮覆盖**,按皮肤 id 分(ADR-0014 决策 17 的 🔗)。
+ * 旋钮不折全局值:渲染器出图时与它 config 里的全局那份逐枚合并,所以快照不会把全局冻住。
+ */
+export interface PostSettings extends CardSkinChoice {
+	/** 过滤规则(折好的 `ContentFilters`，同步 8 格 + 可选 Jev 语义过滤两格)。 */
+	filter: PostFilterRules & {
+		semanticEnabled?: boolean;
+		semanticRules?: readonly string[];
+	};
+	/** 消息版式的作品切片(块顺序 / 显隐 / 分条符 + 分隔符):文本模板以 url='' 渲染,链接独立成部件。 */
+	messageLayout: MessageKindLayout;
+	/** 是否出图片卡片。`false` 时不调渲染器,推送降级为纯文字。 */
+	cardEnabled: boolean;
+	/** 作品卡片正文最大行数：`0` = 不限制，正整数 = 自定义上限，缺省 = 出厂默认。 */
+	postMaxLines?: number;
+	/**
+	 * 要不要生成 AI 点评。`false` 时不调 `CommentaryProvider.comment()`,推送只用模板文字。
+	 * 折好的结果:AI 总开关开着,且「写正文」(`ai.writing.post`)默认开、或某个现存目标的例外开
+	 * (ADR-0032:没有任何目标会用到点评就不花这次调用)。
+	 */
+	aiEnabled: boolean;
+	/** 这位创作者是否开启记忆与近期点评参考（已折完全局 + 单订阅覆盖）。 */
+	aiMemoryEnabled?: boolean;
+	/** 点评时允不允许联网搜索:搜索按次付费,自动路径必须主人亲手点亮;装配只把它翻成 override.webSearch。 */
+	aiWebSearch: boolean;
+	/** Per-UP AI 覆盖;undefined 时用生成器的全局配置。 */
+	aiOverride?: CommentaryCallOverride;
+	/** 非视频作品的推送文本模板,变量 `{name}` `{postNoun}`;链接是版式的独立部件,不是模板变量。 */
+	template: string;
+	/** 视频作品的推送文本模板,变量同上。 */
+	videoTemplate: string;
+	/**
+	 * 图集推送。enabled=false 时不附图集;mergeForward=true 时多图走合并转发(单图永远不走:一张图包成
+	 * 「聊天记录」卡片没有意义)。
+	 */
+	imageGroup: { enabled: boolean; mergeForward: boolean };
+}
 
 /**
  * 一条订阅(B 站或拓展)→ 作品装配吃的设置(ADR-0019 决策 65 / 66):订阅覆盖与全局折成一层。B 站与拓展作品

@@ -1,5 +1,13 @@
-import type { Post } from "@bilibili-notify/internal";
+import { type SourceNouns, sourceNounsOf } from "@bilibili-notify/contract";
+import type { Post, PostEvent } from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n/index.js";
+
+/**
+ * 两处都要问的叫法:来源声明了(清单 `display.postNoun`)就用它的,没声明时落调用方按读者递进来的中性词。
+ * 推送正文给人看,用字典;点评输入给模型,用提示词常量。
+ */
+export const postNounsOf = (event: PostEvent, neutral: SourceNouns): SourceNouns =>
+	sourceNounsOf([{ postNoun: event.postNoun }], neutral);
 
 /** `plain`:无前缀(过滤用);`labeled`:当前语言标签(给人看);`prompt`:同一取段逻辑、固定中文标签(给模型)。 */
 export type PostTextStyle = "plain" | "labeled" | "prompt";

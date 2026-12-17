@@ -19,14 +19,10 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { logMessage } from "../../__tests__/support/log-message.js";
 import { i18n } from "../../i18n/index.js";
-import {
-	type CardFailureTracker,
-	createCardFailureTracker,
-	type DeliverPostDeps,
-	deliverPost,
-	type PostSettings,
-} from "../deliver-post";
+import { type DeliverPostDeps, deliverPost } from "../deliver-post";
+import { type CardFailureTracker, createCardFailureTracker } from "../post-card.js";
 import type { PostPushAnchor } from "../post-push";
+import type { PostSettings } from "../post-settings.js";
 
 const FACTORY_TEMPLATES = templateDefaultsFor(DEFAULT_LOCALE);
 

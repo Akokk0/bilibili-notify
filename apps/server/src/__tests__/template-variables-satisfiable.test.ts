@@ -20,8 +20,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { renderLiveSummary, renderLiveText } from "../live/live-text";
 import { pushMembership } from "../live/membership";
 import { pushViewerChat, pushViewerEnter } from "../live/special-viewers";
-import { createCardFailureTracker, deliverPost, type PostSettings } from "../posts/deliver-post";
+import { deliverPost } from "../posts/deliver-post";
+import { createCardFailureTracker } from "../posts/post-card.js";
 import type { PostPushAnchor } from "../posts/post-push";
+import type { PostSettings } from "../posts/post-settings.js";
 
 const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 

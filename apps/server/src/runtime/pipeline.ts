@@ -66,7 +66,7 @@ import { resolveLinkPreviewPolicies } from "../link-preview/link-scope.js";
 import type { LinkResolverRegistry } from "../link-preview/registry.js";
 import { createLiveRuntime } from "../live/live-runtime.js";
 import type { LiveTable } from "../live/live-table.js";
-import { createCardFailureTracker } from "../posts/deliver-post.js";
+import { createCardFailureTracker } from "../posts/post-card.js";
 import { createPostQueue } from "../posts/post-queue.js";
 import { makePostSettingsReader } from "../posts/post-settings.js";
 import { createProblemNotifier } from "../problems/problem-notifier.js";
