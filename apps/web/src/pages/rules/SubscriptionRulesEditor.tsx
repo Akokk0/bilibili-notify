@@ -20,7 +20,7 @@ import {
 } from "@bilibili-notify/internal/texts/builtin";
 import { Avatar, CollapseBlock, GlassBox, Icon, Toggle } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
 	ArrayEditor,
 	Field,
@@ -38,6 +38,7 @@ import { SECTION_ACCENT } from "../../config/section-accents";
 import { useDirtyDraft } from "../../hooks/useDirtyDraft";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
+import { SUBSCRIPTIONS_QUERY } from "../../services/list-queries";
 import {
 	type AiOverrides,
 	type ContentFiltersOverride,
@@ -62,7 +63,7 @@ import {
 	subscriptionPlatformOf,
 } from "../subscriptions/subscription-source";
 import { MessageLayoutEditor } from "./MessageLayoutEditor";
-import { buildSubscriptionRulesPatch, type SubscriptionRulesDraft } from "./overrides-patch";
+import { buildSubscriptionRulesPatch } from "./overrides-patch";
 import { projectPerUpIsland } from "./perup-island";
 import type { SubscriptionRuleKey } from "./rule-fields";
 import {
@@ -84,6 +85,10 @@ import {
 	StopWordsHint,
 	SummaryVariableHints,
 } from "./sections";
+import {
+	useSubscriptionRuleDrafts,
+	type SubscriptionRuleDrafts,
+} from "./useSubscriptionRuleDrafts";
 
 /* -------------------------------------------------------------------------- */
 
@@ -93,6 +98,7 @@ export interface SubscriptionRulesEditorProps {
 	 * 这里只管节内的差别:推送时段按源报不报直播给格、版式只给源报得出的那套(过滤的四个类型开关对所有来源都画)。
 	 */
 	sub: Subscription;
+	drafts?: SubscriptionRuleDrafts;
 	/** 当前来源描述符投影；未取得时不猜测能力。 */
 	platform?: SubscriptionPlatform;
 	defaults: GlobalDefaults;
@@ -106,8 +112,20 @@ export interface SubscriptionRulesEditorProps {
 	globalMemoryEnabled?: boolean;
 }
 
-export function SubscriptionRulesEditor({
+export function SubscriptionRulesEditor(props: SubscriptionRulesEditorProps) {
+	if (props.drafts) return <RuleEditor {...props} drafts={props.drafts} />;
+	return <StandaloneRuleEditor {...props} />;
+}
+
+function StandaloneRuleEditor(props: SubscriptionRulesEditorProps) {
+	const subs = useMemo(() => [props.sub], [props.sub]);
+	const drafts = useSubscriptionRuleDrafts(subs);
+	return <RuleEditor {...props} drafts={drafts} />;
+}
+
+function RuleEditor({
 	sub,
+	drafts,
 	platform,
 	defaults,
 	factory,
@@ -115,7 +133,7 @@ export function SubscriptionRulesEditor({
 	section,
 	jevConfigured,
 	globalMemoryEnabled = false,
-}: SubscriptionRulesEditorProps) {
+}: SubscriptionRulesEditorProps & { drafts: SubscriptionRuleDrafts }) {
 	const tx = useT();
 	const qc = useQueryClient();
 	// 订阅覆盖的文字基线 = 全局生效值(存的 ?? 当前语言的默认)。
@@ -138,26 +156,15 @@ export function SubscriptionRulesEditor({
 		catchUp: reports("liveStart"),
 		streaming: reports("liveStreaming"),
 	};
-	const [draft, setDraft] = useState<SubscriptionRulesDraft>({
-		overrides: sub.overrides,
-		specialViewers,
-	});
-
-	useEffect(() => {
-		setDraft({ overrides: sub.overrides, specialViewers });
-	}, [sub.overrides, specialViewers]);
+	const draft = drafts.get(sub);
 
 	const save = useMutation({
 		mutationFn: async () => {
 			const patch = buildSubscriptionRulesPatch(draft, sub, platform);
 			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
-		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey }),
 	});
-
-	function discard(): void {
-		setDraft({ overrides: sub.overrides, specialViewers });
-	}
 
 	// per-UP 草稿接入灵动岛:draft / sub 同款投影成扁平 code 结构,walkTreeDiff 出的
 	// code 对齐 FIELD_LABELS(section 分组 / 跳转锚点),详见 perup-island.ts。保存 /
@@ -179,14 +186,14 @@ export function SubscriptionRulesEditor({
 		draft: islandDraft,
 		baseline: islandBaseline,
 		onSave: () => save.mutateAsync(),
-		onDiscard: discard,
+		onDiscard: () => drafts.discard(sub),
 	});
 
 	function setSlice<K extends SubscriptionRuleKey>(
 		key: K,
 		value: OverridesShape[K] | undefined,
 	): void {
-		setDraft((d) => {
+		drafts.update(sub, (d) => {
 			const next: Subscription["overrides"] = { ...d.overrides };
 			if (value === undefined) delete next[key];
 			else next[key] = value;
@@ -195,7 +202,7 @@ export function SubscriptionRulesEditor({
 	}
 
 	function setSpecialViewers(next: SpecialViewer[]): void {
-		setDraft((d) => ({ ...d, specialViewers: next }));
+		drafts.update(sub, (d) => ({ ...d, specialViewers: next }));
 	}
 
 	const color = subscriptionColor(sub, platform);

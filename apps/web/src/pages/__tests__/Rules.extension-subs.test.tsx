@@ -12,10 +12,10 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../__tests__/draft-store";
-import { renderWithQueryClient } from "../../__tests__/test-query";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -271,6 +271,113 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 
 		expect(await screen.findByText("作品消息版式")).toBeTruthy();
 		expect(screen.queryByText("直播消息版式")).toBeNull();
+	});
+});
+
+describe("高级规则草稿隔离", () => {
+	function openDrafts() {
+		const client = createTestQueryClient();
+		subs = [
+			{ ...BILI, id: "first", overrides: { templates: { post: "甲原文" } } },
+			extSub({ id: "second", overrides: { templates: { post: "乙原文", postVideo: "乙视频" } } }),
+		];
+		const { container } = renderWithQueryClient(<Rules />, client);
+		return { client, container };
+	}
+
+	it("在两条订阅和全局间切换，保存或丢弃只作用于当前草稿", async () => {
+		const { container } = openDrafts();
+		fireEvent.click(await screen.findByText("UID 111"));
+		pickSection(container, "作品消息");
+		fireEvent.change(screen.getByDisplayValue("甲原文"), { target: { value: "甲草稿" } });
+		fireEvent.click(screen.getByText("抖音乙", { selector: "span" }));
+		fireEvent.change(screen.getByDisplayValue("乙原文"), { target: { value: "乙草稿" } });
+		fireEvent.click(screen.getByText("全局 / 全部订阅"));
+		expect(useDraftStore.getState().current?.pageKey).toBe("rules");
+		fireEvent.click(screen.getByText("UID 111", { selector: "span" }));
+		expect(screen.getByDisplayValue("甲草稿")).toBeTruthy();
+		expect(diffCodes()).toEqual(["templates.post"]);
+		act(() => useDraftStore.getState().current?.onDiscard());
+		expect(screen.getByDisplayValue("甲原文")).toBeTruthy();
+		fireEvent.click(screen.getByText("抖音乙", { selector: "span" }));
+		expect(screen.getByDisplayValue("乙草稿")).toBeTruthy();
+		await saveIsland();
+		expect(api.patch).toHaveBeenCalledTimes(1);
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/second", {
+			overrides: { templates: { post: "乙草稿" } },
+		});
+	});
+
+	it("订阅快照刷新只接收未改动的字段，丢弃回到最新值", async () => {
+		const { client, container } = openDrafts();
+		fireEvent.click(await screen.findByText("抖音乙"));
+		pickSection(container, "作品消息");
+		fireEvent.change(screen.getByDisplayValue("乙原文"), { target: { value: "乙草稿" } });
+		act(() => {
+			client.setQueryData(
+				["subscriptions"],
+				[
+					subs[0],
+					{ ...subs[1], overrides: { templates: { post: "乙新原文", postVideo: "乙新视频" } } },
+				],
+			);
+		});
+		await screen.findByDisplayValue("乙新视频");
+		expect(screen.getByDisplayValue("乙草稿")).toBeTruthy();
+		act(() => useDraftStore.getState().current?.onDiscard());
+		expect(screen.getByDisplayValue("乙新原文")).toBeTruthy();
+		expect(api.patch).not.toHaveBeenCalled();
+	});
+
+	it("新建订阅规则有未保存改动时，关闭需确认，确认后仅丢弃本地草稿", async () => {
+		const { container } = renderRules();
+		await addExtensionTab();
+		pickSection(container, "推送时段");
+		fireEvent.click(await screen.findByLabelText("覆盖:推送时段覆盖"));
+		fireEvent.click(screen.getByTitle("移除 抖音乙 的个性化配置"));
+		fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "继续编辑" }));
+		expect(useDraftStore.getState().current?.pageKey).toBe("rules-perup");
+		fireEvent.click(screen.getByTitle("移除 抖音乙 的个性化配置"));
+		fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "丢弃" }));
+		expect(screen.queryByTitle("移除 抖音乙 的个性化配置")).toBeNull();
+		await addExtensionTab();
+		expect(diffCodes()).toEqual([]);
+		expect(api.patch).not.toHaveBeenCalled();
+	});
+
+	it("本地和后台同时新增模板时只保存本地改过的文案", async () => {
+		const client = createTestQueryClient();
+		const { container } = renderWithQueryClient(<Rules />, client);
+		await addExtensionTab();
+		pickSection(container, "作品消息");
+		fireEvent.click(await screen.findByLabelText("覆盖:作品消息覆盖"));
+		const input = container.querySelector(
+			'[data-code="templates.post"] textarea',
+		) as HTMLTextAreaElement;
+		fireEvent.change(input, { target: { value: "本地文案" } });
+		act(() => {
+			client.setQueryData(
+				["subscriptions"],
+				[BILI, { ...subs[1], overrides: { templates: { liveStart: "后台开播文案" } } }],
+			);
+		});
+		await waitFor(() => expect(diffCodes()).toContain("templates.post"));
+		await saveIsland();
+		expect(api.patch).toHaveBeenCalledWith(expect.any(String), {
+			overrides: { templates: { post: "本地文案", postVideo: "{name}发布了新的抖音视频" } },
+		});
+	});
+
+	it("移除失败时仍留在原订阅，保留未保存的修改", async () => {
+		const { container } = openDrafts();
+		fireEvent.click(await screen.findByText("抖音乙"));
+		pickSection(container, "作品消息");
+		fireEvent.change(screen.getByDisplayValue("乙原文"), { target: { value: "乙草稿" } });
+		vi.mocked(api.patch).mockRejectedValueOnce(new Error("移除失败"));
+		fireEvent.click(screen.getByTitle("移除 抖音乙 的个性化配置"));
+		fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "移除" }));
+		await screen.findByText("移除失败");
+		expect(screen.getByDisplayValue("乙草稿")).toBeTruthy();
 	});
 });
 

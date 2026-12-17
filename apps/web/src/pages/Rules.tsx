@@ -12,6 +12,7 @@ import {
 import { builtinPresetsFor, templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
 import {
 	ConfirmDialog,
+	ErrorNote,
 	type FieldUpdate,
 	FieldUpdatesProvider,
 	LoadingBlock,
@@ -52,6 +53,7 @@ import {
 	SummarySection,
 } from "./rules/sections";
 import { SubscriptionRulesEditor } from "./rules/SubscriptionRulesEditor";
+import { useSubscriptionRuleDrafts } from "./rules/useSubscriptionRuleDrafts";
 import { displayName } from "./subscriptions/helpers";
 import {
 	type SubscriptionPlatform,
@@ -165,13 +167,15 @@ export default function Rules() {
 	const qc = useQueryClient();
 	const globalsQuery = useCoreSettings();
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
+	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
+	const drafts = useSubscriptionRuleDrafts(allSubs);
 
 	const [scope, setScope] = useState<Scope>("__global");
 	const [section, setSection] = useState<SectionId>("filter");
 	const [draft, setDraft] = useSettingsDraft(globalsQuery.data);
 	// 用户主动通过「添加 UP」加进来,但还没设任何 override 的 sub.id;客户端内存,刷新即清空。
 	const [addedSubIds, setAddedSubIds] = useState<Set<string>>(new Set());
-	// 待确认移除的 per-UP(有实际覆盖项,点 tab 的 x 后先弹确认 dialog 再清空)。
+	// 已保存的规则和仅在本地的修改都要确认后才能丢弃。
 	const [pendingRemoval, setPendingRemoval] = useState<Subscription | null>(null);
 
 	const save = useMutation({
@@ -197,7 +201,11 @@ export default function Rules() {
 			);
 			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
-		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+		onSuccess: async (_, sub) => {
+			detachSub(sub);
+			setPendingRemoval(null);
+			await qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey });
+		},
 	});
 
 	// useCallback 不是为了省渲染:下面 `fieldUpdates` 那个 useMemo 要把它列进依赖,
@@ -285,9 +293,6 @@ export default function Rules() {
 		};
 	}, [draft, factory, patchDraft]);
 
-	// 拓展订阅也能按 UP 定制(ADR-0019 决策 64),只是露的节少 —— 见 perUpSectionsFor。
-	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
-
 	// 拓展订阅是哪个平台、那个源报得出什么:决定露哪几节、tab 上怎么称呼它。都照来源表里的描述符;来源表没回来
 	// (还在读 / 读失败)时按拓展订阅最多能有的那几种画,同配置弹层。
 	const sources = useSources().data?.sources;
@@ -297,14 +302,15 @@ export default function Rules() {
 	const sectionsOf = (s: Subscription): SectionMeta[] =>
 		perUpSectionsFor(s, visibleFeaturesOf(s, platformOf(s)), platformOf(s));
 
-	// Tab 栏只显示:已经在 backend 有 overrides / specialViewers 的 sub + 客户端本轮添加的 sub。
+	// 后台清空了覆盖时，仍保留有本地草稿的标签。
 	const tabSubs = useMemo(() => {
 		const result: Subscription[] = [];
 		for (const s of allSubs) {
-			if (hasRuleCustomization(s) || addedSubIds.has(s.id)) result.push(s);
+			if (hasRuleCustomization(s) || addedSubIds.has(s.id) || hasRuleCustomization(drafts.get(s)))
+				result.push(s);
 		}
 		return result;
-	}, [allSubs, addedSubIds]);
+	}, [allSubs, addedSubIds, drafts]);
 
 	const availableSubs = useMemo(() => {
 		const taken = new Set(tabSubs.map((s) => s.id));
@@ -321,32 +327,36 @@ export default function Rules() {
 	}
 
 	// 把 sub 从 tab 栏摘除(仅客户端态:addedSubIds 移除 + scope 回退全局),不动 backend。
-	function detachSub(id: string): void {
+	function detachSub(sub: Subscription): void {
+		const { id } = sub;
+		drafts.discard(sub);
 		setAddedSubIds((set) => {
 			const next = new Set(set);
 			next.delete(id);
 			return next;
 		});
-		if (scope === id) setScope("__global");
+		setScope((current) => (current === id ? "__global" : current));
 	}
 
 	function handleRemoveSub(id: string): void {
 		const sub = allSubs.find((s) => s.id === id);
-		// 已有 backend 覆盖项 → 销毁性操作(清空 overrides + specialViewers),先弹确认再执行。
-		if (sub && hasRuleCustomization(sub)) {
+		if (!sub) return;
+		if (hasRuleCustomization(sub) || hasRuleCustomization(drafts.get(sub))) {
+			removeSubCustomization.reset();
 			setPendingRemoval(sub);
 			return;
 		}
-		// 纯客户端临时添加(无任何覆盖)→ 无数据可丢,直接摘除。
-		detachSub(id);
+		detachSub(sub);
 	}
 
-	// 确认后真正清空该 UP 的 per-UP 配置(PATCH overrides:{} + specialViewers:[])。
 	function confirmRemoveSub(): void {
-		if (!pendingRemoval) return;
-		removeSubCustomization.mutate(pendingRemoval);
-		detachSub(pendingRemoval.id);
-		setPendingRemoval(null);
+		if (!pendingRemoval || removeSubCustomization.isPending) return;
+		if (hasRuleCustomization(pendingRemoval)) {
+			removeSubCustomization.mutate(pendingRemoval);
+		} else {
+			detachSub(pendingRemoval);
+			setPendingRemoval(null);
+		}
 	}
 
 	function sectionsFor(next: Scope): SectionMeta[] {
@@ -451,7 +461,9 @@ export default function Rules() {
 					<div className="min-w-0 space-y-4">
 						{!isGlobal && focusedSub ? (
 							<SubscriptionRulesEditor
+								key={focusedSub.id}
 								sub={focusedSub}
+								drafts={drafts}
 								platform={focusedPlatform}
 								defaults={draft.defaults}
 								factory={{
@@ -515,7 +527,17 @@ export default function Rules() {
 				</FieldUpdatesProvider>
 			</div>
 
-			{pendingRemoval ? (
+			{pendingRemoval && !hasRuleCustomization(pendingRemoval) ? (
+				<ConfirmDialog
+					title={tx("sourceUi.pages.up.UpDialog.title.35")}
+					message={tx("sourceUi.pages.up.UpDialog.message.36")}
+					confirmLabel={tx("sourceUi.pages.up.UpDialog.confirmLabel.37")}
+					cancelLabel={tx("sourceUi.pages.up.UpDialog.cancelLabel.38")}
+					danger
+					onConfirm={confirmRemoveSub}
+					onCancel={() => setPendingRemoval(null)}
+				/>
+			) : pendingRemoval ? (
 				<ConfirmDialog
 					title={tx("sourceUi.pages.Rules.title.6")}
 					message={
@@ -529,13 +551,18 @@ export default function Rules() {
 								? tx("sourceUi.pages.Rules.message.9")
 								: ""}
 							{tx("sourceUi.pages.Rules.message.10")}
+							{removeSubCustomization.error ? (
+								<ErrorNote>{removeSubCustomization.error.message}</ErrorNote>
+							) : null}
 						</>
 					}
 					confirmLabel={tx("cards.remove.confirm")}
 					cancelLabel={tx("subs.new.cancel")}
 					danger
 					onConfirm={confirmRemoveSub}
-					onCancel={() => setPendingRemoval(null)}
+					onCancel={() => {
+						if (!removeSubCustomization.isPending) setPendingRemoval(null);
+					}}
 				/>
 			) : null}
 		</div>
