@@ -29,7 +29,7 @@ import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 /**
@@ -99,7 +99,7 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 	let dataDir: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let aiServer: Server;
+	let aiServer: Server | undefined;
 	let aiBaseUrl: string;
 	/** 假模型服务收到的每一问(用户那句)。 */
 	const aiAsked: string[] = [];
@@ -174,10 +174,7 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 				);
 			});
 		});
-		await new Promise<void>((resolve) => aiServer.listen(0, "127.0.0.1", resolve));
-		const aiAddress = aiServer.address();
-		if (!aiAddress || typeof aiAddress === "string") throw new Error("假模型服务没起来");
-		aiBaseUrl = `http://127.0.0.1:${aiAddress.port}/v1`;
+		aiBaseUrl = `http://127.0.0.1:${await listenLoopback(aiServer)}/v1`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-egress-throat-e2e-"));
 		await installRepoExtensionInto(dataDir, FAKE, "@bilibili-notify/extension-fake-source");
@@ -296,8 +293,8 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(aiServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	/** 指向假模型服务的 AI 草稿设置(同时给 `/api/ai/test` 当请求体、给设置的 PATCH 当补丁)。 */

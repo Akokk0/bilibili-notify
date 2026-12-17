@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { zeroBiliRow } from "../migration/__tests__/zero-fixtures.js";
 import { ROAST_DRAFTS_FILE } from "../runtime/roast-draft-store.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 
 const S101 = "5b000000-0000-4000-8000-000000000101";
@@ -45,7 +45,7 @@ describe("老草稿开机翻译 e2e:按 uid 记的待审锐评,开机后批得�
 	let gen: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let hookServer: Server;
+	let hookServer: Server | undefined;
 	let webhookTarget: string;
 	const hooks: Hook[] = [];
 
@@ -100,9 +100,7 @@ describe("老草稿开机翻译 e2e:按 uid 记的待审锐评,开机后批得�
 				res.writeHead(200, { "content-type": "application/json" }).end("{}");
 			});
 		});
-		await new Promise<void>((resolve) => hookServer.listen(0, "127.0.0.1", resolve));
-		const address = hookServer.address();
-		if (!address || typeof address === "string") throw new Error("webhook 没起来");
+		const hookPort = await listenLoopback(hookServer);
 
 		// 0.x 的布局原样摆在根上(第 0 代):两位 B 站 UP(停用,不连 B 站;盘上的订阅身份在顶层 uid、没有 identity)
 		// 与升级之前写下的三份待审草稿(按 uid 记,第三份的 uid 已经对不上任何订阅 —— 期间退订了)。开机前不能先开
@@ -198,7 +196,7 @@ describe("老草稿开机翻译 e2e:按 uid 记的待审锐评,开机后批得�
 					enabled: true,
 					adapterKey: "webhook",
 					platform: "generic",
-					settings: { url: `http://127.0.0.1:${address.port}/hook`, headers: {} },
+					settings: { url: `http://127.0.0.1:${hookPort}/hook`, headers: {} },
 				}),
 			}),
 		);
@@ -240,8 +238,8 @@ describe("老草稿开机翻译 e2e:按 uid 记的待审锐评,开机后批得�
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(hookServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("老的单人草稿:主人回「y s2」→ 发到草稿里那份目标,正文写的是 uid 101 那条订阅;对不上订阅的那份开机就丢了", async () => {

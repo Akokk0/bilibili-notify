@@ -39,7 +39,7 @@ import { isValidImageRef } from "../images/image-store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { zeroBiliRow } from "../migration/__tests__/zero-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
@@ -93,10 +93,7 @@ async function listenJson(
 			res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply));
 		});
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const address = server.address();
-	if (!address || typeof address === "string") throw new Error("本地服务没起来");
-	return { server, port: address.port };
+	return { server, port: await listenLoopback(server) };
 }
 
 /** 女仆聊天口(流式)那一问:第一轮回一次 `get_creator_stats` 的工具调用,工具结果喂回来之后回一句话;喂回来的正文记下。 */
@@ -135,8 +132,8 @@ describe("B 站 + 拓展同在一台 BN e2e:统计页、粉丝面板、锐评按
 	let gen: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let aiServer: Server;
-	let hookServer: Server;
+	let aiServer: Server | undefined;
+	let hookServer: Server | undefined;
 	let webhookTarget: string;
 	const aiCalls: AiCall[] = [];
 	const hooks: Hook[] = [];
@@ -420,9 +417,9 @@ describe("B 站 + 拓展同在一台 BN e2e:统计页、粉丝面板、锐评按
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(aiServer);
+		await closeTestServer(hookServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("统计页:两行按订阅 id 认;B 站行照老规矩(今天没采样就是无记录),拓展行的「那天有记录」只看它自己的「在记」", async () => {

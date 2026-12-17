@@ -26,7 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { JPEG_BYTES } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 const renderedHtml = vi.hoisted(() => [] as string[]);
@@ -66,7 +66,7 @@ describe("拓展直播 e2e:假源报开播 / 下播 → 出卡、按版式推到
 	let dataDir: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let hookServer: Server;
+	let hookServer: Server | undefined;
 	let hookUrl: string;
 	const hooks: Hook[] = [];
 	/** 两条订阅对上的候选(名字、外部 id)与各自的推送目标。 */
@@ -117,10 +117,7 @@ describe("拓展直播 e2e:假源报开播 / 下播 → 出卡、按版式推到
 				res.writeHead(200, { "content-type": "application/json" }).end("{}");
 			});
 		});
-		await new Promise<void>((resolve) => hookServer.listen(0, "127.0.0.1", resolve));
-		const address = hookServer.address();
-		if (!address || typeof address === "string") throw new Error("webhook 没起来");
-		hookUrl = `http://127.0.0.1:${address.port}/hook`;
+		hookUrl = `http://127.0.0.1:${await listenLoopback(hookServer)}/hook`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-extension-live-e2e-"));
 		await installRepoExtensionInto(dataDir, FAKE, "@bilibili-notify/extension-fake-source");
@@ -205,8 +202,8 @@ describe("拓展直播 e2e:假源报开播 / 下播 → 出卡、按版式推到
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(hookServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("按「开播」:两条订阅各收到 @全体 + 一条开播(卡 + 文案 + 链接);甲的文案带粉丝数,乙的那一格空着", async () => {

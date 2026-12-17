@@ -32,7 +32,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { JPEG_BYTES } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 import { postCardIcons } from "./support/post-card.js";
@@ -78,7 +78,7 @@ describe("拓展作品 e2e:假源报一条作品 → 过滤、出卡、按版式
 	let dataDir: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let hookServer: Server;
+	let hookServer: Server | undefined;
 	let hookUrl: string;
 	const hooks: Hook[] = [];
 	/** 三条订阅对上的候选(名字、外部 id)与各自的推送目标。 */
@@ -106,10 +106,7 @@ describe("拓展作品 e2e:假源报一条作品 → 过滤、出卡、按版式
 				res.writeHead(200, { "content-type": "application/json" }).end("{}");
 			});
 		});
-		await new Promise<void>((resolve) => hookServer.listen(0, "127.0.0.1", resolve));
-		const address = hookServer.address();
-		if (!address || typeof address === "string") throw new Error("webhook 没起来");
-		hookUrl = `http://127.0.0.1:${address.port}/hook`;
+		hookUrl = `http://127.0.0.1:${await listenLoopback(hookServer)}/hook`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-extension-post-e2e-"));
 		await installRepoExtensionInto(dataDir, FAKE, "@bilibili-notify/extension-fake-source");
@@ -231,8 +228,8 @@ describe("拓展作品 e2e:假源报一条作品 → 过滤、出卡、按版式
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(hookServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("报一条图文、一条视频:甲收到卡 + 文案 + 链接各两条;乙只收到视频(图文被屏蔽词挡下);停用的丙什么都没有", async () => {

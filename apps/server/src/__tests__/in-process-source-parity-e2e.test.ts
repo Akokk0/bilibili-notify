@@ -66,7 +66,7 @@ import { type ServerHandle, startServer } from "../index.js";
 import type { NodeServiceContext } from "../runtime/service-context.js";
 import type { LogEntry } from "../ws/types.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import {
 	createInProcessAiToolProvider,
@@ -525,7 +525,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 	let generation: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let aiServer: Server;
+	let aiServer: Server | undefined;
 	let aiBaseUrl: string;
 	/** 假模型服务收到的每一问(用户那句)。 */
 	const aiAsked: string[] = [];
@@ -794,10 +794,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				);
 			});
 		});
-		await new Promise<void>((resolve) => aiServer.listen(0, "127.0.0.1", resolve));
-		const aiAddress = aiServer.address();
-		if (!aiAddress || typeof aiAddress === "string") throw new Error("假模型服务没起来");
-		aiBaseUrl = `http://127.0.0.1:${aiAddress.port}/v1`;
+		aiBaseUrl = `http://127.0.0.1:${await listenLoopback(aiServer)}/v1`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-in-process-parity-e2e-"));
 
@@ -963,8 +960,8 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(aiServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("P01 登记即启动:start 恰好一次;假来源的登录口在册;B 站并排在册", async () => {
@@ -3002,9 +2999,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				res.writeHead(200, { "content-type": "application/json" }).end("{}");
 			});
 		});
-		await new Promise<void>((resolve) => hook.listen(0, "127.0.0.1", resolve));
-		const address = hook.address();
-		if (!address || typeof address === "string") throw new Error("local webhook did not start");
+		const hookPort = await listenLoopback(hook);
 		let connectionCreated = false;
 		try {
 			await okRes(
@@ -3016,7 +3011,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 						enabled: true,
 						adapterKey: "webhook",
 						platform: "generic",
-						settings: { url: `http://127.0.0.1:${address.port}/locale`, headers: {} },
+						settings: { url: `http://127.0.0.1:${hookPort}/locale`, headers: {} },
 					}),
 				),
 			);
@@ -3506,7 +3501,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				if (connectionCreated)
 					await okRes(await api(`/api/connections/${connectionId}`, { method: "DELETE" }));
 			} finally {
-				await new Promise<void>((resolve) => hook.close(() => resolve()));
+				await closeTestServer(hook);
 			}
 		}
 	}, 60_000);

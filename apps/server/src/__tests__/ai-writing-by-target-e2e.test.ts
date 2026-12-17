@@ -27,7 +27,7 @@ import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 const FAKE = "fake-source";
@@ -58,9 +58,9 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 	let dataDir: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let hookServer: Server;
+	let hookServer: Server | undefined;
 	let hookUrl: string;
-	let aiServer: Server;
+	let aiServer: Server | undefined;
 	let aiBaseUrl: string;
 	const hooks: Hook[] = [];
 	/** 甲回 500 期间收到、被拒的那几条。 */
@@ -116,10 +116,7 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 				res.writeHead(200, { "content-type": "application/json" }).end("{}");
 			});
 		});
-		await new Promise<void>((resolve) => hookServer.listen(0, "127.0.0.1", resolve));
-		const hookAddress = hookServer.address();
-		if (!hookAddress || typeof hookAddress === "string") throw new Error("webhook 没起来");
-		hookUrl = `http://127.0.0.1:${hookAddress.port}/hook`;
+		hookUrl = `http://127.0.0.1:${await listenLoopback(hookServer)}/hook`;
 
 		// 假模型服务:OpenAI 兼容的最小回应,只听回环地址。
 		aiServer = createHttpServer((req, res) => {
@@ -148,10 +145,7 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 				);
 			});
 		});
-		await new Promise<void>((resolve) => aiServer.listen(0, "127.0.0.1", resolve));
-		const aiAddress = aiServer.address();
-		if (!aiAddress || typeof aiAddress === "string") throw new Error("假模型服务没起来");
-		aiBaseUrl = `http://127.0.0.1:${aiAddress.port}/v1`;
+		aiBaseUrl = `http://127.0.0.1:${await listenLoopback(aiServer)}/v1`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-ai-writing-by-target-e2e-"));
 		await installRepoExtensionInto(dataDir, FAKE, "@bilibili-notify/extension-fake-source");
@@ -253,9 +247,9 @@ describe("AI 写正文按目标选 e2e:同一条作品,不同目标收到不同�
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(hookServer);
+		await closeTestServer(aiServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("默认设置(两份都开、无例外):两个目标都收到点评,AI 只调一次 —— 同从前", async () => {
