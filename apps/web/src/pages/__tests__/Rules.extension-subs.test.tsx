@@ -465,7 +465,9 @@ describe("高级规则 × 拓展订阅:存与清", () => {
 		renderRules();
 		fireEvent.click(await screen.findByTitle("移除 抖音乙 的个性化配置"));
 		await screen.findByText("移除该订阅的个性化配置?");
-		expect(screen.getByText(/的所有覆盖项,该订阅之后跟随全局规则。此操作不可撤销。/)).toBeTruthy();
+		expect(
+			screen.getByText(/的高级规则覆盖项,该订阅之后跟随全局规则。此操作不可撤销。/),
+		).toBeTruthy();
 		expect(screen.queryByText(/特别关注/)).toBeNull();
 	});
 

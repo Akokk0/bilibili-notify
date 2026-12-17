@@ -1049,7 +1049,7 @@
 	"sourceUi.pages.Rules.heading.5": "{value1} · 上書き設定",
 	"sourceUi.pages.Rules.title.6": "この購読の個別設定を削除しますか？",
 	"sourceUi.pages.Rules.message.7": "削除対象は ",
-	"sourceUi.pages.Rules.message.8": "のすべての上書き設定",
+	"sourceUi.pages.Rules.message.8": "の詳細ルールの上書き設定",
 	"sourceUi.pages.Rules.message.9": "と注目する視聴者",
 	"sourceUi.pages.Rules.message.10": "です。この購読は以後、全体ルールに従います。この操作は取り消せません。",
 	"cards.remove.confirm": "削除",

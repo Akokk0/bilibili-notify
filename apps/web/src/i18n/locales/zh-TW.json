@@ -1049,7 +1049,7 @@
 	"sourceUi.pages.Rules.heading.5": "{value1} · 覆寫項目",
 	"sourceUi.pages.Rules.title.6": "移除此訂閱的個別設定？",
 	"sourceUi.pages.Rules.message.7": "將清空 ",
-	"sourceUi.pages.Rules.message.8": " 的所有覆寫設定",
+	"sourceUi.pages.Rules.message.8": " 的進階規則覆寫設定",
 	"sourceUi.pages.Rules.message.9": "與特別關注",
 	"sourceUi.pages.Rules.message.10": "，之後此訂閱會沿用全域規則。此操作無法復原。",
 	"cards.remove.confirm": "移除",

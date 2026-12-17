@@ -2,7 +2,7 @@
 
 /**
  * 高级规则页 tab 关闭确认。点 per-UP tab 的 x 关闭一个「已有覆盖项」的 UP 属于
- * 销毁性操作(清空 overrides + specialViewers),回归前会直接 PATCH 清空、静默回到
+ * 销毁性操作(清空本页覆盖项和特别关注),回归前会直接 PATCH 清空、静默回到
  * 全局;现在必须先弹 ConfirmDialog,取消则不动 backend,确认才真正清空。
  */
 
@@ -116,12 +116,12 @@ describe("高级规则 tab 关闭确认", () => {
 		expect(await screen.findByTitle(/移除 .* 的个性化配置/)).toBeTruthy();
 	});
 
-	it("B 站订阅的确认文案说「所有覆盖项与特别关注」", async () => {
+	it("B 站订阅的确认文案说「高级规则覆盖项与特别关注」", async () => {
 		renderRules();
 		fireEvent.click(await screen.findByTitle(/移除 .* 的个性化配置/));
 		await screen.findByText("移除该订阅的个性化配置?");
 		expect(
-			screen.getByText(/的所有覆盖项与特别关注,该订阅之后跟随全局规则。此操作不可撤销。/),
+			screen.getByText(/的高级规则覆盖项与特别关注,该订阅之后跟随全局规则。此操作不可撤销。/),
 		).toBeTruthy();
 	});
 

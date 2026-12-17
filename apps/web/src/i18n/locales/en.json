@@ -1065,7 +1065,7 @@
 	"sourceUi.pages.Rules.heading.5": "{value1} · Overrides",
 	"sourceUi.pages.Rules.title.6": "Remove this subscription’s custom settings?",
 	"sourceUi.pages.Rules.message.7": "This will clear ",
-	"sourceUi.pages.Rules.message.8": "’s overrides",
+	"sourceUi.pages.Rules.message.8": "’s advanced rule overrides",
 	"sourceUi.pages.Rules.message.9": " and special viewers",
 	"sourceUi.pages.Rules.message.10": ". The subscription will then follow global rules. This cannot be undone.",
 	"cards.remove.confirm": "Remove",
