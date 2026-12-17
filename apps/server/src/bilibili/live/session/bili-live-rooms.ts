@@ -109,7 +109,20 @@ export class BiliLiveRooms implements Disposable {
 		}
 		const accessDeadline = Date.now() + LOOKUP_TIMEOUT_MS;
 		const externalId = identity.externalId;
-		const recordStatus = this.listener?.sessionFor(externalId)?.captureStatusRecorder();
+		const listener = this.listener;
+		const session = listener?.sessionFor(externalId);
+		const endMarker = session?.endMarker;
+		const recordStatus = session?.captureStatusRecorder();
+		// 启动核对可能早于弹幕连接。即使发起时还没有会话，也要检查后来收到的下播帧。
+		const expired = () => {
+			const current = this.listener?.sessionFor(externalId);
+			return (
+				signal.aborted ||
+				listener !== this.listener ||
+				(session && current !== session) ||
+				current?.endMarker !== endMarker
+			);
+		};
 		const resolved = await this.opts.roomIds.resolve(externalId);
 		if (!resolved.ok) {
 			return resolved;
@@ -117,7 +130,7 @@ export class BiliLiveRooms implements Disposable {
 		const roomId = resolved.roomId;
 		try {
 			const response = await this.opts.api.fetchLiveRoomInfo(roomId);
-			if (signal.aborted) return fail("indeterminate", "live status request was aborted");
+			if (expired()) return fail("indeterminate", "live status request expired");
 			const data = response.data;
 			if (!data) {
 				this.reportStatusUnavailable(externalId, roomId);
@@ -135,7 +148,6 @@ export class BiliLiveRooms implements Disposable {
 				return offline;
 			}
 			const startedAt = liveTimeToIso(data.live_time);
-			recordStatus?.(true, startedAt);
 			const access = this.listener?.accessFor(externalId);
 			const details = await this.details(
 				data,
@@ -143,7 +155,8 @@ export class BiliLiveRooms implements Disposable {
 				startedAt,
 				access?.(roomId, startedAt, signal, accessDeadline),
 			);
-			if (signal.aborted) return fail("indeterminate", "live status request was aborted");
+			if (expired()) return fail("indeterminate", "live status request expired");
+			recordStatus?.(true, startedAt);
 			const live: LiveStatusResult = ok<{
 				kind: "live";
 				startedAt?: string;
@@ -155,6 +168,7 @@ export class BiliLiveRooms implements Disposable {
 			});
 			return live;
 		} catch (error) {
+			if (expired()) return fail("indeterminate", "live status request expired");
 			this.sourceCtx.logger.warn(logText("log.bilibili.live.statusThrew"), { roomId, error });
 			this.reportStatusUnavailable(externalId, roomId);
 			return fail("unavailable", "live status is unavailable");

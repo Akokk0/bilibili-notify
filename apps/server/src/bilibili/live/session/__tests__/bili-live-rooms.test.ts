@@ -7,6 +7,7 @@ import {
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { memoryKeyValueStores } from "../../../../__tests__/support/memory-key-value-store.js";
+import { deferred } from "../../../../__tests__/support/track-context.js";
 import payloads from "../../protocol/__tests__/fixtures/payloads.json" with { type: "json" };
 import { encodePacket, WsOp } from "../../protocol/codec.js";
 import { createRoomIds } from "../../room-ids.js";
@@ -350,6 +351,54 @@ describe("BiliLiveRooms", () => {
 		await settle();
 		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "start" });
 		expect(h.interactions).toHaveLength(2);
+		h.rooms.stop();
+	});
+
+	it.each(["先查房态", "先连弹幕"])(
+		"启动时%s，收到下播后两路旧查询都不能重开直播",
+		async (order) => {
+			const h = harness();
+			h.setOnline(true);
+			const release = h.holdRoomInfo();
+			const boot = h.start();
+			if (order === "先连弹幕") await boot;
+			const identity = { sourceKey: "bilibili", externalId: EXTERNAL_ID };
+			const signal = new AbortController().signal;
+			const status = h.rooms.fetchLiveStatus(identity, signal);
+			await boot;
+			await settle();
+			await h.frame(END);
+			release();
+			await expect(status).resolves.toMatchObject({ ok: false, code: "indeterminate" });
+			await settle();
+			expect(h.reports).toEqual([]);
+			expect(h.problems.present()).toEqual([]);
+			await expect(h.rooms.fetchLiveStatus(identity, signal)).resolves.toMatchObject({
+				ok: true,
+				kind: "live",
+			});
+			h.rooms.stop();
+		},
+	);
+
+	it("核对仍在取封面时收到下播，不返回旧在播状态或发送孤立下播", async () => {
+		const h = harness();
+		await h.start();
+		h.setOnline(true);
+		const cover = deferred();
+		vi.spyOn(h.ctx, "fetchImage").mockImplementationOnce(async () => {
+			await cover.promise;
+			return { ok: true, ref: COVER_REF };
+		});
+		const status = h.rooms.fetchLiveStatus(
+			{ sourceKey: "bilibili", externalId: EXTERNAL_ID },
+			new AbortController().signal,
+		);
+		await settle();
+		await h.frame(END);
+		cover.resolve(undefined);
+		await expect(status).resolves.toMatchObject({ ok: false, code: "indeterminate" });
+		expect(h.reports).toEqual([]);
 		h.rooms.stop();
 	});
 

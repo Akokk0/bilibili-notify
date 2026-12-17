@@ -195,11 +195,11 @@ export class RoomSessionCoordinator {
 		}, delay);
 	}
 
-	/** 正在监听该主播的会话，供房间核对与卡片预览读取本场观测。 */
 	accessFor(externalId: string): RoomAccessCheck | undefined {
 		return this.access.forCreator(externalId);
 	}
 
+	/** 正在监听该主播的会话，供房间核对与卡片预览读取本场观测。 */
 	sessionFor(externalId: string): RoomSession | undefined {
 		return this.active.get(externalId)?.session;
 	}
