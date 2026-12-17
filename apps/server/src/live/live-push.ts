@@ -19,6 +19,8 @@ export interface BindLivePushOptions extends LiveCardDeliveryOptions {
 /** 对象身份标记这一场，重复状态和断流接续只更新快照。 */
 interface LiveRun {
 	session: LiveSession;
+	// 只在收到 ending 时登记。关闭全部推送后，即使状态更新重新挂上本场，也不补发。
+	waitingForEnd?: boolean;
 }
 
 /** 三把直播开关里有一把开着:这一场才值得推送这头挂着(全关着就放下)。 */
@@ -107,7 +109,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 			// 换场、停用和关机只清理状态，不补下播卡。
 			if (
 				change.reason === "signal" ||
-				change.reason === "grace-expired" ||
+				(change.reason === "grace-expired" && run?.waitingForEnd) ||
 				change.reason === "poll"
 			)
 				finishEnd(change);
@@ -122,8 +124,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		if (!ready) return;
 		const { sub, settings } = ready;
 		if (change.kind === "ending") {
-			const run = runs.get(id);
-			if (run) run.session = change.session;
+			attach(change.session).waitingForEnd = true;
 			return;
 		}
 		if (change.kind === "tick") {
@@ -142,7 +143,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 			return;
 		}
 		if (change.kind === "resume") {
-			attach(change.session);
+			attach(change.session).waitingForEnd = false;
 			log.info(logText("log.live.pushResumed"), { event: "live.push_resumed", subscriptionId: id });
 			return;
 		}

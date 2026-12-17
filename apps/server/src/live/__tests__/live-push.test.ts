@@ -673,6 +673,31 @@ describe("断流接续", () => {
 		expect(sent[1]?.input?.startedAt).toBe(isoOf(T0));
 	});
 
+	it.each(["全局", "订阅"])("%s关闭所有直播推送后重新启用，等待中的下播卡不补发", async (scope) => {
+		const notify = () => {
+			if (scope === "全局") bus.emit("config-changed", { scope: "globals" });
+			else bus.emit("subscription-changed", { ops: [{ kind: "update", sub: SUB }] });
+		};
+		start();
+		liveStart();
+		await settle();
+		liveEnd();
+		settings = { ...settings, liveStart: false, liveEnd: false, liveStreaming: false };
+		notify();
+		expect(sessions.get(SUB.id)?.pendingEnd).toBeDefined();
+		settings = { ...settings, liveEnd: true };
+		notify();
+		liveStatus({ totalViewers: 72 });
+		await vi.advanceTimersByTimeAsync(3 * MINUTE);
+		expect(sessions.get(SUB.id)).toBeUndefined();
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+
+		liveStart();
+		liveEnd();
+		await vi.advanceTimersByTimeAsync(3 * MINUTE);
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart, LivePushKind.LiveEnd]);
+	});
+
 	it("拓展停了:等着的下播卡作废,不补推", async () => {
 		start();
 		liveStart();
