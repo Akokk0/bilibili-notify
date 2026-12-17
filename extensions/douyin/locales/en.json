@@ -65,5 +65,5 @@
 	},
 	"api.private": "This creator’s Douyin account is private.",
 	"auth.prepareFailed": "Could not initialize the Douyin sign-in session. Please try again later.",
-	"marketplace.notes": "Douyin website QR sign-in supports clicks, drags and SMS verification in BN. Standard QR sign-in remains the default."
+	"marketplace.notes": "Improved live status checks and error details. Website QR sign-in recognizes more verification pages and SMS buttons."
 }
