@@ -893,7 +893,7 @@ export const NON_DISPLAY_TEXTS = {
 			slot: pinnedSource(""),
 		},
 	],
-	"apps/server/src/bilibili/dynamic/dynamic-poller.ts": [
+	"apps/server/src/bilibili/dynamic/dynamic-feed.ts": [
 		{
 			owner: "parsePubTimeFallback",
 			text: pinnedSource('"刚刚"'),

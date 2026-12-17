@@ -878,6 +878,18 @@ describe("DynamicPoller — 同一订阅的作品判新", () => {
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
 	});
 
+	it("缺少时间戳时，同一条「刚刚」不会随轮询时间变化而重交", async () => {
+		const b = startPolling();
+		const post = makeItem({});
+		delete post.modules.module_author.pub_ts;
+		post.modules.module_author.pub_time = "刚刚";
+		b.fetchAllDynamic.mockResolvedValue(resp([post]));
+		await b.engine.detectNow();
+		vi.advanceTimersByTime(10_000);
+		await b.engine.detectNow();
+		expect(b.reportPost).toHaveBeenCalledTimes(1);
+	});
+
 	it("同一位创作者在同一秒发布的作品分轮出现，只上报新 ID，首次启用当秒不补推", async () => {
 		const b = startPolling();
 		const baseline = { ...makeItem({ pubTs: 900 }), id_str: "baseline" };
@@ -934,6 +946,24 @@ describe("DynamicPoller — 同一订阅的作品判新", () => {
 			"first",
 			"next",
 		]);
+	});
+
+	it("第二页被限流不交出半轮结果，退避结束后仍能读到两页新作品", async () => {
+		const b = startPolling();
+		const first = { ...makeItem({ pubTs: 1010 }), id_str: "first" };
+		const next = { ...makeItem({ pubTs: 1000 }), id_str: "next" };
+		const head = ok({ data: { items: [first], has_more: true, offset: "next" } });
+		b.fetchAllDynamic
+			.mockResolvedValueOnce(head)
+			.mockResolvedValueOnce(resp([], -352, "risk"))
+			.mockResolvedValueOnce(head)
+			.mockResolvedValueOnce(resp([next]));
+		await b.engine.detectNow();
+		expect(b.reportPost).not.toHaveBeenCalled();
+		expect(b.engine.lastFetchAt()).toBeUndefined();
+		b.timers[0]?.();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["first", "next"]);
 	});
 });
 

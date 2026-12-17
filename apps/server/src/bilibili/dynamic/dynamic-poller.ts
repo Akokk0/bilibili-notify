@@ -4,7 +4,6 @@ import type {
 	Logger,
 	Post,
 	PostReport,
-	Result,
 	ServiceContext,
 	SourceAuth,
 	SourceSubscriptionView,
@@ -17,9 +16,10 @@ import { fetchPostImages, type ImagesDeps, runLimited } from "../images";
 import { watchLoginEdges } from "../login-edges.js";
 import type { ProblemLayers } from "../problem-layers";
 import { PROBLEM_TEXTS } from "../problem-texts";
+import { readDynamicFeed } from "./dynamic-feed";
 import { DynamicCursor, DynamicProgress } from "./dynamic-progress";
 import { emojiUrlsOf, postFromDynamic, repostAvatarUrlOf } from "./post-from-dynamic";
-import type { AllDynamicResponse, Dynamic } from "./types";
+import type { Dynamic } from "./types";
 
 /**
  * 风控/瞬时错误停 cron 后的退避重启间隔。原实现:任何非鉴权错误(限流 -509 等
@@ -48,70 +48,6 @@ function parseUid(raw: unknown): string | undefined {
 	if (typeof raw !== "string") return undefined;
 	const trimmed = raw.trim();
 	return /^\d+$/.test(trimmed) ? trimmed : undefined;
-}
-
-function normalizeUnixSeconds(raw: unknown): number | undefined {
-	if (typeof raw !== "number" && typeof raw !== "string") return undefined;
-	if (typeof raw === "string" && !/^\d+(?:\.\d+)?$/.test(raw.trim())) return undefined;
-	const n = Number(raw);
-	if (!Number.isFinite(n) || n <= 0) return undefined;
-	if (n > 10_000_000_000) {
-		const seconds = Math.floor(n / 1000);
-		return seconds <= 10_000_000_000 ? seconds : undefined;
-	}
-	return Math.floor(n);
-}
-
-/**
- * B 站给的不带时区的发布时间文字(`pub_time`)是北京时间;按进程本地时区读会在海外机器上错位。这里的 `UTC+8` 是 B 站数据格式,不跟全局时区设置。
- */
-function parsePubTimeFallback(
-	raw: unknown,
-	now = DateTime.now().setZone("UTC+8"),
-): number | undefined {
-	if (typeof raw !== "string") return undefined;
-	const text = raw.trim();
-	if (!text) return undefined;
-	if (text === "刚刚") return Math.floor(now.toSeconds());
-
-	const relative = text.match(/^(\d+)(秒|分钟|小时)前$/);
-	if (relative) {
-		const amount = Number(relative[1]);
-		if (!Number.isFinite(amount)) return undefined;
-		const unit = relative[2] === "秒" ? "seconds" : relative[2] === "分钟" ? "minutes" : "hours";
-		return Math.floor(now.minus({ [unit]: amount }).toSeconds());
-	}
-
-	const normalized = text
-		.replace(/[年月]/g, "-")
-		.replace(/日/g, "")
-		.replace(/\//g, "-")
-		.replace(/\s+/g, " ");
-	const formats = ["yyyy-M-d H:mm:ss", "yyyy-M-d H:mm", "yyyy-M-d", "M-d H:mm:ss", "M-d H:mm"];
-	for (const fmt of formats) {
-		let dt = DateTime.fromFormat(normalized, fmt, { zone: "UTC+8" });
-		if (!dt.isValid) continue;
-		if (!fmt.startsWith("yyyy")) {
-			dt = dt.set({ year: now.year });
-			if (dt > now.plus({ days: 1 })) dt = dt.minus({ years: 1 });
-		}
-		return Math.floor(dt.toSeconds());
-	}
-
-	const yesterday = normalized.match(/^昨天\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-	if (yesterday) {
-		const hour = Number(yesterday[1]);
-		const minute = Number(yesterday[2]);
-		const second = Number(yesterday[3] ?? 0);
-		const dt = now.minus({ days: 1 }).set({ hour, minute, second, millisecond: 0 });
-		return dt.isValid ? Math.floor(dt.toSeconds()) : undefined;
-	}
-
-	return undefined;
-}
-
-function getDynamicPostTime(author: Dynamic["modules"]["module_author"]): number | undefined {
-	return normalizeUnixSeconds(author.pub_ts) ?? parsePubTimeFallback(author.pub_time);
 }
 
 /**
@@ -551,69 +487,23 @@ export class DynamicPoller {
 		return current ? current.then(() => this.runDetectLocked()) : this.runDetectLocked();
 	}
 
-	/** Read through the last successful feed boundary before advancing any creator. */
-	private async fetchFeed(generation: number) {
-		const first = await this.api.fetchAllDynamic();
-		if (!first.ok || generation !== this.detectorGeneration) return first;
-		const previous = this.feedThrough;
-		const since = DynamicProgress.feedStart(previous, this.postAnchors.values());
-		const postTime = (item: Dynamic) => {
-			const author = item?.modules?.module_author;
-			return author && getDynamicPostTime(author);
-		};
-		const unread = (item: Dynamic) => {
-			const time = postTime(item);
-			return time === undefined || since.isUnread(time, item.id_str);
-		};
-		let page = first.data;
-		const items: Dynamic[] = [];
-		const ids = new Set<string>();
-		const offsets = new Set<string>();
-		for (;;) {
-			for (const item of page.items) {
-				if (!item || ids.has(item.id_str)) continue;
-				ids.add(item.id_str);
-				items.push(item);
-			}
-			if (!page.has_more || !page.items.every(unread)) break;
-			if (!page.offset || offsets.has(page.offset))
-				throw new Error("Dynamic feed cursor did not advance");
-			offsets.add(page.offset);
-			const next = await this.api.fetchAllDynamic(page.offset);
-			if (!next.ok || generation !== this.detectorGeneration) return next;
-			page = next.data;
-		}
-		// B 站时间戳只精确到秒。同一秒的新作品仍可能在下一页，只有已读 ID 才能截断。
-		const boundary = previous ?? new DynamicCursor(0);
-		for (const item of items) {
-			const time = postTime(item);
-			if (time !== undefined) boundary.advance(time, item.id_str);
-		}
-		this.feedThrough = boundary;
-		return { ...first, data: { ...first.data, items } };
-	}
-
 	private async detectDynamics(): Promise<void> {
 		const generation = this.detectorGeneration;
 		this.logger.debug(logText("log.bilibili.poller.fetching"));
 
-		let content: Result<{ data: AllDynamicResponse["data"] }>;
+		const isCurrent = () => generation === this.detectorGeneration;
+		let content;
 		try {
-			content = await this.fetchFeed(generation);
+			const since = DynamicProgress.feedStart(this.feedThrough, this.postAnchors.values());
+			content = await readDynamicFeed(this.api, since, isCurrent);
 		} catch (e) {
-			if (this.detectorGeneration !== generation) {
-				this.discardStaleRound();
-				return;
-			}
+			if (!isCurrent()) return this.discardStaleRound();
 			// Q3:per-tick 拉取失败,cron 下一 tick 自重试、系统继续 → warn 不冒充事故。
 			this.logger.warn(logText("log.bilibili.poller.feedFailed"), { error: e });
 			return;
 		}
 
-		if (this.detectorGeneration !== generation) {
-			this.discardStaleRound();
-			return;
-		}
+		if (!content || !isCurrent()) return this.discardStaleRound();
 
 		if (!content.ok) {
 			this.handleApiError(content);
@@ -633,9 +523,7 @@ export class DynamicPoller {
 			}
 		>();
 
-		for (const item of content.data.items) {
-			if (!item) continue;
-
+		for (const { item, postTime } of content.entries) {
 			const author = item.modules?.module_author;
 			const uid = parseUid(author?.mid);
 			if (!uid) {
@@ -648,7 +536,6 @@ export class DynamicPoller {
 			const progress = this.postAnchors.get(uid);
 			if (!progress) continue;
 
-			const postTime = getDynamicPostTime(author);
 			if (postTime === undefined) {
 				const rawPubTs = (author as { pub_ts?: unknown }).pub_ts;
 				this.logger.warn(logText("log.bilibili.poller.invalidTime"), {
@@ -688,8 +575,7 @@ export class DynamicPoller {
 		// 退订再订则创建新进度，旧任务既不能上报，也不能替新订阅记账。
 		await runLimited(
 			[...pending].map(([uid, { progress, entries }]) => async () => {
-				const active = () =>
-					generation === this.detectorGeneration && this.postAnchors.get(uid) === progress;
+				const active = () => isCurrent() && this.postAnchors.get(uid) === progress;
 				for (const { item, postTime } of entries) {
 					if (!active()) return;
 					let report: PostReport | undefined;
@@ -731,7 +617,12 @@ export class DynamicPoller {
 			POST_PRODUCE_CONCURRENCY,
 		);
 
-		if (generation !== this.detectorGeneration) return this.discardStaleRound();
+		if (!isCurrent()) return this.discardStaleRound();
+		// 一轮失效时，只保留实际处理的 ID，绝不让关注流的分页位置跳过未交的作品。
+		this.feedThrough ??= new DynamicCursor(0);
+		for (const { item, postTime } of content.entries) {
+			if (postTime !== undefined) this.feedThrough.advance(postTime, item.id_str);
+		}
 		let creators = 0;
 		for (const [uid, progress] of this.postAnchors) {
 			if (!progress.commit()) continue;

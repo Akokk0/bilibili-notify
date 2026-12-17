@@ -13,11 +13,13 @@ export class DynamicCursor {
 	}
 
 	isUnread(time: number, id: string): boolean {
-		if (time !== this.time) return time > this.time;
-		return this.ids !== undefined && !this.ids.has(id);
+		// 「刚刚」「几分钟前」的推算时间会漂移，已知 ID 优先。
+		if (this.ids?.has(id)) return false;
+		return time > this.time || (time === this.time && this.ids !== undefined);
 	}
 
 	advance(time: number, id: string): void {
+		if (!this.isUnread(time, id)) return;
 		if (time > this.time) {
 			this.time = time;
 			this.ids = new Set();
