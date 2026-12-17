@@ -482,6 +482,21 @@ describe("deliverPost — 出图连续失败只提醒一次", () => {
 		expect(h.emitPipelineError).toHaveBeenCalledTimes(2);
 	});
 
+	it("已经取消的作品迟到出图，不重置当前失败告警", async () => {
+		const cardFailures = createCardFailureTracker();
+		const active = harness({ cardFailures });
+		failing(active);
+		await run(active);
+		const stale = harness({ cardFailures });
+		stale.generatePostCard.mockImplementationOnce(async () => {
+			stale.setSettings(undefined);
+			return CARD;
+		});
+		await run(stale);
+		await run(active);
+		expect(active.emitPipelineError).toHaveBeenCalledOnce();
+	});
+
 	it("出卡恢复 → 复位并记一句恢复;之后再失败能再提醒", async () => {
 		const tracker = createCardFailureTracker();
 		const bad = harness({ cardFailures: tracker });
@@ -910,21 +925,26 @@ describe("deliverPost — 订阅状态", () => {
 		},
 	);
 
-	it("出卡期间停用，不再调用 AI，不发主卡和图集", async () => {
-		const h = harness({
-			withAi: true,
-			post: { text: "正文", images: [{ url: "http://a/1.jpg" }] },
-			settings: { imageGroup: { enabled: true, mergeForward: false } },
-		});
-		h.generatePostCard.mockImplementationOnce(async () => {
-			h.setSettings(undefined);
-			return CARD;
-		});
-		await run(h);
-		expect(h.generatePostCard).toHaveBeenCalledTimes(1);
-		expect(h.comment).not.toHaveBeenCalled();
-		expect(h.push).not.toHaveBeenCalled();
-	});
+	it.each(["成功", "失败"])(
+		"出卡期间停用，即使出卡%s也不再点评、推送或通知降级",
+		async (outcome) => {
+			const h = harness({
+				withAi: true,
+				post: { text: "正文", images: [{ url: "http://a/1.jpg" }] },
+				settings: { imageGroup: { enabled: true, mergeForward: false } },
+			});
+			h.generatePostCard.mockImplementationOnce(async () => {
+				h.setSettings(undefined);
+				if (outcome === "失败") throw new Error("stale");
+				return CARD;
+			});
+			await run(h);
+			expect(h.generatePostCard).toHaveBeenCalledTimes(1);
+			expect(h.emitPipelineError).not.toHaveBeenCalled();
+			expect(h.comment).not.toHaveBeenCalled();
+			expect(h.push).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each(["读图", "读取记忆", "生成点评", "写入近期点评"])(
 		"%s期间停用，停止后续调用和推送",

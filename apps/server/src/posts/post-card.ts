@@ -41,7 +41,7 @@ export function createCardFailureTracker() {
 export type CardFailureTracker = ReturnType<typeof createCardFailureTracker>;
 
 export async function renderPostCard(
-	{ event, settings, logContext }: PostDelivery,
+	{ event, settings, logContext, isActive }: PostDelivery,
 	deps: PostCardDeps,
 ): Promise<Buffer | undefined> {
 	if (!settings.cardEnabled || !isBlockVisible(settings.messageLayout, "card")) return;
@@ -63,10 +63,11 @@ export async function renderPostCard(
 			...(settings.postMaxLines === undefined ? {} : { postMaxLines: settings.postMaxLines }),
 		});
 	} catch (e) {
-		noteCardFailure(e, deps, logContext);
+		if (isActive()) noteCardFailure(e, deps, logContext);
 		return;
 	}
-	// 出图成功后复位失败计数,恢复之后的下一串失败才能再提醒。
+	// 过期作品的迟到结果不能重置其他订阅共用的失败计数。
+	if (!isActive()) return;
 	if (card) {
 		const before = deps.cardFailures.recordSuccess();
 		if (before > 0)
