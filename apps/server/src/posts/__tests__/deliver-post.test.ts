@@ -3,9 +3,6 @@
  *
  * 只经公开接口:给一份 `PostEvent` + 假的 `DeliverPostDeps`(设置读口 / 渲染器 / AI / 推送 / 留痕),
  * 看发出去了什么。B 站原始数据怎么翻成作品由 `dynamic-poller.test.ts` 与 `post-from-dynamic.test.ts` 钉。
- *
- * 夹具里的 `settings` 读口按调用次数回值(`settingsSeq`):装配里「现折」「回问」是两次调用,
- * 恒回同一份的话,这两步删掉也不红。
  */
 
 import type { ImageRenderer } from "@bilibili-notify/image";
@@ -27,8 +24,6 @@ import {
 	createCardFailureTracker,
 	type DeliverPostDeps,
 	deliverPost,
-	POST_COMMENT_IMAGE_MAX_BYTES,
-	POST_COMMENT_IMAGES_MAX,
 	type PostSettings,
 } from "../deliver-post";
 import type { PostPushAnchor } from "../post-push";
@@ -89,7 +84,7 @@ const layoutOf = (blocks: Array<{ type: string; visible?: boolean }>): MessageKi
 interface Harness {
 	event: PostEvent;
 	deps: DeliverPostDeps;
-	settings: ReturnType<typeof vi.fn>;
+	setSettings(next: PostSettings | undefined): void;
 	/** 交给推送口的每一次推送(它的锚点)原样记在这儿。 */
 	push: ReturnType<typeof vi.fn>;
 	/** 摊开记:一个锚点里一条消息 → `(段, 角色)`。 */
@@ -114,8 +109,6 @@ function harness(
 		event?: Partial<PostEvent>;
 		post?: Partial<Post>;
 		settings?: Partial<PostSettings>;
-		/** 第 n 次(从 1 数)调 `settings(id)` 回什么;不给就恒回 `settings`。 */
-		settingsSeq?: Array<PostSettings | undefined>;
 		withImage?: boolean;
 		withAi?: boolean;
 		avatarRef?: ImageRef;
@@ -153,16 +146,11 @@ function harness(
 		(msg: string, ...args: unknown[]) => {
 			logs.push({ level, msg, args });
 		};
-	const fixed = settingsOf(over.settings);
-	let calls = 0;
-	const settings = vi.fn((_id: string) => {
-		const n = calls++;
-		return over.settingsSeq ? over.settingsSeq[Math.min(n, over.settingsSeq.length - 1)] : fixed;
-	});
+	let current: PostSettings | undefined = settingsOf(over.settings);
 	const image = { generatePostCard } as unknown as ImageRenderer;
 	const deps: DeliverPostDeps = {
 		logger: { info: rec("info"), warn: rec("warn"), error: rec("error"), debug: rec("debug") },
-		settings,
+		settings: () => current,
 		image: () => (over.withImage === false ? undefined : image),
 		ai: () => (over.withAi === false || over.withAi === undefined ? undefined : { comment }),
 		cardFailures: over.cardFailures ?? createCardFailureTracker(),
@@ -179,7 +167,9 @@ function harness(
 	return {
 		event: eventOf({ ...over.event, post: postOf(over.post) }),
 		deps,
-		settings,
+		setSettings: (next) => {
+			current = next;
+		},
 		push,
 		pushedMessage,
 		pushedSequence,
@@ -314,7 +304,6 @@ describe("deliverPost — 出卡", () => {
 	});
 
 	// per-UP 旋钮覆盖(ADR-0014 决策 17 的 🔗)跟皮肤 id 同路。B 站动态与拓展作品都经这里出卡。
-	// 验红:把 deliver-post.ts 里递 `cardSkinKnobs` 那一句删掉,这条红。
 	it("这条订阅的旋钮覆盖随皮肤一起交给出卡", async () => {
 		const cardSkinKnobs = { "skin-1": { accent: "#aaaaaa" } };
 		const h = harness({ settings: { cardSkin: "skin-1", cardSkinKnobs } });
@@ -442,19 +431,21 @@ describe("deliverPost — 外层作者的头像", () => {
 describe("deliverPost — 出图连续失败只提醒一次", () => {
 	const failing = (h: Harness) => h.generatePostCard.mockRejectedValue(new Error("chrome crash"));
 
-	it("头一次失败:只发一次推送链路错误(没有直发私聊),计数 1;同一串再失败不再提醒", async () => {
+	it("同一串出卡失败只报警一次，日志逐次累计", async () => {
 		const tracker = createCardFailureTracker();
 		const h = harness({ cardFailures: tracker });
 		failing(h);
 		await run(h);
-		expect(tracker.streak).toBe(1);
 		expect(h.emitPipelineError).toHaveBeenCalledWith(
 			"生成作品图片失败：chrome crash，已降级为纯文字推送，请检查卡片渲染状态",
 		);
 
 		await run(h);
-		expect(tracker.streak).toBe(2);
 		expect(h.emitPipelineError).toHaveBeenCalledTimes(1);
+		expect(h.logs.filter((l) => l.level === "error").map((l) => l.args[0])).toMatchObject([
+			{ streak: 1 },
+			{ streak: 2 },
+		]);
 	});
 
 	it("两条路共用一份计数:一条路提醒过,另一条路同一串失败不再提醒", async () => {
@@ -465,7 +456,6 @@ describe("deliverPost — 出图连续失败只提醒一次", () => {
 		failing(ext);
 		await run(bili);
 		await run(ext);
-		expect(tracker.streak).toBe(2);
 		expect(bili.emitPipelineError).toHaveBeenCalledTimes(1);
 		expect(ext.emitPipelineError).not.toHaveBeenCalled();
 	});
@@ -477,9 +467,7 @@ describe("deliverPost — 出图连续失败只提醒一次", () => {
 		failing(a);
 		failing(b);
 		await Promise.all([run(a), run(b)]);
-		expect(tracker.streak).toBe(2);
 		expect(a.emitPipelineError.mock.calls.length + b.emitPipelineError.mock.calls.length).toBe(1);
-		expect(tracker.notified).toBe(true);
 	});
 
 	it("告警发射同步抛了 → 不算提醒过,记一条 warn,下一次失败再提醒", async () => {
@@ -490,13 +478,11 @@ describe("deliverPost — 出图连续失败只提醒一次", () => {
 			throw new Error("bus down");
 		});
 		await run(h);
-		expect(tracker.notified).toBe(false);
 		expect(
 			h.logs.some((l) => l.level === "warn" && logMessage(l.msg, l.args).includes("bus down")),
 		).toBe(true);
 		await run(h);
 		expect(h.emitPipelineError).toHaveBeenCalledTimes(2);
-		expect(tracker.notified).toBe(true);
 	});
 
 	it("出卡恢复 → 复位并记一句恢复;之后再失败能再提醒", async () => {
@@ -506,8 +492,6 @@ describe("deliverPost — 出图连续失败只提醒一次", () => {
 		await run(bad);
 		const good = harness({ cardFailures: tracker });
 		await run(good);
-		expect(tracker.streak).toBe(0);
-		expect(tracker.notified).toBe(false);
 		expect(good.logs).toContainEqual({
 			level: "info",
 			msg: "作品图片渲染已恢复",
@@ -800,7 +784,7 @@ describe("deliverPost — AI 看的图", () => {
 	});
 
 	it("单张超过 3 MiB 跳过让后面的顶上;图库里已经没有的图也跳过", async () => {
-		const huge = new Uint8Array(POST_COMMENT_IMAGE_MAX_BYTES + 1);
+		const huge = new Uint8Array(3 * 1024 * 1024 + 1);
 		const small = Uint8Array.from([9]);
 		const h = harness({
 			withImage: false,
@@ -821,7 +805,7 @@ describe("deliverPost — AI 看的图", () => {
 		]);
 
 		// 对照:恰好 3 MiB 的不算超。
-		const exact = new Uint8Array(POST_COMMENT_IMAGE_MAX_BYTES);
+		const exact = new Uint8Array(3 * 1024 * 1024);
 		const edge = harness({
 			withImage: false,
 			withAi: true,
@@ -836,7 +820,6 @@ describe("deliverPost — AI 看的图", () => {
 		const images = Array.from({ length: 6 }, (_, i) => ({ url: `http://a/${i}.jpg` }));
 		const h = harness({ withImage: false, withAi: true, post: { text: "正文", images } });
 		await run(h);
-		expect(POST_COMMENT_IMAGES_MAX).toBe(4);
 		expect(commentImages(h)).toEqual(images.slice(0, 4).map((i) => i.url));
 
 		// 引用的图凑够 4 张就不再读后面的。
@@ -866,7 +849,6 @@ describe("deliverPost — AI 看的图", () => {
 		expect(commentImages(h)).toEqual([]);
 	});
 
-	// 验红:把 deliver-post.ts `commentImagesOf` 里 `typeof image.url === "string"` 的守卫去掉,这条红(对象被当网址喂给 AI)。
 	it("某张图的 url 运行时是个对象(接口出了没见过的形状)→ 不进 AI 的图、也不抛;别的图照常", async () => {
 		const h = harness({
 			withImage: false,
@@ -882,59 +864,54 @@ describe("deliverPost — AI 看的图", () => {
 	});
 });
 
-describe("deliverPost — 现折与回问", () => {
-	it("开头现折一次设置:订阅不在 / 停用 / 开关关着(读口回 undefined)→ 什么都不做;对照:回了设置就推", async () => {
-		const gone = harness({ settingsSeq: [undefined], withAi: true, post: { text: "正文" } });
-		await run(gone);
-		expect(gone.settings).toHaveBeenCalledWith("s1");
-		expect(gone.generatePostCard).not.toHaveBeenCalled();
-		expect(gone.comment).not.toHaveBeenCalled();
-		expect(gone.push).not.toHaveBeenCalled();
-		expect(gone.recordFiltered).not.toHaveBeenCalled();
-
-		const here = harness({ withAi: true, post: { text: "正文" } });
-		await run(here);
-		expect(here.push).toHaveBeenCalledTimes(1);
-	});
-
-	it("用的是开头折的那一份:回问时读口回了别的模板,发出去的文字仍是第一份的", async () => {
-		const first = settingsOf({ template: "第一份 {name}" });
-		const later = settingsOf({ template: "第三份 {name}" });
-		const h = harness({ withImage: false, settingsSeq: [first, later, later] });
+describe("deliverPost — 订阅状态", () => {
+	it("开始前已停用就跳过整条作品", async () => {
+		const h = harness({ withAi: true, post: { text: "正文" } });
+		h.setSettings(undefined);
 		await run(h);
-		expect(segsOf(h)[0]?.text).toBe(`第一份 阿绫\n${LINK}`);
+		expect(h.generatePostCard).not.toHaveBeenCalled();
+		expect(h.comment).not.toHaveBeenCalled();
+		expect(h.push).not.toHaveBeenCalled();
+		expect(h.recordFiltered).not.toHaveBeenCalled();
 	});
 
-	it("出卡之后回问:期间订阅被停用(读口第二次回 undefined)→ 不发主卡也不发图集;出卡已经出过", async () => {
-		const on = settingsOf({ imageGroup: { enabled: true, mergeForward: false } });
-		const h = harness({
-			post: { images: [{ url: "http://a/1.jpg" }] },
-			settingsSeq: [on, undefined],
+	it("出卡期间改模板和版式，当前作品沿用原设置，下一条使用新设置", async () => {
+		const h = harness({ settings: { template: "第一份 {name}" } });
+		h.generatePostCard.mockImplementationOnce(async () => {
+			h.setSettings(
+				settingsOf({ template: "第二份 {name}", messageLayout: layoutOf([{ type: "text" }]) }),
+			);
+			return CARD;
 		});
 		await run(h);
-		expect(h.generatePostCard).toHaveBeenCalledTimes(1); // 回问排在出卡之后
-		expect(h.push).not.toHaveBeenCalled();
-		expect(h.settings).toHaveBeenCalledTimes(2);
+		await run(h);
+		expect(segsOf(h)).toMatchObject([{ kind: "image" }, { text: "第一份 阿绫\n" + LINK }]);
+		expect(segsOf(h, 1)).toEqual([{ kind: "text", text: "第二份 阿绫" }]);
 	});
 
-	it("回问排在点评之后:点评途中订阅没了 → 点评已调、推送没发", async () => {
-		const on = settingsOf();
+	it("出卡期间停用，不发主卡和图集", async () => {
 		const h = harness({
-			withImage: false,
-			withAi: true,
-			post: { text: "正文" },
-			settingsSeq: [on, undefined],
+			post: { images: [{ url: "http://a/1.jpg" }] },
+			settings: { imageGroup: { enabled: true, mergeForward: false } },
+		});
+		h.generatePostCard.mockImplementationOnce(async () => {
+			h.setSettings(undefined);
+			return CARD;
+		});
+		await run(h);
+		expect(h.generatePostCard).toHaveBeenCalledTimes(1);
+		expect(h.push).not.toHaveBeenCalled();
+	});
+
+	it("点评期间停用，不再推送", async () => {
+		const h = harness({ withAi: true, post: { text: "正文" } });
+		h.comment.mockImplementationOnce(async () => {
+			h.setSettings(undefined);
+			return "点评";
 		});
 		await run(h);
 		expect(h.comment).toHaveBeenCalledTimes(1);
 		expect(h.push).not.toHaveBeenCalled();
-	});
-
-	it("回问时订阅好端端的(读口两次都回设置)→ 照推,读口恰好问了两次", async () => {
-		const h = harness({ settingsSeq: [settingsOf(), settingsOf()] });
-		await run(h);
-		expect(h.push).toHaveBeenCalledTimes(1);
-		expect(h.settings).toHaveBeenCalledTimes(2);
 	});
 });
 
