@@ -345,8 +345,7 @@ const PANEL_COVERAGE = [
 		tests: [
 			{
 				file: "apps/web/src/pages/__tests__/Rules.extension-subs.test.tsx",
-				title:
-					"只报作品:过滤 / 作品消息 / 版式 / 推送时段 / AI 人格;图集、直播那几节、B 站独有的都不露",
+				title: "只报作品:作品相关规则、消息版式、推送时段与 AI 人格",
 			},
 			{
 				file: "apps/web/src/pages/subscriptions/__tests__/SubscriptionDialog.extension.test.tsx",
