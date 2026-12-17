@@ -72,6 +72,9 @@ import {
 	hasFilterContentOverride,
 	hasLiveThresholdOverride,
 	hasLiveTimingOverride,
+	hasTemplateGroup,
+	hasViewerRule,
+	toggleTemplateGroup,
 } from "./section-scope";
 import {
 	DynamicMsgVariableHints,
@@ -783,16 +786,11 @@ function SummaryOverrideBox({
 }) {
 	const tx = useT();
 	const cur = value ?? {};
-	const enabled = cur.liveSummary !== undefined || cur.wordcloudStopWords !== undefined;
+	const enabled = hasTemplateGroup(value, "summary");
 	const summaryOn = cur.liveSummary !== undefined;
 
 	function toggle(on: boolean): void {
-		if (on) {
-			onChange({ ...cur, wordcloudStopWords: baseline.wordcloudStopWords });
-		} else {
-			const { wordcloudStopWords: _w, liveSummary: _l, ...rest } = cur;
-			onChange(Object.keys(rest).length > 0 ? rest : undefined);
-		}
+		onChange(toggleTemplateGroup(value, "summary", baseline, on));
 	}
 	function toggleSummary(on: boolean): void {
 		if (on) onChange({ ...cur, liveSummary: baseline.liveSummary });
@@ -855,27 +853,13 @@ function MsgOverrideBox({
 	baseline: EffectiveTemplates;
 }) {
 	const tx = useT();
-	// 无 enable flag(与动态模板一致):有 liveStart/liveStreaming/liveEnd 任一覆盖即「覆盖中」。
-	const enabled =
-		value?.liveStart !== undefined ||
-		value?.liveStreaming !== undefined ||
-		value?.liveEnd !== undefined;
+	const enabled = hasTemplateGroup(value, "msg");
 	const cur = value ?? {};
 	function set<K extends "liveStart" | "liveStreaming" | "liveEnd">(k: K, v: string): void {
 		onChange({ ...cur, [k]: v });
 	}
 	function toggle(on: boolean): void {
-		if (on) {
-			onChange({
-				...cur,
-				liveStart: cur.liveStart ?? baseline.liveStart,
-				liveStreaming: cur.liveStreaming ?? baseline.liveStreaming,
-				liveEnd: cur.liveEnd ?? baseline.liveEnd,
-			});
-		} else {
-			const { liveStart: _a, liveStreaming: _b, liveEnd: _c, ...rest } = cur;
-			onChange(Object.keys(rest).length > 0 ? rest : undefined);
-		}
+		onChange(toggleTemplateGroup(value, "msg", baseline, on));
 	}
 	return (
 		<OverrideBox
@@ -928,23 +912,13 @@ function DynamicMsgOverrideBox({
 	baseline: EffectiveTemplates;
 }) {
 	const tx = useT();
-	// 无 enable flag —— 动态推送总会发;有 post / postVideo 任一覆盖即「覆盖中」。
-	const enabled = value?.post !== undefined || value?.postVideo !== undefined;
+	const enabled = hasTemplateGroup(value, "dynamicMsg");
 	const cur = value ?? {};
 	function set<K extends "post" | "postVideo">(k: K, v: string): void {
 		onChange({ ...cur, [k]: v });
 	}
 	function toggle(on: boolean): void {
-		if (on) {
-			onChange({
-				...cur,
-				post: cur.post ?? baseline.post,
-				postVideo: cur.postVideo ?? baseline.postVideo,
-			});
-		} else {
-			const { post: _a, postVideo: _b, ...rest } = cur;
-			onChange(Object.keys(rest).length > 0 ? rest : undefined);
-		}
+		onChange(toggleTemplateGroup(value, "dynamicMsg", baseline, on));
 	}
 	return (
 		<OverrideBox
@@ -1190,17 +1164,11 @@ function SpecialViewerBox({
 		onTemplateChange(Object.keys(next).length > 0 ? next : undefined);
 	}
 
-	const enabled = uids.length > 0 || tplOverridden;
+	const enabled = hasViewerRule(viewers, template, feature);
 
 	function toggle(on: boolean): void {
 		if (on) {
-			// 启用:暂不写入 UID,仅切换显示态;用户开始增加 UID 后即"已设置"。
-			// 这里给 ArrayEditor 留一个空白条目通过 onChange 进入,但更稳妥是让 isSectionCustomized
-			// 在 Rules.tsx 里看 uids/template 即可。这里设一个占位保留模板继承。
-			if (uids.length === 0 && !tplOverridden) {
-				// 通过把 templateField 设成 baseline 来"激活"区段;用户随后可改写或新增 UID。
-				setTemplate(baselineTemplate);
-			}
+			if (!enabled) setTemplate(baselineTemplate);
 		} else {
 			// 关闭:清空本 kind 所有 UID + 移除 template 覆盖
 			setUids([]);

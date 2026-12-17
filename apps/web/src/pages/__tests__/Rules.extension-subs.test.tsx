@@ -274,6 +274,32 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 	});
 });
 
+it("标签按可见分类统计覆盖，关闭、切换、丢弃与侧栏标记同步", async () => {
+	features = ["post", "liveStart"];
+	const ext = extSub({
+		overrides: { templates: { post: "作品文案", liveStart: "开播文案", liveSummary: "隐藏分类" } },
+	});
+	subs = [ext];
+	const { container } = renderRules();
+	const tab = () => screen.getByText("抖音乙", { selector: "span" });
+	const count = () => tab().closest("button")?.querySelector('[data-bn~="badge"]')?.textContent;
+	const dots = () => container.querySelectorAll('[data-section-nav="rail"] [data-rail-dot]').length;
+	fireEvent.click(await screen.findByText("抖音乙"));
+	await waitFor(() => expect(dots()).toBe(2));
+	expect(count()).toBe("2");
+	pickSection(container, "作品消息");
+	fireEvent.click(screen.getByLabelText("覆盖:作品消息覆盖"));
+	expect(count()).toBe("1");
+	expect(dots()).toBe(1);
+	fireEvent.click(screen.getByText("全局 / 全部订阅"));
+	expect(count()).toBe("1");
+	fireEvent.click(tab());
+	act(() => useDraftStore.getState().current?.onDiscard());
+	expect(dots()).toBe(2);
+	expect(count()).toBe("2");
+	expect(api.patch).not.toHaveBeenCalled();
+});
+
 describe("高级规则草稿隔离", () => {
 	function openDrafts() {
 		const client = createTestQueryClient();
@@ -284,6 +310,24 @@ describe("高级规则草稿隔离", () => {
 		const { container } = renderWithQueryClient(<Rules />, client);
 		return { client, container };
 	}
+
+	it("开启订阅覆盖继承已保存的全局值，不会顺带保存全局草稿", async () => {
+		const { container } = renderRules();
+		await screen.findByRole("button", { name: "作品消息版式" });
+		pickSection(container, "作品消息版式");
+		const post = () =>
+			container.querySelector('[data-code="templates.post"] textarea') as HTMLTextAreaElement;
+		fireEvent.change(post(), { target: { value: "未保存的全局文案" } });
+		await addExtensionTab();
+		fireEvent.click(await screen.findByLabelText("覆盖:作品消息覆盖"));
+		expect(post().value).toBe("");
+		await saveIsland();
+		expect(api.patch).toHaveBeenCalledWith(expect.any(String), {
+			overrides: { templates: { post: "", postVideo: "{name}发布了新的抖音视频" } },
+		});
+		fireEvent.click(screen.getByText("全局 / 全部订阅"));
+		expect(post().value).toBe("未保存的全局文案");
+	});
 
 	it("在两条订阅和全局间切换，保存或丢弃只作用于当前草稿", async () => {
 		const { container } = openDrafts();

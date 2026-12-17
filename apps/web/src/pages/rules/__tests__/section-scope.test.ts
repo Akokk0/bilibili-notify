@@ -132,6 +132,12 @@ describe("isSectionCustomized — 特别关注", () => {
 	): Subscription => ({ ...makeEmptySubscription(identity), specialViewers });
 	const BILI = { sourceKey: "bilibili", externalId: "123456" };
 
+	it("显式留空的特别关注文案和编辑器一样按覆盖处理", () => {
+		const sub = subWith({ templates: { viewerChat: "", viewerEnter: "" } });
+		expect(isSectionCustomized(sub, "specialDanmaku")).toBe(true);
+		expect(isSectionCustomized(sub, "specialEnter")).toBe(true);
+	});
+
 	it("配了特别弹幕的人 → 特别弹幕小点亮、特别进场小点不亮", () => {
 		const sub = withSpecialViewers(BILI, [{ id: "7", features: ["viewerChat"] }]);
 		expect(isSectionCustomized(sub, "specialDanmaku")).toBe(true);

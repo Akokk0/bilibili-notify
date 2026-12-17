@@ -32,12 +32,7 @@ import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
 import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/overrides-patch";
-import {
-	globalRules,
-	hasRuleCustomization,
-	projectGlobalIsland,
-	ruleOverrides,
-} from "./rules/rule-fields";
+import { globalRules, hasRuleCustomization, projectGlobalIsland } from "./rules/rule-fields";
 import { isSectionCustomized } from "./rules/section-scope";
 import {
 	DynamicMsgSection,
@@ -299,18 +294,33 @@ export default function Rules() {
 	const programs = sources?.flatMap((source) => source.descriptor.membershipPrograms ?? []) ?? [];
 	const platformOf = (s: Subscription): SubscriptionPlatform =>
 		subscriptionPlatformOf(subscriptionIdentityOf(s), sources);
-	const sectionsOf = (s: Subscription): SectionMeta[] =>
-		perUpSectionsFor(s, visibleFeaturesOf(s, platformOf(s)), platformOf(s));
+	// 同一来源的分类和会员体系相同。计算整条标签栏时，每个来源只生成一次导航。
+	const sectionsBySource = new Map<string, SectionMeta[]>();
+	function sectionsOf(sub: Subscription, platform: SubscriptionPlatform): SectionMeta[] {
+		const key = sub.identity.sourceKey;
+		let list = sectionsBySource.get(key);
+		if (!list) {
+			list = perUpSectionsFor(sub, visibleFeaturesOf(sub, platform), platform);
+			sectionsBySource.set(key, list);
+		}
+		return list;
+	}
 
 	// 后台清空了覆盖时，仍保留有本地草稿的标签。
 	const tabSubs = useMemo(() => {
 		const result: Subscription[] = [];
 		for (const s of allSubs) {
-			if (hasRuleCustomization(s) || addedSubIds.has(s.id) || hasRuleCustomization(drafts.get(s)))
+			if (
+				scope === s.id ||
+				hasRuleCustomization(s) ||
+				addedSubIds.has(s.id) ||
+				hasRuleCustomization(drafts.get(s))
+			) {
 				result.push(s);
+			}
 		}
 		return result;
-	}, [allSubs, addedSubIds, drafts]);
+	}, [allSubs, addedSubIds, drafts, scope]);
 
 	const availableSubs = useMemo(() => {
 		const taken = new Set(tabSubs.map((s) => s.id));
@@ -362,7 +372,7 @@ export default function Rules() {
 	function sectionsFor(next: Scope): SectionMeta[] {
 		if (next === "__global") return globalSectionsOf();
 		const sub = allSubs.find((s) => s.id === next);
-		return sub ? sectionsOf(sub) : [];
+		return sub ? sectionsOf(sub, platformOf(sub)) : [];
 	}
 
 	function handleScopeChange(next: Scope): void {
@@ -388,34 +398,27 @@ export default function Rules() {
 			? section
 			: (sections[0] as SectionMeta).id;
 
-	// 灵动岛绑定改由互斥子组件承载:isGlobal → <GlobalDraftBinder>,per-UP →
-	// <SubscriptionRulesEditor> 自调 useDirtyDraft。两者条件渲染互斥,见下方 JSX 与
-	// GlobalDraftBinder 注释。
-	// presets 只被「AI 人格」那一格用到 —— 它判的是「挑中的人格还在不在」,
-	// 与 SubscriptionRulesEditor 里那颗开关同一个判据(见 section-scope#hasAiPersonaOverride)。
-	const customizedIds: Set<SectionId> | undefined =
-		!isGlobal && focusedSub
-			? new Set(
-					sections
-						.map((s) => s.id)
-						.filter((id) =>
-							isSectionCustomized(
-								focusedSub,
-								id,
-								personaList,
-								focusedPlatform?.membershipPrograms ?? [],
-							),
-						),
-				)
-			: undefined;
+	// 页签数字和侧栏标记只统计来源能显示的分类，并即时反映尚未保存的修改。
+	function customizedSections(sub: Subscription) {
+		const platform = platformOf(sub);
+		const current = drafts.get(sub);
+		const ids = new Set<SectionId>();
+		for (const { id } of sectionsOf(sub, platform)) {
+			if (isSectionCustomized(current, id, personaList, platform.membershipPrograms ?? [])) {
+				ids.add(id);
+			}
+		}
+		return ids;
+	}
+	const customizedIds = focusedSub ? customizedSections(focusedSub) : undefined;
 
-	if (!draft) {
+	if (!draft || !globalsQuery.data) {
 		return <LoadingBlock label={tx("sourceUi.pages.Rules.label.3")} />;
 	}
 
 	return (
 		<div className="bn-anim-page-in flex flex-col gap-4">
-			{isGlobal && globalsQuery.data ? (
+			{isGlobal ? (
 				<GlobalDraftBinder
 					defaults={draft.defaults}
 					baseline={globalsQuery.data.defaults}
@@ -435,7 +438,7 @@ export default function Rules() {
 				onAddSub={handleAddSub}
 				onRemoveSub={handleRemoveSub}
 				overridesCountFor={(s) =>
-					Object.keys(ruleOverrides(s.overrides)).length + (s.specialViewers.length ? 1 : 0)
+					(s.id === scope && customizedIds ? customizedIds : customizedSections(s)).size
 				}
 				platformOf={(identity) => subscriptionPlatformOf(identity, sources)}
 			/>
@@ -465,7 +468,7 @@ export default function Rules() {
 								sub={focusedSub}
 								drafts={drafts}
 								platform={focusedPlatform}
-								defaults={draft.defaults}
+								defaults={globalsQuery.data.defaults}
 								factory={{
 									...factory,
 									...focusedSource?.postTemplates,

@@ -9,6 +9,7 @@
  * box 内部 toggle 与侧栏 isSectionCustomized 共用此处常量,保证两处口径一致。
  */
 
+import type { EffectiveTemplates } from "@bilibili-notify/internal/texts/builtin";
 import { type MembershipProgram, membershipTiersOf } from "../../config/membership-programs";
 import type {
 	ContentFiltersOverride,
@@ -18,6 +19,7 @@ import type {
 	ScheduleOverride,
 	Subscription,
 	SuperchatOverride,
+	TemplateOverride,
 } from "../../types/domain";
 import type { SectionId } from "./sections";
 
@@ -119,6 +121,41 @@ export function hasAiCustomization(
 	);
 }
 
+// 一个 templates 对象下有多组独立开关。判断、开启和恢复继承都按同一组键操作。
+const TEMPLATE_GROUPS = {
+	dynamicMsg: ["post", "postVideo"],
+	msg: ["liveStart", "liveStreaming", "liveEnd"],
+	summary: ["liveSummary", "wordcloudStopWords"],
+} as const satisfies Record<string, readonly (keyof TemplateOverride)[]>;
+type TemplateGroup = keyof typeof TEMPLATE_GROUPS;
+
+export function hasTemplateGroup(value: TemplateOverride | undefined, group: TemplateGroup) {
+	return TEMPLATE_GROUPS[group].some((key) => value?.[key] !== undefined);
+}
+
+export function toggleTemplateGroup(
+	value: TemplateOverride | undefined,
+	group: TemplateGroup,
+	baseline: EffectiveTemplates,
+	enabled: boolean,
+): TemplateOverride | undefined {
+	const next = { ...value };
+	for (const key of TEMPLATE_GROUPS[group]) {
+		if (!enabled) delete next[key];
+		// 直播总结文案有独立开关。首次开启分类只固定词云停用词。
+		else if (key !== "liveSummary") next[key] ??= baseline[key];
+	}
+	return Object.keys(next).length > 0 ? next : undefined;
+}
+
+export function hasViewerRule(
+	viewers: Subscription["specialViewers"],
+	templates: TemplateOverride | undefined,
+	feature: "viewerChat" | "viewerEnter",
+) {
+	return templates?.[feature] !== undefined || viewers.some((v) => v.features.includes(feature));
+}
+
 /**
  * per-UP 子分类是否当前 sub 已设置覆盖 → 侧栏小红点。
  *
@@ -126,7 +163,7 @@ export function hasAiCustomization(
  * 任何 preset 都指不着 = AI 那格恒不亮,对其余分类没有影响。
  */
 export function isSectionCustomized(
-	sub: Subscription,
+	sub: Pick<Subscription, "overrides" | "specialViewers">,
 	sectionId: SectionId,
 	presets: readonly { id: string }[],
 	programs: readonly MembershipProgram[],
@@ -152,38 +189,19 @@ export function isSectionCustomized(
 				liveStreaming: sub.overrides.liveStreaming,
 			});
 		case "summary":
-			return (
-				sub.overrides.templates?.liveSummary !== undefined ||
-				sub.overrides.templates?.wordcloudStopWords !== undefined
-			);
 		case "msg":
-			return (
-				sub.overrides.templates?.liveStart !== undefined ||
-				sub.overrides.templates?.liveStreaming !== undefined ||
-				sub.overrides.templates?.liveEnd !== undefined
-			);
 		case "dynamicMsg":
-			return (
-				sub.overrides.templates?.post !== undefined ||
-				sub.overrides.templates?.postVideo !== undefined
-			);
+			return hasTemplateGroup(sub.overrides.templates, sectionId);
 		case "messageLayout":
 			return sub.overrides.messageLayout !== undefined;
 		case "guard":
 			return programs.some(
 				(program) => sub.overrides.templates?.membership?.[program.id]?.enabled === true,
 			);
-		// 特别关注是订阅的公共格;来源不支持的这一格恒空,自然判成没自定义。
 		case "specialDanmaku":
-			return (
-				sub.specialViewers.some((v) => v.features.includes("viewerChat")) ||
-				Boolean(sub.overrides.templates?.viewerChat)
-			);
+			return hasViewerRule(sub.specialViewers, sub.overrides.templates, "viewerChat");
 		case "specialEnter":
-			return (
-				sub.specialViewers.some((v) => v.features.includes("viewerEnter")) ||
-				Boolean(sub.overrides.templates?.viewerEnter)
-			);
+			return hasViewerRule(sub.specialViewers, sub.overrides.templates, "viewerEnter");
 		case "ai":
 			return hasAiCustomization(sub.overrides.ai, presets);
 		case "imageGroup":
