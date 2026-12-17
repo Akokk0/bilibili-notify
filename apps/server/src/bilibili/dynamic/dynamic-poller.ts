@@ -106,7 +106,7 @@ export function dynamicLink(item: Dynamic, isVideo: boolean, videoUrlToBV: boole
 }
 
 /**
- * 平台中立的动态轮询与生产核心。
+ * B 站关注流轮询与作品生产。
  *
  * - 不依赖任何宿主框架;宿主(B 站来源,`bilibili/source.ts`)提供 logger / setTimeout / 登录口 / 分层上报器 /
  *   reportPost / 名单(`subscriptions`)。名单是动态轮询唯一的订阅输入:启停与「名单可能变了」都由来源调进来。
@@ -137,28 +137,12 @@ export class DynamicPoller {
 	 * 再记;成功拉取时靠它判断「此前真的坏过」,记一行 info。
 	 */
 	private transientErrorCode: string | null = null;
-	/**
-	 * 登录已失效,等登录恢复。**不许重启 cron** —— 与 `detectorRestartTimer` 并列成为 `reconcileJob` 的门。
-	 * 少了它,登录失效停掉 cron 之后随便一次订阅增删就会把它重新建起来,再去撞一次 -101。
-	 * (要不要告诉主人登录失效由宿主看登录状态报,不看这个标记。)
-	 */
-	private authLost = false;
-	/**
-	 * 检测器的代:每次拆掉检测器(`stop()` / `suspendDetector()` / `restartDetector()`)就 +1。
-	 * 在途的那一轮开跑时记下当时的代,每个 await 之后再比一次 —— 变了说明这一轮的结果已经不算数:
-	 * 不处理错误、不排退避重启、不交作品。拆锁(`releaseDetectLock`)只能让下一轮进来,管不住在途那一轮。
-	 */
+	/** 只有 ready 且未在退避、名单非空时才能排 cron。 */
+	private status: "stopped" | "ready" | "waiting-login" = "stopped";
+	/** 换代后，旧轮次和排队的手动检测不能再提交结果。 */
 	private detectorGeneration = 0;
-	/** 这一路还在跑(生命周期内)。`start` 置位、`stop` 复位;起 cron 前必须过这道门。 */
-	private running = false;
-	/**
-	 * 推送名单兼锚点表:作品开关开着的 uid → 「看到哪一刻为止」(秒)。**只有这一张表**:在表里才为它翻译、抓图、交作品;
-	 * 进表那一刻锚点 = 现在,离开(退订、停用、关作品开关、全局作品开关关掉)就删。
-	 *
-	 * 为什么不再另留一张「覆盖每个订阅」的锚点表(主人定,已定 18):那样关着作品开关的人锚点照常前移还是冻结,取决于
-	 * cron 停没停 —— 名单里没别人开着作品时 cron 停、锚点冻结,再打开会把关着期间的动态全补推;有别人开着时 cron 不停、
-	 * 锚点前移,再打开就不补。同一个操作两种结果,看不出规律。现在一律:关了再开不补推关着期间的动态。
-	 */
+	private detectInFlight: Promise<void> | null = null;
+	/** 唯一的订阅进度表。关闭作品开关即删除，再开启从现在起算，不补推。 */
 	private readonly postAnchors = new Map<string, DynamicProgress>();
 	/**
 	 * 上次**成功**拉到动态列表的时刻。`undefined` = 起来以后一次都没成功过。
@@ -183,91 +167,54 @@ export class DynamicPoller {
 		this.subscriptions = opts.subscriptions;
 	}
 
-	/** 启动钩子。由来源的 `start` 调;名单现读,启动时就能开跑。 */
 	start(): void {
+		if (this.status !== "stopped") return;
 		this.postAnchors.clear();
 		this.feedThrough = undefined;
-		this.running = true;
-
+		this.status = "ready";
 		this.logger.info(logText("log.bilibili.poller.started"));
 		this.restartDetector();
-
-		// 名单变动由来源经 `syncSubscriptions()` 通知;动态轮询自己只在登录恢复时重建检测器。
 		this.authWatch = watchLoginEdges(this.auth, {
 			onRestored: () => {
-				this.authLost = false;
-				// 前缀与登录失效那条、以及直播引擎的同一对日志统一成 [auth]:
-				// 这是登录生命周期事件,不是检测器自己的事。
+				this.status = "ready";
 				this.logger.info(logText("log.bilibili.poller.authRestored"));
 				this.restartDetector();
 			},
-
-			// 与直播引擎的掉线 → `teardown()` 对称。此前动态这边没接,cron 照跑到
-			// 下一轮自己撞上 -101 —— 主人于是先收到一条「账号登录已失效」,过一会儿又收到
-			// 一条听着像新故障的「账号未登录」,而那一轮请求本来就注定失败。
 			onLost: () => {
-				this.authLost = true;
 				this.suspendDetector();
 				this.logger.warn(logText("log.bilibili.poller.authLost"));
 			},
 		});
 	}
 
-	/** 停止钩子。停止 cron、释放事件订阅。 */
 	stop(): void {
-		// 在途那一轮就此作废:它的错误与作品都不再算数(见 detectorGeneration)。
-		this.running = false;
-		this.detectorGeneration++;
-		this.feedThrough = undefined;
-		// 全停 = lifecycle 结束;下次 start 是全新 episode,风控边沿复位重新武装。
-		// (不在 restartDetector 复位 —— -352 自身退避重启也走那里,复位会
-		// 破坏边沿、每退避周期重刷 error,正是 Q7 要消除的。)
-		this.riskControlled = false;
-		// 同理:登录失效的抑制标记也只在一个 lifecycle 内有效。
-		this.authLost = false;
-		// 瞬时错误边沿同理 —— 留着的话下次 start 后第一次成功拉取会报一句
-		// 上个 lifecycle 的「已恢复」。
-		this.transientErrorCode = null;
-		// 这一路不再跑了:问题表里属于它的风控与请求失败不再适用。
-		this.dropProblems();
-		this.detectorRestartTimer?.dispose();
-		this.detectorRestartTimer = undefined;
-		if (this.dynamicJob) {
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-			this.logger.info(logText("log.bilibili.poller.stopped"));
-		}
-		this.releaseDetectLock();
-		// 表清空:关停那一刻还在抓图的那条动态过不了交出前的重校,不会在停下之后再上报。
-		this.postAnchors.clear();
+		this.status = "stopped";
 		this.authWatch?.dispose();
 		this.authWatch = undefined;
+		if (this.dynamicJob) this.logger.info(logText("log.bilibili.poller.stopped"));
+		this.invalidateDetector();
+		this.postAnchors.clear();
+		this.feedThrough = undefined;
+		this.riskControlled = false;
+		this.transientErrorCode = null;
+		this.dropProblems();
 	}
 
-	/**
-	 * 替换运行时配置(宿主在 dashboard 编辑后调用)。
-	 * `dynamicCron` 变化时会自动停掉旧 CronJob 并按新表达式重新 schedule —— 否则
-	 * 配置已经写进 this.settings,但 node-cron 句柄还在跑旧节奏,纯粹的字段更新
-	 * 是看不见的 bug。
-	 */
+	/** 只换节奏，不取消正在处理的动态。修正错误表达式后也从同一个入口尝试启动。 */
 	updateSettings(settings: DynamicPollerSettings): void {
 		const cronChanged =
 			this.settings.dynamicCron !== settings.dynamicCron ||
 			this.settings.timezone !== settings.timezone;
 		this.settings = settings;
-		if (cronChanged && this.dynamicJob) {
+		if (!cronChanged) return;
+		if (this.dynamicJob) {
 			this.logger.info(logText("log.bilibili.poller.scheduleChanged"), {
 				cron: settings.dynamicCron,
 				timezone: settings.timezone,
 			});
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-			if (this.postAnchors.size > 0) this.startJob();
-		} else if (cronChanged) {
-			// 没有 job:要么没名单,要么上一个 cron 写坏了起不来。走 reconcileJob 补一次,
-			// 它自带「退避窗口内不提前起」「登录失效不起」两道门。
-			this.reconcileJob();
+			this.stopJob();
 		}
+		this.reconcileJob();
 	}
 
 	/**
@@ -282,44 +229,40 @@ export class DynamicPoller {
 		return this.dynamicJob?.isActive ?? false;
 	}
 
-	/**
-	 * 重启动态检测:作废退避计时、停旧 job、按名单对一遍锚点表、表非空才起新 job。
-	 * 只留给 `start`、登录恢复、退避到点三处 —— 名单一动走 {@link syncSubscriptions},别重启 cron(会打乱相位)。
-	 */
-	private restartDetector(): void {
-		// 旧检测器在途的那一轮就此作废:新检测器会重新拉一遍,旧结果再交就算重复。
-		this.detectorGeneration++;
-		// 同一登录会话的退避重试仍从上次成功读取的位置继续。
-		// 一次显式启动取代任何待执行的退避重启,避免双重启动。
-		this.detectorRestartTimer?.dispose();
-		this.detectorRestartTimer = undefined;
-		// Stop existing job first
-		if (this.dynamicJob) {
-			this.logger.info(logText("log.bilibili.poller.replacingJob"));
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-		}
-
-		this.applyRoster();
-
-		if (this.postAnchors.size === 0) {
-			this.logger.info(logText("log.bilibili.poller.emptyRoster"));
-			// 这一路不再跑了,不会再有「下一次结果」:它报的风控与拉取失败不再适用,不清的话永远挂着
-			this.dropProblems();
-			return;
-		}
-		this.logger.debug(logText("log.bilibili.poller.roster"), {
-			externalIds: [...this.postAnchors.keys()],
-		});
-		this.startJob();
+	private stopJob(): void {
+		this.dynamicJob?.stop();
+		this.dynamicJob = undefined;
 	}
 
-	/**
-	 * 把锚点表照名单对一遍(名单现读):名单里作品开关开着的人进表(锚点 = 此刻),不在了的(退订、停用、关作品开关、
-	 * 全局作品开关关掉)删掉。已在表里的人锚点不动。离开就删,是为了再进来时从「现在」起算 —— 留着旧锚点,
-	 * 关着期间发的动态会在重新打开时被补推出来。
-	 * 回这次进、出表的人数。
-	 */
+	/** 丢掉旧轮次的锁，新一代不必等待旧请求完成。 */
+	private retireRound(): void {
+		this.detectorGeneration++;
+		this.detectInFlight = null;
+		this.stopJob();
+	}
+
+	private invalidateDetector(): void {
+		this.retireRound();
+		this.detectorRestartTimer?.dispose();
+		this.detectorRestartTimer = undefined;
+	}
+
+	/** 掉线时保留订阅进度，登录恢复后从新会话的首页重新读。 */
+	private suspendDetector(): void {
+		this.status = "waiting-login";
+		this.invalidateDetector();
+		this.feedThrough = undefined;
+	}
+
+	/** 启动、恢复登录和退避到期才重新读取完整名单，平时增删订阅不改变定时节奏。 */
+	private restartDetector(): void {
+		if (this.dynamicJob) this.logger.info(logText("log.bilibili.poller.replacingJob"));
+		this.invalidateDetector();
+		this.applyRoster();
+		if (!this.watching()) this.logger.info(logText("log.bilibili.poller.emptyRoster"));
+		this.reconcileJob();
+	}
+
 	private applyRoster(): { opened: number; removed: number } {
 		const next = new Set<string>();
 		for (const sub of this.subscriptions()) {
@@ -344,7 +287,7 @@ export class DynamicPoller {
 
 	/**
 	 * 名单可能变了(来源收到「名单可能变了」就叫它):重新对一遍,有人进出推送名单才记汇总并校一次 cron,
-	 * 没有进出什么都不做。**不重启 cron** —— 只走 `reconcileJob`(认退避窗口与 `authLost` 两道门)。
+	 * 没有进出什么都不做。**不重启 cron** —— 只走 `reconcileJob`(尊重退避窗口与登录状态)。
 	 */
 	syncSubscriptions(): void {
 		const { opened, removed } = this.applyRoster();
@@ -358,97 +301,42 @@ export class DynamicPoller {
 		this.reconcileJob();
 	}
 
-	/**
-	 * `dynamicCron` 是 dashboard 里的自由文本框,没有格式校验;`new CronJob` 对无法
-	 * 解析的表达式同步抛错(如 "Field (minute) cannot be parsed"),此前未捕获会
-	 * 让整个独立端进程在启动期崩溃退出,且不写 pino 日志(catch 在更外层的
-	 * `console.error` 才第一次留痕)——用户报告的"升级后后端起不来,清空数据才恢复"
-	 * 即此:坏值持久化进 globals.json 后,后续每次启动都复现同一次崩溃。捕获后
-	 * 仅跳过本次建 job(动态检测保持关闭态),不放倒整个动态轮询/进程。
-	 */
-	private startJob(): void {
-		// 起 cron 的唯一一道门:这一路已经停了,或者登录失效等着恢复,都不起。
-		// reconcileJob / 退避到点 / updateSettings 三条路都从这里过。
-		if (!this.running || this.authLost) return;
-		let job: CronJob;
+	/** 所有自动调度都经过这里，改配置、改名单不能绕过登录失效或退避。 */
+	private reconcileJob(): void {
+		if (!this.watching()) {
+			if (this.dynamicJob) this.logger.info(logText("log.bilibili.poller.rosterEmptied"));
+			// 新名单不能被旧请求卡住，但清空再添加也不能绕过账号退避。
+			this.retireRound();
+			this.feedThrough = undefined;
+			this.dropProblems();
+			return;
+		}
+		if (this.status !== "ready" || this.detectorRestartTimer || this.dynamicJob) return;
+		this.logger.debug(logText("log.bilibili.poller.roster"), {
+			externalIds: [...this.postAnchors.keys()],
+		});
 		try {
-			job = new CronJob(
+			const job = new CronJob(
 				this.settings.dynamicCron,
-				() => void this.runDetectLocked(),
+				() => {
+					if (this.dynamicJob === job) void this.runDetectLocked();
+				},
 				null,
 				false,
 				this.settings.timezone,
 			);
-		} catch (err) {
+			this.dynamicJob = job;
+			job.start();
+		} catch (error) {
+			this.stopJob();
 			this.logger.error(logText("log.bilibili.poller.scheduleInvalid"), {
 				cron: this.settings.dynamicCron,
-				error: err,
+				error,
 			});
-			// 起不来也是「这一路不再跑了」:之前报的风控 / 拉取失败不会再有下一次结果去清它
 			this.dropProblems();
 			return;
 		}
-		this.dynamicJob = job;
-		this.dynamicJob.start();
 		this.logger.info(logText("log.bilibili.poller.jobStarted"));
-	}
-
-	/**
-	 * 登录失效时停掉检测循环,但**保留事件订阅** —— 与 `stop()` 的区别就在这:
-	 * 这里还等着登录恢复把它拉起来。
-	 *
-	 * 挂着的退避重启必须一并作废:`scheduleDetectorRestart` 到点是直接调
-	 * `restartDetector`,绕过 `reconcileJob` —— 上一轮 -352 排下的计时会在五分钟后
-	 * 把 cron 重新建起来,拿一个已经死掉的会话再去撞一次。这里连同在途那一轮一起
-	 * 作废(代 +1),它落定之后也排不出新的退避;起 cron 那一道门在 `startJob`。
-	 *
-	 * 面向运维的那条日志由调用方打(登录失效是 warn,-101 是 error),这里不重复。
-	 */
-	private suspendDetector(): void {
-		// 挂着的退避重启与在途那一轮一起作废:它们到点 / 落定时都不许再把 cron 拉起来。
-		this.detectorGeneration++;
-		this.feedThrough = undefined;
-		this.detectorRestartTimer?.dispose();
-		this.detectorRestartTimer = undefined;
-		if (this.dynamicJob) {
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-		}
-		this.releaseDetectLock();
-	}
-
-	private reconcileJob(): void {
-		if (this.postAnchors.size === 0) {
-			if (this.dynamicJob?.isActive) {
-				this.dynamicJob.stop();
-				this.dynamicJob = undefined;
-				this.logger.info(logText("log.bilibili.poller.rosterEmptied"));
-			}
-			// 名单空了,这一路不再跑:撞过风控 / 拉取失败而 job 已停着的(退避中)也要清,见 restartDetector
-			this.dropProblems();
-		} else if (!this.dynamicJob?.isActive && !this.detectorRestartTimer) {
-			// detectorRestartTimer 非空 = 正处于 -352/瞬时错误的退避窗口。提前 startJob
-			// 会去戳仍在风控的端点,击穿退避(退避的全部意义就是不放大风控)。到点后
-			// scheduleDetectorRestart 的回调会用最新快照重启,订阅变更不会丢。
-			// 「登录失效别起」「已经停了别起」两道门收在 startJob 自己身上,所有起 cron 的路共用。
-			this.logger.debug(logText("log.bilibili.poller.roster"), {
-				externalIds: [...this.postAnchors.keys()],
-			});
-			this.startJob();
-		}
-	}
-
-	/** 正在跑的那一轮;cron tick 撞上就跳过,`detectNow` 撞上就排在后面。 */
-	private detectInFlight: Promise<void> | null = null;
-
-	/**
-	 * 拆掉检测器时松开锁。这把锁挂在实例上,活得比 cron job 长 —— 一轮要是永远不落定
-	 * (渲染闸堆住之类),它会把之后所有 tick 静默丢掉,而且**重启也救不回来**:登录恢复、
-	 * 改 cron 都只是重建 job,锁还是那一把。此前锁是随 job 一起新建的闭包,重建即重新武装;
-	 * 这里补回那个性质 —— 拆检测器 = 这一轮不再算数。
-	 */
-	private releaseDetectLock(): void {
-		this.detectInFlight = null;
 	}
 
 	/** 这一轮的代已经变了(拆过检测器):结果不算数,记一行 debug 丢掉。 */
@@ -482,9 +370,10 @@ export class DynamicPoller {
 	 * 调用方多半是刚往 feed 里塞了东西才来的,而在跑的那轮拉 feed 在塞之前,跳过等于白塞。
 	 * 回的 promise 在属于这次调用的那一轮结束时落定。
 	 */
-	detectNow(): Promise<void> {
-		const current = this.detectInFlight;
-		return current ? current.then(() => this.runDetectLocked()) : this.runDetectLocked();
+	async detectNow(): Promise<void> {
+		const generation = this.detectorGeneration;
+		if (this.detectInFlight) await this.detectInFlight;
+		if (generation === this.detectorGeneration) await this.runDetectLocked();
 	}
 
 	private async detectDynamics(): Promise<void> {
@@ -687,9 +576,7 @@ export class DynamicPoller {
 		const { code, message } = failure;
 		// 日志与问题句里给人看的错误码:B 站的数字码;回应形状不对这类没有数字码的,退回标准码。
 		const errorCode = failure.upstreamCode ?? code;
-		// Stop dynamic detector first
-		this.dynamicJob?.stop();
-		this.dynamicJob = undefined;
+		this.stopJob();
 		switch (code) {
 			case "unauthorized": {
 				// 真鉴权失效:停 cron,靠登录恢复重启(不退避盲重试 ——
@@ -701,7 +588,6 @@ export class DynamicPoller {
 					upstreamCode: failure.upstreamCode,
 					message,
 				});
-				this.authLost = true;
 				// -101 既不是风控拦截、也换了一种性质的失败:这一路之前报过的风控与请求失败不再适用
 				// (不是风控解除,不对主人说「风控已解除」)。通常登录一失效未登录层就已经把它们抹了,
 				// 这里兜住「-101 到了而登录状态没跟着变」。
@@ -829,10 +715,12 @@ export class DynamicPoller {
 			message: failure.message,
 			delayMs: DETECTOR_RESTART_BACKOFF_MS,
 		});
-		this.detectorRestartTimer = this.setTimeout(() => {
+		const timer = this.setTimeout(() => {
+			if (this.detectorRestartTimer !== timer) return;
 			this.detectorRestartTimer = undefined;
 			this.logger.info(logText("log.bilibili.poller.backoffEnded"));
 			this.restartDetector();
 		}, DETECTOR_RESTART_BACKOFF_MS);
+		this.detectorRestartTimer = timer;
 	}
 }

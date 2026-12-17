@@ -7,9 +7,7 @@
  * 「被过滤就不推」这类旧断言会全绿(动态轮询根本不推了),所以那些断言只在核心那头,**不留在这里原样通过**。
  *
  * 测试策略:
- *   - `detectDynamics()` 是 private,但它是编排核心。白盒直调 + 直接 seed 私有
- *     `postAnchors`,完全绕开 cron + withLock 的
- *     fire-and-forget 计时纠缠(withLock 返回 `() => void` 不可 await)。
+ *   - 经 `detectNow()` 等待检测完成。旧用例会直接播种和核对单个创作者的时间线。
  *   - 生命周期用例 `vi.mock("cron")` 注入惰性 FakeCronJob,断言 start/stop 次数与
  *     重建出的新 cronTime。
  */
@@ -97,7 +95,6 @@ vi.mock("../post-from-dynamic", async (importOriginal) => {
 
 interface Priv {
 	postAnchors: Map<string, DynamicProgress>;
-	detectDynamics(): Promise<void>;
 }
 const priv = (e: DynamicPollerType): Priv => e as unknown as Priv;
 
@@ -380,7 +377,7 @@ function seed(engine: DynamicPollerType, uid: string, timeline: number): void {
 	priv(engine).postAnchors.set(uid, new DynamicProgress(timeline));
 }
 
-const detect = (engine: DynamicPollerType): Promise<void> => priv(engine).detectDynamics();
+const detect = (engine: DynamicPollerType): Promise<void> => engine.detectNow();
 
 beforeEach(() => {
 	cronMock.instances.length = 0;
@@ -1716,6 +1713,21 @@ describe("DynamicPoller — 名单在 detectDynamics 抓图的 await 期间变�
 // ---------------------------------------------------------------------------
 
 describe("DynamicPoller — reconcileJob 尊重风控退避", () => {
+	it("上一次登录的退避回调迟到时，不能提前结束新一轮退避", async () => {
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		b.fetchAllDynamic.mockResolvedValue(resp([], -352, "risk"));
+		b.engine.start();
+		await b.engine.detectNow();
+		b.loseLogin();
+		b.restoreLogin();
+		await b.engine.detectNow();
+		expect(b.timers).toHaveLength(2);
+		b.timers[0]?.();
+		expect(b.engine.isActive).toBe(false);
+		b.timers[1]?.();
+		expect(b.engine.isActive).toBe(true);
+	});
+
 	it("-352 退避窗口内 syncSubscriptions → 不提前重启 cron(退避不被击穿)", async () => {
 		const before = cronMock.instances.length;
 		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
@@ -1735,6 +1747,13 @@ describe("DynamicPoller — reconcileJob 尊重风控退避", () => {
 		b.engine.syncSubscriptions();
 
 		expect(cronMock.instances.length).toBe(afterStart); // 没有新建 cron
+		b.setRoster(null);
+		b.engine.syncSubscriptions();
+		b.setRoster({ "2": { uid: "2", post: true } });
+		b.engine.syncSubscriptions();
+		expect(b.engine.isActive).toBe(false);
+		b.timers[0]?.();
+		expect(b.engine.isActive).toBe(true);
 	});
 });
 
@@ -1821,7 +1840,7 @@ describe("DynamicPoller — 生命周期 / cron 重启", () => {
 				release = resolve;
 			}),
 		);
-		const round = priv(b.engine).detectDynamics();
+		const round = b.engine.detectNow();
 
 		b.engine.stop();
 		release(resp([], -352, "risk"));
@@ -1844,7 +1863,7 @@ describe("DynamicPoller — 生命周期 / cron 重启", () => {
 				release = resolve;
 			}),
 		);
-		const round = priv(b.engine).detectDynamics();
+		const round = b.engine.detectNow();
 
 		b.loseLogin();
 		release(resp([], 4101132, "请求数据发生错误"));
@@ -2216,6 +2235,41 @@ describe("K. detectNow", () => {
 		expect(b.fetchAllDynamic).toHaveBeenCalledTimes(2);
 	});
 
+	it("旧轮次及其排队的手动检测不能在重新登录后发起额外请求", async () => {
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		const stuck = deferred();
+		b.fetchAllDynamic.mockReturnValueOnce(stuck.promise).mockResolvedValue(resp([]));
+		b.engine.start();
+		const first = b.engine.detectNow();
+		const queued = b.engine.detectNow();
+		b.loseLogin();
+		b.restoreLogin();
+		await b.engine.detectNow();
+		stuck.resolve(resp([], -352, "risk"));
+		await Promise.all([first, queued]);
+		expect(b.fetchAllDynamic).toHaveBeenCalledTimes(2);
+		expect(b.engine.isActive).toBe(true);
+		expect(b.timers).toHaveLength(0);
+	});
+
+	it("清空订阅后换一批人，旧请求不能阻塞新名单或让新名单进入退避", async () => {
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		const stuck = deferred();
+		b.fetchAllDynamic.mockReturnValueOnce(stuck.promise).mockResolvedValue(resp([]));
+		b.engine.start();
+		const first = b.engine.detectNow();
+		b.setRoster(null);
+		b.engine.syncSubscriptions();
+		b.setRoster({ "2": { uid: "2", post: true } });
+		b.engine.syncSubscriptions();
+		const second = b.engine.detectNow();
+		expect(b.fetchAllDynamic).toHaveBeenCalledTimes(2);
+		stuck.resolve(resp([], -352, "risk"));
+		await Promise.all([first, second]);
+		expect(b.engine.isActive).toBe(true);
+		expect(b.timers).toHaveLength(0);
+	});
+
 	it("一轮卡住不落定:检测器重启之后新 job 的 tick 还得能跑,不能被旧锁永久堵死", async () => {
 		// 锁挂在实例上,活得比 cron job 长。一轮要是永远不落定(渲染闸堆住之类),
 		// 旧写法的 tick 会全部静默丢弃 —— 而且是**永久**:登录恢复 / 改 cron 重建 job
@@ -2312,7 +2366,7 @@ describe("DynamicPoller — 这一路不再跑了,它报的要清", () => {
 		w.b.setRoster(null); // 没有 sync:模拟名单变空发生在退避途中,到点才发现
 		expect(w.table.list().map((p) => p.code)).toEqual(["risk_controlled"]);
 
-		(w.b.engine as unknown as { restartDetector(): void }).restartDetector();
+		w.b.timers[0]?.();
 		await settle();
 
 		expect(w.table.list()).toEqual([]);
@@ -2346,7 +2400,7 @@ describe("DynamicPoller — 这一路不再跑了,它报的要清", () => {
 			timezone: "UTC",
 			dynamicVideoUrlToBV: false,
 		});
-		(w.b.engine as unknown as { restartDetector(): void }).restartDetector();
+		w.b.timers[0]?.();
 		await settle();
 
 		expect(w.table.list()).toEqual([]);
