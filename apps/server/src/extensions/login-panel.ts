@@ -121,12 +121,13 @@ async function sendCandidates(matches: ElementHandle[], selector: string) {
 							defaultView: { getComputedStyle(el: unknown): { cursor: string } };
 						};
 					};
+					// Text selectors match substrings, including help links and countdowns.
+					// A clickable ancestor alone does not make those a send action.
+					if (names && !names.includes(e.textContent?.trim())) return 0;
 					if (e.closest('button,[role="button"],a[href],input[type="button"],input[type="submit"]'))
 						return 3;
 					if (e.ownerDocument.defaultView.getComputedStyle(e).cursor === "pointer") return 2;
-					// A plain span may itself handle the click. Only accept the full label
-					// when the extension relies entirely on substring text selectors.
-					return !names || names.includes(e.textContent?.trim()) ? 1 : 0;
+					return 1;
 				},
 				onlyText ? labels : null,
 			),

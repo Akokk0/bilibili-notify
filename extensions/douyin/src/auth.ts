@@ -323,7 +323,17 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 					sms: {
 						input:
 							'input[placeholder*="验证码"]:not([disabled]),input[autocomplete="one-time-code"]',
-						send: "::-p-text(获取验证码),::-p-text(重新发送),::-p-text(发送验证码)",
+						send: [
+							"获取验证码",
+							"发送验证码",
+							"获取短信验证码",
+							"发送短信验证码",
+							"重新发送",
+							"重新获取验证码",
+							"重新发送验证码",
+						]
+							.map((label) => `::-p-text(${label})`)
+							.join(","),
 						submit: "::-p-aria(确认),::-p-aria(提交),::-p-aria(下一步),::-p-aria(验证)",
 						error: "::-p-text(验证码错误),::-p-text(验证码不正确),::-p-text(验证码已过期)",
 					},

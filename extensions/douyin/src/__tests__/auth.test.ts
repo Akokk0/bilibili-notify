@@ -310,6 +310,7 @@ describe("source account", () => {
 				expect(options.verificationSelector).toContain(`iframe[src^="${origin}/"]`);
 			}
 			expect(options.verificationSelector).not.toContain("verify.zijieapi.com");
+			expect(options.sms?.send).toContain("::-p-text(重新获取验证码)");
 			expect(request).toBe(owner);
 			return {
 				ok: true,

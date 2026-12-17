@@ -30,7 +30,12 @@ beforeEach(() => i18n.set({ locale: "zh-CN", voice: "maid" }));
 
 // Only the login protocol and geometry are simulated. No browser or network access.
 describe("短信操作模拟", () => {
-	async function startSms({ scale = 1, countdown = false, covered = false } = {}) {
+	async function startSms({
+		scale = 1,
+		countdown = false,
+		covered = false,
+		helpLink = false,
+	} = {}) {
 		const controller = new AbortController();
 		const clicks: number[][] = [];
 		let scanned = false;
@@ -44,7 +49,10 @@ describe("短信操作模拟", () => {
 				clientTop: 0,
 				contains: (target: unknown) => target === node,
 				checkVisibility: () => true,
-				closest: (css: string) => (tagName === "BUTTON" && css.includes("button") ? node : null),
+				closest: (css: string) =>
+					(tagName === "BUTTON" || (tagName === "P" && helpLink)) && css.includes("button")
+						? node
+						: null,
 				getBoundingClientRect: () =>
 					tagName === "IFRAME"
 						? { x, y, width: width * scale, height: height * scale }
@@ -143,6 +151,15 @@ describe("短信操作模拟", () => {
 		try {
 			session.send();
 			await vi.waitFor(() => expect(session.clicks).toEqual([point]));
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("说明链接也能点击时，优先点文字完全匹配的发码按钮", async () => {
+		const session = await startSms({ helpLink: true });
+		try {
+			session.send();
+			await vi.waitFor(() => expect(session.clicks).toEqual([[370, 190]]));
 		} finally {
 			await session.dispose();
 		}
