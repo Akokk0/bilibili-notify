@@ -214,6 +214,19 @@ describe("PostQueue — 同一订阅串行,不同订阅互不排队", () => {
 		expect(q.pushed.map((p) => p.label)).toEqual(["独立", "旧", "新"]);
 	});
 
+	it("拓展停止再恢复，只取消该来源旧批次，其他来源和恢复后的新作品照常发送", async () => {
+		const q = makeQueue();
+		const other = eventOf("b", "独立");
+		other.identity = { ...other.identity, sourceKey: "other" };
+		q.queue.enqueue(eventOf("a", "旧"));
+		q.queue.enqueue(other);
+		q.trigger("extension-stopped", { extensionId: "fake" });
+		q.queue.enqueue(eventOf("a", "新"));
+		await q.ctx.settled();
+		expect(q.detected()).toHaveLength(3);
+		expect(q.pushed.map((p) => p.label).sort()).toEqual(["新", "独立"].sort());
+	});
+
 	it("同号重建订阅后，新作品不等已交给推送口的旧作品", async () => {
 		const q = holdPush("旧");
 		q.queue.enqueue(eventOf("s1", "旧"));

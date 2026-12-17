@@ -836,6 +836,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				const g = globals();
 				const prev = appliedGlobals;
 				appliedGlobals = g;
+				if (prev.defaults.features.post !== g.defaults.features.post)
+					postQueue.refreshSubscriptions();
 				linkCard = linkCardViewOf(g);
 				linkPolicies = linkPoliciesOf();
 				// 只热更本次真正改了的 section,避免编辑一个模块扇出到其它模块。
@@ -893,7 +895,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		flushCursors(); // 关停前把未落盘的游标推进写一次,重启续接
 
 		// 来源先停(后登记的先停),再关作品入口:停下之后不许再上报。各来源的 `stop()` 在这个同步段里全部叫到,
-		// 然后等全部在途的收尾落定(来源的 `stop()` 途中报的作品照收),才往下关作品入口。
+		// 然后等全部在途的收尾落定(撤销后丢弃旧来源的迟到作品),才往下关作品入口。
 		for (const registration of sourceRegistrations.splice(0).reverse()) {
 			try {
 				registration.dispose();
@@ -941,6 +943,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	return {
 		targetTests,
 		registerSource: async (entry) => {
+			// stop() 尚未落定时旧上下文仍可能交作品，来源键却已能被重新登记。
+			let revoked = false;
 			const registration = await registerBuiltinSource({
 				...entry,
 				// 来源的登录状态变了 → 总线上一条 `subscription-auth-changed`(宿主订阅、宿主发,来源拿不到总线)。
@@ -952,7 +956,9 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				subscriptions: opts.subscriptionStore,
 				defaults: () => globals().defaults,
 				bus: opts.bus,
-				enqueue: (event) => postQueue.enqueue(event),
+				enqueue: (event) => {
+					if (!revoked) postQueue.enqueue(event);
+				},
 				// 没接拓展订阅的直播(没有场次引擎)时来源报直播是接线漏了:丢弃并记 error,不静默吞。
 				liveSignals: (signal) => {
 					if (!live) {
@@ -981,15 +987,16 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			});
 			// 登记途中 `dispose()` 已跑完:关停那一遍没收到这个把手,来源却已起来 —— 当场收掉,别留孤儿。
 			if (disposed) {
+				revoked = true;
 				await registration.dispose();
 				throw new Error("registerSource: the pipeline is disposed; the registration is dropped");
 			}
 			// 撤登记幂等:拓展收摊时自己撤,推送链路关停再兜底收一遍,第二遍什么都不做。
-			let revoked = false;
 			const revocable: Disposable = {
 				dispose() {
 					if (revoked) return;
 					revoked = true;
+					postQueue.stopSource(entry.sourceKey);
 					const at = sourceRegistrations.indexOf(revocable);
 					if (at !== -1) sourceRegistrations.splice(at, 1);
 					// 收尾记进 `sourceClosings`,关停时等它;把手同步返回、不等(拓展那头发了就不管)。

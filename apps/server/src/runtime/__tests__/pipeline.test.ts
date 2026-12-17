@@ -1006,6 +1006,89 @@ describe("createPipelineRuntime — 作品过滤接线", () => {
 		expect(H.image[0].generatePostCard.mock.calls[0]?.[0]).toMatchObject({ text: "正常的动态" });
 	});
 
+	it.each(["订阅", "单条作品开关", "全局作品开关", "删除后同号重建", "更换订阅身份"])(
+		"%s快速切换，出卡中的作品和排队的作品都作废，重新启用后只发新作品",
+		async (reason) => {
+			const sub = biliSubOf();
+			const c = setup({ puppeteer: true, subs: [sub], globals: TEMPLATE_GLOBALS("{name}") });
+			active = c;
+			const started = deferred();
+			const hold = deferred();
+			H.image[0].generatePostCard.mockImplementationOnce(async () => {
+				started.resolve();
+				await hold.promise;
+				return Buffer.from("card");
+			});
+			reportBili("1", bilibiliPost("出卡中"), "working");
+			reportBili("1", bilibiliPost("排队中"), "queued");
+			await started.promise;
+			for (const enabled of [false, true]) {
+				if (reason === "全局作品开关") {
+					patchGlobals(c, (g) => {
+						g.defaults.features.post = enabled;
+					});
+					c.bus.emit("config-changed", { scope: "globals" });
+					continue;
+				}
+				if (reason === "订阅") sub.enabled = enabled;
+				if (reason === "单条作品开关") sub.overrides.features = { post: enabled };
+				if (reason === "更换订阅身份")
+					sub.identity = { ...sub.identity, externalId: enabled ? "1" : "2" };
+				const kind = reason === "删除后同号重建" ? (enabled ? "add" : "remove") : "update";
+				c.bus.emit("subscription-changed", { ops: [{ kind, sub }] });
+			}
+			reportBili("1", bilibiliPost("新作品"), "new");
+			hold.resolve();
+			await settleTracked(c);
+			expect(await mainTexts()).toEqual(["阿绫\nhttps://t.bilibili.com/new"]);
+			expect(H.image[0].generatePostCard).toHaveBeenCalledTimes(2);
+		},
+	);
+
+	it("全局关作品时，单独开启的订阅仍能推送，修改备注也不丢旧作品", async () => {
+		const sub = biliSubOf();
+		sub.overrides.features = { post: true };
+		const c = setup({ subs: [sub], globals: TEMPLATE_GLOBALS("{name}") });
+		active = c;
+		reportBili("1", bilibiliPost(), "kept");
+		sub.notes = "new";
+		c.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+		patchGlobals(c, (g) => {
+			g.defaults.features.post = false;
+		});
+		c.bus.emit("config-changed", { scope: "globals" });
+		reportBili("1", bilibiliPost(), "another");
+		await settleTracked(c);
+		expect(await mainTexts()).toEqual([
+			"阿绫\nhttps://t.bilibili.com/kept",
+			"阿绫\nhttps://t.bilibili.com/another",
+		]);
+	});
+
+	it("撤销来源后用同一个键重新登记，停止中的旧来源和已交出的作品都不能借新来源发送", async () => {
+		const { c, sub } = extSetup({ globals: TEMPLATE_GLOBALS("{name}") });
+		const registration = await c.sourceRegistration;
+		const stopping = deferred();
+		c.source.stop.mockImplementationOnce(() => stopping.promise);
+		c.source.reportPost("sec-uid-1", { ...textReport(sub), url: "https://example.com/old" });
+		registration?.dispose();
+		const next = makeSource();
+		try {
+			await c.runtime.registerSource({
+				sourceKey: "douyin",
+				source: next,
+				integration: { logger: c.serviceCtx.logger } as any,
+				logger: c.sourceLogger,
+			});
+			c.source.reportPost("sec-uid-1", { ...textReport(sub), url: "https://example.com/late" });
+			next.reportPost("sec-uid-1", { ...textReport(sub), url: "https://example.com/new" });
+		} finally {
+			stopping.resolve();
+		}
+		await settleTracked(c);
+		expect(await mainTexts()).toEqual(["作者\nhttps://example.com/new"]);
+	});
+
 	it("改全局过滤:不经来源热更,下一条作品立即按新的过滤(过滤不在来源里)", async () => {
 		const c = setup({ puppeteer: true, subs: [biliSubOf("1")] });
 		active = c;
