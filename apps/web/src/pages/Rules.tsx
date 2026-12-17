@@ -30,7 +30,7 @@ import { api } from "../services/api";
 import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
-import { buildOverridesPatch } from "./rules/overrides-patch";
+import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/overrides-patch";
 import {
 	globalRules,
 	hasRuleCustomization,
@@ -178,30 +178,24 @@ export default function Rules() {
 		mutationFn: async (next: GlobalSettingsView) => {
 			const base = globalsQuery.data;
 			if (!base) return;
-			await patchCoreSettings(
-				buildPatch(
-					globalRules(next.defaults, next.templatesSeen),
-					globalRules(base.defaults, base.templatesSeen),
-				),
+			const patch = buildPatch(
+				globalRules(next.defaults, next.templatesSeen),
+				globalRules(base.defaults, base.templatesSeen),
+				{ changedOnly: true },
 			);
+			if (Object.keys(patch).length) await patchCoreSettings(patch);
 		},
 		onSuccess: () => qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
 	});
 
 	const removeSubCustomization = useMutation({
 		mutationFn: async (sub: Subscription) => {
-			// 移除该 UP 的所有 per-UP 配置。注意:发 `overrides: {}` 不行 —— 空对象给 store
-			// 空补丁没有任何键 → 当「不改」→ 旧 slice 原样保留(同 SY1)。须把每个
-			// 现存 slice 显式置 null(清除哨兵),buildOverridesPatch({}, base) 正好生成。
-			const overrides = buildOverridesPatch({}, sub.overrides);
-			// 特别关注只有 B 站订阅有,拓展订阅那一支没有这一格,不发。
-			const supportsViewers = platformOf(sub).features.some(
-				(feature) => feature === "viewerChat" || feature === "viewerEnter",
+			const patch = buildSubscriptionRulesPatch(
+				{ overrides: {}, specialViewers: [] },
+				sub,
+				platformOf(sub),
 			);
-			return api.patch<Subscription>(
-				`/api/subscriptions/${sub.id}`,
-				supportsViewers ? { overrides, specialViewers: [] } : { overrides },
-			);
+			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
 	});
@@ -531,9 +525,7 @@ export default function Rules() {
 								{displayName(pendingRemoval, platformOf(pendingRemoval))}
 							</b>
 							{tx("sourceUi.pages.Rules.message.8")}
-							{platformOf(pendingRemoval).features.some(
-								(feature) => feature === "viewerChat" || feature === "viewerEnter",
-							)
+							{supportsSpecialViewers(platformOf(pendingRemoval))
 								? tx("sourceUi.pages.Rules.message.9")
 								: ""}
 							{tx("sourceUi.pages.Rules.message.10")}

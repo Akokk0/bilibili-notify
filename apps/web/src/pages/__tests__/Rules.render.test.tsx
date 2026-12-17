@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { resetDraftStore } from "../../__tests__/draft-store";
 import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
+import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
 import Rules from "../Rules";
@@ -67,6 +68,24 @@ afterEach(() => {
 	cleanup();
 	resetDraftStore();
 	vi.clearAllMocks();
+});
+
+it("保存一个图集开关只提交变化的字段，特别关注和其他订阅设置保持原样", async () => {
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("UID 123456"));
+	fireEvent.click(
+		screen.getByText("作品图集", { selector: '[data-section-nav="rail"] .truncate' }),
+	);
+	fireEvent.click(container.querySelector('[data-code="imageGroup.enabled"] button') as Element);
+	await waitFor(() =>
+		expect(useDraftStore.getState().current?.diff.map((d) => d.code)).toEqual([
+			"imageGroup.enabled",
+		]),
+	);
+	await useDraftStore.getState().current?.onSave();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${CUSTOMIZED.id}`, {
+		overrides: { imageGroup: { enabled: false } },
+	});
 });
 
 describe("高级规则 tab 关闭确认", () => {

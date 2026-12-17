@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react
  * - 「上舰提示覆盖」:订阅自己的一整份 B 站体系文案(`overrides.templates.membership.guard`:enabled + 体系默认 + 按档覆盖),
  *   开 = 以全局那份为起点整份换成订阅的;关 = 这一项拿掉。
  *
- * 清空一个覆盖要真的能清掉(这个仓里反复栽的「关不掉」):保存走 `buildOverridesPatch`,这里直接看下发给服务端的 PATCH body。
+ * 清空一个覆盖要真的能清掉(这个仓里反复栽的「关不掉」):保存走 `buildSubscriptionRulesPatch`,这里直接看下发给服务端的 PATCH body。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../../__tests__/draft-store";
@@ -191,7 +191,7 @@ describe("公共会员门槛", () => {
 			expect(api.patch).not.toHaveBeenCalled();
 			const overrides = await saveAndGetOverrides(sub);
 			expect(overrides.superchat).toEqual({ minAmount: 77 });
-			expect(overrides.membership).toEqual({ minRank: { retired: 8 } });
+			expect(overrides).not.toHaveProperty("membership");
 		} finally {
 			act(() => i18n.set(prior));
 		}
@@ -215,7 +215,7 @@ describe("公共会员门槛", () => {
 		expect(field("membership.minRank.custom")).toBeNull();
 		expect(field("membership.minRank.empty")).toBeNull();
 		const overrides = await saveAndGetOverrides(sub);
-		expect(overrides.membership).toEqual({ minRank: { retired: 8, readers: 4 } });
+		expect(overrides.membership).toEqual({ minRank: { readers: 4 } });
 	});
 });
 
@@ -303,7 +303,7 @@ describe("「直播阈值覆盖」× 醒目留言与会员的门槛", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.superchat).toBeNull();
-		expect(overrides.membership).toEqual({ minRank: { guard: null, other: 3 } });
+		expect(overrides.membership).toEqual({ minRank: { guard: null } });
 	});
 });
 
@@ -374,7 +374,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.templates).toEqual({
-			membership: { guard: ownGuard({ tiers: { commander: { template: "提督来了" } } }) },
+			membership: { guard: { tiers: { commander: { template: "提督来了" } } } },
 		});
 	});
 
@@ -397,9 +397,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 		expect(overrides.templates).toEqual({
 			membership: {
 				guard: {
-					enabled: true,
-					default: { template: "订阅默认 {viewer}", imageUrl: "" },
-					tiers: { captain: { template: null, imageUrl: "k.png" }, governor: null },
+					tiers: { captain: { template: null }, governor: null },
 				},
 			},
 		});
@@ -415,7 +413,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.templates).toEqual({
-			membership: { guard: ownGuard({ default: { template: "新的订阅默认", imageUrl: "d.png" } }) },
+			membership: { guard: { default: { template: "新的订阅默认", imageUrl: "d.png" } } },
 		});
 	});
 
@@ -440,8 +438,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.templates).toEqual({
-			liveStart: "我的开播",
-			membership: { guard: null, other },
+			membership: { guard: null },
 		});
 	});
 });

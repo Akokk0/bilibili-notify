@@ -62,7 +62,7 @@ import {
 	subscriptionPlatformOf,
 } from "../subscriptions/subscription-source";
 import { MessageLayoutEditor } from "./MessageLayoutEditor";
-import { buildOverridesPatch, type OverridesPatch } from "./overrides-patch";
+import { buildSubscriptionRulesPatch, type SubscriptionRulesDraft } from "./overrides-patch";
 import { projectPerUpIsland } from "./perup-island";
 import type { SubscriptionRuleKey } from "./rule-fields";
 import {
@@ -87,18 +87,6 @@ import {
 
 /* -------------------------------------------------------------------------- */
 
-interface SubPatch {
-	// overrides 走清除哨兵线格式:被关闭的 slice 显式 null(见 buildOverridesPatch / store SY1)。
-	overrides?: OverridesPatch;
-	specialViewers?: SpecialViewer[];
-}
-
-function patchSub(id: string, body: SubPatch) {
-	return api.patch<Subscription>(`/api/subscriptions/${id}`, body);
-}
-
-/* -------------------------------------------------------------------------- */
-
 export interface SubscriptionRulesEditorProps {
 	/**
 	 * 来源订阅露哪几节由调用方按 `perUpSectionsFor` 挑,
@@ -116,11 +104,6 @@ export interface SubscriptionRulesEditorProps {
 	jevConfigured?: boolean;
 	/** 全局「创作者长期记忆」是否开启，用于「跟随全局」选项的状态提示。 */
 	globalMemoryEnabled?: boolean;
-}
-
-interface SubscriptionRulesDraft {
-	overrides: Subscription["overrides"];
-	specialViewers: SpecialViewer[];
 }
 
 export function SubscriptionRulesEditor({
@@ -165,16 +148,9 @@ export function SubscriptionRulesEditor({
 	}, [sub.overrides, specialViewers]);
 
 	const save = useMutation({
-		mutationFn: () => {
-			// 关闭的覆盖 slice 需显式 null 清除,否则 deepMerge 当「不改」→ 旧值残留、diff 不归零。
-			const overrides = buildOverridesPatch(draft.overrides, sub.overrides);
-			// 只有来源声明特别关注事件时才提交这格，隐藏时不清除已有值。
-			return patchSub(
-				sub.id,
-				reports("viewerChat") || reports("viewerEnter")
-					? { overrides, specialViewers: draft.specialViewers }
-					: { overrides },
-			);
+		mutationFn: async () => {
+			const patch = buildSubscriptionRulesPatch(draft, sub, platform);
+			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
 	});
@@ -1096,7 +1072,7 @@ function GuardOverrideBox({
 	function writeBundle(next: EffectiveMembershipTemplate): void {
 		onChange({ ...cur, membership: { ...cur.membership, [program.id]: next } });
 	}
-	/** 改一档的一格;清空 = 这一格不再覆盖,一档两格都空了就把这一档拿掉(整份是普通对象,下发时 buildOverridesPatch 编出 null)。 */
+	/** 改一档的一格;清空 = 这一格不再覆盖,一档两格都空了就把这一档拿掉(整份是普通对象,下发时 buildSubscriptionRulesPatch 编出 null)。 */
 	function setTier(key: string, field: "template" | "imageUrl", v: string): void {
 		const tier = { ...bundle.tiers[key], [field]: v };
 		if (v === "") delete tier[field];

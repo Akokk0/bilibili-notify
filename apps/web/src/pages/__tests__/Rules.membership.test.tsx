@@ -189,7 +189,7 @@ describe("全局直播门槛:改了 → 保存条亮、PATCH 带着它", () => {
 			expect(api.patch).not.toHaveBeenCalled();
 			const body = await saveAndGetBody();
 			expect(body.defaults.superchat).toEqual({ minAmount: 55 });
-			expect(body.defaults.membership).toEqual({ minRank: { retired: 8 } });
+			expect(body.defaults).not.toHaveProperty("membership");
 		} finally {
 			act(() => i18n.set(prior));
 		}
@@ -207,7 +207,7 @@ describe("全局直播门槛:改了 → 保存条亮、PATCH 带着它", () => {
 
 		const body = await saveAndGetBody();
 		expect(body.defaults.superchat).toEqual({ minAmount: 50 });
-		expect(body.defaults.membership).toEqual({});
+		expect(body.defaults).not.toHaveProperty("membership");
 	});
 
 	it("选上舰档位「总督」→ 灵动岛检出 membership.minRank;body 里是 rank 3", async () => {
@@ -273,8 +273,7 @@ describe("全局上舰提示:清空某一档的文案 → 显式 null(清得掉)
 		const body = await saveAndGetBody();
 		const templates = body.defaults.templates as { membership: { guard: { tiers: unknown } } };
 		expect(templates.membership.guard.tiers).toEqual({
-			captain: { template: null, imageUrl: "k.png" },
-			governor: { template: "总督专属" },
+			captain: { template: null },
 		});
 	});
 
@@ -288,7 +287,6 @@ describe("全局上舰提示:清空某一档的文案 → 显式 null(清得掉)
 		const body = await saveAndGetBody();
 		const templates = body.defaults.templates as { membership: { guard: { tiers: unknown } } };
 		expect(templates.membership.guard.tiers).toEqual({
-			captain: { template: "舰长专属", imageUrl: "k.png" },
 			governor: null,
 		});
 	});

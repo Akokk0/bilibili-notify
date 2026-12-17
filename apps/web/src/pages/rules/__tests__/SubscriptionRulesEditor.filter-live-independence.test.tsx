@@ -207,14 +207,8 @@ describe("per-UP 作品过滤覆盖 与 直播阈值覆盖 相互独立", () => 
 		const onSave = useDraftStore.getState().current?.onSave as (() => Promise<void>) | undefined;
 		await onSave?.();
 
-		expect(api.patch).toHaveBeenCalledWith(
-			`/api/subscriptions/${sub.id}`,
-			expect.objectContaining({
-				overrides: expect.objectContaining({
-					filters: null,
-					superchat: { minAmount: 30 },
-				}),
-			}),
-		);
+		expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${sub.id}`, {
+			overrides: { filters: null },
+		});
 	});
 });

@@ -83,7 +83,7 @@ describe("SubscriptionRulesEditor — creator prompt and memory switch", () => {
 		});
 		await useDraftStore.getState().current?.onSave();
 		expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${sub.id}`, {
-			overrides: { ai: { preset: null, prompt: "记住称呼", memoryEnabled: true } },
+			overrides: { ai: { preset: null } },
 		});
 	});
 

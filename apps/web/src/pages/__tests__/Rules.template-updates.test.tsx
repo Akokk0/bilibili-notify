@@ -114,7 +114,7 @@ const diffCodes = (): string[] => useDraftStore.getState().current?.diff.map((x)
 
 /** 点保存(灵动岛触发的那条路),返回下发给 `/api/settings` 的 body。 */
 async function saveAndGetBody(): Promise<{
-	defaults: { templates?: Record<string, unknown> };
+	defaults?: { templates?: Record<string, unknown> };
 	templatesSeen?: Record<string, unknown>;
 }> {
 	await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("rules"));
@@ -184,7 +184,7 @@ describe("两个动作与账本", () => {
 		await waitFor(() => expect(liveStartInput().value).toBe(FACTORY_TEMPLATES.liveStart));
 		expect(noticeOfLiveStart()).toBeNull();
 		const body = await saveAndGetBody();
-		expect(body.defaults.templates?.liveStart).toBeNull();
+		expect(body.defaults?.templates?.liveStart).toBeNull();
 		expect(body.templatesSeen).toEqual({ liveStart: null });
 	});
 
@@ -196,8 +196,7 @@ describe("两个动作与账本", () => {
 		await waitFor(() => expect(noticeOfLiveStart()).toBeNull());
 		expect(liveStartInput().value).toBe("我自己写的");
 		const body = await saveAndGetBody();
-		expect(body.templatesSeen).toEqual({ liveStart: FP_LIVE_START });
-		expect(body.defaults).not.toHaveProperty("templateDefaultsSeen");
+		expect(body).toEqual({ templatesSeen: { liveStart: FP_LIVE_START } });
 	});
 
 	it("「保持我的」点完保存条会亮(账本变了算脏),刷新(重读)后提示不再出现", async () => {
@@ -228,7 +227,7 @@ describe("两个动作与账本", () => {
 		fireEvent.click(resetBtnOfLiveStart() as Element);
 		await waitFor(() => expect(liveStartInput().value).toBe(FACTORY_TEMPLATES.liveStart));
 		const body = await saveAndGetBody();
-		expect(body.defaults.templates?.liveStart).toBeNull();
+		expect(body.defaults?.templates?.liveStart).toBeNull();
 		expect(body.templatesSeen).toEqual({ liveStart: null });
 	});
 
@@ -248,7 +247,7 @@ describe("账本在第一次改某条时记", () => {
 		fireEvent.change(liveStartInput(), { target: { value: "我自己写的" } });
 		await waitFor(() => expect(diffCodes()).toContain("templatesSeen.liveStart"));
 		const body = await saveAndGetBody();
-		expect(body.defaults.templates?.liveStart).toBe("我自己写的");
+		expect(body.defaults?.templates?.liveStart).toBe("我自己写的");
 		expect(body.templatesSeen).toEqual({ liveStart: FP_LIVE_START });
 	});
 
@@ -283,9 +282,9 @@ describe("账本在第一次改某条时记", () => {
 		await waitFor(() => expect(diffCodes()).toContain("templates.liveStart"));
 		expect(diffCodes()).not.toContain("templatesSeen.liveStart");
 		const body = await saveAndGetBody();
-		expect(body.defaults.templates?.liveStart).toBe("我又改了一句");
-		// 账本原样带着(旧指纹没被换成新的)
-		expect(body.templatesSeen).toEqual({ liveStart: templateFingerprint("上一版的开播文案") });
+		expect(body.defaults?.templates?.liveStart).toBe("我又改了一句");
+		// 没动的账本不回写，保留服务端的原指纹。
+		expect(body).not.toHaveProperty("templatesSeen");
 	});
 
 	it("编辑到与默认一字不差 → 键没了,账本那一条也跟着没", async () => {
@@ -300,7 +299,7 @@ describe("账本在第一次改某条时记", () => {
 		fireEvent.change(liveStartInput(), { target: { value: FACTORY_TEMPLATES.liveStart } });
 		await waitFor(() => expect(diffCodes()).toContain("templates.liveStart"));
 		const body = await saveAndGetBody();
-		expect(body.defaults.templates?.liveStart).toBeNull();
+		expect(body.defaults?.templates?.liveStart).toBeNull();
 		expect(body.templatesSeen).toEqual({ liveStart: null });
 	});
 });
@@ -428,7 +427,7 @@ it.each(["keep", "accept", "reset"] as const)(
 		const body = await saveAndGetBody();
 		if (action === "keep") expect(body.templatesSeen?.liveStart).toBe(FP_LIVE_START);
 		else {
-			expect(body.defaults.templates?.liveStart).toBeNull();
+			expect(body.defaults?.templates?.liveStart).toBeNull();
 			expect(body.templatesSeen?.liveStart).toBeNull();
 		}
 	},
