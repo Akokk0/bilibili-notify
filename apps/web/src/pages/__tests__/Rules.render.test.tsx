@@ -2,13 +2,14 @@
 
 /**
  * 高级规则页 tab 关闭确认。点 per-UP tab 的 x 关闭一个「已有覆盖项」的 UP 属于
- * 销毁性操作(清空 overrides + specialViewers),回归前会直接 PATCH 清空、静默回到
+ * 销毁性操作(清空本页覆盖项和特别关注),回归前会直接 PATCH 清空、静默回到
  * 全局;现在必须先弹 ConfirmDialog,取消则不动 backend,确认才真正清空。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -25,7 +26,15 @@ import { api } from "../../services/api";
 
 const CUSTOMIZED: Subscription = {
 	...makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" }),
-	overrides: { imageGroup: { enabled: true, mergeForward: false } },
+	overrides: {
+		imageGroup: { enabled: true, mergeForward: false },
+		features: { post: false, extras: { atAllLiveStart: true } },
+		stats: { videoViews: false },
+		cards: { liveCoverImageIds: ["cover"] },
+		cardSkin: "aurora",
+		cardSkinKnobs: { aurora: { neon: "#123456" } },
+	},
+	specialViewers: [{ id: "7", features: ["viewerEnter"] }],
 };
 
 const GLOBALS = {
@@ -35,27 +44,13 @@ const GLOBALS = {
 	ai: makeAi(),
 } as unknown as GlobalSettings;
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 function renderRules() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Rules />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Rules />);
 }
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) =>
 		Promise.resolve(
@@ -71,8 +66,26 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
+});
+
+it("保存一个图集开关只提交变化的字段，特别关注和其他订阅设置保持原样", async () => {
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("UID 123456"));
+	fireEvent.click(
+		screen.getByText("作品图集", { selector: '[data-section-nav="rail"] .truncate' }),
+	);
+	fireEvent.click(container.querySelector('[data-code="imageGroup.enabled"] button') as Element);
+	await waitFor(() =>
+		expect(useDraftStore.getState().current?.diff.map((d) => d.code)).toEqual([
+			"imageGroup.enabled",
+		]),
+	);
+	await useDraftStore.getState().current?.onSave();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${CUSTOMIZED.id}`, {
+		overrides: { imageGroup: { enabled: false } },
+	});
 });
 
 describe("高级规则 tab 关闭确认", () => {
@@ -103,12 +116,12 @@ describe("高级规则 tab 关闭确认", () => {
 		expect(await screen.findByTitle(/移除 .* 的个性化配置/)).toBeTruthy();
 	});
 
-	it("B 站订阅的确认文案说「所有覆盖项与特别关注」", async () => {
+	it("B 站订阅的确认文案说「高级规则覆盖项与特别关注」", async () => {
 		renderRules();
 		fireEvent.click(await screen.findByTitle(/移除 .* 的个性化配置/));
 		await screen.findByText("移除该订阅的个性化配置?");
 		expect(
-			screen.getByText(/的所有覆盖项与特别关注,该订阅之后跟随全局规则。此操作不可撤销。/),
+			screen.getByText(/的高级规则覆盖项与特别关注,该订阅之后跟随全局规则。此操作不可撤销。/),
 		).toBeTruthy();
 	});
 
@@ -122,7 +135,7 @@ describe("高级规则 tab 关闭确认", () => {
 		expect(api.patch).not.toHaveBeenCalled();
 	});
 
-	it("确认 dialog 点『移除』→ PATCH 清空 overrides + specialViewers", async () => {
+	it("确认移除只清空高级规则和特别关注，保留推送开关、统计与卡片配置", async () => {
 		renderRules();
 		fireEvent.click(await screen.findByTitle(/移除 .* 的个性化配置/));
 		await screen.findByText("移除该订阅的个性化配置?");

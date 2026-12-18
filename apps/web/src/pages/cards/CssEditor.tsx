@@ -1,4 +1,16 @@
-import { useT } from "../../i18n";
+import {
+	AddButton,
+	EmptyNote,
+	HintNote,
+	Icon,
+	IconButton,
+	Picker,
+	Pill,
+	TColor,
+	TInput,
+	TNum,
+	TSelect,
+} from "@bilibili-notify/ui";
 /**
  * 结构化 CSS 编辑器(ADR-0014 决策 21 的 2026-09-19 🔗):规则 → 一行行声明,按值的形状给
  * 控件;源码退成一个切换。七枚旋钮并进来了,不再单列一排。
@@ -16,21 +28,8 @@ import { useT } from "../../i18n";
  * 结构视图里的文本框(选择器、文本行的值、加声明那两格)**失焦 / 回车才提交**:逐字提交
  * 的话,打到 `linear-gradient(` 一半整段就解析不了,结构视图会在手底下换成源码。
  */
-
-import {
-	AddButton,
-	EmptyNote,
-	HintNote,
-	Icon,
-	IconButton,
-	Picker,
-	Pill,
-	TColor,
-	TInput,
-	TNum,
-	TSelect,
-} from "@bilibili-notify/ui";
 import { useEffect, useMemo, useState } from "react";
+import { useT } from "../../i18n";
 import { CardSourceEditor } from "./CardSourceEditor";
 import {
 	addDecl,
@@ -403,7 +402,7 @@ function CommitInput({
 		onCommit(next);
 	};
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: 只为拦回车 / Esc,焦点在里面那个 input 上
+		// oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- 只为拦回车 / Esc,焦点在里面那个 input 上
 		<span
 			className="flex min-w-0 flex-1"
 			onBlur={commit}
@@ -447,7 +446,7 @@ function AddDeclRow({ onAdd }: { onAdd: (prop: string, value: string) => void })
 	};
 	return (
 		<div className="flex flex-col gap-1">
-			{/* biome-ignore lint/a11y/noStaticElementInteractions: 只为让两格里按回车都能「加上」 */}
+			{/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- 只为让两格里按回车都能「加上」 */}
 			<div
 				className="flex flex-wrap items-center gap-1.5"
 				onKeyDown={(e) => {

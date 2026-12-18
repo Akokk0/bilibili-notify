@@ -1,4 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
 /**
  * per-UP「AI 人格」—— 这里只负责**挑一份**已有人格。
@@ -14,10 +16,8 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
  * 去开它时,写回磁盘的必须是干净的新对象:把已经失效的 persona 原样搬回去,等于
  * 让鬼配置在盘上又活一轮。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
@@ -53,17 +53,14 @@ function presetsOfTwo(): GlobalSettings["ai"]["presets"] {
 function mount(overridesAi?: Subscription["overrides"]["ai"]) {
 	const sub = makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" });
 	if (overridesAi) sub.overrides.ai = overridesAi;
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<SubscriptionRulesEditor
-				sub={sub}
-				defaults={makeDefaults()}
-				factory={templateDefaultsFor("zh-CN")}
-				presets={presetsOfTwo()}
-				section="ai"
-			/>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<SubscriptionRulesEditor
+			sub={sub}
+			defaults={makeDefaults()}
+			factory={templateDefaultsFor("zh-CN")}
+			presets={presetsOfTwo()}
+			section="ai"
+		/>,
 	);
 }
 
@@ -98,24 +95,15 @@ async function saveAndReadAi(): Promise<Record<string, unknown> | null | undefin
 	return body.overrides?.ai;
 }
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 });
 
 describe("per-UP AI 人格 — 只能挑已有的那几份", () => {

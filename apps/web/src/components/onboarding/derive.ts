@@ -1,4 +1,4 @@
-import { i18n } from "../../i18n";
+import type { Connection, PushTarget } from "@bilibili-notify/internal";
 /**
  * 新手导览的判据核心 —— 纯函数,不碰 react/query,测试在 __tests__/derive.test.ts。
  *
@@ -12,8 +12,7 @@ import { i18n } from "../../i18n";
  * test 步刻意不看 enabled:test=「证明过整条链路通」,测通后禁用目标不该把
  * 它收回去 —— 但 target 步会退回未完成,active 指回它。
  */
-
-import type { Connection, PushTarget } from "@bilibili-notify/internal";
+import { i18n } from "../../i18n";
 
 export type OnboardingStepKey = "login" | "connection" | "target" | "test" | "subs";
 export type OnboardingTailKey = "image" | "ai";

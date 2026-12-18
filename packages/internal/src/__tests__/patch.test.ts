@@ -10,6 +10,25 @@ import { describe, expect, it } from "vite-plus/test";
 import { buildPatch, withoutMaskedCells } from "../patch";
 
 describe("buildPatch", () => {
+	it("按需只发变化的字段，保留新对象、整数组替换、零值与删除", () => {
+		const base = {
+			kept: { values: [{ id: 1 }] },
+			changed: { value: 1, label: "x", remove: true as boolean | undefined },
+			list: [1, 2],
+		};
+		const draft = {
+			...structuredClone(base),
+			changed: { value: 0, label: "x", remove: undefined },
+			list: [] as number[],
+			added: {},
+		};
+		expect(buildPatch(draft, base, { changedOnly: true })).toEqual({
+			changed: { value: 0, remove: null },
+			list: [],
+			added: {},
+		});
+		expect(buildPatch(structuredClone(base), base, { changedOnly: true })).toEqual({});
+	});
 	it("草稿里消失的键 → 显式 null(删除哨兵)", () => {
 		expect(buildPatch({ a: undefined }, { a: 1 })).toEqual({ a: null });
 	});

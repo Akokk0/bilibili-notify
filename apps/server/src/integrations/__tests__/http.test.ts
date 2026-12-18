@@ -1,5 +1,5 @@
-import { logMessage } from "../../__tests__/support/log-message.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 /**
  * 集成的请求那一套(`integrations/http.ts`):身份读升写、罐子自动存与闸、「集成的键 + 罐子」同一次写、恢复后的通知。
  *
@@ -8,15 +8,14 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  * 「停在某一步」= `holdNext()` 把那一次落盘按住、「那一步写失败」= `failNext()`。不真杀进程。
  * 定时器用测试自己的假时钟,不碰全局。恢复那一组用真宿主(临时目录)。
  */
-
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHROME_MAJOR_MIN, type CookieJar } from "@bilibili-notify/http";
 import type { Disposable, Json, Logger } from "@bilibili-notify/internal";
 import { createKeyProvider } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryKeyValueStores } from "../../__tests__/support/memory-key-value-store.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import { readIntegrationSecretsFile } from "../../integration-store/files.js";
 import { HTTP_COOKIES_KEY, HTTP_IDENTITY_KEY } from "../../integration-store/host-keys.js";

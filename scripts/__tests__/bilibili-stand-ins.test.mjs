@@ -117,7 +117,7 @@ describe("B 站替身的判据:不算", () => {
 		expect(sample('import { x } from "@bilibili-notify/internal";')).toEqual([]);
 		expect(sample('const u = "https://www.bilibili.com";')).toEqual([]);
 		expect(sample('const s = "bilibili 的订阅";')).toEqual([]);
-		// biome-ignore lint/suspicious/noTemplateCurlyInString: 样例源码里本来就要有模板串
+		// oxlint-disable-next-line no-template-curly-in-string -- 样例源码里本来就要有模板串
 		expect(sample("const t = `bilibili:${id}`;")).toEqual([]);
 	});
 

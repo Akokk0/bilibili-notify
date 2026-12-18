@@ -12,13 +12,13 @@
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SystemNoticesResponse } from "@bilibili-notify/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 
 const running = vi.hoisted(() => ({ version: "1.0.0" }));
 
@@ -29,22 +29,6 @@ vi.mock("../routes/health.js", async (importOriginal) => {
 		get: () => running.version,
 	});
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("升级之后的「本次更新」接在开机路径上 e2e", () => {
 	let dataDir: string;

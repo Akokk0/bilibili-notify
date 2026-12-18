@@ -52,7 +52,7 @@ export function MemorySettings() {
 		queryFn: listCreatorMemories,
 	});
 
-	const creators = listQuery.data?.creators ?? [];
+	const creators = useMemo(() => listQuery.data?.creators ?? [], [listQuery.data?.creators]);
 	const selectedSummary: CreatorMemorySummaryView | undefined = useMemo(
 		() => creators.find((c) => creatorKey(c.identity) === selectedKey) ?? creators[0],
 		[creators, selectedKey],

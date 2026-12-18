@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TabBarShell } from "@bilibili-notify/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { ThemeRoot } from "../theme-root";
 
@@ -76,16 +77,13 @@ afterEach(() => {
 describe("吸顶顶栏的层级", () => {
 	it("顶栏压得住页面级 tab 条 —— 否则往下滚 tab 会切掉主导航", async () => {
 		const { GlassHeader } = await import("../header");
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<ThemeRoot>
-					<MemoryRouter>
-						<GlassHeader />
-						<TabBarShell>tab</TabBarShell>
-					</MemoryRouter>
-				</ThemeRoot>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<ThemeRoot>
+				<MemoryRouter>
+					<GlassHeader />
+					<TabBarShell>tab</TabBarShell>
+				</MemoryRouter>
+			</ThemeRoot>,
 		);
 
 		const header = container.querySelector('[data-bn~="header"]');
@@ -118,13 +116,10 @@ it.each(["resize-event", "resize-observer"] as const)(
 			);
 		} else vi.stubGlobal("ResizeObserver", undefined);
 		const { GlassHeader } = await import("../header");
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const { container } = render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter>
-					<GlassHeader />
-				</MemoryRouter>
-			</QueryClientProvider>,
+		const { container } = renderWithQueryClient(
+			<MemoryRouter>
+				<GlassHeader />
+			</MemoryRouter>,
 		);
 		const header = container.querySelector("header") as HTMLElement;
 		let height = 128.5;
@@ -160,9 +155,7 @@ it("keeps translated navigation accessible while hiding labels only when they do
 	try {
 		const { GlassHeader } = await import("../header");
 		const { container } = render(
-			<QueryClientProvider
-				client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-			>
+			<QueryClientProvider client={createTestQueryClient()}>
 				<MemoryRouter>
 					<GlassHeader />
 				</MemoryRouter>
@@ -224,9 +217,7 @@ it("keeps navigation layout stable during resize delivery and adapts before the 
 	);
 	const { GlassHeader } = await import("../header");
 	const { container, unmount } = render(
-		<QueryClientProvider
-			client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-		>
+		<QueryClientProvider client={createTestQueryClient()}>
 			<MemoryRouter>
 				<GlassHeader />
 			</MemoryRouter>

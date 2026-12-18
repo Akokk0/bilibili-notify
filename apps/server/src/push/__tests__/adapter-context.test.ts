@@ -1,11 +1,3 @@
-import { logMessage } from "../../__tests__/support/log-message.js";
-/**
- * 适配器拿到的上下文 —— 集成上下文加「现读的自己的连接名单」与「变了叫我」。
- *
- * 「哪些连接归它」的算法全仓只有一个(按连接的 `adapterKey` 认领),内置与拓展两边共用这一个函数,
- * 免得写两遍。递出去的连接 `settings` 都按适配器的规则解过;过不了规则的被隔离,原因记一行 warn。
- */
-
 import type {
 	Connection,
 	Disposable,
@@ -14,11 +6,18 @@ import type {
 	InboundMeta,
 	InboundPrivateMessage,
 } from "@bilibili-notify/internal";
+/**
+ * 适配器拿到的上下文 —— 集成上下文加「现读的自己的连接名单」与「变了叫我」。
+ *
+ * 「哪些连接归它」的算法全仓只有一个(按连接的 `adapterKey` 认领),内置与拓展两边共用这一个函数,
+ * 免得写两遍。递出去的连接 `settings` 都按适配器的规则解过;过不了规则的被隔离,原因记一行 warn。
+ */
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
 import { inertSettings } from "../../__tests__/support/inert-settings.js";
 import { integrationIo } from "../../__tests__/support/integration-io.js";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryStores } from "../../__tests__/support/memory-key-value-store.js";
 import { i18n } from "../../i18n/index.js";
 import { createIntegrationContext } from "../../integrations/context.js";

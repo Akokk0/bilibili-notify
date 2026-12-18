@@ -1,4 +1,4 @@
-import { t as serverText } from "./i18n.js";
+import { readFile } from "node:fs/promises";
 /**
  * 迁移压老粉丝样本(ADR-0027 决策 8、15;㉘c):把新代 `stats/followers/<订阅 id>.jsonl` 里 0.x 的 `{ ts, value }`
  * 行改成新形状 `{ sampledAt, followers }`,同时按「现在」压一遍(最近 8 天原样,更早的每小时留最晚的一条、
@@ -11,14 +11,13 @@ import { t as serverText } from "./i18n.js";
  * 文件整份读、整份重写(单文件满量约 5 万行):解析逐行 `JSON.parse`、压缩是排序加一遍线性扫,没有按行再扫已处理行的地方。
  * 写回走换名(`rewriteTextFile`):新代里的文件多半是第 0 代的拷贝,绝不原地写。
  */
-
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compressFollowersSamples } from "../followers/compress.js";
 import { type FollowersSample, parseFollowersSample } from "../followers/sample.js";
 import { FOLLOWERS_DIR } from "../followers/store.js";
 import { dataPath } from "../runtime/roots.js";
 import { listFiles, parseJsonLine, rewriteTextFile } from "./files.js";
+import { t as serverText } from "./i18n.js";
 
 /**
  * 迁移一步。回写过的文件(绝对路径);坏行的总数经 `skip` 记一条。

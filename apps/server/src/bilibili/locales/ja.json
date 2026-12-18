@@ -135,6 +135,7 @@
 	"log.bilibili.live.selfInfoRejected": "個人情報を取得できなかったため、ライブ接続を作成できません",
 	"log.bilibili.live.listenerCreated": "部屋の接続が確立しました",
 	"log.bilibili.live.roomInfoThrew": "部屋情報の取得で例外が発生しました",
+	"log.bilibili.live.roomAccessUnavailable": "配信ルームの視聴制限を確認できませんでした",
 	"log.bilibili.live.fanClubThrew": "配信者のファンクラブ名の取得で例外が発生しました",
 	"log.bilibili.live.listenerMissing": "部屋の接続がないため、切断をスキップします",
 	"log.bilibili.live.listenerEnded": "部屋の接続が終了済みのため、切断をスキップします",

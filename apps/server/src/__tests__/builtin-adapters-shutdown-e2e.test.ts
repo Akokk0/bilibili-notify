@@ -10,11 +10,11 @@
  */
 
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 
 const stops = vi.hoisted(() => ({ count: 0 }));
 
@@ -35,22 +35,6 @@ vi.mock("../platforms/onebot.js", async (importOriginal) => {
 		},
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("内置适配器的停下接在关停路径上", () => {
 	let dataDir: string;

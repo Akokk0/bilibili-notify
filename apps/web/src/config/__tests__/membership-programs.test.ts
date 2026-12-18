@@ -128,8 +128,9 @@ describe("面板不再直读 B 站的档位表", () => {
 	it("消费页里不再抄档色字面量,档的名字也不再逐个写死", async () => {
 		const consumers = [
 			"pages/Cards.tsx",
-			"pages/rules/sections.tsx",
-			"pages/rules/SubscriptionRulesEditor.tsx",
+			"pages/rules/LiveRules.tsx",
+			"pages/rules/MembershipRules.tsx",
+			"pages/rules/section-scope.ts",
 		];
 		const colors = membershipTiersOf(PROGRAMS, GUARD_PROGRAM_ID).flatMap((t) =>
 			t.color ? [t.color] : [],

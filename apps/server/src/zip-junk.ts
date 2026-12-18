@@ -1,12 +1,11 @@
 import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { t as serverText } from "./i18n/index.js";
+import { unzipSync } from "fflate";
 /**
  * 收不可信 zip 的**共用卫生层**:什么条目不算内容,以及怎么把一个包摊开而不被压缩
  * 炸弹撑爆。白名单、各自的单文件上限、落盘形状仍归各家(dashboard 皮肤包、卡片皮肤包、
  * 拓展包各不相同),这里只留三家都一模一样的那两件事。
  */
-
-import { unzipSync } from "fflate";
+import { t as serverText } from "./i18n/index.js";
 
 /**
  * 压缩包里那些**不算内容**的条目:目录项本身、macOS 打包时塞进来的 `__MACOSX/`、

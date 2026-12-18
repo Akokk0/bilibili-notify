@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { createHash, randomBytes } from "node:crypto";
 /**
  * 资产存储:一个目录里放一类文件,资产 id 就是文件名。
  *
@@ -12,8 +12,6 @@ import { t as serverText } from "../i18n/index.js";
  * **目录才是真相。** 可选的原名清单(`labelsFile`)只贡献「显示名」:清单丢了照样列得出资产,
  * 清单里多出盘上没有的记录一概不列。
  */
-
-import { createHash, randomBytes } from "node:crypto";
 import { readdir, readFile, stat, unlink, utimes } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createSerialQueue, type Failure, fail, ok } from "@bilibili-notify/internal";
@@ -23,6 +21,7 @@ import {
 	isLeftoverName,
 	readJsonFile,
 } from "@bilibili-notify/storage";
+import { t as serverText } from "../i18n/index.js";
 import { parseAssetNames, sanitizeAssetLabel } from "../runtime/asset-labels.js";
 
 export interface AssetStoreOptions {

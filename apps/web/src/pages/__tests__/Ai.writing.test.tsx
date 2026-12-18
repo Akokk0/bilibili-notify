@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+
 import { EMPTY_AI_PROVIDER_PROFILE, makeDefaultGlobalSettings } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { adapterKeyFor, snapshotFor } from "../../__tests__/platform-snapshot";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import type { Connection, PushTarget } from "../../types/domain";
@@ -61,7 +63,7 @@ function mount(config = makeDefaultGlobalSettings()) {
 		return { core: structuredClone(config) };
 	});
 	vi.mocked(api.patch).mockResolvedValue({ core: structuredClone(config) });
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const client = createTestQueryClient();
 	render(
 		<MemoryRouter>
 			<QueryClientProvider client={client}>

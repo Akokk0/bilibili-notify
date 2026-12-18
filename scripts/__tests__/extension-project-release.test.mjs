@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -13,9 +13,11 @@ import {
 import { githubReleaseFixture } from "./helpers/github-release-fixture.mjs";
 
 const exec = promisify(execFile);
+
+import { installCreator, run } from "./helpers/extension-project.mjs";
+
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const { parse: parseYaml } = createRequire(join(REPO, "apps/server/package.json"))("yaml");
-const { packageManager } = JSON.parse(await readFile(join(REPO, "package.json"), "utf8"));
 
 const indexedEntry = (id, version, apiVersion = 1) => ({
 	id,
@@ -38,76 +40,17 @@ const oldIndex = (extensions) => ({
 	extensions,
 });
 
-function run(command, args, cwd, env = {}) {
-	try {
-		return execFileSync(command, args, {
-			cwd,
-			encoding: "utf8",
-			stdio: "pipe",
-			timeout: 90_000,
-			maxBuffer: 8 * 1024 * 1024,
-			env: {
-				...process.env,
-				GIT_AUTHOR_NAME: "Fixture",
-				GIT_AUTHOR_EMAIL: "fixture@example.test",
-				GIT_COMMITTER_NAME: "Fixture",
-				GIT_COMMITTER_EMAIL: "fixture@example.test",
-				...env,
-			},
-		});
-	} catch (error) {
-		throw new Error(
-			`${command} ${args.join(" ")} failed:\n${error.stdout ?? ""}${error.stderr ?? ""}`,
-			{ cause: error },
-		);
-	}
-}
-
 describe("生成工程的公开发布命令", () => {
 	let root;
-	let sdk;
-	let tools;
-	let host;
 	let seed;
 	let github;
 	let endpoint;
 
 	beforeAll(async () => {
 		root = await mkdtemp(join(tmpdir(), "bn-project-release-"));
-		sdk = join(root, "sdk.tgz");
-		tools = join(root, "tools.tgz");
-		run("vp", ["pm", "pack", "--out", sdk, "--json"], join(REPO, "packages/extension"));
-		run("vp", ["pm", "pack", "--out", tools, "--json"], join(REPO, "tools/create-extension"));
-		host = join(root, "host");
-		await mkdir(host);
-		await writeFile(
-			join(host, "package.json"),
-			JSON.stringify({
-				private: true,
-				packageManager,
-				devDependencies: { "create-bn-ext": `file:${tools}` },
-			}),
-		);
-		run("vp", ["install", "--offline", "--ignore-scripts", "--no-frozen-lockfile"], host);
+		const { createProject } = await installCreator(root);
 		seed = join(root, "seed");
-		run(
-			"vp",
-			[
-				"exec",
-				"create-bn-ext",
-				seed,
-				"--id",
-				"example.demo",
-				"--repository",
-				"Owner/Tools",
-				"--sdk",
-				`file:${sdk}`,
-				"--tools",
-				`file:${tools}`,
-				"--offline",
-			],
-			host,
-		);
+		createProject(seed, "example.demo");
 		github = await githubReleaseFixture();
 		endpoint = github.endpoint;
 	}, 120_000);
@@ -119,11 +62,21 @@ describe("生成工程的公开发布命令", () => {
 
 	beforeEach(() => github.reset());
 
-	async function project(name) {
+	async function project(name, { buildOnly = false } = {}) {
 		const cwd = join(root, name);
-		// 工程内容、Git 与产物各自独立；串行用例只共用相同的工具依赖，真实 verify 仍逐次执行。
+		// 工程内容、Git 与产物各自独立；串行用例只共用相同的工具依赖。
 		await cp(seed, cwd, { recursive: true, filter: (path) => path !== join(seed, "node_modules") });
 		await symlink(join(seed, "node_modules"), join(cwd, "node_modules"), "dir");
+		// 预演、首次发布和 Actions 跑模板的完整 verify，失败用例另验门禁拦截。
+		// 只变 origin 或模拟远端状态时仍逐次构建并由真实 CLI 打 ZIP，无须重复格式、类型和单测。
+		if (buildOnly) {
+			const path = join(cwd, "package.json");
+			const manifest = JSON.parse(await readFile(path, "utf8"));
+			manifest.scripts.verify = manifest.scripts.build;
+			await writeFile(path, JSON.stringify(manifest, null, 2));
+			// 后续 bump 会格式化工程，初始提交也要保留模板格式。
+			run("vp", ["run", "format", "package.json"], cwd);
+		}
 		run("git", ["add", "."], cwd);
 		run("git", ["commit", "-m", "feat: initial extension"], cwd, { VP_GIT_HOOKS: "0" });
 		run("git", ["tag", "v0.1.0"], cwd);
@@ -210,7 +163,7 @@ describe("生成工程的公开发布命令", () => {
 	])(
 		"本地预演跟随工程的%s origin生成链接",
 		async (kind, origin) => {
-			const cwd = await project(`local-${kind}`);
+			const cwd = await project(`local-${kind}`, { buildOnly: true });
 			run("git", ["remote", "set-url", "origin", origin], cwd);
 			const { stdout } = await release(cwd, ["--dry-run"], { GITHUB_REPOSITORY: undefined });
 			const { entry } = JSON.parse(stdout.trim().split("\n").at(-1));
@@ -253,7 +206,7 @@ describe("生成工程的公开发布命令", () => {
 	it("子目录工程不自动沿用外层远端，Actions 仍可从工作流仓库预演", async () => {
 		const outer = join(root, "outer");
 		await mkdir(outer);
-		const cwd = await project("outer/extension");
+		const cwd = await project("outer/extension", { buildOnly: true });
 		await rename(join(cwd, ".git"), join(outer, ".git"));
 		await expect(release(cwd, [], { GITHUB_REPOSITORY: undefined })).rejects.toThrow(
 			/own Git repository/,
@@ -328,7 +281,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("ZIP上传失败不会发布索引；重跑找到原草稿并完成，不重复创建版本Release", async () => {
-		const cwd = await project("upload-retry");
+		const cwd = await project("upload-retry", { buildOnly: true });
 		github.state.failure = (request) =>
 			request.method === "POST" && request.name === "example.demo-0.1.0.zip";
 		await expect(release(cwd)).rejects.toThrow(/HTTP 503/);
@@ -348,7 +301,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("索引晋升失败保留上一份可用索引，重跑复用版本ZIP并完成索引更新", async () => {
-		const cwd = await project("index-retry");
+		const cwd = await project("index-retry", { buildOnly: true });
 		await release(cwd);
 		await bump(cwd, "0.2.0");
 		github.state.failure = (request) =>
@@ -365,7 +318,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("首次索引已上传但发布草稿失败后，重跑会真正公开索引", async () => {
-		const cwd = await project("index-draft-retry");
+		const cwd = await project("index-draft-retry", { buildOnly: true });
 		github.state.failure = (request) =>
 			request.method === "PATCH" &&
 			request.json?.draft === false &&
@@ -382,7 +335,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("已有同名版本ZIP的字节改变时拒绝覆盖，保留现有索引和所有资产", async () => {
-		const cwd = await project("immutable-asset");
+		const cwd = await project("immutable-asset", { buildOnly: true });
 		await release(cwd);
 		const zip = [...github.state.assets.values()].find(
 			(item) => item.asset.name === "example.demo-0.1.0.zip",
@@ -394,7 +347,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("更新只替换自己的同档同API条目，保留预发布、其他API、其他拓展和撤回记录", async () => {
-		const cwd = await project("channels");
+		const cwd = await project("channels", { buildOnly: true });
 		github.seedIndex({
 			...oldIndex([
 				indexedEntry("example.demo", "0.0.5"),
@@ -417,7 +370,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("较旧tag可补齐版本发行，但不会把固定索引降回旧版", async () => {
-		const cwd = await project("old-tag");
+		const cwd = await project("old-tag", { buildOnly: true });
 		github.seedIndex(oldIndex([indexedEntry("example.demo", "0.2.0")]));
 		await release(cwd);
 		expect((await github.readIndex()).extensions[0].version).toBe("0.2.0");
@@ -429,7 +382,7 @@ describe("生成工程的公开发布命令", () => {
 	}, 120_000);
 
 	it("既有索引声明另一命名空间时拒绝发版，不对远端写入", async () => {
-		const cwd = await project("namespace-conflict");
+		const cwd = await project("namespace-conflict", { buildOnly: true });
 		github.seedIndex({
 			...oldIndex([indexedEntry("another.demo", "0.2.0")]),
 			namespace: "another",

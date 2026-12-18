@@ -2735,7 +2735,9 @@ function readJsonObject(text: string): { value: Record<string, unknown> } | { is
  * JSON`),这里不带文件内容 —— 设置里可能有密钥,而这句话会进面板与日志。
  */
 function jsonSyntaxMessage(err: SyntaxError): string {
-	return /is not valid JSON$/.test(err.message) ? "Unexpected token (not valid JSON)" : err.message;
+	return err.message.endsWith("is not valid JSON")
+		? "Unexpected token (not valid JSON)"
+		: err.message;
 }
 
 /**

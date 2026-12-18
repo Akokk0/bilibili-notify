@@ -1,5 +1,5 @@
-import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { t as serverText } from "./i18n.js";
+import { readdir, unlink } from "node:fs/promises";
+import { join } from "node:path";
 /**
  * 推送历史 `history/<日>.jsonl`:0.x 的老行(一行 = 一个目标 × 一条消息,带 `source` / `result` / `payload`)
  * → 现在的行(`feature` / `messages[]` / `status` / `targetId`)。一项一项收进来(⑥c);从前是 schema 读时映射、
@@ -16,9 +16,7 @@ import { t as serverText } from "./i18n.js";
  * 复制进图库,不是纯函数,住在 `history-images.ts`;日文件与原件的逐文件改写在这里,和行级的形状改写**同一趟读写**
  * (先 `migrateHistoryLine` 逐行改形状,再交给 `images` 迁图格,一个文件只写一次)。
  */
-
-import { readdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
 import {
 	type FeatureKey,
 	fail,
@@ -38,6 +36,7 @@ import {
 	rewriteJsonlFile,
 } from "./files.js";
 import type { HistoryImages } from "./history-images.js";
+import { t as serverText } from "./i18n.js";
 import type { ZeroPayloadKind, ZeroPushKind } from "./zero-vocabulary.js";
 
 /**

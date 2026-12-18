@@ -19,7 +19,7 @@ import { ImageRenderer, type ImageRendererSettings } from "../image-renderer";
 import type { PuppeteerLike } from "../puppeteer";
 import { buildFontFace, USER_FONT_FAMILY } from "../render";
 
-// biome-ignore lint/suspicious/noExplicitAny: 与 image-renderer.test.ts 同款白盒访问
+// oxlint-disable-next-line typescript/no-explicit-any -- 与 image-renderer.test.ts 同款白盒访问
 type AnyRenderer = any;
 
 function makeRenderer(

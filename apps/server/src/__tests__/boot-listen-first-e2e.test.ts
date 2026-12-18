@@ -19,6 +19,7 @@ import type { HealthResponse } from "@bilibili-notify/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../i18n/index.js";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 
 const gate = vi.hoisted(() => ({
 	/** 配置仓的 `load` 等它;undefined = 不等。 */
@@ -45,22 +46,6 @@ vi.mock("../config/store.js", async (importOriginal) => {
 		},
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 /** 端口能不能再被别人 listen —— boot.mjs 回落时要在同一进程里再起一台。 */
 async function canListen(port: number): Promise<boolean> {

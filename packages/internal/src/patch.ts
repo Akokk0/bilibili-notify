@@ -63,10 +63,10 @@ export function isMaskedCell(x: unknown): boolean {
  * 递归 diff。两边都是 plain object 才往下走,其余(标量 / 数组 / 类型不对齐)一律
  * 整体当叶子 —— 数组不做逐元素 diff,服务端对数组也是整体替换。
  *
- * 值没变也照样下发,**不做「相同就省略」的优化**:省略等于「不改」,语义上确实
- * 等价,但一旦哪天 diff 判等出错就会变成静默丢改动。宁可多发几个字节。
+ * 默认保留未修改的值；只提交用户修改的页面可以显式选择 changedOnly。
  */
-function diff(baseline: unknown, draft: unknown): unknown {
+function diff(baseline: unknown, draft: unknown, changedOnly: boolean): unknown {
+	if (changedOnly && baseline === draft) return undefined;
 	// 两边都还是下发时的密钥遮挡 = 面板没碰过这一格:不进 PATCH(带遮挡写回是 400,而「不提」
 	// 正是「保留已存的」)。草稿里换成了明文 / 空串 / 删掉,走下面的老路。
 	if (isMaskedCell(baseline) && isMaskedCell(draft)) return undefined;
@@ -75,11 +75,19 @@ function diff(baseline: unknown, draft: unknown): unknown {
 	if (isPlainObject(baseline) && isPlainObject(draft)) {
 		const out: Record<string, unknown> = {};
 		for (const k of new Set([...Object.keys(baseline), ...Object.keys(draft)])) {
-			const d = diff(baseline[k], draft[k]);
+			const d = diff(baseline[k], draft[k], changedOnly);
 			if (d !== undefined) out[k] = d;
 		}
-		return out;
+		return changedOnly && Object.keys(out).length === 0 ? undefined : out;
 	}
+	// 配置是 JSON 数据，数组（含对象数组）始终整格替换。
+	if (
+		changedOnly &&
+		Array.isArray(baseline) &&
+		Array.isArray(draft) &&
+		JSON.stringify(baseline) === JSON.stringify(draft)
+	)
+		return undefined;
 	return draft;
 }
 
@@ -103,6 +111,11 @@ export function withoutMaskedCells<T>(value: T): T {
  * `baseline` 必须是**服务端当前那一份**(GET 回来的值),不能拿草稿的初始快照凑数
  * —— 判断「这个键是不是被删了」靠的就是它。
  */
-export function buildPatch<T extends object>(draft: T, baseline: T): DeepPatch<T> {
-	return diff(baseline, draft) as DeepPatch<T>;
+export function buildPatch<T extends object>(
+	draft: T,
+	baseline: T,
+	options?: { changedOnly?: boolean },
+): DeepPatch<T> {
+	const patch = diff(baseline, draft, options?.changedOnly === true);
+	return (options?.changedOnly && patch === undefined ? {} : patch) as DeepPatch<T>;
 }

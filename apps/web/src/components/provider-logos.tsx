@@ -2,10 +2,10 @@ import type { AIProviderId } from "@bilibili-notify/internal/ai";
 import { Icon } from "@bilibili-notify/ui";
 import bailianLogo from "../assets/provider-logos/bailian.png";
 import deepSeekLogo from "../assets/provider-logos/deepseek.svg";
-import openRouterLogo from "../assets/provider-logos/openrouter.svg";
 import openRouterDarkLogo from "../assets/provider-logos/openrouter-dark.svg";
-import siliconFlowLogo from "../assets/provider-logos/siliconflow.svg";
+import openRouterLogo from "../assets/provider-logos/openrouter.svg";
 import siliconFlowDarkLogo from "../assets/provider-logos/siliconflow-dark.svg";
+import siliconFlowLogo from "../assets/provider-logos/siliconflow.svg";
 import volcengineArkLogo from "../assets/provider-logos/volcengine-ark.svg";
 import { useThemeStore } from "../store/theme";
 

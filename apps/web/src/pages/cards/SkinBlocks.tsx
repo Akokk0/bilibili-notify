@@ -166,7 +166,7 @@ export function BlockCatalogue({
 	];
 	return (
 		// `<fieldset>` 而不是 `<div role="group">`:同一个语义(读屏器都念「分组」),但原生
-		// 元素不用手写 role —— biome 的 useSemanticElements 钉着这条。
+		// 元素本身已提供语义，无需重复指定 role。
 		<fieldset
 			aria-label={tx("skinUi.SkinCanvas.14")}
 			className="mt-2.5 flex min-w-0 flex-col gap-2 rounded-bn-sm border border-bn-border bg-bn-surface-muted p-2.5"

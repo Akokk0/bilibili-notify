@@ -73,9 +73,15 @@ export interface SourceSubscriptionView {
 	monitorsLive: boolean;
 }
 
+/** 仅供内置来源使用。拓展仍只接收公开的 SourceSubscriptionView。 */
+export interface BuiltinSourceSubscriptionView extends SourceSubscriptionView {
+	/** 仅当同一人有需要过滤受限直播的监听订阅时，才请求来源额外查询观看限制。 */
+	needsLiveAccessCheck?: boolean;
+}
+
 export interface SourceContext extends IntegrationContext {
 	/** 名单,现读:只列启用中的;同一个人遗留的重复订阅合成一条、features 取并集。别缓存。 */
-	subscriptions(): readonly SourceSubscriptionView[];
+	subscriptions(): readonly BuiltinSourceSubscriptionView[];
 	/** 名单可能变了就叫一声(不保证真变了);要做事自己对比新旧名单。来源停下时自动摘掉。 */
 	onSubscriptionsChanged(fn: () => void): Disposable;
 	/** 交一条作品。没有返回值;判新、去重、限流归来源。 */

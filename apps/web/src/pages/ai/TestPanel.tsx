@@ -12,7 +12,7 @@ import type { AiTestPushResponse as TestPushResponse } from "@bilibili-notify/co
 import { withoutMaskedCells } from "@bilibili-notify/internal/patch";
 import { Btn, ErrorNote, GlassBox, Icon } from "@bilibili-notify/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Field, TArea, TSelect } from "../../components/forms";
 import { targetDisplay } from "../../components/target-display";
 import { useT } from "../../i18n";
@@ -27,7 +27,7 @@ export function AiTestPanel({ draft }: { draft: AiSettingsDraft }) {
 	const connectionsQuery = useQuery(CONNECTIONS_QUERY);
 	const tx = useT();
 	const targetsQuery = useQuery(TARGETS_QUERY);
-	const targets = targetsQuery.data ?? [];
+	const targets = useMemo(() => targetsQuery.data ?? [], [targetsQuery.data]);
 
 	const [targetId, setTargetId] = useState("");
 	const [message, setMessage] = useState("");

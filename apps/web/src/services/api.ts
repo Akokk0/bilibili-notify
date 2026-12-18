@@ -1,16 +1,15 @@
-import { i18n } from "../i18n";
-/**
- * Thin fetch wrapper for /api/* endpoints. Vite dev server proxies these to
- * the Hono server (see vite.config.ts). In production the dashboard
- * is served from the same origin, so relative paths just work.
- */
-
 import type {
 	AiUsageResponse,
 	ExtensionSettingsIssue,
 	FailureCode,
 } from "@bilibili-notify/contract";
+/**
+ * Thin fetch wrapper for /api/* endpoints. Vite dev server proxies these to
+ * the Hono server (see vite.config.ts). In production the dashboard
+ * is served from the same origin, so relative paths just work.
+ */
 import { FAILURE_CODES } from "@bilibili-notify/internal/result";
+import { i18n } from "../i18n";
 import { withDesktopTokenHeader } from "./desktop-token";
 
 /**

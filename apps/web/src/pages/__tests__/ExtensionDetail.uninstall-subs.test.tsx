@@ -6,11 +6,12 @@
  * 名下一条都没有时不多这一句。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -55,7 +56,7 @@ function extSub(extensionId: string, externalId: string): Subscription {
 }
 
 function renderDetail() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	render(
 		<MemoryRouter initialEntries={["/extensions/douyin"]}>
 			<QueryClientProvider client={qc}>

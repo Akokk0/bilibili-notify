@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommentaryGenerator } from "../commentary-generator";
 import type { PromptNouns } from "../prompt-nouns";
+import { oai } from "./chat-client";
 import { aiConfig, fakeServiceCtx } from "./harness";
 
 const BILI_NOUNS: PromptNouns = {
@@ -9,14 +10,7 @@ const BILI_NOUNS: PromptNouns = {
 	sources: "B 站",
 };
 
-const oai = vi.hoisted(() => {
-	const create = vi.fn();
-	class FakeOpenAI {
-		chat = { completions: { create } };
-	}
-	return { create, FakeOpenAI };
-});
-vi.mock("openai", () => ({ default: oai.FakeOpenAI }));
+vi.mock("openai", () => import("./chat-client"));
 
 function makeGen(nouns: (sourceKeys?: readonly string[]) => PromptNouns) {
 	return new CommentaryGenerator({

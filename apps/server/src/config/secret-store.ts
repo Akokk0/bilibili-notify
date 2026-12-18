@@ -6,7 +6,6 @@ import {
 	gcmEncrypt,
 	type KeyProvider,
 } from "@bilibili-notify/storage";
-
 import { logText } from "../i18n/index.js";
 
 /**

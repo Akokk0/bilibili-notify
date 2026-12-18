@@ -5,12 +5,11 @@ import { t as serverText } from "../../i18n.js";
  * 职责边界:连接 + 认证 + 心跳 + 编解码/解析进 `onEvent` 漏斗,仅此而已。
  * 连接参数(token / host_list / uid / buvid)与建连的口(`createSocket`)全部由调用方
  * 注入,这里不发任何 HTTP、不自己建 socket、不拼握手头(身份与 cookie 归建连的那一层);
- * 不做内部重连 —— 断线重连、退避、放弃全是 RoomSession 的策略。
+ * 不做内部重连 —— 断线重连、退避、放弃全是 RoomConnection 的策略。
  *
  * close() 之后保证静默:不再发包、不再上报任何事件(包括主动关闭的 close
  * 回声),上层不需要「有意关闭」记账。
  */
-
 import { decodeFrames, encodePacket, WsOp } from "./codec.js";
 import type { LiveEvent } from "./events.js";
 import { parseCommand } from "./parser.js";

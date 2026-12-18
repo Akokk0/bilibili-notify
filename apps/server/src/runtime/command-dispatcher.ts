@@ -1,4 +1,16 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import {
+	type ChatIdentity,
+	type CommandSettings,
+	type DeliveryResult,
+	type InboundMeta,
+	type InboundPrivateMessage,
+	inboundIdentity,
+	type Logger,
+	type NotificationPayload,
+	type Result,
+	type SessionRef,
+	sameChatIdentity,
+} from "@bilibili-notify/internal";
 /**
  * 指令分发器 —— 主人在私聊里敲的那几条指令,从这里认出来、校验参数、交出去。
  *
@@ -17,21 +29,7 @@ import { logText, t as serverText } from "../i18n/index.js";
  * 鉴权因此**不能**写成路由表里的一个中间件 —— 它必须先于解析发生,否则「未知指令」
  * 的回音会先于鉴权漏出去。
  */
-
-import {
-	type ChatIdentity,
-	type CommandSettings,
-	type DeliveryResult,
-	type InboundMeta,
-	type InboundPrivateMessage,
-	inboundIdentity,
-	type Logger,
-	type NotificationPayload,
-	type Result,
-	type SessionRef,
-	sameChatIdentity,
-} from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
+import { logText, t as serverText, t } from "../i18n/index.js";
 import { type ParamSpec, parseArgs, parseSignature, type Values } from "./command-params.js";
 import { suggestCommand } from "./command-suggest.js";
 

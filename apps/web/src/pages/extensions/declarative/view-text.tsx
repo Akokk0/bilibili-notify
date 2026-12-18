@@ -35,7 +35,7 @@ export function ViewText({
 	return (
 		<>
 			{text.map((segment, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: 一段字的片段按位置排,不增删不重排,下标就是身份
+				// oxlint-disable-next-line react/no-array-index-key -- 一段字的片段按位置排,不增删不重排,下标就是身份
 				<Segment key={i} segment={segment} ctx={ctx} />
 			))}
 		</>

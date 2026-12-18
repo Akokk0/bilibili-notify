@@ -1,15 +1,14 @@
-import { logMessage } from "../../__tests__/support/log-message.js";
+import { fail, type Logger, ok } from "@bilibili-notify/internal";
 /**
  * 集成上下文 —— 「名册 + 收尾钩子 + 时限 + 停后拒收」这套生命周期。
  *
  * 只经 `createIntegrationContext` 这个工厂测对外行为:拓展上下文、平台适配器、B 站都建在它上面。
  */
-
-import { fail, type Logger, ok } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import { inertSettings } from "../../__tests__/support/inert-settings.js";
 import { integrationIo } from "../../__tests__/support/integration-io.js";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryStores } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { i18n } from "../../i18n/index.js";

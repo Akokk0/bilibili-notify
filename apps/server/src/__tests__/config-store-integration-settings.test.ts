@@ -1,4 +1,6 @@
-import { logMessage } from "./support/log-message.js";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { type ConfigScope, type MessageBus, markSecret } from "@bilibili-notify/internal";
 /**
  * 配置仓的「集成设置」:一个集成一个文件(`config/settings/<键>.json`),登记在组装处(ADR-0021 决策 42 下
  * 10-01 的 🔗)。这里钉仓这一半的通用机制 —— 用一个只在测试里用的小集成(`poke`、`other`)登记进去,不借真正的
@@ -13,31 +15,22 @@ import { logMessage } from "./support/log-message.js";
  *
  * B 站那份的具体格式与 cron 校验在 `bilibili/__tests__/settings.test.ts`。
  */
-
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-	type ConfigScope,
-	type MessageBus,
-	markSecret,
-	type ServiceContext,
-} from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createBackupService } from "../backup/service.js";
 import { BUILTIN_INTEGRATION_SETTINGS } from "../compose.js";
-import type { BootstrapConfig } from "../config/schema.js";
 import {
 	CONFIG_DIR,
 	CORE_SETTINGS_FILE,
 	type ConfigStore,
-	createConfigStore,
 	type IntegrationSettingsSegment,
 	integrationSettingsFile,
 } from "../config/store.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
 import { fakeIntegrationSecrets } from "./support/backup-integration-secrets.js";
+import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
+import { logMessage } from "./support/log-message.js";
+import { testDataDir } from "./support/test-data-dir.js";
 
 // ---------------------------------------------------------------------------
 // 测试用的两个小集成
@@ -76,21 +69,6 @@ const otherSegment: IntegrationSettingsSegment<Other> = { key: "other", schema: 
 // 夹具
 // ---------------------------------------------------------------------------
 
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
-
 let dataDir: string;
 let bus: MessageBus;
 /** `config-changed` 按序收到的 scope。 */
@@ -107,13 +85,7 @@ const coreFile = () => join(dataDir, ...CORE_SETTINGS_FILE);
 function build(
 	segments: readonly IntegrationSettingsSegment[] = [pokeSegment, otherSegment],
 ): ConfigStore {
-	return createConfigStore({
-		bootstrap: makeBootstrap(dataDir),
-		dataRoot: dataDir,
-		bus,
-		serviceCtx: makeServiceCtx(),
-		integrationSettings: segments,
-	});
+	return createTestConfigStore(dataDir, { bus, integrationSettings: segments });
 }
 
 async function open(segments?: readonly IntegrationSettingsSegment[]): Promise<ConfigStore> {
@@ -124,16 +96,12 @@ async function open(segments?: readonly IntegrationSettingsSegment[]): Promise<C
 }
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-config-integration-"));
+	dataDir = await testDataDir("bn-config-integration-");
 	bus = createNodeMessageBus();
 	scopes = [];
 	bus.on("config-changed", ({ scope }) => {
 		scopes.push(scope);
 	});
-});
-
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
 });
 
 /** 在 `load()` 之前先把一个集成的设置文件摆到盘上。 */
@@ -224,9 +192,7 @@ describe("集成设置 — load", () => {
 	it("一格坏着开机:记一行 warn,点名那一格与原因,不带原文", async () => {
 		await placeFile(pokeFile(), JSON.stringify({ count: "abc-secret" }));
 		const ctx = makeServiceCtx();
-		const store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
+		const store = createTestConfigStore(dataDir, {
 			bus,
 			serviceCtx: ctx,
 			integrationSettings: [pokeSegment, otherSegment],
@@ -249,9 +215,7 @@ describe("集成设置 — load", () => {
 		expect(() => JSON.parse(leak)).toThrow(leak);
 		await placeFile(pokeFile(), leak);
 		const ctx = makeServiceCtx();
-		const store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
+		const store = createTestConfigStore(dataDir, {
 			bus,
 			serviceCtx: ctx,
 			integrationSettings: [pokeSegment, otherSegment],

@@ -47,11 +47,6 @@ import {
 } from "../services/stats";
 import { identityColor, type Subscription } from "../types/domain";
 import { historyRowIdentity } from "../utils/creator-display";
-import {
-	type CreatorTrendMetric,
-	CreatorTrendPanel,
-	type VideoViewsScope,
-} from "./stats/CreatorTrendPanel";
 import type { SignTone } from "./stats/chart-utils";
 import { dash, signTone } from "./stats/chart-utils";
 import {
@@ -64,12 +59,17 @@ import {
 	Sparkline,
 } from "./stats/charts";
 import { buildStatColumns, type StatColumnId, viewersHint } from "./stats/columns";
+import {
+	type CreatorTrendMetric,
+	CreatorTrendPanel,
+	type VideoViewsScope,
+} from "./stats/CreatorTrendPanel";
 import { buildCsv } from "./stats/csv";
 import { netFromCumulative, sumNetPoints } from "./stats/gaps";
-import { RoastCard } from "./stats/RoastCard";
-import { RoastScheduleBox } from "./stats/RoastScheduleBox";
 import { buildRadarAxes } from "./stats/radar";
 import { STATS_RANGES } from "./stats/ranges";
+import { RoastCard } from "./stats/RoastCard";
+import { RoastScheduleBox } from "./stats/RoastScheduleBox";
 import { SoloRoastCard } from "./stats/SoloRoastCard";
 import { SoloRoastScheduleBox } from "./stats/SoloRoastScheduleBox";
 import { displayName, profileAvatarUrl } from "./subscriptions/helpers";

@@ -893,7 +893,7 @@ export const NON_DISPLAY_TEXTS = {
 			slot: pinnedSource(""),
 		},
 	],
-	"apps/server/src/bilibili/dynamic/dynamic-poller.ts": [
+	"apps/server/src/bilibili/dynamic/dynamic-feed.ts": [
 		{
 			owner: "parsePubTimeFallback",
 			text: pinnedSource('"刚刚"'),
@@ -3855,7 +3855,7 @@ export function chineseTextHits(source, entries = NON_DISPLAY_TEXTS[source.path]
 
 const sample = (text, file = "sample.ts") => chineseTextHits(parseSource(file, text));
 const count = (text, file) => sample(text, file).length;
-/** 样例里的模板插值写成 `@{`,免得 Biome 把字符串里的 `${` 当成写错的模板。 */
+/** 样例里的模板插值写成 `@{`,免得 Oxlint 把字符串里的 `${` 当成写错的模板。 */
 const tpl = (text) => text.replaceAll("@{", "${");
 
 describe("写死的中文的判据:算", () => {

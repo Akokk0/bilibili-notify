@@ -1,17 +1,3 @@
-import { ok, type Result } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
-/**
- * **草稿清单 → 一整份 HTML**。编辑器的实时预览(`POST /api/cards/skins/:id/preview`)与
- * 「最终效果」截图(`POST /api/cards/skins/:id/screenshot`)共用这一步。
- *
- * 共用不是为了省几行:两边**必须同源**。各走各的话,作者会看着一个能用的预览、截出一张
- * 不一样的图,而两边都说不出哪儿错了 —— 与「草稿走的是与保存同一道装包门」同一条道理,
- * 只是这回对齐的是预览与截图。
- *
- * 走的是装包门那一整套(验 + 洗),所以预览显示的是「存下去之后长什么样」;削掉了什么跟着
- * `warnings` 一起回,作者边编边看得见。
- */
-
 import {
 	cardOfManifest,
 	renderCardWithSkin,
@@ -25,11 +11,25 @@ import {
 	fail,
 	isLoggedIn,
 	type MembershipTier,
+	ok,
+	type Result,
 	resolvePreviewScene,
 	SourceKeySchema,
 } from "@bilibili-notify/internal";
+/**
+ * **草稿清单 → 一整份 HTML**。编辑器的实时预览(`POST /api/cards/skins/:id/preview`)与
+ * 「最终效果」截图(`POST /api/cards/skins/:id/screenshot`)共用这一步。
+ *
+ * 共用不是为了省几行:两边**必须同源**。各走各的话,作者会看着一个能用的预览、截出一张
+ * 不一样的图,而两边都说不出哪儿错了 —— 与「草稿走的是与保存同一道装包门」同一条道理,
+ * 只是这回对齐的是预览与截图。
+ *
+ * 走的是装包门那一整套(验 + 洗),所以预览显示的是「存下去之后长什么样」;削掉了什么跟着
+ * `warnings` 一起回,作者边编边看得见。
+ */
 import { z } from "zod";
 import { accountViews } from "../accounts/accounts.js";
+import { t as serverText } from "../i18n/index.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";
 import type { RouteDeps } from "../routes/types.js";
 import { prefetchCardSkinAssets } from "./asset-url.js";

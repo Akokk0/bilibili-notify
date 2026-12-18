@@ -4,7 +4,7 @@ import { createSourceStatusReader } from "../source-status.js";
 import { makeIntegration, makeSource, SOURCE_KEY } from "./fixtures.js";
 
 const registerOn = async (registry: ReturnType<typeof createSourceRegistry>) =>
-	// biome-ignore lint/suspicious/noExplicitAny: 只需要登记,上下文不被读
+	// oxlint-disable-next-line typescript/no-explicit-any -- 只需要登记,上下文不被读
 	registry.register(SOURCE_KEY, makeSource(), makeIntegration() as any);
 
 describe("createSourceStatusReader", () => {

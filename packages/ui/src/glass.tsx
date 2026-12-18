@@ -6,7 +6,6 @@
  */
 
 import type { CSSProperties, ReactNode } from "react";
-
 import { accentChip, accentRadial } from "./accent-surface";
 import { Spinner } from "./atoms";
 

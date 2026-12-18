@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useAlertStore } from "../../store/alerts";
 import { AlertShell } from "../alert-shell";
@@ -79,14 +80,13 @@ it("error categories follow locale while received text stays intact and dismissi
 		"other-service",
 	];
 	for (const source of sources) useAlertStore.getState().push({ source, message: `${source}原文` });
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/#problems"]}>
-				<ProblemBox />
-				<AlertShell />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={["/#problems"]}>
+			<ProblemBox />
+			<AlertShell />
+		</MemoryRouter>,
+		qc,
 	);
 	const ongoing = await screen.findByText("持续问题原文");
 	const image = screen.getByText("image原文");

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { LIVE_WS_STALE_MS } from "../room-session.js";
+import { LIVE_WS_STALE_MS } from "../room-connection.js";
 import { makeSessionHarness } from "./support/room-session.js";
 
 const T0 = 1_000_000;

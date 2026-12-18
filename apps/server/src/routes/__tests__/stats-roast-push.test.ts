@@ -8,7 +8,7 @@
  * 只有订阅 id 说了算(ADR-0020 决策 18:两支订阅混着,uid 不再是回指的键)。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 import { type DeliveryResult, fail, ok } from "@bilibili-notify/internal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { BILI_SOURCE_DESCRIPTOR } from "../../bilibili/source.js";
@@ -56,11 +56,10 @@ interface StubOpts {
 const ADAPTER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 function makeDeps(opts: StubOpts = {}) {
-	const sendToTarget = vi.fn(
-		async (): Promise<DeliveryResult> =>
-			opts.sendFails
-				? fail("rate_limited", "目标不可达", { upstreamCode: 22009 })
-				: ok({ latencyMs: 1 }),
+	const sendToTarget = vi.fn(async (): Promise<DeliveryResult> =>
+		opts.sendFails
+			? fail("rate_limited", "目标不可达", { upstreamCode: 22009 })
+			: ok({ latencyMs: 1 }),
 	);
 	// 变参签名照抄真身:写成零参的话 `mock.calls[0][1]` 在类型上是「长度 0 的元组」,
 	// 断言第二个参数(皮肤 id)根本编译不过。

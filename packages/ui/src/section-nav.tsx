@@ -252,7 +252,7 @@ export function SectionNav({
 	}, [recompute]);
 
 	// items 变化(数量/宽度)后重算箭头可见性。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 需在 items 变化时重算
+	// 需在 items 变化时重算
 	useEffect(recompute, [recompute, items]);
 
 	const scrollByDir = (dir: -1 | 1) => {

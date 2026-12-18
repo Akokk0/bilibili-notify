@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { existsSync } from "node:fs";
 /**
  * 数据代:开机选哪一代、怎么开新的一代(ADR-0022 决策 1–3 与它们下面的 🔗)。
  *
@@ -17,12 +17,11 @@ import { t as serverText } from "../i18n/index.js";
  *
  * 选代只读盘;开代的写全在 {@link createGeneration} 里,经 storage 的原语。
  */
-
-import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWriteJson, copyFileAtomic, replaceDirectory } from "@bilibili-notify/storage";
 import { z } from "zod";
+import { t as serverText } from "../i18n/index.js";
 import { dataPath, hostPath } from "./roots.js";
 
 /** 首次 1.0 alpha 的数据格式版本；后续不兼容变化须升版并提供真实迁移（ADR-0051）。 */

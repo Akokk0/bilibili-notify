@@ -8,28 +8,12 @@
  */
 
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DevStatusView } from "@bilibili-notify/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
+import { findFreePort } from "./support/free-port.js";
 
 describe("devtools 的 B 站场景 → 真入口接的 Proxy", () => {
 	let dataDir: string;

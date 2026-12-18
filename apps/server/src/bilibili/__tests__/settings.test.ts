@@ -4,21 +4,16 @@
  * 把手的变了才叫在 `integrations/__tests__/settings-reader.test.ts`,来源怎么停与起在 `source-settings.test.ts`。
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { MessageBus, ServiceContext } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { MessageBus } from "@bilibili-notify/internal";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { fakeIntegrationSecrets } from "../../__tests__/support/backup-integration-secrets.js";
+import { createTestConfigStore, makeServiceCtx } from "../../__tests__/support/config-store.js";
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
 import { buildBackup } from "../../backup/envelope.js";
 import { createBackupService } from "../../backup/service.js";
-import type { BootstrapConfig } from "../../config/schema.js";
-import {
-	CONFIG_DIR,
-	type ConfigStore,
-	createConfigStore,
-	integrationSettingsFile,
-} from "../../config/store.js";
+import { CONFIG_DIR, type ConfigStore, integrationSettingsFile } from "../../config/store.js";
 import { createSettingsReader } from "../../integrations/settings-reader.js";
 import { createNodeMessageBus } from "../../runtime/message-bus.js";
 import {
@@ -167,42 +162,17 @@ describe("B 站设置 — checkWrite(写入时核 cron)", () => {
 // 配置仓 + 登记(真仓)
 // ---------------------------------------------------------------------------
 
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
-
 describe("B 站设置 — 经配置仓", () => {
 	let dataDir: string;
 	let bus: MessageBus;
 	const file = () => join(dataDir, ...integrationSettingsFile("bilibili"));
 
 	beforeEach(async () => {
-		dataDir = await mkdtemp(join(tmpdir(), "bn-bilibili-settings-"));
+		dataDir = await testDataDir("bn-bilibili-settings-");
 		bus = createNodeMessageBus();
 	});
-	afterEach(async () => {
-		await rm(dataDir, { recursive: true, force: true });
-	});
-
 	function build(): ConfigStore {
-		return createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx: makeServiceCtx(),
-			integrationSettings: [settingsSegment],
-		});
+		return createTestConfigStore(dataDir, { bus, integrationSettings: [settingsSegment] });
 	}
 
 	it("没有文件 → 建一份默认的;全量图里读得到", async () => {

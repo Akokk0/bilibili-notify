@@ -9,9 +9,9 @@
  * 跟着换肤走 —— 换了主强调色也不该把「直播」染成别的颜色。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import History from "../History";
 
@@ -23,12 +23,7 @@ vi.mock("../../services/api", () => ({
 import { api } from "../../services/api";
 
 function renderHistory() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<History />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<History />);
 }
 
 function chip(text: string): HTMLButtonElement {

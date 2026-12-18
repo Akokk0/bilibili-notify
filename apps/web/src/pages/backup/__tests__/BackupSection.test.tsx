@@ -6,12 +6,12 @@
  * PIN 错等后端拒绝要显式报错,不能静默。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
-import { BackupSection } from "../BackupSection";
 import { BACKUP_FORMAT } from "../backup-file";
+import { BackupSection } from "../BackupSection";
 
 vi.mock("../../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn() },
@@ -34,12 +34,7 @@ const post = vi.mocked(api.post);
 const download = vi.mocked(downloadJson);
 
 function renderSection() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<BackupSection />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<BackupSection />);
 }
 
 function pickFile(kind: "full" | "sanitized"): void {

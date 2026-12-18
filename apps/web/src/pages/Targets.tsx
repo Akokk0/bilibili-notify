@@ -32,7 +32,7 @@ import {
 	usePlatformTint,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelAddressPicker, SessionAddressPicker } from "../components/address-candidates";
 import { ConnectionAuthButton } from "../components/connection-auth";
 import { ConnectionCapabilitiesPanel } from "../components/connection-capabilities";
@@ -738,7 +738,7 @@ function ConnectionCandidatePicker({
 			),
 		retry: false,
 	});
-	const list = bots.data?.candidates ?? [];
+	const list = useMemo(() => bots.data?.candidates ?? [], [bots.data?.candidates]);
 	const chosen = JSON.stringify(value.settings ?? null);
 	const isChosen = (bot: ConnectionCandidatesResponse["candidates"][number]) =>
 		bot.platform.platform === value.platform && JSON.stringify(bot.settings) === chosen;
@@ -1114,7 +1114,7 @@ function HeadersEditor({
 	return (
 		<div className="flex flex-col gap-1.5">
 			{entries.map(([k, v], idx) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: order-stable while editing
+				// oxlint-disable-next-line react/no-array-index-key -- order-stable while editing
 				<div key={idx} className="flex gap-1.5">
 					<TInput value={k} onChange={(nk) => update(idx, nk, v)} placeholder="Header-Name" mono />
 					<TInput value={v} onChange={(nv) => update(idx, k, nv)} placeholder="value" mono />

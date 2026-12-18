@@ -1,9 +1,5 @@
-// @vitest-environment jsdom
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 /**
  * Webhook 那一支的**刻画测试** —— 钉住「系统托管的投递目标」在界面上的样子。
  *
@@ -23,11 +19,13 @@ import {
  * 判据眼下已经搬到 `target.kind` 上(`endpoint` / `session`),这个文件继续守着它 ——
  * 哪天有人图省事把它改回按平台名比,这里会红。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import type { Connection, PushTarget } from "../../types/domain";
 import Targets from "../Targets";
 
@@ -85,12 +83,7 @@ function renderPage(connections: Connection[], targets: PushTarget[]) {
 		if (url === "/api/targets") return targets;
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Targets />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Targets />);
 }
 
 /** 右栏「投递目标」区域（直接浮在背景上的目标网格或空态）。 */

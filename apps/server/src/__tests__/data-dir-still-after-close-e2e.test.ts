@@ -16,11 +16,11 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 
 const IN_FLIGHT_DELAY_MS = 1_500;
 const DURING_CLOSE_DELAY_MS = 50;
@@ -69,22 +69,6 @@ vi.mock("@bilibili-notify/storage", async (importOriginal) => {
 
 const WEBHOOK = "5b000000-0000-4000-8000-00000000c0b2";
 
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
-
 /** 整棵目录的样子：每个条目的相对路径、大小、修改时刻、内容摘要。 */
 async function snapshot(root: string): Promise<string[]> {
 	const out: string[] = [];
@@ -111,7 +95,7 @@ async function snapshot(root: string): Promise<string[]> {
 describe("守卫 8:关停返回以后数据目录不再变化", () => {
 	let dataDir: string;
 	let handle: ServerHandle | undefined;
-	let hookServer: Server;
+	let hookServer: Server | undefined;
 	let port: number;
 	const api = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, init);
 	const json = (body: unknown): RequestInit => ({
@@ -124,9 +108,7 @@ describe("守卫 8:关停返回以后数据目录不再变化", () => {
 			req.resume();
 			req.on("end", () => res.writeHead(200, { "content-type": "application/json" }).end("{}"));
 		});
-		await new Promise<void>((resolve) => hookServer.listen(0, "127.0.0.1", resolve));
-		const address = hookServer.address();
-		if (!address || typeof address === "string") throw new Error("webhook 没起来");
+		const hookPort = await listenLoopback(hookServer);
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-data-dir-still-e2e-"));
 		port = await findFreePort();
@@ -151,7 +133,7 @@ describe("守卫 8:关停返回以后数据目录不再变化", () => {
 				enabled: true,
 				adapterKey: "webhook",
 				platform: "generic",
-				settings: { url: `http://127.0.0.1:${address.port}/hook`, headers: {} },
+				settings: { url: `http://127.0.0.1:${hookPort}/hook`, headers: {} },
 			}),
 		});
 		if (!created.ok) throw new Error(`建连接失败:${created.status} ${await created.text()}`);
@@ -159,8 +141,8 @@ describe("守卫 8:关停返回以后数据目录不再变化", () => {
 
 	afterAll(async () => {
 		await handle?.close("test cleanup");
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(hookServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("送达一次测试推送后立刻关停，关停返回之后目录一个字节都不再动", async () => {

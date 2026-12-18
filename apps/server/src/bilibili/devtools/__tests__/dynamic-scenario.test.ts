@@ -17,26 +17,24 @@ import { biliRegistry, rosterEntry } from "./support/registry.js";
 const ROSTER = [rosterEntry("300", ["liveStart"]), rosterEntry("100"), rosterEntry("200")];
 
 class FakeApi {
-	real = vi.fn(
-		async (offset?: string): ReturnType<Api["fetchAllDynamic"]> =>
-			ok({
-				data: {
-					has_more: !offset,
-					items: [{ id_str: offset ? "real-2" : "real-1" }] as never,
-					offset: offset ? "" : "next-page",
-					update_baseline: "",
-					update_num: 0,
-				},
-			}),
+	real = vi.fn(async (offset?: string): ReturnType<Api["fetchAllDynamic"]> =>
+		ok({
+			data: {
+				has_more: !offset,
+				items: [{ id_str: offset ? "real-2" : "real-1" }] as never,
+				offset: offset ? "" : "next-page",
+				update_baseline: "",
+				update_num: 0,
+			},
+		}),
 	);
 	fetchAllDynamic(offset?: string) {
 		return this.real(offset);
 	}
-	cards = vi.fn(
-		async (uid: string): ReturnType<Api["fetchUserCard"]> =>
-			uid === "100"
-				? ok({ data: { card: { name: "甲" } } as never })
-				: fail("rate_limited", "风控了"),
+	cards = vi.fn(async (uid: string): ReturnType<Api["fetchUserCard"]> =>
+		uid === "100"
+			? ok({ data: { card: { name: "甲" } } as never })
+			: fail("rate_limited", "风控了"),
 	);
 	fetchUserCard(uid: string) {
 		return this.cards(uid);

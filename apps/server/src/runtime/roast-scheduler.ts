@@ -1,4 +1,12 @@
-import { logText } from "../i18n/index.js";
+import {
+	type FailureCode,
+	isTargetPaused,
+	type Logger,
+	type NotificationPayload,
+	type RoastSchedule,
+	type Subscription,
+	timezoneOffsetMinutes,
+} from "@bilibili-notify/internal";
 /**
  * 定时锐评调度器 —— 两条线:全局一条榜单周报,每位 UP 各一条单人锐评(B 站与拓展订阅都有,按订阅 id
  * 排、跑、发 —— ADR-0020 决策 14 / 18)。
@@ -11,18 +19,8 @@ import { logText } from "../i18n/index.js";
  * 周期与数据范围是解耦的两个配置:`cron` 定何时发,`days` 定统计多少天。不预设
  * 周报 / 月报 / 季报这类组合。
  */
-
-import {
-	type FailureCode,
-	isTargetPaused,
-	type Logger,
-	type NotificationPayload,
-	type RoastSchedule,
-	type Subscription,
-	timezoneOffsetMinutes,
-} from "@bilibili-notify/internal";
 import { CronJob } from "cron";
-import { t } from "../i18n/index.js";
+import { logText, t } from "../i18n/index.js";
 import {
 	type BoardLike,
 	buildRoastPayload,

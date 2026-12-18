@@ -11,31 +11,15 @@
  */
 
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionPanelView, ExtensionsResponse } from "@bilibili-notify/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 const FAKE = "fake-source";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("拓展的译文 e2e:切语言,拓展页的名字与视图文字跟着换", () => {
 	let dataDir: string;

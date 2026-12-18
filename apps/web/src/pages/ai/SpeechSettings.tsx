@@ -88,11 +88,11 @@ export function SpeechSettings({
 		(!service.usesModelKey || ai.activeProfile === saved?.activeProfile) &&
 		Boolean(
 			savedService.baseUrl &&
-				savedService.voice &&
-				(isDeepSeekSpeechEndpoint(savedService.baseUrl)
-					? savedService.apiKey &&
-						DEEPSEEK_SPEECH_VOICES.some((voice) => voice === savedService.voice)
-					: savedService.model),
+			savedService.voice &&
+			(isDeepSeekSpeechEndpoint(savedService.baseUrl)
+				? savedService.apiKey &&
+					DEEPSEEK_SPEECH_VOICES.some((voice) => voice === savedService.voice)
+				: savedService.model),
 		) &&
 		(service.apiKey === savedService.apiKey ||
 			(typeof service.apiKey === "object" && typeof savedService.apiKey === "object")) &&

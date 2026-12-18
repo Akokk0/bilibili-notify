@@ -1,6 +1,5 @@
-import { packageText } from "@bilibili-notify/internal/texts";
+import { DIVIDER_TYPE } from "@bilibili-notify/internal";
 /** @jsxImportSource vue */
-
 /**
  * 直播卡的块库。
  *
@@ -25,8 +24,7 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * 已下播·未开播灰)—— 它是**数据**不是外观,由状态算出来,皮肤在 `pill` 的规则里用
  * `var(--bn-live-status-color)` 引它。
  */
-
-import { DIVIDER_TYPE } from "@bilibili-notify/internal";
+import { packageText } from "@bilibili-notify/internal/texts";
 import type { LiveCardView } from "../templates/live-card";
 import type { BlockRenderer } from "./types";
 

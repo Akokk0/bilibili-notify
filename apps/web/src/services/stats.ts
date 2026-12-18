@@ -1,17 +1,16 @@
-import { i18n } from "../i18n";
-/**
- * 数据统计页的 wire 类型 re-export + 纯派生逻辑。
- *
- * 页面上的每个数字都从 `/api/stats/overview` 的一次响应派生 —— 这里放的是
- * 「怎么派生」,好让它能被单测钉住;组件只负责摆版式。
- */
-
 import type {
 	FollowersGrain,
 	FollowersTrend,
 	StatsOverviewResponse,
 	UpStatsRow,
 } from "@bilibili-notify/contract";
+/**
+ * 数据统计页的 wire 类型 re-export + 纯派生逻辑。
+ *
+ * 页面上的每个数字都从 `/api/stats/overview` 的一次响应派生 —— 这里放的是
+ * 「怎么派生」,好让它能被单测钉住;组件只负责摆版式。
+ */
+import { i18n } from "../i18n";
 
 export type { StatsOverviewResponse, UpStatsRow } from "@bilibili-notify/contract";
 

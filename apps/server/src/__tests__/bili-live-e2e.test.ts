@@ -13,9 +13,7 @@
 
 import type { LiveSessionChange } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import payloads from "../bilibili/live/protocol/__tests__/fixtures/payloads.json" with {
-	type: "json",
-};
+import payloads from "../bilibili/live/protocol/__tests__/fixtures/payloads.json" with { type: "json" };
 import {
 	BILI_LIVE_EPOCH,
 	BILI_LIVE_GUARD_BADGE_REF,
@@ -937,6 +935,263 @@ describe("会员(上舰)", () => {
 const danmaku = (uid: number, name: string, content: string) => ({
 	cmd: "DANMU_MSG",
 	info: [[0, 1, 25], content, [uid, name, 0], []],
+});
+
+describe("受限直播", () => {
+	it("直播中开启全局过滤会核对当前场；订阅关闭后直接推送且不再查权限", async () => {
+		const w = await boot({
+			features: ["liveStart", "liveStreaming", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+		});
+		await startLive(w);
+		const reply = holdRestriction(w);
+		const check = vi.spyOn(w.bili, "fetchEncrypted");
+		await w.setAccessFilter("globals", true);
+		await w.frame(danmaku(777, "观众甲", "受限期间"));
+		expect(check).toHaveBeenCalledTimes(1);
+		expect(w.sent).toEqual([START_MESSAGE]);
+		reply(true);
+		await w.advance(1);
+		expect(w.sent).toEqual([START_MESSAGE]);
+		await w.setAccessFilter("subscription", false);
+		await w.frame(danmaku(777, "观众甲", "恢复推送"));
+		await w.advance(HOUR);
+		expect(check).toHaveBeenCalledTimes(1);
+		expect(w.sent).toEqual([
+			START_MESSAGE,
+			expect.stringContaining("恢复推送"),
+			expect.arrayContaining([expect.stringContaining("正在直播")]),
+		]);
+		expect(w.connections()).toEqual({ opened: 1, open: 1 });
+	});
+
+	it("默认关闭过滤，开播、重连和周期核对都不请求观看权限", async () => {
+		const w = await boot({ features: ["liveStart", "liveStreaming"] });
+		const check = vi.spyOn(w.bili, "fetchEncrypted");
+		await startLive(w);
+		await w.reconnect();
+		await w.advance(HOUR);
+		expect(w.sent).toEqual([
+			START_MESSAGE,
+			expect.arrayContaining([expect.stringContaining("正在直播")]),
+		]);
+		expect(check).not.toHaveBeenCalled();
+	});
+
+	it.each(["开播", "重连"])("%s核对期间大量弹幕不能挤掉醒目留言和会员", async (phase) => {
+		const w = await boot({
+			features: ["superchat", "membership", "liveEnd"],
+			isRestrictedLiveFilterEnabled: true,
+		});
+		if (phase === "重连") await startLive(w);
+		const reply = holdRestriction(w);
+		if (phase === "重连") await w.reconnect();
+		else await startLive(w);
+		for (let i = 0; i < 2049; i++) await w.frame(danmaku(30, "普通观众", "普通弹幕"));
+		await w.frame(SUPERCHAT);
+		await w.frame(GUARD_BUY);
+		expect(w.sent).toEqual([]);
+		reply(false);
+		await w.advance(1);
+		expect(w.cards.map((card) => card.kind).sort()).toEqual(["上舰卡", "醒目留言卡"]);
+		await endLive(w);
+		expect(liveSessions(w).at(-1)).toMatchObject({
+			kind: "end",
+			session: {
+				interactions: {
+					viewerChatCount: 2049,
+					viewerChatSenderCount: 1,
+					superchatCount: 1,
+					superchatTotals: { CNY: 30 },
+					membershipCounts: { guard: { captain: 1 } },
+				},
+			},
+		});
+	});
+
+	it.each(["先", "后"])(
+		"开播前弹幕留在场外，首次离线快照比开播结果%s到也不影响新场",
+		async (order) => {
+			const w = await boot({
+				specialViewers: [{ id: "777", features: ["viewerChat"] }],
+				isRestrictedLiveFilterEnabled: true,
+			});
+			let release!: () => void;
+			w.bili.roomInfoDelay = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			await w.setSubscriptionFeature("viewerChat", true);
+			await w.setSubscriptionFeature("liveEnd", true);
+			await w.frame(danmaku(777, "观众甲", "开播前"));
+			w.bili.roomInfoDelay = undefined;
+			const reply = holdRestriction(w);
+			await startLive(w);
+			await w.frame(danmaku(777, "观众甲", "开播后"));
+			if (order === "先") release();
+			await w.advance(1);
+			reply(true);
+			await w.advance(1);
+			if (order === "后") release();
+			await w.advance(1);
+			await endLive(w);
+			expect(w.sent).toEqual(["测试主播 的关注用户 观众甲 发送弹幕：开播前"]);
+			expect(liveSessions(w).at(-1)).toMatchObject({
+				kind: "end",
+				session: { interactions: { viewerChatCount: 1 } },
+			});
+		},
+	);
+
+	it.each([true, false])(
+		"重连核对中途下播，已在播场次的互动照常统计并按已知权限推送（受限=%s）",
+		async (isRestricted) => {
+			const w = await boot({
+				features: ["liveEnd", "viewerChat"],
+				specialViewers: [{ id: "777", features: ["viewerChat"] }],
+				isRestrictedLiveFilterEnabled: true,
+			});
+			w.bili.fetchEncrypted = async () => isRestricted;
+			await startLive(w);
+			const reply = holdRestriction(w);
+			await w.reconnect();
+			expect(w.connections()).toEqual({ opened: 2, open: 1 });
+			await w.frame(danmaku(777, "观众甲", "重连弹幕"));
+			await endLive(w);
+			reply(isRestricted);
+			await w.advance(1);
+			expect(liveSessions(w).at(-1)).toMatchObject({
+				kind: "end",
+				session: { interactions: { viewerChatCount: 1 } },
+			});
+			expect(w.sent).toEqual(
+				isRestricted
+					? []
+					: [
+							expect.stringContaining("重连弹幕"),
+							expect.arrayContaining([expect.stringContaining("下播啦")]),
+						],
+			);
+		},
+	);
+
+	it("断流窗口内重开时权限查询失败，仍按同一场的受限状态过滤互动和下播", async () => {
+		const w = await boot({
+			features: ["liveStart", "liveEnd", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+			isRestrictedLiveFilterEnabled: true,
+			liveEndGraceMinutes: 2,
+		});
+		w.bili.fetchEncrypted = async () => true;
+		await startLive(w);
+		await w.advance(MINUTE);
+		await endLive(w);
+		await w.advance(30_000);
+		w.bili.fetchEncrypted = async () => {
+			throw new Error("权限暂不可用");
+		};
+		await startLive(w, "2026-03-01 12:01:30");
+		await w.frame(danmaku(777, "观众甲", "重开啦"));
+		await endLive(w);
+		await w.advance(2 * MINUTE);
+		expect(liveKinds(w)).toEqual(["start", "ending", "resume", "ending", "end"]);
+		expect(liveSessions(w).at(-1)).toMatchObject({
+			session: { interactions: { viewerChatCount: 1 } },
+		});
+		expect(w.sent).toEqual([]);
+	});
+
+	it.each([true, false])(
+		"启动补报先收到观看人数，也要等权限核对后再决定是否推送（受限=%s）",
+		async (isRestricted) => {
+			const w = await boot({ isRestrictedLiveFilterEnabled: true });
+			w.globals.defaults.liveStart.catchUpOnBoot = true;
+			w.goLive(LIVE_TIME);
+			const reply = holdRestriction(w);
+			await w.setSubscriptionFeature("liveStart", true);
+			await w.frame({ cmd: "WATCHED_CHANGE", data: { num: 321 } });
+			expect(w.sent).toEqual([]);
+			reply(isRestricted);
+			await w.advance(1);
+			expect(w.sent).toHaveLength(isRestricted ? 0 : 1);
+			expect(liveSessions(w)[0]).toMatchObject({
+				kind: "start",
+				details: { isRestricted, totalViewers: 321 },
+			});
+		},
+	);
+
+	function holdRestriction(w: World) {
+		let reply!: (value: boolean) => void;
+		const pending = new Promise<boolean>((resolve) => {
+			reply = resolve;
+		});
+		w.bili.fetchEncrypted = () => pending;
+		return reply;
+	}
+
+	it("判定前下播丢弃本场暂存的互动，下播后的普通弹幕不串到下一场", async () => {
+		const w = await boot({
+			features: ["liveStart", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+			isRestrictedLiveFilterEnabled: true,
+		});
+		const reply = holdRestriction(w);
+		await startLive(w);
+		await w.frame(danmaku(777, "观众甲", "直播期间"));
+		await endLive(w);
+		await w.frame(danmaku(777, "观众甲", "下播后"));
+		reply(true);
+		await w.advance(MINUTE);
+		expect(w.sent).toEqual(["测试主播 的关注用户 观众甲 发送弹幕：下播后"]);
+		w.bili.fetchEncrypted = async () => false;
+		await startLive(w, "2026-03-01 12:01:00");
+		expect(w.sent).toEqual(["测试主播 的关注用户 观众甲 发送弹幕：下播后", START_MESSAGE]);
+	});
+	it.each([true, false])(
+		"判定前的弹幕只计一次，确认公开才推送（受限=%s）",
+		async (isRestricted) => {
+			const w = await boot({
+				features: ["liveEnd", "viewerChat"],
+				specialViewers: [{ id: "777", features: ["viewerChat"] }],
+				isRestrictedLiveFilterEnabled: true,
+			});
+			const reply = holdRestriction(w);
+			await startLive(w);
+			await w.frame(danmaku(777, "观众甲", "开播啦"));
+			expect(w.sent).toEqual([]);
+
+			reply(isRestricted);
+			await w.advance(1);
+			expect(w.sent).toEqual(isRestricted ? [] : ["测试主播 的关注用户 观众甲 发送弹幕：开播啦"]);
+			await endLive(w);
+			expect(liveSessions(w).at(-1)).toMatchObject({
+				kind: "end",
+				session: { interactions: { viewerChatCount: 1, viewerChatSenderCount: 1 } },
+			});
+		},
+	);
+
+	it("同场解除口令后，下一次核对恢复周期、互动和下播推送", async () => {
+		const w = await boot({
+			features: ["liveStart", "liveStreaming", "liveEnd", "viewerChat"],
+			specialViewers: [{ id: "777", features: ["viewerChat"] }],
+			isRestrictedLiveFilterEnabled: true,
+		});
+		w.bili.fetchEncrypted = async () => true;
+		await startLive(w);
+		await w.frame(danmaku(777, "观众甲", "受限弹幕"));
+		expect(w.sent).toEqual([]);
+
+		w.bili.fetchEncrypted = async () => false;
+		await w.advance(HOUR);
+		await w.frame(danmaku(777, "观众甲", "公开弹幕"));
+		await endLive(w);
+		expect(w.sent).toEqual([
+			expect.arrayContaining([expect.stringContaining("正在直播")]),
+			expect.stringContaining("公开弹幕"),
+			expect.arrayContaining([expect.stringContaining("下播啦")]),
+		]);
+	});
 });
 
 // 验红(`room-session.ts` 的 `onIncomeDanmaku`):`content: body.content` 改成 `content: ""` → 第一条红;

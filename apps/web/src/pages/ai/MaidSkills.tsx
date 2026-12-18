@@ -24,7 +24,7 @@ import {
 	WarnNote,
 } from "@bilibili-notify/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { TArea, TInput } from "../../components/forms";
 import { ResourceImportDialog } from "../../components/library/resource-import-dialog";
 import { useT, useTextOptions } from "../../i18n";
@@ -113,7 +113,7 @@ export function MaidSkills() {
 		queryFn: listMaidSkills,
 		placeholderData: keepPreviousData,
 	});
-	const list = query.data?.list ?? [];
+	const list = useMemo(() => query.data?.list ?? [], [query.data?.list]);
 	const problems = query.data?.problems ?? [];
 	const tools = query.data?.tools ?? [];
 	const toolLabels = query.data?.toolLabels ?? {};

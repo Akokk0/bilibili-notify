@@ -1,5 +1,5 @@
-import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
-import { speechPayload } from "../ai/speech.js";
+import { readFileSync } from "node:fs";
+import type { CommentaryGenerator } from "@bilibili-notify/ai";
 /**
  * Server-side push-pipeline wiring: target dispatch, push routing, post delivery,
  * live runtime, connection probing and their lifecycle, from source registration
@@ -11,9 +11,6 @@ import { speechPayload } from "../ai/speech.js";
  * their source contexts. Shutdown is registered with `serviceCtx.onDispose`, and
  * `dispose()` drains in-flight work.
  */
-
-import { readFileSync } from "node:fs";
-import type { CommentaryGenerator } from "@bilibili-notify/ai";
 import { displayNameOf, type ModuleState } from "@bilibili-notify/contract";
 import { ImageRenderer, type PuppeteerLike } from "@bilibili-notify/image";
 import type {
@@ -57,6 +54,8 @@ import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/c
 import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
 import { evaluateJevRules } from "../ai/jev.js";
+import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
+import { speechPayload } from "../ai/speech.js";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
 import type { AiUsageStore } from "../ai/usage-store.js";
 import type { ConfigStore } from "../config/store.js";
@@ -67,7 +66,7 @@ import { resolveLinkPreviewPolicies } from "../link-preview/link-scope.js";
 import type { LinkResolverRegistry } from "../link-preview/registry.js";
 import { createLiveRuntime } from "../live/live-runtime.js";
 import type { LiveTable } from "../live/live-table.js";
-import { createCardFailureTracker } from "../posts/deliver-post.js";
+import { createCardFailureTracker } from "../posts/post-card.js";
 import { createPostQueue } from "../posts/post-queue.js";
 import { makePostSettingsReader } from "../posts/post-settings.js";
 import { createProblemNotifier } from "../problems/problem-notifier.js";
@@ -649,15 +648,18 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
 	const creatorMemoryStore = opts.creatorMemoryStore;
+	// 与热更新共用已应用的全局快照。getGlobals() 深拷贝整份配置，读图、读记忆等回问不必重复拷贝。
+	let appliedGlobals = initialGlobals;
 	const postQueue = createPostQueue({
 		logger: postsCtx.logger,
 		bus: opts.bus,
 		serviceCtx: opts.serviceCtx,
 		deps: {
 			logger: postsCtx.logger,
-			settings: makePostSettingsReader({
+			...makePostSettingsReader({
 				subscription: (id) => opts.subscriptionStore.findById(id),
 				globals,
+				defaultPostEnabled: () => appliedGlobals.defaults.features.post,
 				// 「来源还在跑吗」:登记表里有它。拓展停止时撤销登记,还在队列里的作品不再补推。
 				sourceRunning: (sub) => sourceStatus.running(subscriptionIdentityOf(sub).sourceKey),
 				postTemplates: (sub) => opts.sources.get(sub.identity.sourceKey)?.descriptor.postTemplates,
@@ -787,11 +789,6 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		logger: log,
 	});
 
-	// config-changed:globals handler 的「上次已应用的 globals」快照。用来 diff 出本次
-	// 实际改了哪些 section,只热更受影响的子系统 —— 否则改 AI 人设也会重排
-	// 健康检查定时器(无谓扇出 + 日志噪音)。
-	let prevGlobals = initialGlobals;
-
 	// 链接卡(群里贴链接自动出的那张)的呈现与开关。呈现就是全局那套皮肤。做成随
 	// config-changed 刷新的快照 ——
 	// 群里每句带链接的话都要读开关,而 `globals()` 是整份深拷贝,不该按条付这个钱。
@@ -837,8 +834,10 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			}
 			if (scope === "globals") {
 				const g = globals();
-				const prev = prevGlobals;
-				prevGlobals = g;
+				const prev = appliedGlobals;
+				appliedGlobals = g;
+				if (prev.defaults.features.post !== g.defaults.features.post)
+					postQueue.refreshSubscriptions();
 				linkCard = linkCardViewOf(g);
 				linkPolicies = linkPoliciesOf();
 				// 只热更本次真正改了的 section,避免编辑一个模块扇出到其它模块。
@@ -896,7 +895,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		flushCursors(); // 关停前把未落盘的游标推进写一次,重启续接
 
 		// 来源先停(后登记的先停),再关作品入口:停下之后不许再上报。各来源的 `stop()` 在这个同步段里全部叫到,
-		// 然后等全部在途的收尾落定(来源的 `stop()` 途中报的作品照收),才往下关作品入口。
+		// 然后等全部在途的收尾落定(撤销后丢弃旧来源的迟到作品),才往下关作品入口。
 		for (const registration of sourceRegistrations.splice(0).reverse()) {
 			try {
 				registration.dispose();
@@ -944,6 +943,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	return {
 		targetTests,
 		registerSource: async (entry) => {
+			// stop() 尚未落定时旧上下文仍可能交作品，来源键却已能被重新登记。
+			let revoked = false;
 			const registration = await registerBuiltinSource({
 				...entry,
 				// 来源的登录状态变了 → 总线上一条 `subscription-auth-changed`(宿主订阅、宿主发,来源拿不到总线)。
@@ -955,7 +956,9 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				subscriptions: opts.subscriptionStore,
 				defaults: () => globals().defaults,
 				bus: opts.bus,
-				enqueue: (event) => postQueue.enqueue(event),
+				enqueue: (event) => {
+					if (!revoked) postQueue.enqueue(event);
+				},
 				// 没接拓展订阅的直播(没有场次引擎)时来源报直播是接线漏了:丢弃并记 error,不静默吞。
 				liveSignals: (signal) => {
 					if (!live) {
@@ -984,15 +987,16 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			});
 			// 登记途中 `dispose()` 已跑完:关停那一遍没收到这个把手,来源却已起来 —— 当场收掉,别留孤儿。
 			if (disposed) {
+				revoked = true;
 				await registration.dispose();
 				throw new Error("registerSource: the pipeline is disposed; the registration is dropped");
 			}
 			// 撤登记幂等:拓展收摊时自己撤,推送链路关停再兜底收一遍,第二遍什么都不做。
-			let revoked = false;
 			const revocable: Disposable = {
 				dispose() {
 					if (revoked) return;
 					revoked = true;
+					postQueue.stopSource(entry.sourceKey);
 					const at = sourceRegistrations.indexOf(revocable);
 					if (at !== -1) sourceRegistrations.splice(at, 1);
 					// 收尾记进 `sourceClosings`,关停时等它;把手同步返回、不等(拓展那头发了就不管)。

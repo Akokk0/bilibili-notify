@@ -10,10 +10,11 @@
  * - 只覆盖了一个门槛的订阅仍有自己的 tab(`subscriptionOverrideKeys` 漏了新两段的话它会从 tab 栏里消失)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../__tests__/draft-store";
 import { chooseSelect } from "../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -27,15 +28,6 @@ vi.mock("../../services/api", () => ({
 }));
 
 import { api } from "../../services/api";
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
 
 function globalsWith(
 	mutate: (d: ReturnType<typeof makeDefaults>) => void = () => {},
@@ -80,27 +72,23 @@ function mount(g: GlobalSettings, subs: Subscription[] = []) {
 					: { core: JSON.parse(JSON.stringify(g)) },
 		),
 	);
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return {
-		...render(
-			<QueryClientProvider client={qc}>
-				<Rules />
-			</QueryClientProvider>,
-		),
+		...renderWithQueryClient(<Rules />, qc),
 		qc,
 	};
 }
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.patch).mockResolvedValue({});
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 
@@ -201,7 +189,7 @@ describe("全局直播门槛:改了 → 保存条亮、PATCH 带着它", () => {
 			expect(api.patch).not.toHaveBeenCalled();
 			const body = await saveAndGetBody();
 			expect(body.defaults.superchat).toEqual({ minAmount: 55 });
-			expect(body.defaults.membership).toEqual({ minRank: { retired: 8 } });
+			expect(body.defaults).not.toHaveProperty("membership");
 		} finally {
 			act(() => i18n.set(prior));
 		}
@@ -219,7 +207,7 @@ describe("全局直播门槛:改了 → 保存条亮、PATCH 带着它", () => {
 
 		const body = await saveAndGetBody();
 		expect(body.defaults.superchat).toEqual({ minAmount: 50 });
-		expect(body.defaults.membership).toEqual({});
+		expect(body.defaults).not.toHaveProperty("membership");
 	});
 
 	it("选上舰档位「总督」→ 灵动岛检出 membership.minRank;body 里是 rank 3", async () => {
@@ -285,8 +273,7 @@ describe("全局上舰提示:清空某一档的文案 → 显式 null(清得掉)
 		const body = await saveAndGetBody();
 		const templates = body.defaults.templates as { membership: { guard: { tiers: unknown } } };
 		expect(templates.membership.guard.tiers).toEqual({
-			captain: { template: null, imageUrl: "k.png" },
-			governor: { template: "总督专属" },
+			captain: { template: null },
 		});
 	});
 
@@ -300,7 +287,6 @@ describe("全局上舰提示:清空某一档的文案 → 显式 null(清得掉)
 		const body = await saveAndGetBody();
 		const templates = body.defaults.templates as { membership: { guard: { tiers: unknown } } };
 		expect(templates.membership.guard.tiers).toEqual({
-			captain: { template: "舰长专属", imageUrl: "k.png" },
 			governor: null,
 		});
 	});

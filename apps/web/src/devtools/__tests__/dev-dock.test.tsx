@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
+
+import type { DevStatusView, UpdateStatusView } from "@bilibili-notify/contract";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 /**
  * DevDock —— devtools 在面板里的那一整套:探 `/api/dev`(404 = 不是开发版,整个不出现)、
  * 左下角药丸、底边面板、按 schema 画参数、跑一个、看「当前生效」、收摊。
@@ -7,12 +9,10 @@ import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
  * 这里不守观感,守的是**每一步真的打到了服务端、打的是对的东西**:参数带对了、跑完刷了
  * 所有查询(更新状态那条链路靠这一刷才动)、收摊打的是对的 id。
  */
-
-import type { DevStatusView, UpdateStatusView } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn() },
@@ -63,13 +63,9 @@ function dto(state: UpdateStatusView["state"]): UpdateStatusView {
 }
 
 function renderDock() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidate = vi.spyOn(qc, "invalidateQueries");
-	render(
-		<QueryClientProvider client={qc}>
-			<DevDock />
-		</QueryClientProvider>,
-	);
+	renderWithQueryClient(<DevDock />, qc);
 	return { qc, invalidate };
 }
 
@@ -461,12 +457,8 @@ describe("DevDock", () => {
 				reset,
 			},
 		];
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<DevDock webScenarios={web} />
-			</QueryClientProvider>,
-		);
+		const qc = createTestQueryClient();
+		renderWithQueryClient(<DevDock webScenarios={web} />, qc);
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole("button", { name: "devtools" }));
 		await user.click(screen.getByRole("button", { name: /^前端/ }));

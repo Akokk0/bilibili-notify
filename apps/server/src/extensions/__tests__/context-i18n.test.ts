@@ -1,12 +1,10 @@
-import { logMessage } from "../../__tests__/support/log-message.js";
+import type { ExtensionManifest, Logger } from "@bilibili-notify/internal";
 /**
  * `ctx.i18n`(ADR-0037 决策 14):拓展按当前语言取自己包里的译文。
  *
  * 钉「接上了」:取字走宿主合好的回落链(细节在 `locales.test.ts`)、语言真变了叫 `onChange`、
  * 收摊之后不再叫、没带译文的拓展照样有这一格。「只换口吻不转」由 `localeReaderOf` 的测试钉着。
  */
-
-import type { ExtensionManifest, Logger } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import {
@@ -16,6 +14,7 @@ import {
 import { switchableLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { integrationIo } from "../../__tests__/support/integration-io.js";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryStores } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { createProblemTable, type ProblemChange } from "../../problems/problem-table.js";

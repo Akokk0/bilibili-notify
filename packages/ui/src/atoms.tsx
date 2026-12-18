@@ -1,13 +1,4 @@
 import { packageText } from "@bilibili-notify/internal/texts";
-import { useUiText } from "./texts";
-/**
- * Atoms — Tailwind/JSX ports of `.bn-design/shared.jsx`. Inline-style escapes
- * are kept where Tailwind utilities can't take dynamic hex (per-UP color rings,
- * gradients keyed off props, stat colors).
- *
- * Source-of-truth: shared.jsx — when a design tweak lands there, mirror here.
- */
-
 import type {
 	ButtonHTMLAttributes,
 	CSSProperties,
@@ -15,8 +6,16 @@ import type {
 	ReactNode,
 	SVGProps,
 } from "react";
+/**
+ * Atoms — Tailwind/JSX ports of `.bn-design/shared.jsx`. Inline-style escapes
+ * are kept where Tailwind utilities can't take dynamic hex (per-UP color rings,
+ * gradients keyed off props, stat colors).
+ *
+ * Source-of-truth: shared.jsx — when a design tweak lands there, mirror here.
+ */
 import { createContext, useContext, useState } from "react";
 import { Icon, type IconName } from "./icons";
+import { useUiText } from "./texts";
 
 // ── Avatar ──────────────────────────────────────────────────────────────────
 
@@ -108,8 +107,7 @@ type BtnSize = "sm" | "md" | "lg";
  * 按钮的观感归库管,想要别的形状去挑别的档,不要从外面糊。
  */
 export interface BtnProps
-	extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "type">,
-		DataAttrs {
+	extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "type">, DataAttrs {
 	children?: ReactNode;
 	variant?: BtnVariant;
 	size?: BtnSize;
@@ -259,11 +257,10 @@ export function Btn({
 type IconButtonSize = "xs" | "sm" | "md" | "lg" | "xl";
 type IconButtonTone = "neutral" | "danger" | "accent";
 
-export interface IconButtonProps
-	extends Pick<
-		ButtonHTMLAttributes<HTMLButtonElement>,
-		"onKeyDown" | "onPointerDown" | "onContextMenu"
-	> {
+export interface IconButtonProps extends Pick<
+	ButtonHTMLAttributes<HTMLButtonElement>,
+	"onKeyDown" | "onPointerDown" | "onContextMenu"
+> {
 	icon: ReactNode;
 	/** 读屏器名字。图标本身没有文字,这个必填。 */
 	label: string;
@@ -1366,7 +1363,7 @@ export function PlatformIcon({
 			<span
 				className="inline-flex shrink-0 [&>svg]:h-full [&>svg]:w-full"
 				style={{ width: size, height: size, color }}
-				// biome-ignore lint/security/noDangerouslySetInnerHtml: 表由消费方注入,SVG 是它保证过过白名单的(见 PlatformMeta.svg)
+				// oxlint-disable-next-line react/no-danger -- 表由消费方注入,SVG 是它保证过过白名单的(见 PlatformMeta.svg)
 				dangerouslySetInnerHTML={{ __html: meta.svg }}
 			/>
 		);

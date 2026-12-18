@@ -10,7 +10,6 @@ import { i18n } from "../../i18n";
  * 现在表头与取值绑在同一个对象上,插列 / 删列 / 换顺序都不可能只改一半。
  * 纯函数,不碰 DOM —— 下载那几行留在调用方,这里可以直接被测试拿去跑。
  */
-
 import { plainPostCount, type UpStatsRow } from "../../services/stats";
 
 /**

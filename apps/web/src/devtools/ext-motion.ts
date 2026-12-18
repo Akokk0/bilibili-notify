@@ -9,7 +9,6 @@ import { fail, ok, type Result } from "@bilibili-notify/internal/result";
  * 一张真画着的卡上,表里有而页上没画的卡(不在拓展页)演不出来 —— 那一段会干等落点到超时,
  * 看起来就是「按了没反应」。所以找不到就只回一句话,那一格一下都不碰。
  */
-
 import { EXT_UPDATE_BUTTON, useCardMotionStore } from "../pages/extensions/card-motion";
 import { EXT_CARD_ANCHOR } from "../pages/extensions/install-flight";
 import type { WebDevScenario } from "./registry";

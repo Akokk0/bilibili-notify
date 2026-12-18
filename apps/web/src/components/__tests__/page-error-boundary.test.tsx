@@ -9,10 +9,10 @@
  * 各页也换成桩 —— 首页与订阅页由这里决定炸不炸。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 
 const { crash, textSettings } = vi.hoisted(() => ({
 	crash: { home: false, subs: false },
@@ -100,13 +100,10 @@ beforeEach(() => {
 });
 
 function renderAt(path: string) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[path]}>
-				<App />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={[path]}>
+			<App />
+		</MemoryRouter>,
 	);
 }
 

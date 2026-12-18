@@ -135,6 +135,7 @@
 	"log.bilibili.live.selfInfoRejected": "個人資訊請求失敗，無法建立直播連線",
 	"log.bilibili.live.listenerCreated": "直播間連線已建立",
 	"log.bilibili.live.roomInfoThrew": "直播間資訊請求異常",
+	"log.bilibili.live.roomAccessUnavailable": "無法確認直播間的觀看限制",
 	"log.bilibili.live.fanClubThrew": "主播粉絲團名稱請求異常",
 	"log.bilibili.live.listenerMissing": "直播間連線不存在，略過關閉",
 	"log.bilibili.live.listenerEnded": "直播間連線已結束，略過關閉",

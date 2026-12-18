@@ -7,7 +7,7 @@
  *   - 路由与两处锐评都**直接调**注入的取数函数(接线):剪断哪一根都有一条测试红。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

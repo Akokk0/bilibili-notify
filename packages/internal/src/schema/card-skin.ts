@@ -1583,7 +1583,7 @@ export function fallbackCard(
 	version: CardSkinManifest["schemaVersion"],
 ): CardSkinCard {
 	const skin = version === 2 ? BLOCK_CARD_SKIN : DEFAULT_CARD_SKIN;
-	// biome-ignore lint/style/noNonNullAssertion: 两份出厂皮肤都覆盖七个卡种
+	// oxlint-disable-next-line typescript/no-non-null-assertion -- 两份出厂皮肤都覆盖七个卡种
 	return skin.cards[kind]!;
 }
 

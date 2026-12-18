@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+
 import type { AdapterEntry, ConnectionView } from "@bilibili-notify/contract";
 import { PlatformIcon, usePlatformLabel } from "@bilibili-notify/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { buildPlatformTable, DescriptorIcon, PlatformMetaRoot } from "../platform-meta";
 
 vi.mock("../../services/api", () => ({ api: { get: vi.fn() } }));
@@ -76,9 +78,7 @@ describe("描述与快照提供平台外观", () => {
 			);
 		}
 		render(
-			<QueryClientProvider
-				client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-			>
+			<QueryClientProvider client={createTestQueryClient()}>
 				<PlatformMetaRoot>
 					<Probe />
 				</PlatformMetaRoot>

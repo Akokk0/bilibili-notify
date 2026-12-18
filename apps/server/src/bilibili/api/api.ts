@@ -23,6 +23,7 @@ import { RiskControlError } from "./risk-control";
 import { createMyselfCache, type MyselfCache } from "./self-info-cache";
 import type {
 	LiveRoomDanmakuResponse,
+	LiveRoomInitResponse,
 	LiveRoomResponse,
 	LiveUpResponse,
 	LoginQrCodeResponse,
@@ -766,7 +767,7 @@ export class Api {
 		return this.wbiBreaker.run(async () => {
 			const once = async () => {
 				const wbi = await this.getWbi(params);
-				// biome-ignore lint/suspicious/noExplicitAny: 保持 axios 时代的宽松返回契约,下游各自 cast 收窄
+				// oxlint-disable-next-line typescript/no-explicit-any -- 保持 axios 时代的宽松返回契约,下游各自 cast 收窄
 				return (await this.client.get(`${endpoint}?${wbi}`)) as any;
 			};
 			const data = await once();
@@ -820,9 +821,17 @@ export class Api {
 		own?: Readonly<Record<number, FailureCode>>,
 		successCodes?: ReadonlySet<number>,
 	): Promise<Result<{ data: D }>> {
+		return this.requestResult(this.retry(request, label), label, own, successCodes);
+	}
+
+	private async requestResult<D>(
+		request: Promise<unknown>,
+		label: string,
+		own?: Readonly<Record<number, FailureCode>>,
+		successCodes?: ReadonlySet<number>,
+	): Promise<Result<{ data: D }>> {
 		try {
-			const body = await this.retry(request, label);
-			return this.resultOf<D>(body, label, own, successCodes);
+			return this.resultOf<D>(await request, label, own, successCodes);
 		} catch (error) {
 			if (!(error instanceof RiskControlError)) throw error;
 			const upstreamCode = error.upstreamCode;
@@ -837,7 +846,7 @@ export class Api {
 	 * 时代的宽松返回契约 —— 下游(dynamic/live/login-flow)各自 cast 收窄,
 	 * 改成 unknown 会波及全部调用方签名。
 	 */
-	// biome-ignore lint/suspicious/noExplicitAny: 见上,兼容旧返回契约
+	// oxlint-disable-next-line typescript/no-explicit-any -- 见上,兼容旧返回契约
 	private fetchJson<T = any>(url: string, label: string): Promise<T> {
 		return this.retry(async () => (await this.client.get(url)) as T, label);
 	}
@@ -977,6 +986,17 @@ export class Api {
 		return this.fetchJson(
 			`${EP.LIVE_ROOM_INFO_URL}?room_id=${encodeURIComponent(roomId)}`,
 			"fetchLiveRoomInfo",
+		);
+	}
+
+	/** 直播访问限制是附加信息，单次请求失败就让场次继续，不在这里退避重试。 */
+	async fetchLiveRoomInit(
+		roomId: string,
+		signal?: AbortSignal,
+	): Promise<Result<{ data: LiveRoomInitResponse["data"] }>> {
+		return this.requestResult(
+			this.client.get(`${EP.LIVE_ROOM_INIT_URL}?id=${encodeURIComponent(roomId)}`, { signal }),
+			"fetchLiveRoomInit",
 		);
 	}
 

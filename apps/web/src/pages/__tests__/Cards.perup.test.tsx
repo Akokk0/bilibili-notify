@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
-
+import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
 /**
  * Cards 页 per-UP 作用域接线测试。
  *
@@ -9,18 +7,16 @@ import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
  * 不碰该 sub 的其它 overrides slice;④ 全局 tab 右侧铺四卡全家福(四种 kind 各发一次预览)。
  * (封面覆盖的关闭与空列表见 Cards.cover-override.test.tsx。)
  */
-
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { i18n } from "../../i18n";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { editPreview, previewBodies, renderCards, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: {
@@ -35,10 +31,7 @@ vi.mock("../../services/api", () => ({
 
 import { api } from "../../services/api";
 
-// This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
-beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-});
+setupCards();
 
 // 已定制 UP:只有 cards 覆盖(无 cardSkin),并带一个无关 slice(imageGroup)
 // 用来确认 per-UP 保存不会动它。
@@ -65,33 +58,7 @@ const SKINS = {
 	active: "default",
 };
 
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
-// 皮肤库那节的「编辑」钮要跳编辑器路由,所以这一页现在吃 router context。
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return {
-		...render(
-			<MemoryRouter>
-				<QueryClientProvider client={qc}>
-					<Cards />
-				</QueryClientProvider>
-			</MemoryRouter>,
-		),
-		qc,
-	};
-}
-
 beforeEach(() => {
-	resetStore();
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		if (url === "/api/library/images") return Promise.resolve({ ok: true, ids: [] });
 		if (url.includes("/api/subscriptions")) return Promise.resolve([CUSTOMIZED]);
@@ -105,11 +72,30 @@ beforeEach(() => {
 	vi.mocked(api.patch).mockResolvedValue(CUSTOMIZED);
 });
 
-afterEach(() => {
-	cleanup();
-	resetStore();
-	vi.clearAllMocks();
-});
+const previewKinds = ["live", "post", "superchat", "membership"];
+
+async function openCustomized() {
+	const view = renderCards();
+	await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
+	const tab = await screen.findByText("UID 123456");
+	await editPreview(() => fireEvent.click(tab));
+	await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
+	return view;
+}
+
+async function waitForCustomizedPreviews() {
+	await waitFor(
+		() => {
+			for (const kind of previewKinds) {
+				expect(
+					previewBodies(kind).some((b) => b.content?.subscriptionId === CUSTOMIZED.id),
+					kind,
+				).toBe(true);
+			}
+		},
+		{ timeout: 2000 },
+	);
+}
 
 describe("Cards per-UP 作用域接线", () => {
 	it("内置名称和旋钮标签切语更新，逐订阅未保存旋钮与作者原名保持", async () => {
@@ -203,8 +189,10 @@ describe("Cards per-UP 作用域接线", () => {
 		fireEvent.click(screen.getAllByRole("button", { name: "SC 提醒" })[0]);
 		const text = container.querySelector('[data-code="text"] textarea') as HTMLTextAreaElement;
 		const amount = container.querySelector('[data-code="amount"] input') as HTMLInputElement;
-		fireEvent.change(text, { target: { value: "Original {name} 原文" } });
-		fireEvent.change(amount, { target: { value: "777" } });
+		await editPreview(() => {
+			fireEvent.change(text, { target: { value: "Original {name} 原文" } });
+			fireEvent.change(amount, { target: { value: "777" } });
+		});
 		await waitFor(() => {
 			expect(api.post).toHaveBeenCalledWith(
 				"/api/cards/preview",
@@ -221,7 +209,7 @@ describe("Cards per-UP 作用域接线", () => {
 				expect.anything(),
 			);
 		});
-		expect(screen.getByText(/预览诊断原文 plain/)).toBeTruthy();
+		expect(await screen.findByText(/预览诊断原文 plain/)).toBeTruthy();
 		sampleReason = "预览诊断原文 maid";
 		act(() => i18n.set({ locale: "zh-CN", voice: "maid" }));
 		expect(await screen.findByText(/预览诊断原文 maid/)).toBeTruthy();
@@ -441,16 +429,9 @@ describe("Cards per-UP 作用域接线", () => {
 		renderCards();
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 
-		// 全局 tab 右侧铺四张卡:live/dyn/sc/guard 各应发出一次预览请求(旧版只发当前选中一种)。
 		await waitFor(
 			() => {
-				const kinds = new Set(
-					vi
-						.mocked(api.post)
-						.mock.calls.filter(([url]) => url === "/api/cards/preview")
-						.map(([, body]) => (body as { kind?: string }).kind),
-				);
-				expect(kinds).toEqual(new Set(["live", "post", "superchat", "membership"]));
+				expect(new Set(previewBodies().map(({ kind }) => kind))).toEqual(new Set(previewKinds));
 			},
 			{ timeout: 2000 },
 		);
@@ -465,121 +446,50 @@ describe("Cards per-UP 作用域接线", () => {
 	});
 
 	it("切到 per-UP → 预览带上这条订阅的 id(真数据由服务端问它的来源要),不再带 fallback", async () => {
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
-
-		// 预览 POST 有 500ms 防抖;等防抖追上后那次带订阅 id 的请求落地
-		// (默认 kind=live;中间会有 content 尚未追上的过渡请求,故须同时匹配订阅 id)。
+		await openCustomized();
 		await waitFor(
 			() => {
-				const call = vi.mocked(api.post).mock.calls.find(([url, body]) => {
-					const b = body as { content?: { subscriptionId?: string } };
-					return url === "/api/cards/preview" && b.content?.subscriptionId === CUSTOMIZED.id;
-				});
-				expect(call).toBeTruthy();
-				expect(call?.[1]).not.toHaveProperty("fallback");
+				const body = previewBodies().find((b) => b.content?.subscriptionId === CUSTOMIZED.id);
+				expect(body).toBeDefined();
+				expect(body).not.toHaveProperty("fallback");
 			},
 			{ timeout: 2000 },
 		);
 	});
 
 	it("per-UP 的全局 tab 全家福:四种卡各自带这条订阅的 id(作品另带第几条)", async () => {
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
-
-		await waitFor(
-			() => {
-				const contentOf = (kind: string) =>
-					vi
-						.mocked(api.post)
-						.mock.calls.filter(([url, body]) => {
-							const b = body as { kind?: string };
-							return url === "/api/cards/preview" && b?.kind === kind;
-						})
-						.map(([, body]) => (body as { content: Record<string, unknown> }).content);
-				for (const kind of ["live", "post", "superchat", "membership"]) {
-					expect(
-						contentOf(kind).some((c) => c.subscriptionId === CUSTOMIZED.id),
-						kind,
-					).toBe(true);
-				}
-				expect(contentOf("live")).toContainEqual({ subscriptionId: CUSTOMIZED.id });
-				expect(contentOf("post")).toContainEqual({ subscriptionId: CUSTOMIZED.id, nth: 1 });
-			},
-			{ timeout: 2000 },
-		);
+		await openCustomized();
+		await waitForCustomizedPreviews();
+		const contentOf = (kind: string) => previewBodies(kind).map((b) => b.content);
+		expect(contentOf("live")).toContainEqual({ subscriptionId: CUSTOMIZED.id });
+		expect(contentOf("post")).toContainEqual({ subscriptionId: CUSTOMIZED.id, nth: 1 });
 	});
 
 	it("per-UP 切到「直播开播」→ 预览带这条订阅的 id", async () => {
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
-		// 全局 tab 的全家福先把四张卡各发一次;等它们都落地、清掉,再切到单张,免得拿全家福那一发充数。
-		await waitFor(
-			() => {
-				const kinds = new Set(
-					vi
-						.mocked(api.post)
-						.mock.calls.filter(([url]) => url === "/api/cards/preview")
-						.map(([, body]) => (body as { kind?: string }).kind),
-				);
-				expect(kinds).toEqual(new Set(["live", "post", "superchat", "membership"]));
-			},
-			{ timeout: 2000 },
-		);
+		await openCustomized();
+		// 先等四张订阅预览都发出，避免把之前的请求算成这次切换的结果。
+		await waitForCustomizedPreviews();
 		vi.mocked(api.post).mockClear();
 		fireEvent.click(screen.getAllByRole("button", { name: "直播开播" })[0] as HTMLElement);
-
 		await waitFor(
-			() => {
-				const call = vi.mocked(api.post).mock.calls.find(([url, body]) => {
-					const b = body as { kind?: string; content?: { subscriptionId?: string } };
-					return (
-						url === "/api/cards/preview" &&
-						b?.kind === "live" &&
-						b.content?.subscriptionId === CUSTOMIZED.id
-					);
-				});
-				expect(call).toBeTruthy();
-			},
+			() => expect(previewBodies("live").at(-1)?.content?.subscriptionId).toBe(CUSTOMIZED.id),
 			{ timeout: 2000 },
 		);
 	});
 
 	it("per-UP 的右侧提示写该订阅的账号标签", async () => {
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
+		await openCustomized();
 		expect(screen.getByText("UID 123456", { selector: "b" })).toBeTruthy();
 	});
 
 	it("per-UP 切到 SC → 预览带这条订阅的 id(服务端据此把收的人写成它)", async () => {
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
-		// 卡片类型选择在左侧 SectionNav。它响应式渲染竖栏 + 横向条两份(jsdom 不应用 CSS,
-		// 两个同名按钮都在 DOM),取第一个点击即可切到 SC。
-		fireEvent.click(screen.getAllByRole("button", { name: "SC 提醒" })[0]);
-
+		await openCustomized();
+		// 先等四张订阅预览都发出，避免把之前的请求算成这次切换的结果。
+		await waitForCustomizedPreviews();
+		vi.mocked(api.post).mockClear();
+		fireEvent.click(screen.getAllByRole("button", { name: "SC 提醒" })[0] as HTMLElement);
 		await waitFor(
-			() => {
-				const call = vi.mocked(api.post).mock.calls.find(([url, body]) => {
-					const b = body as { kind?: string; content?: { subscriptionId?: string } };
-					return (
-						url === "/api/cards/preview" &&
-						b?.kind === "superchat" &&
-						b.content?.subscriptionId === CUSTOMIZED.id
-					);
-				});
-				expect(call).toBeTruthy();
-			},
+			() => expect(previewBodies("superchat").at(-1)?.content?.subscriptionId).toBe(CUSTOMIZED.id),
 			{ timeout: 2000 },
 		);
 	});
@@ -603,46 +513,24 @@ describe("Cards per-UP 作用域接线", () => {
 			return Promise.resolve({ core: GLOBALS });
 		});
 
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
-
-		await waitFor(
-			() => {
-				const call = vi.mocked(api.post).mock.calls.find(([url, body]) => {
-					const b = body as { cardSkin?: string };
-					return url === "/api/cards/preview" && b?.cardSkin === "aurora";
-				});
-				expect(call).toBeTruthy();
-			},
-			{ timeout: 2000 },
-		);
+		await openCustomized();
+		await waitFor(() => expect(previewBodies().some((b) => b.cardSkin === "aurora")).toBe(true), {
+			timeout: 2000,
+		});
 	});
 
 	it("全局作用域不传皮肤 —— 缺省只归服务端解释,面板别再抄一份", async () => {
 		renderCards();
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 		await waitFor(
-			() => {
-				expect(
-					vi.mocked(api.post).mock.calls.filter(([url]) => url === "/api/cards/preview").length,
-				).toBeGreaterThan(0);
-			},
+			() => expect(new Set(previewBodies().map(({ kind }) => kind))).toEqual(new Set(previewKinds)),
 			{ timeout: 2000 },
 		);
-		const withSkin = vi.mocked(api.post).mock.calls.find(([url, body]) => {
-			const b = body as { cardSkin?: string };
-			return url === "/api/cards/preview" && b?.cardSkin !== undefined;
-		});
-		expect(withSkin).toBeFalsy();
+		expect(previewBodies().some((body) => body.cardSkin !== undefined)).toBe(false);
 	});
 
 	it("per-UP 保存 → 只 PATCH 卡片那几片(cardSkin / 旋钮未覆盖 = null)", async () => {
-		renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
+		await openCustomized();
 
 		// 经灵动岛触发保存(页内无保存按钮,统一走灵动岛 onSave)。
 		useDraftStore.getState().current?.onSave();
@@ -660,10 +548,7 @@ describe("Cards per-UP 作用域接线", () => {
 	});
 
 	it("per-UP 作品 → 选「第几条」,nth 进预览请求", async () => {
-		const { container } = renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
+		const { container } = await openCustomized();
 
 		// 切到动态类型(SectionNav 竖栏 + 横向条两份,取第一个)。
 		fireEvent.click(screen.getAllByRole("button", { name: "作品发布" })[0]);
@@ -674,25 +559,13 @@ describe("Cards per-UP 作用域接线", () => {
 			if (!el) throw new Error("nth input not rendered");
 			return el as HTMLInputElement;
 		});
-		fireEvent.change(nthInput, { target: { value: "3" } });
-
-		// 防抖后预览 POST 带这条订阅的 id + 所选第几条(证明不再写死 1)。
+		await editPreview(() => fireEvent.change(nthInput, { target: { value: "3" } }));
 		await waitFor(
-			() => {
-				const call = vi.mocked(api.post).mock.calls.find(([url, body]) => {
-					const b = body as {
-						kind?: string;
-						content?: { subscriptionId?: string; nth?: number };
-					};
-					return (
-						url === "/api/cards/preview" &&
-						b?.kind === "post" &&
-						b.content?.subscriptionId === CUSTOMIZED.id &&
-						b.content?.nth === 3
-					);
-				});
-				expect(call).toBeTruthy();
-			},
+			() =>
+				expect(previewBodies("post").at(-1)?.content).toMatchObject({
+					subscriptionId: CUSTOMIZED.id,
+					nth: 3,
+				}),
 			{ timeout: 2000 },
 		);
 	});
@@ -703,10 +576,7 @@ describe("Cards per-UP 作用域接线", () => {
 	// 服务端读作「不改」,于是选回跟随全局永远不生效(本仓「配置 PATCH 的删除语义」)。
 
 	it("per-UP 选一套皮肤 → PATCH 的 overrides 带 cardSkin", async () => {
-		const { container } = renderCards();
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
-		fireEvent.click(await screen.findByText("UID 123456"));
-		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
+		const { container } = await openCustomized();
 
 		const select = await waitFor(() => {
 			const el = container.querySelector('[data-code="cardSkin"] [role="combobox"]');

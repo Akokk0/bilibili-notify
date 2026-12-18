@@ -296,6 +296,8 @@
 	"log.live.interactionLookupFailed": "ライブのインタラクション画像を取得できないため、画像なしで続行します",
 	"log.live.interactionPushFailed": "ライブのインタラクション通知の処理に失敗しました。自動再試行は行いません",
 	"log.live.interactionSkipped": "購読が配信対象ではないため、インタラクションの報告を破棄します",
+	"log.live.pushSkippedRestricted": "制限付きライブのため、通知をスキップします",
+	"log.live.interactionSkippedRestricted": "制限付きライブのため、インタラクションの通知をスキップします",
 	"log.live.membershipProgramUnknown": "メンバーシップ体系を認識できないため、メンバーシップの報告を破棄します",
 	"log.live.membershipTierUnknown": "メンバーシップのランクを認識できないため、メンバーシップの報告を破棄します",
 	"log.live.recapStarted": "配信終了時の振り返りの生成を開始します",

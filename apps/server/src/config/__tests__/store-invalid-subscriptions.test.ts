@@ -108,9 +108,8 @@ it("restore preview and commit reserve bad identities, with no preview side effe
 it("并发合并两份备份时两条订阅都保留在磁盘上", async () => {
 	const { createBackupService } = await import("../../backup/service.js");
 	const { buildBackup } = await import("../../backup/envelope.js");
-	const { fakeIntegrationSecrets } = await import(
-		"../../__tests__/support/backup-integration-secrets.js"
-	);
+	const { fakeIntegrationSecrets } =
+		await import("../../__tests__/support/backup-integration-secrets.js");
 	const store = await open();
 	const service = createBackupService({
 		configStore: store,
@@ -138,9 +137,8 @@ it.each(["UUID", "身份"] as const)(
 		const { createBackupService } = await import("../../backup/service.js");
 		const { buildBackup } = await import("../../backup/envelope.js");
 		const { createSystemBackupRoute } = await import("../../routes/system-backup.js");
-		const { fakeIntegrationSecrets } = await import(
-			"../../__tests__/support/backup-integration-secrets.js"
-		);
+		const { fakeIntegrationSecrets } =
+			await import("../../__tests__/support/backup-integration-secrets.js");
 		await put([]);
 		const store = await open();
 		const service = createBackupService({
@@ -173,9 +171,8 @@ it.each(["UUID", "身份"] as const)(
 it("backup dry-run rejects a reserved identity before confirmation", async () => {
 	const { createBackupService } = await import("../../backup/service.js");
 	const { buildBackup } = await import("../../backup/envelope.js");
-	const { fakeIntegrationSecrets } = await import(
-		"../../__tests__/support/backup-integration-secrets.js"
-	);
+	const { fakeIntegrationSecrets } =
+		await import("../../__tests__/support/backup-integration-secrets.js");
 	await put([{ ...sub("occupied"), enabled: "private" }]);
 	const store = await open();
 	const service = createBackupService({
@@ -346,9 +343,8 @@ it.each(["merge", "overwrite"] as const)(
 		const { createBackupService } = await import("../../backup/service.js");
 		const { buildBackup } = await import("../../backup/envelope.js");
 		const { openFullBackup } = await import("../../backup/assemble.js");
-		const { fakeIntegrationSecrets } = await import(
-			"../../__tests__/support/backup-integration-secrets.js"
-		);
+		const { fakeIntegrationSecrets } =
+			await import("../../__tests__/support/backup-integration-secrets.js");
 		const a = sub("a"),
 			bad = { ...sub("bad"), enabled: "private-token" };
 		await put([a, bad]);
@@ -390,9 +386,8 @@ it("repairs or removes rows only after reloading the edited file", async () => {
 });
 
 it("cache sweep retains isolated UUID profiles and image references but clears true orphans", async () => {
-	const { createSubscriptionStateStore, pruneOrphanSubscriptionState } = await import(
-		"../../runtime/subscription-state-store.js"
-	);
+	const { createSubscriptionStateStore, pruneOrphanSubscriptionState } =
+		await import("../../runtime/subscription-state-store.js");
 	const a = sub("a"),
 		bad = { ...sub("bad"), enabled: "bad" };
 	await put([a, bad]);
@@ -475,9 +470,8 @@ it.each([true, false])(
 	async (dryRun) => {
 		const { createBackupService } = await import("../../backup/service.js"),
 			{ buildBackup } = await import("../../backup/envelope.js"),
-			{ fakeIntegrationSecrets } = await import(
-				"../../__tests__/support/backup-integration-secrets.js"
-			);
+			{ fakeIntegrationSecrets } =
+				await import("../../__tests__/support/backup-integration-secrets.js");
 		const a = sub("private-identity"),
 			bad = { ...sub("private-identity"), enabled: "bad" };
 		await put([a, bad]);

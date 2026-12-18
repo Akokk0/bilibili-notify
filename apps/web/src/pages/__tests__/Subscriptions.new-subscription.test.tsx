@@ -12,10 +12,10 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import Subscriptions from "../Subscriptions";
 
@@ -143,13 +143,10 @@ afterEach(() => {
 });
 
 function renderSubs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/subs"]}>
-				<Subscriptions />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Subscriptions />
+		</MemoryRouter>,
 	);
 }
 

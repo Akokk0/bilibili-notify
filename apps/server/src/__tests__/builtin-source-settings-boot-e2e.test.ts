@@ -13,7 +13,6 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -22,6 +21,7 @@ import { DEFAULT_DYNAMIC_CRON } from "../bilibili/settings.js";
 import type { BiliSource } from "../bilibili/source.js";
 import { integrationSettingsFile } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 
 const built = vi.hoisted(() => ({ sources: [] as unknown[] }));
@@ -38,22 +38,6 @@ vi.mock("../bilibili/source.js", async (importOriginal) => {
 		},
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 const DYNAMIC = "dynamic_settings_invalid";
 const LOGIN_CHECK = "login_check_settings_invalid";

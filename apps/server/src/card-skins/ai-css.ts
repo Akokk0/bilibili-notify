@@ -1,4 +1,17 @@
-import { ok, type Result } from "@bilibili-notify/internal";
+import {
+	CARD_SKIN_LIMITS,
+	CARD_SKIN_MODEL_CATALOG,
+	CARD_SKIN_RANK_GUIDE,
+	CARD_SKIN_SELF_HOOK,
+	type CardKind,
+	type CardSkinAssetVars,
+	type CardSkinKnob,
+	type CardSkinManifest,
+	cardSkinKnobVar,
+	fail,
+	ok,
+	type Result,
+} from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n/index.js";
 /**
  * 卡片皮肤编辑器那口 AI(ADR-0015 决策 3–10、24–26):给**一个框**写 CSS ——
@@ -14,19 +27,6 @@ import { t as serverText } from "../i18n/index.js";
  * 框里最后留的是**模型的原文**(剥掉围栏),不是清洗后的版本 —— 清洗器会把它重新
  * 序列化成一行,人没法读。削掉了什么由 warnings 报,与人手写的走同一道门(决策 26)。
  */
-
-import {
-	CARD_SKIN_LIMITS,
-	CARD_SKIN_MODEL_CATALOG,
-	CARD_SKIN_RANK_GUIDE,
-	CARD_SKIN_SELF_HOOK,
-	type CardKind,
-	type CardSkinAssetVars,
-	type CardSkinKnob,
-	type CardSkinManifest,
-	cardSkinKnobVar,
-	fail,
-} from "@bilibili-notify/internal";
 import { FORBIDDEN_VALUE, POSITION_VALUES } from "../skins/scoped-css.js";
 import {
 	CARD_CSS_DENY_PROPS,

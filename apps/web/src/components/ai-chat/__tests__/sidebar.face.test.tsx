@@ -11,9 +11,9 @@
  * 真正特殊的那几行反而淹了。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import type { AiConversationMetaView } from "../../../services/aiChat";
 import { ChatSidebar } from "../sidebar";
@@ -44,20 +44,17 @@ function mount(props: {
 	onSelect?: (id: string) => void;
 	onDelete?: (id: string) => void;
 }) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<ChatSidebar
-				conversations={props.conversations ?? []}
-				activeId={null}
-				onSelect={props.onSelect ?? (() => {})}
-				onNew={props.onNew ?? (() => {})}
-				onDelete={props.onDelete ?? (() => {})}
-				onCollapse={() => {}}
-				userName="主人"
-				aiName="伦伦"
-			/>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<ChatSidebar
+			conversations={props.conversations ?? []}
+			activeId={null}
+			onSelect={props.onSelect ?? (() => {})}
+			onNew={props.onNew ?? (() => {})}
+			onDelete={props.onDelete ?? (() => {})}
+			onCollapse={() => {}}
+			userName="主人"
+			aiName="伦伦"
+		/>,
 	);
 }
 

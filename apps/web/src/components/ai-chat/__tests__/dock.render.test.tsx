@@ -11,11 +11,12 @@
  *   - 有消息 / 没消息切两种版式(空态问候页 vs 消息流)
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 
 const H = vi.hoisted(() => ({
 	conversations: [] as Array<Record<string, unknown>>,
@@ -186,7 +187,7 @@ import { AiChatDock, ChatPage } from "../index";
 
 /** ChatPage 用 useNavigate / useLocation,得裹在 Router 里;单渲染聊天页时来路无所谓。 */
 function wrap(node: ReactNode, initialPath = "/chat") {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return (
 		<QueryClientProvider client={qc}>
 			<MemoryRouter initialEntries={[initialPath]}>{node}</MemoryRouter>

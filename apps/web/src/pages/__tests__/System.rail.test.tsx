@@ -12,10 +12,11 @@
  *    就会在切走的那一下丢掉用户刚改的东西,而门禁一行都不会红。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import type { GlobalSettingsPatch } from "../../types/globals";
@@ -122,7 +123,7 @@ vi.mock("../../services/api", () => ({
 }));
 
 function renderSystem(initialEntry = "/system") {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<QueryClientProvider client={qc}>

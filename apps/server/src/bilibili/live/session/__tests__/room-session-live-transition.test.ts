@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { deferred } from "../../../../__tests__/support/track-context.js";
 import { LiveRoomPreflightBlockedError } from "../room-helpers.js";
 import { makeSessionHarness } from "./support/room-session.js";
 
@@ -39,7 +40,8 @@ describe("bootstrap() 期间到达的下播事件", () => {
 		await h.bootstrap();
 
 		expect(h.reports).toEqual([]);
-		expect(h.reportedLive).toBe(false);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 	});
 
 	it("预检被拦后重连补跑初始房态,期间收到 END → 不翻成在播", async () => {
@@ -65,7 +67,8 @@ describe("bootstrap() 期间到达的下播事件", () => {
 		for (let i = 0; i < 10; i++) await h.settle();
 
 		expect(h.reports).toEqual([]);
-		expect(h.reportedLive).toBe(false);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 	});
 
 	it("期间真开播不能被去重吞掉 —— 否则换来一个反向的永久卡死", async () => {
@@ -97,7 +100,8 @@ describe("bootstrap() 期间到达的下播事件", () => {
 				report: expect.objectContaining({ kind: "start" }),
 			},
 		]);
-		expect(h.reportedLive).toBe(true);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
 	});
 
 	it("没有 END 时照常翻成在播 —— 守卫不能把正常路径也一并挡掉", async () => {
@@ -109,7 +113,8 @@ describe("bootstrap() 期间到达的下播事件", () => {
 				report: expect.objectContaining({ kind: "status", isLive: true }),
 			},
 		]);
-		expect(h.reportedLive).toBe(true);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
 	});
 });
 
@@ -125,7 +130,8 @@ describe("onLiveStart 准备期间到达的下播事件", () => {
 		await h.dispatch({ kind: "live-start" });
 
 		expect(h.reports).toEqual([]);
-		expect(h.reportedLive).toBe(false);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 	});
 
 	it("落在 END 冷却期里的那条也算数 —— 冷却是给重复帧用的,不是给新一场用的", async () => {
@@ -140,7 +146,8 @@ describe("onLiveStart 准备期间到达的下播事件", () => {
 		await h.dispatch({ kind: "live-start" });
 
 		expect(h.reports).toEqual([]);
-		expect(h.reportedLive).toBe(false);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBeUndefined();
 	});
 
 	it("没有 END 时照常开播并推卡", async () => {
@@ -156,7 +163,80 @@ describe("onLiveStart 准备期间到达的下播事件", () => {
 				report: expect.objectContaining({ kind: "start" }),
 			},
 		]);
-		expect(h.reportedLive).toBe(true);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.session.watchedAt(undefined)).toBe(42);
+	});
+});
+
+describe("轮询与实时帧的先后顺序", () => {
+	it("首次核对确认在播后 LIVE 接手，旧封面返回不能提前放行互动或重复建场", async () => {
+		const cover = deferred<{ ok: true; ref: string }>();
+		const access = deferred<boolean>();
+		const h = makeSessionHarness({
+			isRestricted: false,
+			roomInfo: async () => ({ ...LIVE_ROOM, keyframe: "https://example.com/frame.jpg" }),
+			fetchImage: () => cover.promise,
+		});
+		const initial = h.bootstrap();
+		await h.settle();
+		expect(h.fetchRoomRestricted).toHaveBeenCalledTimes(1);
+		await h.dispatch({ kind: "danmu", content: "来了", user: { uid: 7, name: "观众" } });
+		h.setRoomInfo(async () => LIVE_ROOM);
+		h.fetchRoomRestricted.mockImplementationOnce(() => access.promise);
+		const start = h.dispatch({ kind: "live-start" });
+		cover.resolve({ ok: true, ref: "old.webp" });
+		await initial;
+		expect(h.reports).toEqual([]);
+		expect(h.interactions).toEqual([]);
+		access.resolve(true);
+		await start;
+		expect(h.reports).toMatchObject([
+			{ report: { kind: "start", details: { isRestricted: true } } },
+		]);
+		expect(h.interactions).toMatchObject([{ report: { kind: "viewerChat", text: "来了" } }]);
+	});
+
+	it("在播时开启过滤，权限返回前下播，暂存弹幕只上报一次，迟到的权限不再更新房态", async () => {
+		const h = makeSessionHarness({ liveStatus: 1 });
+		await h.bootstrap();
+		const result = deferred<boolean>();
+		h.session.updateAccessCheck(() => result.promise);
+		await h.dispatch({ kind: "danmu", content: "再见", user: { uid: 7, name: "观众" } });
+		expect(h.interactions).toEqual([]);
+		await h.dispatch({ kind: "live-end" });
+		expect(h.interactions).toMatchObject([{ report: { kind: "viewerChat", text: "再见" } }]);
+		result.resolve(true);
+		await h.settle();
+		expect(h.interactions).toHaveLength(1);
+		expect(h.reports.map(({ report }) => report)).toMatchObject([
+			{ kind: "status" },
+			{ kind: "end" },
+		]);
+	});
+
+	it("旧轮询晚于开播返回离线，保留这一场的观看人数并正常收尾", async () => {
+		const h = makeSessionHarness();
+		await h.bootstrap();
+		const record = h.session.captureStatusRecorder();
+		h.setRoomInfo(async () => LIVE_ROOM);
+		await h.dispatch({ kind: "live-start" });
+		await h.dispatch({ kind: "watched", num: 42 });
+		record(false);
+		await h.dispatch({ kind: "live-end" });
+		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "end", details: { totalViewers: 42 } });
+	});
+
+	it("下播后旧轮询返回在播，后续人数帧不能重开一场", async () => {
+		const h = makeSessionHarness({ liveStatus: 1 });
+		await h.bootstrap();
+		const record = h.session.captureStatusRecorder();
+		await h.dispatch({ kind: "live-end" });
+		record(true);
+		await h.dispatch({ kind: "watched", num: 42 });
+		expect(h.reports.map(({ report }) => report)).toMatchObject([
+			{ kind: "status" },
+			{ kind: "end" },
+		]);
 	});
 });
 

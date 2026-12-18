@@ -20,8 +20,8 @@
 
 import type { ExtensionContext } from "@bilibili-notify/extension";
 import { createBridgeAdapter } from "./adapter.js";
-import { createBridgeBlobStore } from "./blob.js";
 import { createBridgeFetchHandler } from "./blob-route.js";
+import { createBridgeBlobStore } from "./blob.js";
 import { createBridgeServer } from "./server.js";
 import { type BridgeLink, BridgeSettingsSchema } from "./settings.js";
 import { resolveBridgeToken } from "./tokens.js";

@@ -1,4 +1,4 @@
-import { bridgeTexts, CHINESE } from "./bridge-texts.js";
+import type { Disposable, ExtensionContext } from "@bilibili-notify/extension";
 /**
  * 一次性取图口的 HTTP 那一半。
  *
@@ -8,11 +8,10 @@ import { bridgeTexts, CHINESE } from "./bridge-texts.js";
  *
  * 路径是**相对挂载点**的:宿主剥掉 `/ext/bridge` 之后才交进来(决策 12)。
  */
-
-import type { Disposable, ExtensionContext } from "@bilibili-notify/extension";
 import { describe, expect, it } from "vite-plus/test";
-import { createBridgeBlobStore } from "../blob.js";
 import { createBridgeFetchHandler } from "../blob-route.js";
+import { createBridgeBlobStore } from "../blob.js";
+import { bridgeTexts, CHINESE } from "./bridge-texts.js";
 
 function fakeCtx(): ExtensionContext {
 	const noop: Disposable = { dispose() {} };

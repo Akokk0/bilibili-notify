@@ -1,9 +1,5 @@
-// @vitest-environment jsdom
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 /**
  * 推送目标弹窗里那列「选一个连接」的行。
  *
@@ -17,12 +13,14 @@ import {
  * 一个值,不再是一条 `background` 声明),涂法进 `@utility`。工具类落在
  * `@layer utilities`,而皮肤 CSS 是**无层**的 —— 无层恒压过任何分层。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { PlatformMetaRoot } from "../../components/platform-meta";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import type { Connection } from "../../types/domain";
 import Targets from "../Targets";
 
@@ -57,13 +55,10 @@ const ADAPTERS = [
 ] as unknown as Connection[];
 
 function renderPage() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 }
 

@@ -17,7 +17,6 @@
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -30,6 +29,7 @@ import { makeDefaultGlobalSettings } from "@bilibili-notify/internal";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
 /**
@@ -72,23 +72,6 @@ type SendPathId = (typeof SEND_PATHS)[number]["id"];
 /** 这条 e2e 里每个「驱动」用例实际驱动到的路径;末尾一条用例拿它对清单,免得清单与用例两边各写各的。 */
 const drivenInThisRun = new Set<SendPathId>();
 
-/** 一个回环上的空闲端口(取到就放掉,没人监听 —— 往上连一定被拒)。 */
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
-
 const FAKE = "fake-source";
 const ID = {
 	connection: "ee000000-0000-4000-8000-00000000c001",
@@ -116,7 +99,7 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 	let dataDir: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let aiServer: Server;
+	let aiServer: Server | undefined;
 	let aiBaseUrl: string;
 	/** 假模型服务收到的每一问(用户那句)。 */
 	const aiAsked: string[] = [];
@@ -191,10 +174,7 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 				);
 			});
 		});
-		await new Promise<void>((resolve) => aiServer.listen(0, "127.0.0.1", resolve));
-		const aiAddress = aiServer.address();
-		if (!aiAddress || typeof aiAddress === "string") throw new Error("假模型服务没起来");
-		aiBaseUrl = `http://127.0.0.1:${aiAddress.port}/v1`;
+		aiBaseUrl = `http://127.0.0.1:${await listenLoopback(aiServer)}/v1`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-egress-throat-e2e-"));
 		await installRepoExtensionInto(dataDir, FAKE, "@bilibili-notify/extension-fake-source");
@@ -313,8 +293,8 @@ describe("出口咽喉 e2e:逐条驱动发送路径,每条恰好一条截流记�
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(aiServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	/** 指向假模型服务的 AI 草稿设置(同时给 `/api/ai/test` 当请求体、给设置的 PATCH 当补丁)。 */

@@ -13,11 +13,12 @@
  */
 
 import type { AccountView } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 
 const H = vi.hoisted(() => ({
@@ -118,7 +119,7 @@ import { useAiChatStore } from "../../../store/aiChat";
 import { ChatPage } from "../index";
 
 function wrap(node: ReactNode) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return (
 		<QueryClientProvider client={qc}>
 			<MemoryRouter initialEntries={["/chat"]}>{node}</MemoryRouter>

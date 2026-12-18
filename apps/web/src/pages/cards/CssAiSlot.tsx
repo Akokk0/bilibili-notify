@@ -1,4 +1,4 @@
-import { useT } from "../../i18n";
+import { CARD_SKIN_AI_INSTRUCTION_MAX } from "@bilibili-notify/contract";
 /**
  * CSS 框旁那颗「请女仆帮忙写」(ADR-0015 决策 3–10)—— 只写**这一个框**。
  *
@@ -11,8 +11,6 @@ import { useT } from "../../i18n";
  *   用户分不清哪句是自己的。
  * - 按不动时 `title` 说得出为什么(决策 10)。
  */
-
-import { CARD_SKIN_AI_INSTRUCTION_MAX } from "@bilibili-notify/contract";
 import {
 	Btn,
 	ErrorNote,
@@ -24,6 +22,7 @@ import {
 } from "@bilibili-notify/ui";
 import { useEffect, useRef, useState } from "react";
 import { TArea } from "../../components/forms";
+import { useT } from "../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../services/cardSkinAi";
 import { errorTextOf } from "../../services/error-text";
 import type { CardSkinAiReadiness } from "./card-skin-ai";

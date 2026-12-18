@@ -63,10 +63,11 @@ export function useResourceState<T>(key: string | undefined, initial: T | (() =>
 	}, [value]);
 	useLayoutEffect(() => {
 		if (!drafts || key === undefined) return;
-		drafts.current.set(key, current);
+		const entries = drafts.current;
+		entries.set(key, current);
 		if (drafts.saved.has(key)) drafts.saved.set(key, current);
 		return () => {
-			drafts.current.delete(key);
+			entries.delete(key);
 		};
 	}, [drafts, key]);
 	return [value, setValue] as const;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import type { Disposable } from "../../platform";
 import { bindPackageText, packageText } from "..";
+import type { Disposable } from "../../platform";
 
 /**
  * 包里取字的口(ADR-0037 决策 6 下 10-28 的 🔗):两端在建 store 的文件里把自己的取字口交进来,

@@ -1,4 +1,4 @@
-import { useT } from "../i18n";
+import type { useSortable } from "@dnd-kit/sortable";
 /**
  * dnd-kit 可排序行的 ⠿ 拖拽手柄。
  *
@@ -12,9 +12,8 @@ import { useT } from "../i18n";
  * 字号取三份里的多数派 15px(顶栏那份此前是 14px + px-0.5,是 copy-forward
  * 时的顺手改动,没留下理由)。
  */
-
-import type { useSortable } from "@dnd-kit/sortable";
 import type { Ref } from "react";
+import { useT } from "../i18n";
 
 type Sortable = ReturnType<typeof useSortable>;
 

@@ -16,13 +16,16 @@ import {
 	type NotificationPayload,
 	type PushTarget,
 	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PushRouter, type PushRouterOptions, type PushSendResult } from "../push-router";
-import { type FakeDispatcher, setExtraDefault, silentLogger, trackedPushBase } from "./helpers";
+import {
+	type FakeDispatcher,
+	makeStore,
+	setExtraDefault,
+	silentLogger,
+	trackedPushBase,
+} from "./helpers";
 
 const TEMPLATE: NotificationPayload = { kind: "text", text: "模板" };
 const AI: NotificationPayload = { kind: "text", text: "点评" };
@@ -59,20 +62,6 @@ function makeDispatcher(opts?: { disabled?: string[] }): {
 			}) as unknown as PushTarget,
 	};
 	return { dispatcher, calls };
-}
-
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
 }
 
 /** 写一份 `ai.writing`:`post` / `liveSummary` 各给「默认行」与例外,没给的是出厂(开、无例外)。 */

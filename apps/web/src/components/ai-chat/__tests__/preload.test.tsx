@@ -20,10 +20,11 @@
  * 用的时候才下载」,两回事,别把这个文件当成闪的防线。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 
 const P = vi.hoisted(() => ({ preload: vi.fn() }));
@@ -64,7 +65,7 @@ import { AiChatDock, ChatPage } from "../index";
  * 「点开时的兜底预热」验的就是那次挂载。
  */
 function wrap() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return (
 		<QueryClientProvider client={qc}>
 			<MemoryRouter initialEntries={["/"]}>

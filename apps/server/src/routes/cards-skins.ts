@@ -1,21 +1,3 @@
-import type { Logger } from "@bilibili-notify/internal";
-import { logText, t as serverText } from "../i18n/index.js";
-/**
- * 卡片皮肤库 API(ADR-0014 决策 2 / 5 / 17)。上传是 multipart zip(闸在 parseBody 之前,
- * 见 upload-limit.ts);校验 / 清洗 / 路径穿越防御在 `card-skins/package.ts` 与
- * `card-skins/store.ts`,这里只做 wire。
- *
- * 与 dashboard 皮肤路由(`dashboard-skins.ts`)刻意的三处不同:
- *
- * - **启用指针不在店里**,在配置里(`globals.defaults.cardSkin`)。`PUT /active` 走
- *   `patchGlobals` —— 店不认识配置,配置也不该认识店。
- * - **删之前先问「谁在用」**:全局指着它、或任一订阅的 `overrides.cardSkin` 指着它,
- *   一律 `conflict`(409)并把用家点名写进 `message`。不拦的话,删完出图静默回落默认皮肤,而主人只会觉得
- *   「皮肤突然没了」——「失去界面入口的老字段仍被直读」那一族的同款。
- * - **`:id` 一律先过 `CardSkinIdSchema`**。它要拼进磁盘路径,而 store 那头虽然自己也挡
- *   (`index.has` + 白名单正则),门口这一道让「id 写错了」与「没这套皮肤」分得开。
- */
-
 import type { CommentaryGenerator } from "@bilibili-notify/ai";
 import {
 	CARD_SKIN_AI_INSTRUCTION_MAX,
@@ -31,6 +13,22 @@ import {
 	type CardSkinSaveResponse,
 	type ResourceImportPreviewResponse,
 } from "@bilibili-notify/contract";
+/**
+ * 卡片皮肤库 API(ADR-0014 决策 2 / 5 / 17)。上传是 multipart zip(闸在 parseBody 之前,
+ * 见 upload-limit.ts);校验 / 清洗 / 路径穿越防御在 `card-skins/package.ts` 与
+ * `card-skins/store.ts`,这里只做 wire。
+ *
+ * 与 dashboard 皮肤路由(`dashboard-skins.ts`)刻意的三处不同:
+ *
+ * - **启用指针不在店里**,在配置里(`globals.defaults.cardSkin`)。`PUT /active` 走
+ *   `patchGlobals` —— 店不认识配置,配置也不该认识店。
+ * - **删之前先问「谁在用」**:全局指着它、或任一订阅的 `overrides.cardSkin` 指着它,
+ *   一律 `conflict`(409)并把用家点名写进 `message`。不拦的话,删完出图静默回落默认皮肤,而主人只会觉得
+ *   「皮肤突然没了」——「失去界面入口的老字段仍被直读」那一族的同款。
+ * - **`:id` 一律先过 `CardSkinIdSchema`**。它要拼进磁盘路径,而 store 那头虽然自己也挡
+ *   (`index.has` + 白名单正则),门口这一道让「id 写错了」与「没这套皮肤」分得开。
+ */
+import type { Logger } from "@bilibili-notify/internal";
 import {
 	CARD_SKIN_LIMITS,
 	CardKindSchema,
@@ -57,6 +55,7 @@ import {
 } from "../card-skins/preview-html.js";
 import { CardSkinPackageError, type CardSkinStore } from "../card-skins/store.js";
 import type { ConfigStore } from "../config/store.js";
+import { logText, t as serverText } from "../i18n/index.js";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
 import { EXT_TO_MIME } from "../runtime/image-mime.js";
 import { failureOfChecks, listUsers } from "../util/failure-text.js";

@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 /**
  * 开机扫拓展根 —— **在 import 任何一行拓展代码之前**把每个目录看一遍。
  *
@@ -12,12 +12,11 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  * (2026-09-10)—— 开发版改由 devtools 把仓里的 `dist` **装**进这个根(软链)。
  * 于是没有优先级、没有「同一个 id 有两份」,入口也只剩 `index.mjs` 一种。
  */
-
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXTENSION_API_RANGE } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import { apiVersionMismatch, discoverExtensions, readExtensionDir } from "../discover.js";
 

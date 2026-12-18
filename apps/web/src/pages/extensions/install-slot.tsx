@@ -1,4 +1,4 @@
-import { useT } from "../../i18n";
+import type { ExtensionInstallResponse } from "@bilibili-notify/contract";
 /**
  * 拓展页上的「传一个包上来装」。
  *
@@ -13,13 +13,12 @@ import { useT } from "../../i18n";
  * 不是一个随时可按的动作。这台机器上按了回不来(开发版 / 裸跑)就不给按钮,但要把原因
  * 写出来。
  */
-
-import type { ExtensionInstallResponse } from "@bilibili-notify/contract";
 import { AddFileButton } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { DEFAULT_RESTART_WAIT, type RestartWait } from "../../components/update/restart";
 import { invalidateExtensionTables } from "../../hooks/useExtensions";
+import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorsOf, InstallErrors } from "./install-errors";
 import { ExtensionInstallOutcome } from "./install-outcome";

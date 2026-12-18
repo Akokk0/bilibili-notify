@@ -11,57 +11,28 @@
  *   - `replaceSections({ extensionSettings })`:带来的那几个拓展整份换,没带的不动。
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ConfigScope, MessageBus, ServiceContext } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../config/schema.js";
-import {
-	CORE_SETTINGS_FILE,
-	type ConfigStore,
-	createConfigStore,
-	extensionSettingsFile,
-} from "../config/store.js";
+import type { ConfigScope, MessageBus } from "@bilibili-notify/internal";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { CORE_SETTINGS_FILE, type ConfigStore, extensionSettingsFile } from "../config/store.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
-
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
+import { createTestConfigStore, makeServiceCtx } from "./support/config-store.js";
+import { testDataDir } from "./support/test-data-dir.js";
 
 let dataDir: string;
 let bus: MessageBus;
 let scopes: ConfigScope[];
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-config-ext-settings-"));
+	dataDir = await testDataDir("bn-config-ext-settings-");
 	bus = createNodeMessageBus();
 	scopes = [];
 	bus.on("config-changed", ({ scope }) => scopes.push(scope));
 });
 
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
-});
-
 async function open(): Promise<ConfigStore> {
-	const store = createConfigStore({
-		bootstrap: makeBootstrap(dataDir),
-		dataRoot: dataDir,
-		bus,
-		serviceCtx: makeServiceCtx(),
-	});
+	const store = createTestConfigStore(dataDir, { bus });
 	await store.load();
 	return store;
 }
@@ -246,12 +217,7 @@ describe("拓展设置 — 文件读不懂(不是合法 JSON)", () => {
 		await mkdir(extDir(), { recursive: true });
 		await writeFile(fileOf("douyin"), leak, "utf8");
 		const ctx = makeServiceCtx();
-		const store = createConfigStore({
-			bootstrap: makeBootstrap(dataDir),
-			dataRoot: dataDir,
-			bus,
-			serviceCtx: ctx,
-		});
+		const store = createTestConfigStore(dataDir, { bus, serviceCtx: ctx });
 
 		await store.load();
 

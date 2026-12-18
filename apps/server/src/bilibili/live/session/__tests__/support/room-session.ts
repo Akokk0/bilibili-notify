@@ -29,6 +29,8 @@ export type SessionHarnessOptions = {
 	roomId?: string;
 	problems?: LiveProblems;
 	liveStatus?: number;
+	/** 开启过滤并指定房间是否受限。省略时沿用默认设置，不查询观看限制。 */
+	isRestricted?: boolean;
 	roomInfo?: () => Promise<Record<string, unknown> | undefined>;
 	listener?: (
 		roomId: string,
@@ -92,6 +94,7 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 		if (roomInfo) return roomInfo();
 		return { ...DEFAULT_ROOM, live_status: options.liveStatus ?? 0 };
 	});
+	const fetchRoomRestricted = vi.fn(async () => options.isRestricted);
 	const fetchUpProfile = vi.fn(
 		options.master ??
 			(async () => ({
@@ -139,13 +142,14 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 			superchatAvatars.push({ viewerId, url });
 		},
 	};
-	const session = new RoomSession(ctx as never, {
-		externalId: options.externalId ?? EXTERNAL_ID,
-		roomId: options.roomId ?? ROOM_ID,
-	});
-	/** 「已报在播」现在是会话自己的私有状态;夹具只在断言处读它。 */
-	const reportedLiveOf = (target: RoomSession): boolean =>
-		(target as unknown as { reportedLive: boolean }).reportedLive;
+	const session = new RoomSession(
+		ctx as never,
+		{
+			externalId: options.externalId ?? EXTERNAL_ID,
+			roomId: options.roomId ?? ROOM_ID,
+		},
+		options.isRestricted === undefined ? undefined : fetchRoomRestricted,
+	);
 
 	const settle = async () => {
 		for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -165,6 +169,7 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 		startLiveRoomListener,
 		closeListener,
 		fetchRoomInfo,
+		fetchRoomRestricted,
 		fetchUpProfile,
 		reports,
 		interactions,
@@ -199,10 +204,7 @@ export function makeSessionHarness(options: SessionHarnessOptions = {}) {
 			disposed = value;
 		},
 		setReportedLive(value: boolean) {
-			session.noteLiveStatus(value);
-		},
-		get reportedLive() {
-			return reportedLiveOf(session);
+			session.captureStatusRecorder()(value);
 		},
 	};
 }

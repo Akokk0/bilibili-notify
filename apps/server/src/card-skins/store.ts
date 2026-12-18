@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import type { CardSkinSummary } from "@bilibili-notify/contract";
 /**
  * 卡片皮肤库(ADR-0014 决策 2 / 5)。盘上形状 `<dir>/<id>/{card-skin.json, assets/*}`,
  * 与 dashboard 皮肤库(`skins/store.ts`)同规:盘上那一层(整包落盘、清单原子写、删除先改名、
@@ -15,8 +15,6 @@ import { t as serverText } from "../i18n/index.js";
  * - **这一层不管「谁在用这套皮肤」**:启用指针住在配置里(`globals` / per-UP),删一套
  *   正被用着的皮肤是路由要拦的事,不是店里的事。
  */
-
-import type { CardSkinSummary } from "@bilibili-notify/contract";
 import {
 	CARD_SKIN_LIMITS,
 	CARD_SKIN_SCHEMA_VERSION,
@@ -31,6 +29,7 @@ import {
 	parseCardSkin,
 } from "@bilibili-notify/internal";
 import { zipSync } from "fflate";
+import { t as serverText } from "../i18n/index.js";
 import { FONT_EXT_TO_MIME } from "../runtime/font-mime.js";
 import { EXT_TO_MIME } from "../runtime/image-mime.js";
 import {

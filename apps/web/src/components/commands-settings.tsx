@@ -1,4 +1,4 @@
-import { useT, useTextOptions } from "../i18n";
+import { Btn, GlassBox, Icon, LoadingBlock, Toggle } from "@bilibili-notify/ui";
 /**
  * 系统页的「私聊指令」卡片 —— 前缀 / 别名 / 总开关。
  *
@@ -9,11 +9,10 @@ import { useT, useTextOptions } from "../i18n";
  * 这张卡同时解决可发现性:指令是「增量入口,不是 Dashboard 的替代」,前提是主人
  * 得先知道有这么些东西可敲。
  */
-
-import { Btn, GlassBox, Icon, LoadingBlock, Toggle } from "@bilibili-notify/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { SECTION_ACCENT } from "../config/section-accents";
+import { useT, useTextOptions } from "../i18n";
 import { api } from "../services/api";
 import type { GlobalSettings, GlobalSettingsPatch } from "../types/globals";
 import { Field, TInput } from "./forms";

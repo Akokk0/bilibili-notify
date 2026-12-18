@@ -1,5 +1,5 @@
-import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { t as serverText } from "./i18n.js";
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 /**
  * 统计的「在记」小账:从 0.x 留下的数据**推出**老日子哪些小时在记,按小时区间写进新代的
  * `stats/recording/<订阅 id>.jsonl`(ADR-0027 决策 3 / 13;㉖f)。迁移之后,老日子在 `/overview` 上哪些格有数、
@@ -23,9 +23,7 @@ import { t as serverText } from "./i18n.js";
  * 「直播类开关开着」用的是**冻住的 0.x 旧读法**(五把直播开关任一开着,或特别关注名单上有人),不取活的
  * `needsLiveMonitor`:活的判定以后要多看特别开关,而老日子的账照 0.x 的规矩推,不随活判定漂。
  */
-
-import { mkdir, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
 import { DEFAULT_FEATURE_FLAGS } from "@bilibili-notify/internal";
 import { CONFIG_DIR, CORE_SETTINGS_FILE } from "../config/store.js";
 import { HOUR_MS } from "../followers/cutoff.js";
@@ -41,6 +39,7 @@ import {
 } from "../stats/store.js";
 import { isPlainObject, readJsonFile, rewriteTextFile } from "./files.js";
 import { hourSetOf, readFollowerSampleTimes } from "./follower-times.js";
+import { t as serverText } from "./i18n.js";
 
 /** 老的「在记」证据目录与水位线文件:读完就删,新代不再有它们。 */
 const ZERO_SEEN_DIR = ["stats", "seen"] as const;

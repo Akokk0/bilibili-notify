@@ -1,8 +1,5 @@
-import { logText, t as serverText } from "../i18n/index.js";
-import {
-	builtinCommandAliases,
-	displayedBuiltinCommandAliases,
-} from "./builtin-command-aliases.js";
+import { type AuthState, type Logger, ok } from "@bilibili-notify/internal";
+import { logText, t as serverText, t } from "../i18n/index.js";
 /**
  * `/status` —— 手机上问一句「现在还好吗」。
  *
@@ -13,10 +10,11 @@ import {
  * 取数与渲染分开:{@link StatusReport} 是一份纯数据,渲染是纯函数。否则要验一句文案
  * 就得先起半个服务端。
  */
-
-import { type AuthState, type Logger, ok } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import type { SourceLoginView, SourceView } from "../subscriptions/registry.js";
+import {
+	builtinCommandAliases,
+	displayedBuiltinCommandAliases,
+} from "./builtin-command-aliases.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 
 /** 一次状态快照。字段少是刻意的,见文件头。 */

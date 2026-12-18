@@ -463,6 +463,7 @@ export function TSelect<T extends string = string>({
 								id={`${id}-${i}`}
 								active={i === active}
 								key={o.value}
+								// oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- MenuItem 将 ariaSelected 转发为 aria-selected。
 								role="option"
 								tabIndex={-1}
 								ariaSelected={o.value === value}
@@ -698,7 +699,7 @@ export function ArrayEditor({ value, onChange, placeholder }: ArrayEditorProps) 
 	return (
 		<div className="flex w-full flex-col gap-1">
 			{value.map((v, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: index is the stable identity here — entries are positional and the row exposes it as the line number anyway
+				// oxlint-disable-next-line react/no-array-index-key -- index is the stable identity here — entries are positional and the row exposes it as the line number anyway
 				<div key={i} className="flex gap-1.5">
 					<RowIndex n={i + 1} />
 					<input
@@ -740,7 +741,7 @@ export function QuietHoursEditor({ value, onChange }: QuietHoursEditorProps) {
 			{value.map((r, i) => {
 				const crossMidnight = r.start > r.end;
 				return (
-					// biome-ignore lint/suspicious/noArrayIndexKey: positional row identity
+					// oxlint-disable-next-line react/no-array-index-key -- positional row identity
 					<div key={i} className="flex items-center gap-1.5">
 						<RowIndex n={i + 1} />
 						<HourSelect

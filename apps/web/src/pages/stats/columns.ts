@@ -10,7 +10,6 @@ import { i18n } from "../../i18n";
  * 现在每列自带取值函数,表头和数据从同一个数组渲染,顺序天然一致。列的取值必须
  * 是它自己 `id` 对应的字段 —— 这条不变式由 `columns.test.ts` 钉死。
  */
-
 import { plainPostCount, type UpStatsRow } from "../../services/stats";
 import { dash } from "./chart-utils";
 

@@ -7,7 +7,6 @@
 import type { Logger } from "@bilibili-notify/internal";
 import type { PushRouter } from "@bilibili-notify/push";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
 import { deferred, makeTrackingContext, stillPending } from "../../__tests__/support/track-context";
 import { i18n } from "../../i18n/index.js";
 import { MasterNotifier } from "../master-notifier";

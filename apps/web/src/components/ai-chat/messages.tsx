@@ -394,7 +394,7 @@ function AssistantTurn({
 			{(tools ?? [])
 				.filter((t) => t.sources?.length)
 				.map((t, i) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: 同 ToolChips —— 只追加不重排
+					// oxlint-disable-next-line react/no-array-index-key -- 同 ToolChips —— 只追加不重排
 					<SourcesBlock key={`src-${i}`} sources={t.sources ?? []} />
 				))}
 			{/* 正文按 Markdown 渲染。**在途与落盘走的是同一个 ChatMarkdown**,所以同一段
@@ -631,7 +631,7 @@ function ToolChips({
 				);
 				return (
 					// 同名工具在一轮里可能被调两次(查两个 UP),name 单独当不了 key。
-					// biome-ignore lint/suspicious/noArrayIndexKey: 这一排只在末尾追加、不删不重排(在途那份逐个 append,落盘那份整个不可变),下标就是稳定身份
+					// oxlint-disable-next-line react/no-array-index-key -- 这一排只在末尾追加、不删不重排(在途那份逐个 append,落盘那份整个不可变),下标就是稳定身份
 					<Fragment key={`${t.name}-${i}`}>
 						{clipped ? (
 							<button

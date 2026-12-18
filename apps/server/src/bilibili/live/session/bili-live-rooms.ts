@@ -10,18 +10,19 @@ import {
 	type ServiceContext,
 	type SourceAuth,
 	type SourceContext,
-	type SourceSubscriptionView,
+	type BuiltinSourceSubscriptionView,
 } from "@bilibili-notify/internal";
+import { LOOKUP_TIMEOUT_MS } from "../../../integrations/lookup-timeout.js";
 import { errorMessageOf } from "../../../util/error-message.js";
 import type { Api } from "../../api/index.js";
 import { failureFromBili } from "../../error-codes.js";
 import { logText, t } from "../../i18n.js";
-import { IMAGE_REQUEST_HEADERS, scaledImageUrl } from "../../images.js";
 import { isLoginLost, watchLoginEdges } from "../../login-edges.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
 import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 import type { RoomIds } from "../room-ids.js";
 import { type LiveProblems, RoomContext } from "./room-context.js";
+import { fetchRoomCover } from "./room-helpers.js";
 import { RoomSessionCoordinator } from "./room-session-coordinator.js";
 
 const LIVE_STATUS_UNAVAILABLE = "live_status_unavailable";
@@ -44,7 +45,7 @@ export class BiliLiveRooms implements Disposable {
 		},
 	) {}
 
-	start(ctx: SourceContext, subscriptions: readonly SourceSubscriptionView[]): void {
+	start(ctx: SourceContext, subscriptions: readonly BuiltinSourceSubscriptionView[]): void {
 		if (this.listener) throw new Error("bilibili live rooms are already started");
 		this.sourceCtx = ctx;
 		ctx.logger.info(logText("log.bilibili.live.started"));
@@ -84,7 +85,7 @@ export class BiliLiveRooms implements Disposable {
 	 * 登录可用才起会话。开机就是 `expired` / `logged-out`、或者掉线期间改订阅,都等恢复时整批重建 ——
 	 * 不在未登录时起一堆注定死掉、又留在 `active` 里被增量 `sync` 过滤掉的会话。
 	 */
-	private syncSessions(subscriptions: readonly SourceSubscriptionView[]): void {
+	private syncSessions(subscriptions: readonly BuiltinSourceSubscriptionView[]): void {
 		if (isLoginLost(this.opts.auth.state().status)) return;
 		void this.listener?.sync(subscriptions);
 	}
@@ -106,7 +107,22 @@ export class BiliLiveRooms implements Disposable {
 		if (signal.aborted || !this.sourceCtx) {
 			return fail("unavailable", "bilibili live rooms are not running");
 		}
+		const accessDeadline = Date.now() + LOOKUP_TIMEOUT_MS;
 		const externalId = identity.externalId;
+		const listener = this.listener;
+		const session = listener?.sessionFor(externalId);
+		const endMarker = session?.endMarker;
+		const recordStatus = session?.captureStatusRecorder();
+		// 启动核对可能早于弹幕连接。即使发起时还没有会话，也要检查后来收到的下播帧。
+		const expired = () => {
+			const current = this.listener?.sessionFor(externalId);
+			return (
+				signal.aborted ||
+				listener !== this.listener ||
+				(session && current !== session) ||
+				current?.endMarker !== endMarker
+			);
+		};
 		const resolved = await this.opts.roomIds.resolve(externalId);
 		if (!resolved.ok) {
 			return resolved;
@@ -114,7 +130,7 @@ export class BiliLiveRooms implements Disposable {
 		const roomId = resolved.roomId;
 		try {
 			const response = await this.opts.api.fetchLiveRoomInfo(roomId);
-			if (signal.aborted) return fail("indeterminate", "live status request was aborted");
+			if (expired()) return fail("indeterminate", "live status request expired");
 			const data = response.data;
 			if (!data) {
 				this.reportStatusUnavailable(externalId, roomId);
@@ -127,13 +143,20 @@ export class BiliLiveRooms implements Disposable {
 			}
 			this.opts.problems.resolveFailure({ externalId, code: LIVE_STATUS_UNAVAILABLE });
 			if (status !== 1) {
-				this.listener?.sessionFor(externalId)?.noteLiveStatus(false);
+				recordStatus?.(false);
 				const offline: LiveStatusResult = ok<{ kind: "offline" }>({ kind: "offline" });
 				return offline;
 			}
 			const startedAt = liveTimeToIso(data.live_time);
-			this.listener?.sessionFor(externalId)?.noteLiveStatus(true, startedAt);
-			const details = await this.details(data, externalId, startedAt);
+			const access = this.listener?.accessFor(externalId);
+			const details = await this.details(
+				data,
+				externalId,
+				startedAt,
+				access?.(roomId, startedAt, signal, accessDeadline),
+			);
+			if (expired()) return fail("indeterminate", "live status request expired");
+			recordStatus?.(true, startedAt);
 			const live: LiveStatusResult = ok<{
 				kind: "live";
 				startedAt?: string;
@@ -145,6 +168,7 @@ export class BiliLiveRooms implements Disposable {
 			});
 			return live;
 		} catch (error) {
+			if (expired()) return fail("indeterminate", "live status request expired");
 			this.sourceCtx.logger.warn(logText("log.bilibili.live.statusThrew"), { roomId, error });
 			this.reportStatusUnavailable(externalId, roomId);
 			return fail("unavailable", "live status is unavailable");
@@ -180,6 +204,7 @@ export class BiliLiveRooms implements Disposable {
 			const data = response.data;
 			if (!data) return fail("unavailable", t("bilibili.preview.roomInfoMissing"));
 			const startedAt = liveTimeToIso(data.live_time);
+			// 预览不参与推送判定，不额外请求房间权限。
 			const details = await this.details(data, identity.externalId, startedAt);
 			return ok<PreviewReport>({
 				kind: "live",
@@ -205,22 +230,15 @@ export class BiliLiveRooms implements Disposable {
 		data: Record<string, unknown>,
 		externalId: string,
 		startedAt: string | undefined,
+		restriction?: Promise<boolean | undefined>,
 	): Promise<LiveDetails> {
-		const coverUrl =
-			typeof data.keyframe === "string"
-				? data.keyframe || (typeof data.user_cover === "string" ? data.user_cover : "")
-				: typeof data.user_cover === "string"
-					? data.user_cover
-					: "";
-		let coverRef: string | undefined;
-		if (coverUrl && this.sourceCtx) {
-			const fetched = await this.sourceCtx.fetchImage(scaledImageUrl(coverUrl), {
-				headers: IMAGE_REQUEST_HEADERS,
-			});
-			if (fetched.ok) coverRef = fetched.ref;
-		}
+		const [coverRef, isRestricted] = await Promise.all([
+			fetchRoomCover(this.sourceCtx, data, "streaming"),
+			restriction,
+		]);
 		return liveDetailsFromRoomInfo(data, {
 			...(coverRef === undefined ? {} : { coverRef }),
+			...(isRestricted === undefined ? {} : { isRestricted }),
 			totalViewers:
 				Number(data.live_status) === 1
 					? this.listener?.sessionFor(externalId)?.watchedAt(startedAt)

@@ -112,7 +112,7 @@ export default function History() {
 		return m;
 	}, [targetsQuery.data]);
 
-	const entries = historyQuery.data?.entries ?? [];
+	const entries = useMemo(() => historyQuery.data?.entries ?? [], [historyQuery.data?.entries]);
 
 	// 每行的检索串只跟这一行有关,先算好:搜的是整行的每一条文案(总结正文就藏在后面
 	// 几条里,可以有几 KB),挂在过滤那个 memo 里的话,每敲一个字都要把两百行重拼一遍。
@@ -515,7 +515,7 @@ function MessageList({ entry }: { entry: HistoryEntryView }) {
 				const no = m.repushOf ?? i;
 				return (
 					<MessageItem
-						// biome-ignore lint/suspicious/noArrayIndexKey: 行内消息按序追加、从不重排删除,位置就是它在这一行里的身份
+						// oxlint-disable-next-line react/no-array-index-key -- 行内消息按序追加、从不重排删除,位置就是它在这一行里的身份
 						key={`${entry.id}-${i}`}
 						no={no}
 						message={m}

@@ -20,8 +20,8 @@ import {
 	type Subscription,
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
-import { SubscriptionDialog } from "../SubscriptionDialog";
 import { subscriptionPlatformOf } from "../subscription-source";
+import { SubscriptionDialog } from "../SubscriptionDialog";
 
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
 afterEach(cleanup);
@@ -144,5 +144,71 @@ describe("SubscriptionDialog · 拓展订阅的「直播中」", () => {
 		]);
 		renderDialog(extSub(), { platform });
 		expect(screen.queryByText("直播中")).toBeNull();
+	});
+});
+
+describe("SubscriptionDialog · 不推送受限直播", () => {
+	/** 「不推送受限直播」那一行里的开关:行是 `开关 + (标签 / 小字)`,从标签往上两层。 */
+	function restrictedToggle(): HTMLButtonElement {
+		const label = screen.getByText("不推送受限直播");
+		const row = label.parentElement?.parentElement as HTMLElement;
+		return within(row).getByRole("button") as HTMLButtonElement;
+	}
+
+	it("只声明下播的来源也能单独覆盖受限直播开关", async () => {
+		const sub = makeEmptySubscription({ sourceKey: "example", externalId: "12" });
+		const platform = subscriptionPlatformOf(sub.identity, [
+			{
+				key: "example",
+				status: "running",
+				descriptor: {
+					label: "示例",
+					shortLabel: "示例",
+					color: "#161823",
+					supportedFeatures: ["liveEnd"],
+				},
+			},
+		]);
+		const { onSave } = renderDialog(sub, { platform });
+		await userEvent.click(restrictedToggle());
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+		const saved = onSave.mock.calls[0]?.[0] as Subscription;
+		expect(saved.overrides.liveStart).toEqual({ isRestrictedLiveFilterEnabled: true });
+	});
+
+	it("直播组里多一行「不推送受限直播」,默认关", () => {
+		renderDialog(biliSub());
+		expect(screen.getByText("不推送受限直播")).toBeTruthy();
+		expect(isOn(restrictedToggle())).toBe(false);
+	});
+
+	it("打开 → 保存时只写 overrides.liveStart.isRestrictedLiveFilterEnabled:true", async () => {
+		const { onSave } = renderDialog(biliSub());
+		await userEvent.click(restrictedToggle());
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+		const saved = onSave.mock.calls[0]?.[0] as Subscription;
+		expect(saved.overrides.liveStart).toEqual({ isRestrictedLiveFilterEnabled: true });
+	});
+
+	it("基线来自全局:全局开了时继承显示为开,关掉写 false", async () => {
+		const { onSave } = renderDialog(biliSub(), {
+			globalLiveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: true },
+		});
+		expect(isOn(restrictedToggle())).toBe(true);
+		await userEvent.click(restrictedToggle());
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+		const saved = onSave.mock.calls[0]?.[0] as Subscription;
+		expect(saved.overrides.liveStart).toEqual({ isRestrictedLiveFilterEnabled: false });
+	});
+
+	it("再点回与基线相同 → override 清干净", async () => {
+		const sub = biliSub();
+		sub.overrides = { liveStart: { isRestrictedLiveFilterEnabled: true } };
+		const { onSave } = renderDialog(sub);
+		expect(isOn(restrictedToggle())).toBe(true);
+		await userEvent.click(restrictedToggle());
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+		const saved = onSave.mock.calls[0]?.[0] as Subscription;
+		expect(saved.overrides.liveStart).toBeUndefined();
 	});
 });

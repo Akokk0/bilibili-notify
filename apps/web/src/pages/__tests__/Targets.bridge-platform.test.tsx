@@ -1,10 +1,6 @@
-// @vitest-environment jsdom
-import { i18n } from "../../i18n";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { snapshotFor } from "../../__tests__/platform-snapshot";
 /**
  * 桥驮进来的平台在目标弹窗里配得出来。
  *
@@ -17,11 +13,13 @@ import {
  * 判据现在按**形态**走(`kind === "session"` 就要填地址),称呼从平台注册表取、认不出
  * 就用通用说法。这个文件钉的就是这两件事。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
+import { i18n } from "../../i18n";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import type { Connection, PushTarget } from "../../types/domain";
 import Targets from "../Targets";
 
@@ -68,12 +66,7 @@ function renderPage(connection = CONNECTION) {
 		if (url === "/api/targets") return [TELEGRAM_TARGET];
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Targets />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Targets />);
 }
 
 async function openTargetEditor(): Promise<HTMLElement> {

@@ -8,11 +8,12 @@
  * `conflict` 的 `message`(用家已经点名在里头)有没有露出来。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { FontPicker } from "../FontPicker";
 
@@ -54,7 +55,7 @@ function Location() {
 function mount(value: FontChoice, fonts: Array<{ id: string; name: string; size?: number }> = []) {
 	vi.mocked(api.get).mockResolvedValue({ ok: true, fonts } as never);
 	const onChange = vi.fn();
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	function Host() {
 		const [current, setCurrent] = useState(value);
 		return (
@@ -67,13 +68,12 @@ function mount(value: FontChoice, fonts: Array<{ id: string; name: string; size?
 			/>
 		);
 	}
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter>
-				<Location />
-				<Host />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<MemoryRouter>
+			<Location />
+			<Host />
+		</MemoryRouter>,
+		qc,
 	);
 	return onChange;
 }
@@ -362,7 +362,7 @@ it("外部丢弃草稿时，字体模式跟随恢复的字段", async () => {
 		ok: true,
 		fonts: [{ id: UPLOADED, name: "已上传.woff2" }],
 	} as never);
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const changed = vi.fn();
 	const view = (value: FontChoice) => (
 		<QueryClientProvider client={qc}>

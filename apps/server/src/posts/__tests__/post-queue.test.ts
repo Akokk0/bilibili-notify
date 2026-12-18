@@ -12,7 +12,6 @@ import {
 	defaultMessageKindLayout,
 	type MessageBus,
 	type PostEvent,
-	type SubscriptionOp,
 } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { logMessage } from "../../__tests__/support/log-message.js";
@@ -22,8 +21,10 @@ import {
 	stillPending,
 } from "../../__tests__/support/track-context.js";
 import { i18n } from "../../i18n/index.js";
-import { createCardFailureTracker, type DeliverPostDeps, type PostSettings } from "../deliver-post";
+import type { DeliverPostDeps } from "../deliver-post";
+import { createCardFailureTracker } from "../post-card.js";
 import { createPostQueue } from "../post-queue";
+import type { PostSettings } from "../post-settings.js";
 
 const SETTINGS: PostSettings = {
 	filter: DEFAULT_CONTENT_FILTERS,
@@ -102,6 +103,7 @@ function makeQueue(
 	const deps: DeliverPostDeps = {
 		logger,
 		settings: over.settings ?? (() => SETTINGS),
+		isActive: (id) => !over.settings || over.settings(id) !== undefined,
 		image: () => undefined,
 		ai: () => undefined,
 		cardFailures: createCardFailureTracker(),
@@ -119,6 +121,19 @@ function makeQueue(
 	};
 	const queue = createPostQueue({ logger, bus: b.bus, serviceCtx: ctx, deps });
 	return { queue, ctx, logs, pushed, recordFiltered, ...b };
+}
+
+function holdPush(label: string) {
+	const started = deferred();
+	const hold = deferred();
+	const q = makeQueue({
+		push: async (_id, text) => {
+			if (labelOf(text) !== label) return;
+			started.resolve();
+			await hold.promise;
+		},
+	});
+	return { ...q, started: started.promise, release: hold.resolve };
 }
 
 describe("PostQueue.enqueue — 同步发 post-detected", () => {
@@ -147,16 +162,13 @@ describe("PostQueue.enqueue — 同步发 post-detected", () => {
 	});
 
 	it("在串行闸之前发:前一条还卡在推送里,后一条的事件已经发出去了", async () => {
-		const hold = deferred();
-		const q = makeQueue({
-			push: (_id, text) => (text.includes("慢") ? hold.promise : Promise.resolve()),
-		});
+		const q = holdPush("慢");
 		q.queue.enqueue(eventOf("s1", "慢"));
-		await vi.waitFor(() => expect(q.ctx.tracked).toHaveLength(1));
+		await q.started;
 		q.queue.enqueue(eventOf("s1", "快"));
 		expect(q.detected()).toHaveLength(2);
 		expect(q.pushed).toHaveLength(0);
-		hold.resolve();
+		q.release();
 		await q.ctx.settled();
 		expect(q.pushed).toHaveLength(2);
 	});
@@ -179,73 +191,53 @@ describe("PostQueue.enqueue — 订阅不该推就丢", () => {
 
 describe("PostQueue — 同一订阅串行,不同订阅互不排队", () => {
 	it("同一订阅:第一条卡着,第二条不开跑;放行后按入队次序发", async () => {
-		const hold = deferred();
-		const started: string[] = [];
-		const q = makeQueue({
-			push: async (_id, text) => {
-				started.push(labelOf(text));
-				if (text.includes("一")) await hold.promise;
-			},
-		});
+		const q = holdPush("一");
 		q.queue.enqueue(eventOf("s1", "一"));
 		q.queue.enqueue(eventOf("s1", "二"));
-		await vi.waitFor(() => expect(started).toEqual(["一"]));
-		await Promise.resolve();
-		expect(started).toEqual(["一"]);
-		hold.resolve();
+		await q.started;
+		q.release();
 		await q.ctx.settled();
 		expect(q.pushed.map((p) => p.label)).toEqual(["一", "二"]);
 	});
 
-	it("不同订阅互不排队:甲卡着,乙照常发", async () => {
-		const hold = deferred();
-		const q = makeQueue({ push: (id) => (id === "a" ? hold.promise : Promise.resolve()) });
-		q.queue.enqueue(eventOf("a"));
-		q.queue.enqueue(eventOf("b"));
-		await vi.waitFor(() => expect(q.pushed.map((p) => p.id)).toEqual(["b"]));
-		hold.resolve();
+	it("不同订阅互不排队，删除其他订阅也不打断当前订阅", async () => {
+		const q = holdPush("旧");
+		q.queue.enqueue(eventOf("a", "旧"));
+		await q.started;
+		q.trigger("subscription-changed", { ops: [{ kind: "remove", sub: { id: "other" } }] });
+		q.queue.enqueue(eventOf("a", "新"));
+		q.queue.enqueue(eventOf("b", "独立"));
+		await q.ctx.tracked[2];
+		expect(q.pushed.map((p) => p.label)).toEqual(["独立"]);
+		q.release();
 		await q.ctx.settled();
-		expect(q.pushed.map((p) => p.id).sort()).toEqual(["a", "b"]);
+		expect(q.pushed.map((p) => p.label)).toEqual(["独立", "旧", "新"]);
 	});
 
-	it("订阅删了闸被清:删除之后的新作品不再排在卡着的旧作品后面;对照:没删就排在后面", async () => {
-		const run = async (remove: boolean): Promise<string[]> => {
-			const hold = deferred();
-			const q = makeQueue({
-				push: (_id, text) => (text.includes("旧") ? hold.promise : Promise.resolve()),
-			});
-			q.queue.enqueue(eventOf("s1", "旧"));
-			await vi.waitFor(() => expect(q.ctx.tracked).toHaveLength(1));
-			if (remove) {
-				const ops = [{ kind: "remove", sub: { id: "s1" } }] as unknown as SubscriptionOp[];
-				q.trigger("subscription-changed", { ops });
-			}
-			q.queue.enqueue(eventOf("s1", "新"));
-			await new Promise((r) => setTimeout(r, 10));
-			const whileHeld = q.pushed.map((p) => p.label);
-			hold.resolve();
-			await q.ctx.settled();
-			return whileHeld;
-		};
-		expect(await run(true)).toEqual(["新"]);
-		expect(await run(false)).toEqual([]);
+	it("拓展停止再恢复，只取消该来源旧批次，其他来源和恢复后的新作品照常发送", async () => {
+		const q = makeQueue();
+		const other = eventOf("b", "独立");
+		other.identity = { ...other.identity, sourceKey: "other" };
+		q.queue.enqueue(eventOf("a", "旧"));
+		q.queue.enqueue(other);
+		q.trigger("extension-stopped", { extensionId: "fake" });
+		q.queue.enqueue(eventOf("a", "新"));
+		await q.ctx.settled();
+		expect(q.detected()).toHaveLength(3);
+		expect(q.pushed.map((p) => p.label).sort()).toEqual(["新", "独立"].sort());
 	});
 
-	it("别的订阅被删,不影响这条订阅的闸", async () => {
-		const hold = deferred();
-		const q = makeQueue({
-			push: (_id, text) => (text.includes("旧") ? hold.promise : Promise.resolve()),
-		});
+	it("同号重建订阅后，新作品不等已交给推送口的旧作品", async () => {
+		const q = holdPush("旧");
 		q.queue.enqueue(eventOf("s1", "旧"));
-		await vi.waitFor(() => expect(q.ctx.tracked).toHaveLength(1));
-		const ops = [{ kind: "remove", sub: { id: "other" } }] as unknown as SubscriptionOp[];
-		q.trigger("subscription-changed", { ops });
+		await q.started;
+		q.trigger("subscription-changed", { ops: [{ kind: "remove", sub: { id: "s1" } }] });
 		q.queue.enqueue(eventOf("s1", "新"));
-		await new Promise((r) => setTimeout(r, 10));
-		expect(q.pushed).toEqual([]);
-		hold.resolve();
+		await q.ctx.tracked[1];
+		expect(q.pushed.map((p) => p.label)).toEqual(["新"]);
+		q.release();
 		await q.ctx.settled();
-		expect(q.pushed.map((p) => p.label)).toEqual(["旧", "新"]);
+		expect(q.pushed.map((p) => p.label)).toEqual(["新", "旧"]);
 	});
 });
 
@@ -303,25 +295,23 @@ describe("PostQueue.dispose", () => {
 	it("关了之后再交的作品一律丢:不发事件、不装配;退订了总线;同步 dispose 之前交的那条已发过事件,但装配还没开跑就被关了(不会推)", async () => {
 		const q = makeQueue();
 		q.queue.enqueue(eventOf("s1", "before"));
-		expect(q.handlerCount()).toBe(1);
+		expect(q.handlerCount()).toBeGreaterThan(0);
 		q.queue.dispose();
 		expect(q.handlerCount()).toBe(0);
 		q.queue.enqueue(eventOf("s1", "after"));
 		await q.ctx.settled();
+		expect(q.pushed).toEqual([]);
 		expect(q.detected().map((e) => (e as PostEvent).postId)).toEqual(["before"]);
 		expect(q.ctx.tracked).toHaveLength(1);
 	});
 
-	it("关的时候还排在闸里没开跑的:现折设置读口认「队列已关」,一步都不往下走", async () => {
-		const hold = deferred();
-		const q = makeQueue({
-			push: (_id, text) => (text.includes("一") ? hold.promise : Promise.resolve()),
-		});
+	it("关停后只等已交给推送口的作品，队列里剩下的作品丢弃", async () => {
+		const q = holdPush("一");
 		q.queue.enqueue(eventOf("s1", "一"));
 		q.queue.enqueue(eventOf("s1", "二"));
-		await vi.waitFor(() => expect(q.ctx.tracked).toHaveLength(2));
+		await q.started;
 		q.queue.dispose();
-		hold.resolve();
+		q.release();
 		await q.ctx.settled();
 		expect(q.pushed.map((p) => p.label)).toEqual(["一"]);
 	});

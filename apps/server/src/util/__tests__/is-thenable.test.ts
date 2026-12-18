@@ -12,21 +12,21 @@ describe("isThenable", () => {
 		[
 			"非原生 thenable",
 			{
-				// biome-ignore lint/suspicious/noThenProperty: 验的就是 thenable 的识别
+				// oxlint-disable-next-line unicorn/no-thenable -- 验的就是 thenable 的识别
 				then() {},
 			},
 			true,
 		],
 		[
 			"then 不是函数",
-			// biome-ignore lint/suspicious/noThenProperty: 验的就是 then 不是函数时不算 thenable
+			// oxlint-disable-next-line unicorn/no-thenable -- 验的就是 then 不是函数时不算 thenable
 			{ then: 1 },
 			false,
 		],
 		[
 			"then 是会抛的 getter",
 			{
-				// biome-ignore lint/suspicious/noThenProperty: 验的就是读 then 时抛错不算 thenable
+				// oxlint-disable-next-line unicorn/no-thenable -- 验的就是读 then 时抛错不算 thenable
 				get then() {
 					throw new Error("boom");
 				},
@@ -39,7 +39,7 @@ describe("isThenable", () => {
 		[
 			"带 then 的函数对象",
 			Object.assign(() => {}, {
-				// biome-ignore lint/suspicious/noThenProperty: 验的就是 thenable 的识别
+				// oxlint-disable-next-line unicorn/no-thenable -- 验的就是 thenable 的识别
 				then() {},
 			}),
 			true,
@@ -53,7 +53,7 @@ describe("isThenable", () => {
 describe("catchThenableRejection", () => {
 	it("是 thenable:回 true,并且接住它日后的拒绝(不留未处理的 rejection)", async () => {
 		const thenable = {
-			// biome-ignore lint/suspicious/noThenProperty: 验的就是 thenable 的接住
+			// oxlint-disable-next-line unicorn/no-thenable -- 验的就是 thenable 的接住
 			then(_resolve: unknown, reject: (err: Error) => void) {
 				reject(new Error("late thenable failure"));
 			},
@@ -70,11 +70,11 @@ describe("catchThenableRejection", () => {
 
 	it("不是 thenable:回 false,不抛", () => {
 		expect(catchThenableRejection(undefined)).toBe(false);
-		// biome-ignore lint/suspicious/noThenProperty: 验的就是 then 不是函数时不算 thenable
+		// oxlint-disable-next-line unicorn/no-thenable -- 验的就是 then 不是函数时不算 thenable
 		expect(catchThenableRejection({ then: 1 })).toBe(false);
 		expect(
 			catchThenableRejection({
-				// biome-ignore lint/suspicious/noThenProperty: 验的就是读 then 时抛错不算 thenable
+				// oxlint-disable-next-line unicorn/no-thenable -- 验的就是读 then 时抛错不算 thenable
 				get then() {
 					throw new Error("boom");
 				},

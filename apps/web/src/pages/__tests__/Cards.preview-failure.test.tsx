@@ -13,14 +13,11 @@
  * 没送达带 `message`(对端的原话),面板读 `message`,不再读旧的 `err`。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { useDraftStore } from "../../store/draft";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { renderCards, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => {
 	// 与真 `ApiError` 一样:`code` 从错误体里读出来。
@@ -45,10 +42,7 @@ vi.mock("../../services/api", () => {
 import { i18n } from "../../i18n";
 import { ApiError, api } from "../../services/api";
 
-// This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
-beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-});
+setupCards();
 
 const GLOBALS = {
 	logging: {},
@@ -58,17 +52,6 @@ const GLOBALS = {
 
 const NO_CHROME = "puppeteer 未配置 — 设置 BN_CHROME_PATH（本地 Chromium 路径）";
 const NOT_READY = "服务还没准备好，请稍后重试";
-
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-}
 
 /** 让预览请求按给定的方式失败(其余请求给空对象)。 */
 function failPreviewWith(fail: () => Promise<unknown>) {
@@ -88,13 +71,6 @@ async function allFourFailed(text: string | RegExp): Promise<void> {
 }
 
 beforeEach(() => {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		if (url.includes("/api/subscriptions")) return Promise.resolve([]);
 		if (url === "/api/connections") return Promise.resolve([]);
@@ -102,11 +78,6 @@ beforeEach(() => {
 		if (url === "/api/sources") return Promise.resolve({ sources: [makeSource()] });
 		return Promise.resolve({ core: GLOBALS });
 	});
-});
-
-afterEach(() => {
-	cleanup();
-	vi.clearAllMocks();
 });
 
 describe("预览失败:挂件与标题按码挑", () => {

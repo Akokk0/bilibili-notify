@@ -1,11 +1,3 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
-/**
- * 设置里标了机密的格按值进日志打码的登记册(ADR-0025 决策 9 下 10-16)。
- *
- * 「哪格是机密」取面板打码那一档(`secret` 标记与清单声明),不取备份那一档:`backupOnly`
- * 的格(OneBot 地址、AI baseUrl)在日志里照显。假值一律 `FAKE-…`,长度 ≥ 8。
- */
-
 import {
 	type Connection,
 	makeDefaultGlobalSettings,
@@ -14,8 +6,15 @@ import {
 	neutralPlatformSnapshot,
 	type SettingsField,
 } from "@bilibili-notify/internal";
+/**
+ * 设置里标了机密的格按值进日志打码的登记册(ADR-0025 决策 9 下 10-16)。
+ *
+ * 「哪格是机密」取面板打码那一档(`secret` 标记与清单声明),不取备份那一档:`backupOnly`
+ * 的格(OneBot 地址、AI baseUrl)在日志里照显。假值一律 `FAKE-…`,长度 ≥ 8。
+ */
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { createValueRedactor } from "../../logs/value-redactor.js";
 import { createSecretCellsReader } from "../../push/connection-settings.js";
 import {

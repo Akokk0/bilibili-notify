@@ -91,7 +91,7 @@ describe("createMembershipTierReader", () => {
 				...makeSource(),
 				descriptor: { label: "第一个", supportedFeatures: ["post"], membershipPrograms: [first] },
 			},
-			// biome-ignore lint/suspicious/noExplicitAny: 登记表测试只需要 logger
+			// oxlint-disable-next-line typescript/no-explicit-any -- 登记表测试只需要 logger
 			makeIntegration() as any,
 		);
 		const rejected = {
@@ -106,7 +106,7 @@ describe("createMembershipTierReader", () => {
 			registry.register(
 				"second",
 				rejected,
-				// biome-ignore lint/suspicious/noExplicitAny: 登记表测试只需要 logger
+				// oxlint-disable-next-line typescript/no-explicit-any -- 登记表测试只需要 logger
 				makeIntegration() as any,
 			),
 		).rejects.toThrow(/membership program/);
@@ -127,7 +127,7 @@ describe("createMembershipTierReader", () => {
 				membershipPrograms: [GUARD_PROGRAM],
 			},
 		};
-		// biome-ignore lint/suspicious/noExplicitAny: 登记表测试只需要 logger
+		// oxlint-disable-next-line typescript/no-explicit-any -- 登记表测试只需要 logger
 		await registry.register("any", source, makeIntegration() as any);
 		expect(reader.lowest()?.key).toBe("captain");
 	});

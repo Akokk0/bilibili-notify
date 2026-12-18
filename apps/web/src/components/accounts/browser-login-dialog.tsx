@@ -92,6 +92,13 @@ function WebsiteSession({
 	const qc = useQueryClient();
 	const tx = useT();
 	const [step, setStep] = useState<LoginPanelEvent>({ type: "waiting" });
+	// 发送后官网可能换页，或者宿主读取新控件时挂起。只提示，不重发，也不中止验证。
+	const [sendStatus, setSendStatus] = useState<"pending" | "delayed">();
+	useEffect(() => {
+		if (sendStatus !== "pending") return;
+		const timer = setTimeout(() => setSendStatus("delayed"), 8000);
+		return () => clearTimeout(timer);
+	}, [sendStatus]);
 	const channel = useRef<WebSocket | null>(null);
 	useEffect(() => {
 		let done = false;
@@ -149,6 +156,13 @@ function WebsiteSession({
 							default:
 								return disconnect();
 						}
+						// 官网切页时会再次发来 waiting，保留已经收到的未确认提示。
+						if (next.type === "sms" && next.sendState === "unconfirmed") setSendStatus("delayed");
+						else if (
+							next.type !== "waiting" &&
+							!(next.type === "sms" && next.sendState === "waiting")
+						)
+							setSendStatus(undefined);
 						setStep(next);
 					} catch {
 						disconnect();
@@ -162,8 +176,14 @@ function WebsiteSession({
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
 		if (input.type === "pointer" && input.phase === "move" && ws.bufferedAmount > 8192) return;
+		if (input.type === "send") setSendStatus("pending");
+		if (input.type === "code") setSendStatus(undefined);
 		ws.send(JSON.stringify(input));
 	};
+	const waitingText =
+		sendStatus === "delayed"
+			? tx("accounts.websiteSendUnconfirmed")
+			: tx("accounts.websiteWaiting");
 	switch (step.type) {
 		case "error":
 			return <ErrorNote>{step.message || tx("accounts.websiteDisconnected")}</ErrorNote>;
@@ -174,17 +194,13 @@ function WebsiteSession({
 				<div className="grid gap-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<p role="status" className="min-w-0 flex-1 text-bn-sm text-bn-text-secondary">
-							{step.sendState === "waiting"
-								? tx("accounts.websiteWaiting")
-								: step.sendState === "unconfirmed"
-									? tx("accounts.websiteSendUnconfirmed")
-									: tx("accounts.websiteSms")}
+							{step.sendState === "waiting" || sendStatus ? waitingText : tx("accounts.websiteSms")}
 						</p>
 						{(step.canSend || step.sendState) && !step.phoneRequired && (
 							<Btn
 								variant="outline"
 								size="sm"
-								disabled={!step.canSend}
+								disabled={!step.canSend || sendStatus === "pending"}
 								onClick={() => send({ type: "send", view: step.view })}
 							>
 								{tx("accounts.sendCode")}
@@ -204,7 +220,7 @@ function WebsiteSession({
 						!step.canSend &&
 						!step.sendState && (
 							<p role="status" className="text-bn-sm text-bn-text-secondary">
-								{tx("accounts.websiteWaiting")}
+								{waitingText}
 							</p>
 						)
 					)}
@@ -224,7 +240,7 @@ function WebsiteSession({
 		default:
 			return (
 				<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
-					{tx("accounts.websiteWaiting")}
+					{waitingText}
 				</p>
 			);
 	}

@@ -1,4 +1,10 @@
-import { t as serverText } from "../i18n/index.js";
+import {
+	canApplyUpdate,
+	isMirrorPrefix,
+	type RestartAbility,
+	type UpdateApplyResponse,
+	type UpdateStatusView,
+} from "@bilibili-notify/contract";
 /**
  * 自主升级 API。判断全在 `update/service.ts` —— 这一层只做 wire,外加一件实质的事:
  * **应用更新时先把话说完,再关自己**。
@@ -7,17 +13,10 @@ import { t as serverText } from "../i18n/index.js";
  * 「立即更新」看到的是一条网络错误,然后他会去点第二次、第三次 —— 而每一次都真的
  * 重启了一遍服务。
  */
-
-import {
-	canApplyUpdate,
-	isMirrorPrefix,
-	type RestartAbility,
-	type UpdateApplyResponse,
-	type UpdateStatusView,
-} from "@bilibili-notify/contract";
 import { fail } from "@bilibili-notify/internal";
 import { Hono } from "hono";
 import { z } from "zod";
+import { t as serverText } from "../i18n/index.js";
 import type { UpdateService } from "../update/service.js";
 import { respondFailure } from "./respond-failure.js";
 

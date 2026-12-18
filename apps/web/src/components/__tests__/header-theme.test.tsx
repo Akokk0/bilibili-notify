@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { THEME_STORAGE_KEY } from "../../services/theme";
 import { useSkinStore } from "../../store/skin";
@@ -62,15 +62,12 @@ function stubMatchMedia(matches: boolean) {
 
 async function renderHeader() {
 	const GlassHeader = await importHeader();
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<ThemeRoot>
-				<MemoryRouter>
-					<GlassHeader />
-				</MemoryRouter>
-			</ThemeRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<ThemeRoot>
+			<MemoryRouter>
+				<GlassHeader />
+			</MemoryRouter>
+		</ThemeRoot>,
 	);
 }
 

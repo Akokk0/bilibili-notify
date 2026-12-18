@@ -21,7 +21,7 @@ import {
 import type { PageOptions, PuppeteerLike } from "../puppeteer";
 import type { LiveCardInput } from "../templates/live-card";
 
-// biome-ignore lint/suspicious/noExplicitAny: 测试需访问 private 方法/字段
+// oxlint-disable-next-line typescript/no-explicit-any -- 测试需访问 private 方法/字段
 type AnyRenderer = any;
 
 function makeRenderer(

@@ -21,6 +21,7 @@ import {
 	type PostReport,
 	parseExtensionManifest,
 	type SourceContext,
+	type SourceSubscriptionView,
 } from "@bilibili-notify/internal";
 import type {
 	ExtensionLinkPreview,
@@ -29,7 +30,7 @@ import type {
 	ExtensionSourceContext,
 	SourceDef,
 } from "@bilibili-notify/internal/extension";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { createLinkPreviewer } from "../../link-preview/link-previewer.js";
 import { createLinkResolverRegistry } from "../../link-preview/registry.js";
@@ -218,6 +219,23 @@ async function make(
 }
 
 describe("createExtensionSource:成员与描述符", () => {
+	it("拓展名单只保留约定的字段，不带宿主内部的观看权限查询需求", async () => {
+		const { core, source, ext } = await make({}, { start: false });
+		const view = {
+			externalId: "123",
+			features: new Set(["liveStart"] as const),
+			monitorsLive: true,
+		};
+		core.ctx.subscriptions = () => [{ ...view, needsLiveAccessCheck: true }];
+		await source.start(core.ctx);
+		expect(ext().subscriptions()).toEqual([view]);
+		expectTypeOf(ext().subscriptions()).toEqualTypeOf<readonly SourceSubscriptionView[]>();
+		expectTypeOf<keyof SourceSubscriptionView>().toEqualTypeOf<
+			"externalId" | "features" | "monitorsLive"
+		>();
+		await source.stop();
+	});
+
 	it("按清单收同一来源的弹幕和礼物数，拒收无声明、异常数据与停用后的上报", async () => {
 		const made = await make(
 			{},
@@ -502,7 +520,7 @@ describe("createExtensionSource:健康状态按外来数据收", () => {
 			() => ({ summary: " \n\t " }),
 			() => Promise.reject(new Error("late failure")),
 			() => ({
-				// biome-ignore lint/suspicious/noThenProperty: 这里故意交 thenable,验适配器的拒绝会被接住
+				// oxlint-disable-next-line unicorn/no-thenable -- 这里故意交 thenable,验适配器的拒绝会被接住
 				then(_resolve: unknown, reject: (err: Error) => void) {
 					reject(new Error("late thenable failure"));
 				},
@@ -1140,6 +1158,28 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 });
 
 describe("createExtensionSource:直播上报", () => {
+	it("同场受限开播，拉取确认公开后，宿主能区分解锁与未上报", async () => {
+		const made = await make(
+			{
+				fetchLiveStatus: async () => ({
+					ok: true,
+					kind: "live",
+					details: { isRestricted: false },
+				}),
+			},
+			{ apiRevision: 11 },
+		);
+		made.ext().reportLive("u1", { kind: "start", details: { isRestricted: true } });
+		await made.idle();
+		const status = await made.source.fetchLiveStatus?.(
+			{ sourceKey: "douyin", externalId: "u1" },
+			new AbortController().signal,
+		);
+		expect(made.core.lives).toEqual([["u1", { kind: "start", details: { isRestricted: true } }]]);
+		expect(status).toEqual({ ok: true, kind: "live", details: { isRestricted: false } });
+		expect(made.discrepancies).toEqual([]);
+	});
+
 	it("把直播热度和零位贵宾分别交给宿主", async () => {
 		const made = await make({}, { apiRevision: 5 });
 		const details = { heatScore: 318_888, vipViewers: 0 };

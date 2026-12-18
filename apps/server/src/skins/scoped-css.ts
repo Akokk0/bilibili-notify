@@ -1,5 +1,13 @@
 import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
+import type {
+	Atrule,
+	AttributeSelector,
+	CssNode,
+	Declaration,
+	List,
+	ListItem,
+	Rule,
+} from "css-tree";
 /**
  * **按挂点收窄的 CSS 清洗核心** —— 用 css-tree 真 parser 走 AST。
  *
@@ -30,20 +38,11 @@ import { t as serverText } from "../i18n/index.js";
  * 只有超体积才 error。输出是**重新序列化**的产物 —— 存盘的永远是清洗后的 CSS,
  * 且保留 hook 形式不翻译(翻译在注入 / 渲染层做,内部选择器重构不固化进存量皮肤)。
  */
-
-import type {
-	Atrule,
-	AttributeSelector,
-	CssNode,
-	Declaration,
-	List,
-	ListItem,
-	Rule,
-} from "css-tree";
 // 走自包含 dist bundle,不走默认入口:默认入口的 lexer 数据层在运行时
 // require('../data/patch.json') 读包内文件,内联进 server bundle 后必炸
 // (assemble-server-bundle.test 拦到的正是它);dist 版数据全内联,无此雷。
 import { generate, parse, walk } from "css-tree/dist/csstree.esm";
+import { t as serverText } from "../i18n/index.js";
 
 export type SanitizeCssResult = Result<{ css: string; warnings: string[] }>;
 

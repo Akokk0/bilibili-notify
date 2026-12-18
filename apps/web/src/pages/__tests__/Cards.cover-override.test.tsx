@@ -12,15 +12,13 @@
  * 守卫跟着搬到这里;另一头是「打开覆盖、一张都不选」要存成 `[]`(这位 UP 不用自定义封面),不是不存。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useDraftStore } from "../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { pickKindTab, renderCards, setupCards, toggleOf } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: {
@@ -36,68 +34,11 @@ vi.mock("../../services/api", () => ({
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 
-beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
-
-// 皮肤库那节的「编辑」钮要跳编辑器路由,所以这一页现在吃 router context。
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-}
-
-/** 切到某个卡片类型 tab。用 desc 定位:label「直播开播」在全家福里也有一份。 */
-function pickKindTab(desc: string): void {
-	const btn = screen.getByText(desc).closest("button");
-	if (!btn) throw new Error(`找不到类型 tab「${desc}」`);
-	fireEvent.click(btn);
-}
-
-/** GlassBox 的开关在标题所在卡片的头部 —— 取该卡片文档序第一个 button。 */
-function toggleOf(title: string): HTMLButtonElement {
-	const box = screen.getByText(title).closest(".bn-glass");
-	const btn = box?.querySelector("button");
-	if (!btn) throw new Error(`找不到「${title}」的开关`);
-	return btn as HTMLButtonElement;
-}
+setupCards();
 
 beforeEach(() => {
-	resetStore();
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
 	vi.mocked(api.patch).mockResolvedValue({});
-});
-
-afterEach(() => {
-	cleanup();
-	resetStore();
-	vi.clearAllMocks();
-});
-
-beforeEach(() => {
-	resetStore();
-	Element.prototype.scrollIntoView = vi.fn();
-	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
-	vi.mocked(api.patch).mockResolvedValue({});
-});
-
-afterEach(() => {
-	cleanup();
-	resetStore();
-	vi.clearAllMocks();
 });
 
 type PatchBody = { overrides: { cards: { liveCoverImageIds?: string[] } | null } };

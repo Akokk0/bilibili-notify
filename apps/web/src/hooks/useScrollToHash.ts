@@ -28,7 +28,7 @@ export function useScrollToHash(
 ): void {
 	const location = useLocation();
 	const wanted = location.hash === hash;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: location.key 与 loaded 是刻意的重触发条件 —— 再点一次同一个链接(同 hash)与数据到齐各要再滚一次
+	// location.key 与 loaded 是刻意的重触发条件 —— 再点一次同一个链接(同 hash)与数据到齐各要再滚一次
 	useEffect(() => {
 		if (!wanted) return;
 		const scroll = () => anchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -46,5 +46,5 @@ export function useScrollToHash(
 			window.removeEventListener("touchstart", stop);
 			ro.disconnect();
 		};
-	}, [location.key, wanted, loaded]);
+	}, [location.key, wanted, loaded, anchorRef]);
 }

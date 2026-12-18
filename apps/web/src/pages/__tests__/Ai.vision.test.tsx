@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 import { type AiProviderProfile, makeDefaultGlobalSettings } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n/index";
 import { useDraftStore } from "../../store/draft";
 import Ai from "../Ai";
@@ -43,12 +43,7 @@ async function mount(profile: Partial<AiProviderProfile>) {
 		path === "/api/targets" ? [] : { core: JSON.parse(JSON.stringify(g)) },
 	);
 	vi.mocked(api.patch).mockImplementation(async () => ({ core: JSON.parse(JSON.stringify(g)) }));
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<Ai />
-		</QueryClientProvider>,
-	);
+	renderWithQueryClient(<Ai />);
 	fireEvent.click(await screen.findByRole("tab", { name: /模型配置/ }));
 }
 

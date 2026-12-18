@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { randomBytes } from "node:crypto";
 /**
  * 皮肤包目录:`<dir>/<id>/{<清单文件>, assets/*, …}`,一皮肤一子目录。
  *
@@ -18,8 +18,6 @@ import { t as serverText } from "../i18n/index.js";
  * 店时,同一个目录上必然不止一个实例,各排各的队等于没排。要「读了再写」的复合操作(数份数 → 查同名 →
  * 存)必须整个放进 {@link SkinPackageStore.run},而不是各调各的:数份数与存之间的空隙里,别的写会钻进来。
  */
-
-import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { createSerialQueue, type Failure, fail } from "@bilibili-notify/internal";
@@ -34,6 +32,7 @@ import {
 	type AssetStoreOptions,
 	createAssetStore,
 } from "../assets/asset-store.js";
+import { t as serverText } from "../i18n/index.js";
 
 /** `parse` 的结果:成功给清单,拒收给一句人话(会原样交给 `onSkip`)。 */
 export type ManifestResult<M> = { ok: true; manifest: M } | (Failure & { code: "invalid" });

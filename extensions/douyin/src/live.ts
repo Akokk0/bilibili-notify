@@ -32,26 +32,36 @@ function exactCount(value: unknown): number | undefined {
 	return count(typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value);
 }
 
+// 房间号可能超过 JS 的安全整数范围。长 ID 只接受原始十进制字符串。
+function roomIdentifier(value: unknown): string | undefined {
+	if (typeof value === "string" && /^[1-9]\d*$/.test(value)) return value;
+	if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return String(value);
+}
+
 export async function observeLive(
 	ctx: ExtensionContext,
 	client: DouyinSourceClient,
 	user: Record<string, unknown>,
 	signal: AbortSignal,
 ): Promise<Result<{ observation: LiveObservation }>> {
-	const unknown = () => fail("unavailable", ctx.i18n.t("error.live"));
-	if (user.live_status === 0) return ok({ observation: { kind: "offline" as const } });
-	if (user.live_status !== 1) return unknown();
+	const unknown = (reason: string) => fail("unavailable", ctx.i18n.t(reason));
+	const liveStatus = exactCount(user.live_status);
+	if (liveStatus === 0) return ok({ observation: { kind: "offline" as const } });
+	if (liveStatus !== 1) return unknown("error.live");
 	let data = user.room_data;
 	if (typeof data === "string") {
 		try {
 			data = JSON.parse(data);
 		} catch {
-			return unknown();
+			return unknown("error.liveReference");
 		}
 	}
-	const webRid = text(object(object(data).owner).web_rid);
-	const roomId = text(user.room_id_str);
-	if (!webRid || !/^\d+$/.test(webRid) || !roomId || !/^\d+$/.test(roomId)) return unknown();
+	const embedded = object(data);
+	const owner = object(embedded.owner);
+	const webRid = roomIdentifier(owner.web_rid);
+	const roomId = roomIdentifier(user.room_id_str) ?? roomIdentifier(embedded.id_str);
+	if (!webRid || !roomId) return unknown("error.liveReference");
+	if (owner.sec_uid && owner.sec_uid !== user.sec_uid) return unknown("error.liveMismatch");
 	const result = await client.room(webRid, roomId, signal);
 	if (!result.ok) return result;
 	const payload = object(object(result.data).data);
@@ -59,13 +69,13 @@ export async function observeLive(
 	const rawViewerId = exactCount(viewer.id);
 	const viewerId = text(viewer.id_str) ?? (rawViewerId ? String(rawViewerId) : undefined);
 	const rooms = payload.data;
-	if (!Array.isArray(rooms)) return unknown();
-	const room = rooms.map(object).find((room) => room.id_str === roomId);
+	if (!Array.isArray(rooms) || !rooms.length) return unknown("error.liveRoomMissing");
+	const room = rooms.map(object).find((room) => roomIdentifier(room.id_str) === roomId);
 	if (!room || (object(room.owner).sec_uid && object(room.owner).sec_uid !== user.sec_uid))
-		return unknown();
-	if (room.status === 3 || room.status === 4)
-		return ok({ observation: { kind: "offline" as const } });
-	if (room.status !== 2) return unknown();
+		return unknown("error.liveMismatch");
+	const status = exactCount(room.status);
+	if (status === 3 || status === 4) return ok({ observation: { kind: "offline" as const } });
+	if (status !== 2) return unknown("error.liveRoomStatus");
 	const cover = await image(ctx, room.cover, signal);
 	if (signal.aborted) return fail("indeterminate", ctx.i18n.t("error.stopped"));
 	const start = exactCount(room.start_time);

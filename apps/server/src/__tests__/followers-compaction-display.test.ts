@@ -20,8 +20,8 @@ import { join } from "node:path";
 import { type FollowersRefreshEntry, ok, type Subscription } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createFollowersStore, FOLLOWERS_DIR, type FollowersStore } from "../followers/store.js";
-import { createStatsRoute } from "../routes/stats.js";
 import { createStatsFollowersRoute } from "../routes/stats-followers.js";
+import { createStatsRoute } from "../routes/stats.js";
 import type { RouteDeps } from "../routes/types.js";
 import { startMigratedProfileRefresh as startProfileRefresh } from "../runtime/__tests__/profile-refresh-support.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
@@ -50,16 +50,16 @@ const silent = { debug() {}, info() {}, warn() {}, error() {} } as never;
 type Sample = [atMs: number, value: number];
 
 /** act:06-01 00:00Z 起每 10 分钟一条、每条 +1,一直到「现在」。 */
-const ACT: Sample[] = Array.from(
-	{ length: 4249 },
-	(_, i): Sample => [at("2026-06-01T00:00:00.000Z") + i * 10 * MIN, 10000 + i],
-);
+const ACT: Sample[] = Array.from({ length: 4249 }, (_, i): Sample => [
+	at("2026-06-01T00:00:00.000Z") + i * 10 * MIN,
+	10000 + i,
+]);
 /** plateau:06-05 起每 10 分钟一条、值一直是 500,到 06-15 23:50;06-16 00:00 涨到 530;之后偶尔一条。 */
 const PLATEAU: Sample[] = [
-	...Array.from(
-		{ length: 11 * 144 },
-		(_, i): Sample => [at("2026-06-05T00:00:00.000Z") + i * 10 * MIN, 500],
-	),
+	...Array.from({ length: 11 * 144 }, (_, i): Sample => [
+		at("2026-06-05T00:00:00.000Z") + i * 10 * MIN,
+		500,
+	]),
 	[at("2026-06-16T00:00:00.000Z"), 530],
 	[at("2026-06-20T09:00:00.000Z"), 530],
 	[at("2026-06-28T15:30:00.000Z"), 540],
@@ -350,10 +350,10 @@ describe("压缩、再往后走:「现在」推后 10 天、追加新样本、�
 	/** 10 天后又有的样本:活跃订阅接着每 10 分钟(隔了 10 天的缺口),平段订阅与拓展各来几条。 */
 	const LATER = NOW + 10 * DAY;
 	const MORE: Record<string, Sample[]> = {
-		"b-act": Array.from(
-			{ length: 37 },
-			(_, i): Sample => [LATER - 6 * HOUR + i * 10 * MIN, 20000 + i],
-		),
+		"b-act": Array.from({ length: 37 }, (_, i): Sample => [
+			LATER - 6 * HOUR + i * 10 * MIN,
+			20000 + i,
+		]),
 		"b-plateau": [
 			[LATER - 5 * HOUR, 540],
 			[LATER - 4 * HOUR, 560],

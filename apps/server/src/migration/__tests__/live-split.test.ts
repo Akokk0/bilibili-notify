@@ -164,6 +164,7 @@ describe("直播拆键 · 迁移器接缝", () => {
 		expect((await coreDefaults()).liveStart).toEqual({ catchUpOnBoot: true });
 		expect((await sandbox.load()).getGlobals().defaults.liveStart).toEqual({
 			catchUpOnBoot: true,
+			isRestrictedLiveFilterEnabled: false,
 		});
 	});
 
@@ -173,7 +174,10 @@ describe("直播拆键 · 迁移器接缝", () => {
 		const { defaults } = store.getGlobals();
 		expect(defaults.features.liveStreaming).toBe(false);
 		expect(defaults.liveStreaming).toEqual({ streamingIntervalHours: 1 });
-		expect(defaults.liveStart).toEqual({ catchUpOnBoot: false });
+		expect(defaults.liveStart).toEqual({
+			catchUpOnBoot: false,
+			isRestrictedLiveFilterEnabled: false,
+		});
 	});
 
 	it("文案 templates.liveOngoing → liveStreaming:改过的文字照存，其他 0.12 默认删键；账本跟着换键", async () => {

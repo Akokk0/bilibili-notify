@@ -1,22 +1,16 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
-import { i18n } from "../../i18n";
-
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 /**
  * 卡片页预览挑订阅(4-14):全局作用域的房间号 / uid 输入框换成「从订阅里挑一条」(可不挑)。挑了,预览请求带上
  * 那条订阅的 id(作品再带第几条),真数据由服务端问它的来源要;服务端画成示例时带回原因,面板写在图下面。
  * 订阅一律可挑,不再只有 B 站的(按订阅覆盖对所有订阅开放,ADR-0021 决策 12)。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { useDraftStore } from "../../store/draft";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { editPreview, previewBodies, renderCards, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), upload: vi.fn() },
@@ -26,39 +20,12 @@ vi.mock("../../services/api", () => ({
 
 import { api } from "../../services/api";
 
-// This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
-beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-});
+setupCards();
 
 const GLOBALS = { logging: {}, master: {}, defaults: makeDefaults() } as unknown as GlobalSettings;
 
 const BILI: Subscription = makeEmptySubscription({ sourceKey: "bilibili", externalId: "123456" });
 const DOUYIN: Subscription = makeEmptySubscription({ sourceKey: "douyin", externalId: "sec-1" });
-
-interface PreviewBody {
-	kind: string;
-	content?: Record<string, unknown>;
-}
-
-function previewBodies(kind: string): PreviewBody[] {
-	return vi
-		.mocked(api.post)
-		.mock.calls.filter(([url]) => url === "/api/cards/preview")
-		.map(([, body]) => body as PreviewBody)
-		.filter((b) => b.kind === kind);
-}
-
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-}
 
 /** 切到「动态发布」那张卡(左侧导航竖栏 + 横向条两份,取第一个)。 */
 async function openPostCard() {
@@ -75,13 +42,6 @@ function subscriptionSelect(container: HTMLElement): HTMLButtonElement {
 }
 
 beforeEach(() => {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		if (url.includes("/api/subscriptions")) return Promise.resolve([BILI, DOUYIN]);
 		if (url.includes("/api/targets")) return Promise.resolve([]);
@@ -89,11 +49,6 @@ beforeEach(() => {
 		return Promise.resolve({ core: GLOBALS });
 	});
 	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
-});
-
-afterEach(() => {
-	cleanup();
-	vi.clearAllMocks();
 });
 
 describe("卡片预览挑订阅", () => {
@@ -123,8 +78,10 @@ describe("卡片预览挑订阅", () => {
 			"不挑，用示例",
 			"UID 123456",
 		]);
-		chooseSelect(subscriptionSelect(container), "UID 123456");
-		fireEvent.click(source.getByRole("button", { name: "抖音" }));
+		await editPreview(() => {
+			chooseSelect(subscriptionSelect(container), "UID 123456");
+			fireEvent.click(source.getByRole("button", { name: "抖音" }));
+		});
 		expect(source.getByRole("button", { name: "抖音", pressed: true })).toBeTruthy();
 		expect(selectOptionsOf(subscriptionSelect(container)).map((o) => o.textContent)).toEqual([
 			"不挑，用示例",
@@ -153,7 +110,7 @@ describe("卡片预览挑订阅", () => {
 		const { container } = renderCards();
 		await openPostCard();
 		const select = await waitFor(() => subscriptionSelect(container));
-		chooseSelect(select, "UID 123456");
+		await editPreview(() => chooseSelect(select, "UID 123456"));
 		await waitFor(() => expect(container.querySelector('[data-code="nth"] input')).not.toBeNull());
 		await waitFor(
 			() =>

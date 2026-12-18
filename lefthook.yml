@@ -1,9 +1,12 @@
 pre-commit:
   commands:
     lint:
-      glob: "*.{ts,tsx,js,jsx,mjs,css}"
-      run: vpx biome check --staged --write --no-errors-on-unmatched {staged_files}
+      glob: "*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,css,json}"
+      run: vp check --fix --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
+    staticFiles:
+      glob: "*.{css,json}"
+      run: node scripts/check-static-files.mjs --staged {staged_files}
     # 本机绝对路径(/Users/<名>/ 等)不许进仓库;刻意为之的行写 local-path-ok 放行。
     local-paths:
       run: node scripts/check-local-paths.mjs {staged_files}

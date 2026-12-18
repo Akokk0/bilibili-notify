@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { overridableApi } from "../../../devtools/api-overrides.js";
 import type { LiveEvent } from "../../live/protocol/events.js";
-import { liveScenarios } from "../live.js";
 import { createLiveRooms } from "../live-rooms.js";
+import { liveScenarios } from "../live.js";
 import { biliRegistry, rosterEntry } from "./support/registry.js";
 
 /**

@@ -66,7 +66,7 @@ const UNHOOKED: Record<string, { count: number; why: string }> = {
 		count: 2,
 		why: "折叠小节的表头行 + 一条纯文字链接",
 	},
-	"apps/web/src/pages/rules/SubscriptionRulesEditor.tsx": {
+	"apps/web/src/pages/rules/ViewerRules.tsx": {
 		count: 1,
 		why: "纯文字链接(带下划线的那种)",
 	},

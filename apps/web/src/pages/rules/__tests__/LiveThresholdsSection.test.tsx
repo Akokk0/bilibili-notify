@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 
 import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
-import { LiveThresholdsSection } from "../sections";
+import { LiveThresholdsSection } from "../LiveRules";
 import { makeDefaults, makeSource } from "./fixtures";
 
 afterEach(cleanup);
@@ -89,6 +89,18 @@ describe("LiveThresholdsSection · 直播拆键", () => {
 		expect(onPatch).toHaveBeenCalledWith({ defaults: { liveStart: { catchUpOnBoot: true } } });
 	});
 
+	it("不推送受限直播开关:点亮后补丁落在 defaults.liveStart.isRestrictedLiveFilterEnabled", () => {
+		const { onPatch, field } = renderSection();
+		const row = field("liveStart.isRestrictedLiveFilterEnabled");
+		expect(row?.textContent).toContain("不推送受限直播");
+		const toggle = row?.querySelector("button") as HTMLButtonElement;
+		expect(isOn(toggle)).toBe(false);
+		fireEvent.click(toggle);
+		expect(onPatch).toHaveBeenCalledWith({
+			defaults: { liveStart: { isRestrictedLiveFilterEnabled: true } },
+		});
+	});
+
 	it("全局的周期开关与别的开关一样:显示当前值,点一下发 defaults.features.liveStreaming", () => {
 		const off = renderSection({ liveStreamingOn: false });
 		const offButton = off.field("features.liveStreaming")?.querySelector("button");
@@ -104,10 +116,10 @@ describe("LiveThresholdsSection · 直播拆键", () => {
 		expect(on.onPatch).toHaveBeenCalledWith({ defaults: { features: { liveStreaming: false } } });
 	});
 
-	it("schedule 里留着的几格(断流接续、免扰时段)照旧在这一节", () => {
+	it("直播阈值保留断流接续，全局免扰独立设置", () => {
 		const { field } = renderSection();
 		expect(field("schedule.liveEndGrace")).not.toBeNull();
-		expect(field("schedule.quietHours")).not.toBeNull();
+		expect(field("schedule.quietHours")).toBeNull();
 	});
 });
 

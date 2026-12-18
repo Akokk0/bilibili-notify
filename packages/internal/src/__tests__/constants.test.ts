@@ -16,7 +16,6 @@ import {
 	resolveAIProfile,
 } from "../ai";
 import { DEFAULT_LOCALE } from "../i18n";
-
 import { builtinPresetsFor } from "../texts/builtin";
 
 describe("能力门控 —— 决定设置页上哪些项该露面", () => {

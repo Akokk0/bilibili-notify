@@ -344,6 +344,64 @@ it("observes a live session once, retains it through uncertainty and distinguish
 	expect(client.posts).not.toHaveBeenCalled();
 });
 
+it("accepts decimal status strings and exact room IDs from the embedded room without losing precision", async () => {
+	const { source, client, result } = fixture();
+	const identity = { sourceKey: "douyin", externalId: secUid };
+	const roomId = "7490000000000000001";
+	client.profile.mockImplementationOnce(() =>
+		result({
+			user: {
+				...user,
+				live_status: "1",
+				room_data: JSON.stringify({ id_str: roomId, owner: { web_rid: 4387654, sec_uid: secUid } }),
+			},
+		}),
+	);
+	client.room.mockImplementationOnce(() =>
+		result({ data: { data: [{ id_str: roomId, status: "2", owner: { sec_uid: secUid } }] } }),
+	);
+	expect(await source.fetchLiveStatus(identity, signal)).toMatchObject({
+		ok: true,
+		kind: "live",
+		details: { url: "https://live.douyin.com/4387654" },
+	});
+	expect(client.room).toHaveBeenCalledWith("4387654", roomId, expect.any(AbortSignal));
+	client.profile.mockImplementationOnce(() => result({ user: { ...user, live_status: "0" } }));
+	expect(await source.fetchLiveStatus(identity, signal)).toEqual({ ok: true, kind: "offline" });
+});
+
+it("does not reopen a live issue when an older room check finishes after a confirmed end", async () => {
+	const { source, start, tick, client, setSubs, context, result } = fixture();
+	setSubs([{ externalId: secUid, features: new Set(["liveEnd"]), monitorsLive: true }]);
+	client.profile.mockImplementation(() =>
+		result({
+			user: { ...user, live_status: 1, room_id_str: "89", room_data: { owner: { web_rid: "12" } } },
+		}),
+	);
+	client.room.mockImplementationOnce(() =>
+		result({ data: { data: [{ id_str: "89", status: 2 }] } }),
+	);
+	await start();
+	context.reportProblem.mockClear();
+	let release!: (reply: Awaited<ReturnType<typeof result>>) => void;
+	client.room.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+	);
+	const poll = tick();
+	await vi.waitFor(() => expect(client.room).toHaveBeenCalledTimes(2));
+	client.profile.mockImplementationOnce(() => result({ user: { ...user, live_status: 0 } }));
+	expect(await source.fetchLiveStatus({ sourceKey: "douyin", externalId: secUid }, signal)).toEqual(
+		{ ok: true, kind: "offline" },
+	);
+	release(await result({ data: { data: [] } }));
+	await poll;
+	expect(context.reportProblem).not.toHaveBeenCalled();
+	expect(context.reportLive.mock.calls.map(([, change]) => change.kind)).toEqual(["status", "end"]);
+});
+
 it("uses a confirmed end even when another request refreshed the same live room", async () => {
 	const { source, start, tick, client, setSubs, context, result } = fixture();
 	const roomId = "7490000000000000001";
@@ -516,6 +574,44 @@ it("ignores unchanged subscription notifications and immediately checks only new
 	await vi.waitFor(() => expect(client.posts).toHaveBeenCalledTimes(2));
 	expect(client.profile.mock.calls.map((call) => call[0])).toEqual([secUid, extra.externalId]);
 	expect(context.reportPost).not.toHaveBeenCalled();
+});
+
+it("distinguishes incomplete live data from a different room without reporting a false end", async () => {
+	const { start, tick, client, context, setSubs, result } = fixture();
+	setSubs([
+		{ externalId: secUid, features: new Set(["liveStart", "liveEnd"]), monitorsLive: true },
+	]);
+	const profile = {
+		...user,
+		live_status: 1,
+		room_id_str: "89",
+		room_data: { owner: { web_rid: "12" } },
+	};
+	client.profile.mockImplementation(() => result({ user: profile }));
+	client.room.mockImplementationOnce(() =>
+		result({ data: { data: [{ id_str: "89", status: 2 }] } }),
+	);
+	await start();
+	context.reportProblem.mockClear();
+	client.profile.mockImplementationOnce(() => result({ user: { ...profile, room_data: "{" } }));
+	await tick();
+	await tick();
+	for (const room of [
+		{ id_str: "90", status: 2 },
+		{ id_str: "89", status: 2, owner: { sec_uid: "other" } },
+		{ id_str: "89", status: 99 },
+	]) {
+		client.room.mockImplementationOnce(() => result({ data: { data: [room] } }));
+		await tick();
+	}
+	expect(context.reportProblem.mock.calls.map(([issue]) => issue.message)).toEqual([
+		"error.liveReference",
+		"error.liveRoomMissing",
+		"error.liveMismatch",
+		"error.liveMismatch",
+		"error.liveRoomStatus",
+	]);
+	expect(context.reportLive).toHaveBeenCalledTimes(1);
 });
 
 it("records a failed periodic live check for its author and clears it only when that author recovers", async () => {

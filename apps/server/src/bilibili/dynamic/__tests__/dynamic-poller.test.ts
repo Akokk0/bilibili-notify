@@ -7,9 +7,7 @@
  * 「被过滤就不推」这类旧断言会全绿(动态轮询根本不推了),所以那些断言只在核心那头,**不留在这里原样通过**。
  *
  * 测试策略:
- *   - `detectDynamics()` 是 private,但它是编排核心。白盒直调 + 直接 seed 私有
- *     `postAnchors`,完全绕开 cron + withLock 的
- *     fire-and-forget 计时纠缠(withLock 返回 `() => void` 不可 await)。
+ *   - 经 `detectNow()` 等待检测完成。旧用例会直接播种和核对单个创作者的时间线。
  *   - 生命周期用例 `vi.mock("cron")` 注入惰性 FakeCronJob,断言 start/stop 次数与
  *     重建出的新 cronTime。
  */
@@ -36,6 +34,7 @@ import { failureFromBili } from "../../error-codes.js";
 import { createProblemLayers, type ProblemLayers } from "../../problem-layers";
 import { PROBLEM_TEXTS } from "../../problem-texts";
 import { DynamicPoller, type DynamicPoller as DynamicPollerType } from "../dynamic-poller";
+import { DynamicProgress } from "../dynamic-progress";
 import { postFromDynamic } from "../post-from-dynamic";
 import type { AllDynamicResponse, Dynamic } from "../types";
 
@@ -95,8 +94,7 @@ vi.mock("../post-from-dynamic", async (importOriginal) => {
 // ---------------------------------------------------------------------------
 
 interface Priv {
-	postAnchors: Map<string, number>;
-	detectDynamics(): Promise<void>;
+	postAnchors: Map<string, DynamicProgress>;
 }
 const priv = (e: DynamicPollerType): Priv => e as unknown as Priv;
 
@@ -376,10 +374,10 @@ function makeEngine(
 
 /** 播种一个订阅视图(推送名单里有它),并给它一个时间线锚点。 */
 function seed(engine: DynamicPollerType, uid: string, timeline: number): void {
-	priv(engine).postAnchors.set(uid, timeline);
+	priv(engine).postAnchors.set(uid, new DynamicProgress(timeline));
 }
 
-const detect = (engine: DynamicPollerType): Promise<void> => priv(engine).detectDynamics();
+const detect = (engine: DynamicPollerType): Promise<void> => engine.detectNow();
 
 beforeEach(() => {
 	cronMock.instances.length = 0;
@@ -856,6 +854,116 @@ describe("DynamicPoller — 登录失效时的 cron", () => {
 	});
 });
 
+describe("DynamicPoller — 同一订阅的作品判新", () => {
+	function startPolling() {
+		vi.useFakeTimers({ toFake: ["Date"], now: 900_000 });
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		b.engine.start();
+		vi.setSystemTime(1100_000);
+		return b;
+	}
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("首页重复出现同一动态，只交一次", async () => {
+		const b = startPolling();
+		const post = makeItem({ pubTs: 1000 });
+		b.fetchAllDynamic.mockResolvedValue(resp([post, { ...post }]));
+		await b.engine.detectNow();
+		expect(b.reportPost).toHaveBeenCalledTimes(1);
+	});
+
+	it("缺少时间戳时，同一条「刚刚」不会随轮询时间变化而重交", async () => {
+		const b = startPolling();
+		const post = makeItem({});
+		delete post.modules.module_author.pub_ts;
+		post.modules.module_author.pub_time = "刚刚";
+		b.fetchAllDynamic.mockResolvedValue(resp([post]));
+		await b.engine.detectNow();
+		vi.advanceTimersByTime(10_000);
+		await b.engine.detectNow();
+		expect(b.reportPost).toHaveBeenCalledTimes(1);
+	});
+
+	it("同一位创作者在同一秒发布的作品分轮出现，只上报新 ID，首次启用当秒不补推", async () => {
+		const b = startPolling();
+		const baseline = { ...makeItem({ pubTs: 900 }), id_str: "baseline" };
+		const a = { ...makeItem({ pubTs: 1000 }), id_str: "a" };
+		const bPost = { ...a, id_str: "b" };
+		const c = { ...a, id_str: "c" };
+		b.fetchAllDynamic
+			.mockResolvedValueOnce(resp([a, baseline]))
+			.mockResolvedValueOnce(ok({ data: { items: [bPost], has_more: true, offset: "next" } }))
+			.mockResolvedValueOnce(resp([c, a]))
+			.mockResolvedValue(resp([c, bPost, a]));
+		await b.engine.detectNow();
+		await b.engine.detectNow();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["a", "b", "c"]);
+	});
+
+	it("抓图时登录失效，恢复后补交被中断的作品，不重交此前已经交出的作品", async () => {
+		const b = startPolling();
+		const first = { ...makeItem({ pubTs: 1010 }), id_str: "first" };
+		const photo = {
+			...makeItem({ pubTs: 1000, drawPics: ["https://i0.hdslb.com/bfs/a.jpg"] }),
+			id_str: "photo",
+		};
+		b.fetchAllDynamic.mockResolvedValue(resp([first, photo]));
+		b.fetchImage.mockImplementationOnce(async () => {
+			b.loseLogin();
+			return ok({ ref: `${"a".repeat(64)}.jpg` as ImageRef });
+		});
+
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["first"]);
+		b.restoreLogin();
+		await b.engine.detectNow();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["first", "photo"]);
+	});
+
+	it("登录恢复重读关注流，翻过与上次作品同秒的新 ID", async () => {
+		const b = startPolling();
+		const seen = { ...makeItem({ pubTs: 1000 }), id_str: "seen" };
+		const first = { ...seen, id_str: "first" };
+		const next = { ...seen, id_str: "next" };
+		b.fetchAllDynamic
+			.mockResolvedValueOnce(resp([seen]))
+			.mockResolvedValueOnce(ok({ data: { items: [first], has_more: true, offset: "next" } }))
+			.mockResolvedValueOnce(resp([next, seen]));
+		await b.engine.detectNow();
+		b.loseLogin();
+		b.restoreLogin();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual([
+			"seen",
+			"first",
+			"next",
+		]);
+	});
+
+	it("第二页被限流不交出半轮结果，退避结束后仍能读到两页新作品", async () => {
+		const b = startPolling();
+		const first = { ...makeItem({ pubTs: 1010 }), id_str: "first" };
+		const next = { ...makeItem({ pubTs: 1000 }), id_str: "next" };
+		const head = ok({ data: { items: [first], has_more: true, offset: "next" } });
+		b.fetchAllDynamic
+			.mockResolvedValueOnce(head)
+			.mockResolvedValueOnce(resp([], -352, "risk"))
+			.mockResolvedValueOnce(head)
+			.mockResolvedValueOnce(resp([next]));
+		await b.engine.detectNow();
+		expect(b.reportPost).not.toHaveBeenCalled();
+		expect(b.engine.lastFetchAt()).toBeUndefined();
+		b.timers[0]?.();
+		await b.engine.detectNow();
+		expect(b.reportPost.mock.calls.map(([, report]) => report.postId)).toEqual(["first", "next"]);
+	});
+});
+
 describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 	it("timeline >= pub_ts → 已处理过,跳过不交", async () => {
 		const b = makeEngine();
@@ -904,7 +1012,7 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(1234);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1234);
 	});
 
 	it("pub_ts 为毫秒时间戳字符串 → 归一化为秒后交出", async () => {
@@ -915,7 +1023,7 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(1717067523);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1717067523);
 	});
 
 	it("pub_ts 缺失但 pub_time 可解析 → 兜底交出", async () => {
@@ -927,7 +1035,7 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
-		expect(priv(b.engine).postAnchors.get("1")).toBeGreaterThan(0);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBeGreaterThan(0);
 	});
 
 	// 验红:退回按进程本地时区读,这条红(`Settings.defaultZone = "UTC"` 时会是 12:12Z)。
@@ -942,7 +1050,7 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 			b.fetchAllDynamic.mockResolvedValue(resp([item]));
 			seed(b.engine, "1", 0);
 			await detect(b.engine);
-			expect(priv(b.engine).postAnchors.get("1")).toBe(1780114320);
+			expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1780114320);
 		} finally {
 			Settings.defaultZone = previousZone;
 		}
@@ -960,7 +1068,7 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 			seed(b.engine, "1", 0);
 			await detect(b.engine);
 			expect(b.reportPost).toHaveBeenCalledTimes(1);
-			expect(priv(b.engine).postAnchors.get("1")).toBeGreaterThan(0);
+			expect(priv(b.engine).postAnchors.get("1")?.time).toBeGreaterThan(0);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -971,18 +1079,21 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 		b.fetchAllDynamic.mockResolvedValue(resp([makeItem({ uid: 1, pubTs: 1234 })]));
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(1234);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1234);
 	});
 
 	it("DY1:同 uid 多条全部成功 → 锚点推进到最大 pub_ts", async () => {
 		const b = makeEngine();
 		// 新→旧
 		b.fetchAllDynamic.mockResolvedValue(
-			resp([makeItem({ uid: 1, pubTs: 200 }), makeItem({ uid: 1, pubTs: 100 })]),
+			resp([
+				makeItem({ uid: 1, pubTs: 200 }),
+				{ ...makeItem({ uid: 1, pubTs: 100 }), id_str: "older" },
+			]),
 		);
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(200);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(200);
 		expect(b.reportPost).toHaveBeenCalledTimes(2);
 	});
 
@@ -992,7 +1103,7 @@ describe("DynamicPoller.detectDynamics — 时间线 / 订阅过滤", () => {
 		seed(b.engine, "1", 500); // 既有锚点已高于来项
 		await detect(b.engine);
 		// timeline(500) >= 100 → 跳过,锚点保持 500,绝不被 set 成 100。
-		expect(priv(b.engine).postAnchors.get("1")).toBe(500);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(500);
 		expect(b.reportPost).not.toHaveBeenCalled();
 	});
 });
@@ -1085,7 +1196,7 @@ describe("DynamicPoller.detectDynamics — 把作品交给核心入口", () => {
 		b.fetchAllDynamic.mockResolvedValue(
 			resp([
 				makeItem({ uid: 1, pubTs: 1500, name: "阿伟", text: "新的" }),
-				makeItem({ uid: 1, pubTs: 1200, name: "阿伟", text: "旧的" }),
+				{ ...makeItem({ uid: 1, pubTs: 1200, name: "阿伟", text: "旧的" }), id_str: "older" },
 			]),
 		);
 		seed(b.engine, "1", 0);
@@ -1093,7 +1204,7 @@ describe("DynamicPoller.detectDynamics — 把作品交给核心入口", () => {
 		// 第一条(翻译抛错)跳过,第二条照交;锚点推进到两条里最大的(翻译失败的算处理过,不重试)。
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
 		expect(reported(b)[1].post.text).toBe("旧的");
-		expect(priv(b.engine).postAnchors.get("1")).toBe(1500);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1500);
 		expect(
 			b.logs.some((l) => l.level === "warn" && l.msg.includes("翻不动") && l.msg.includes("id-1")),
 		).toBe(true);
@@ -1138,7 +1249,7 @@ describe("DynamicPoller.detectDynamics — 把作品交给核心入口", () => {
 		expect(translated.publishedAt).toBe("1970-01-01T00:00:00.000Z");
 		const expected = new Date("2026-05-30T12:12:00+08:00");
 		expect(reported(b)[1].post.publishedAt).toBe(expected.toISOString());
-		expect(priv(b.engine).postAnchors.get("1")).toBe(Math.floor(expected.getTime() / 1000));
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(Math.floor(expected.getTime() / 1000));
 	});
 
 	it("有 pub_ts 的动态:交出去的发布时间就是 pub_ts(秒与毫秒两种写法一致)", async () => {
@@ -1319,7 +1430,7 @@ describe("DynamicPoller.detectDynamics — 只为推送名单里的订阅生产(
 		expect(postFromDynamic).toHaveBeenCalledTimes(1);
 		expect(b.fetchImage).toHaveBeenCalledTimes(1);
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
-		expect(priv(b.engine).postAnchors.get("22")).toBe(pubTs);
+		expect(priv(b.engine).postAnchors.get("22")?.time).toBe(pubTs);
 	});
 });
 
@@ -1339,9 +1450,9 @@ describe("DynamicPoller.detectDynamics — 每条越过时间线的动态恰好�
 		await expect(detect(b.engine)).resolves.toBeUndefined(); // 整轮不 abort
 
 		expect(b.reportPost).toHaveBeenCalledTimes(2);
-		expect(priv(b.engine).postAnchors.get("2")).toBe(300);
+		expect(priv(b.engine).postAnchors.get("2")?.time).toBe(300);
 		// 入口抛了也前移:作品只交一次、核心不替来源重放,留着不前移只会下一轮重交一遍。
-		expect(priv(b.engine).postAnchors.get("1")).toBe(100);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(100);
 		expect(b.logs.some((l) => l.level === "warn" && l.msg.includes("入口炸了"))).toBe(true);
 	});
 
@@ -1357,7 +1468,7 @@ describe("DynamicPoller.detectDynamics — 每条越过时间线的动态恰好�
 		);
 		seed(b.engine, "1", 0);
 		await detect(b.engine);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(100);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(100);
 		expect(b.reportPost).toHaveBeenCalledTimes(1);
 		expect(reported(b)[1].post.images?.[0]?.ref).toBeUndefined();
 	});
@@ -1367,8 +1478,10 @@ describe("DynamicPoller.detectDynamics — 每条越过时间线的动态恰好�
 // 一位的图抓得慢不再堵住别人;一轮仍是所有链都跑完才算结束。
 describe("DynamicPoller.detectDynamics — 按创作者分组并行生产", () => {
 	const picUrl = (uid: number, n = 1) => `https://i0.hdslb.com/bfs/new_dyn/u${uid}-${n}.jpg`;
-	const picOf = (uid: number, pubTs: number, n = 1) =>
-		makeItem({ uid, pubTs, drawPics: [picUrl(uid, n)] });
+	const picOf = (uid: number, pubTs: number, n = 1) => ({
+		...makeItem({ uid, pubTs, drawPics: [picUrl(uid, n)] }),
+		id_str: `pic-${uid}-${n}`,
+	});
 	/** 让已经能往前走的微任务 / 定时器都跑完(手动放行的 promise 之外不真等时间)。 */
 	const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 	/** 给指定地址的抓图挂一道手动放行的闸;没挂闸的地址立刻回。 */
@@ -1405,8 +1518,8 @@ describe("DynamicPoller.detectDynamics — 按创作者分组并行生产", () =
 		release(picUrl(1));
 		await round;
 		expect(deliveredUids(b)).toEqual(["2", "1"]);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(100);
-		expect(priv(b.engine).postAnchors.get("2")).toBe(200);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(100);
+		expect(priv(b.engine).postAnchors.get("2")?.time).toBe(200);
 	});
 
 	// 验红:把组内串行改成全并行,第二条抢在第一条前面交,这条红。
@@ -1424,7 +1537,7 @@ describe("DynamicPoller.detectDynamics — 按创作者分组并行生产", () =
 		release(picUrl(1, 1));
 		await round;
 		expect(deliveredUrls(b)).toEqual([picUrl(1, 1), picUrl(1, 2)]);
-		expect(priv(b.engine).postAnchors.get("1")).toBe(200);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(200);
 	});
 
 	it("并行有上限:同时在抓图的创作者不超过 4 位;放行一位,下一位才开始", async () => {
@@ -1460,20 +1573,20 @@ describe("DynamicPoller.detectDynamics — 按创作者分组并行生产", () =
 		for (const uid of ["1", "2", "3"]) seed(b.engine, uid, 0);
 		// produce 自己吞错;这里直接让它在甲那条上拒绝,验的是并发那一层不把一个拒绝变成整轮失败。
 		const engine = b.engine as unknown as {
-			produce: (item: Dynamic, uid: string, postTime: number, generation: number) => Promise<void>;
+			produce: (item: Dynamic, uid: string, postTime: number) => Promise<PostReport | undefined>;
 		};
 		const realProduce = engine.produce.bind(engine);
-		engine.produce = async (item, uid, postTime, generation) => {
+		engine.produce = async (item, uid, postTime) => {
 			if (uid === "1" && postTime === 100) throw new Error("意外炸了");
-			return realProduce(item, uid, postTime, generation);
+			return realProduce(item, uid, postTime);
 		};
 
 		await expect(detect(b.engine)).resolves.toBeUndefined();
 
 		expect(deliveredUids(b).sort()).toEqual(["1", "2", "3"]); // 甲的第二条也照交
-		expect(priv(b.engine).postAnchors.get("1")).toBe(100);
-		expect(priv(b.engine).postAnchors.get("2")).toBe(200);
-		expect(priv(b.engine).postAnchors.get("3")).toBe(300);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(100);
+		expect(priv(b.engine).postAnchors.get("2")?.time).toBe(200);
+		expect(priv(b.engine).postAnchors.get("3")?.time).toBe(300);
 		expect(b.logs.some((l) => l.level === "error" && l.msg.includes("意外炸了"))).toBe(true);
 	});
 });
@@ -1489,7 +1602,7 @@ describe("DynamicPoller.detectDynamics — 开播伪动态", () => {
 		expect(postFromDynamic).not.toHaveBeenCalled();
 		expect(b.fetchImage).not.toHaveBeenCalled();
 		expect(b.reportPost).not.toHaveBeenCalled();
-		expect(priv(b.engine).postAnchors.get("1")).toBe(1000);
+		expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1000);
 	});
 });
 
@@ -1562,7 +1675,7 @@ describe("DynamicPoller — 名单在 detectDynamics 抓图的 await 期间变�
 		it("名单重算一遍、内容没变(订阅被保存了一下)→ 这条动态照常交", async () => {
 			const b = await withDuringFetch((x) => x.engine.syncSubscriptions());
 			expect(b.reportPost).toHaveBeenCalledTimes(1);
-			expect(priv(b.engine).postAnchors.get("1")).toBe(1000);
+			expect(priv(b.engine).postAnchors.get("1")?.time).toBe(1000);
 		});
 
 		it("整份名单被重建(restartDetector,如登录恢复后重启检测)→ 照常交", async () => {
@@ -1600,6 +1713,21 @@ describe("DynamicPoller — 名单在 detectDynamics 抓图的 await 期间变�
 // ---------------------------------------------------------------------------
 
 describe("DynamicPoller — reconcileJob 尊重风控退避", () => {
+	it("上一次登录的退避回调迟到时，不能提前结束新一轮退避", async () => {
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		b.fetchAllDynamic.mockResolvedValue(resp([], -352, "risk"));
+		b.engine.start();
+		await b.engine.detectNow();
+		b.loseLogin();
+		b.restoreLogin();
+		await b.engine.detectNow();
+		expect(b.timers).toHaveLength(2);
+		b.timers[0]?.();
+		expect(b.engine.isActive).toBe(false);
+		b.timers[1]?.();
+		expect(b.engine.isActive).toBe(true);
+	});
+
 	it("-352 退避窗口内 syncSubscriptions → 不提前重启 cron(退避不被击穿)", async () => {
 		const before = cronMock.instances.length;
 		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
@@ -1619,6 +1747,13 @@ describe("DynamicPoller — reconcileJob 尊重风控退避", () => {
 		b.engine.syncSubscriptions();
 
 		expect(cronMock.instances.length).toBe(afterStart); // 没有新建 cron
+		b.setRoster(null);
+		b.engine.syncSubscriptions();
+		b.setRoster({ "2": { uid: "2", post: true } });
+		b.engine.syncSubscriptions();
+		expect(b.engine.isActive).toBe(false);
+		b.timers[0]?.();
+		expect(b.engine.isActive).toBe(true);
 	});
 });
 
@@ -1705,7 +1840,7 @@ describe("DynamicPoller — 生命周期 / cron 重启", () => {
 				release = resolve;
 			}),
 		);
-		const round = priv(b.engine).detectDynamics();
+		const round = b.engine.detectNow();
 
 		b.engine.stop();
 		release(resp([], -352, "risk"));
@@ -1728,7 +1863,7 @@ describe("DynamicPoller — 生命周期 / cron 重启", () => {
 				release = resolve;
 			}),
 		);
-		const round = priv(b.engine).detectDynamics();
+		const round = b.engine.detectNow();
 
 		b.loseLogin();
 		release(resp([], 4101132, "请求数据发生错误"));
@@ -2100,6 +2235,41 @@ describe("K. detectNow", () => {
 		expect(b.fetchAllDynamic).toHaveBeenCalledTimes(2);
 	});
 
+	it("旧轮次及其排队的手动检测不能在重新登录后发起额外请求", async () => {
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		const stuck = deferred();
+		b.fetchAllDynamic.mockReturnValueOnce(stuck.promise).mockResolvedValue(resp([]));
+		b.engine.start();
+		const first = b.engine.detectNow();
+		const queued = b.engine.detectNow();
+		b.loseLogin();
+		b.restoreLogin();
+		await b.engine.detectNow();
+		stuck.resolve(resp([], -352, "risk"));
+		await Promise.all([first, queued]);
+		expect(b.fetchAllDynamic).toHaveBeenCalledTimes(2);
+		expect(b.engine.isActive).toBe(true);
+		expect(b.timers).toHaveLength(0);
+	});
+
+	it("清空订阅后换一批人，旧请求不能阻塞新名单或让新名单进入退避", async () => {
+		const b = makeEngine({ subs: { "1": { uid: "1", post: true } } });
+		const stuck = deferred();
+		b.fetchAllDynamic.mockReturnValueOnce(stuck.promise).mockResolvedValue(resp([]));
+		b.engine.start();
+		const first = b.engine.detectNow();
+		b.setRoster(null);
+		b.engine.syncSubscriptions();
+		b.setRoster({ "2": { uid: "2", post: true } });
+		b.engine.syncSubscriptions();
+		const second = b.engine.detectNow();
+		expect(b.fetchAllDynamic).toHaveBeenCalledTimes(2);
+		stuck.resolve(resp([], -352, "risk"));
+		await Promise.all([first, second]);
+		expect(b.engine.isActive).toBe(true);
+		expect(b.timers).toHaveLength(0);
+	});
+
 	it("一轮卡住不落定:检测器重启之后新 job 的 tick 还得能跑,不能被旧锁永久堵死", async () => {
 		// 锁挂在实例上,活得比 cron job 长。一轮要是永远不落定(渲染闸堆住之类),
 		// 旧写法的 tick 会全部静默丢弃 —— 而且是**永久**:登录恢复 / 改 cron 重建 job
@@ -2196,7 +2366,7 @@ describe("DynamicPoller — 这一路不再跑了,它报的要清", () => {
 		w.b.setRoster(null); // 没有 sync:模拟名单变空发生在退避途中,到点才发现
 		expect(w.table.list().map((p) => p.code)).toEqual(["risk_controlled"]);
 
-		(w.b.engine as unknown as { restartDetector(): void }).restartDetector();
+		w.b.timers[0]?.();
 		await settle();
 
 		expect(w.table.list()).toEqual([]);
@@ -2230,7 +2400,7 @@ describe("DynamicPoller — 这一路不再跑了,它报的要清", () => {
 			timezone: "UTC",
 			dynamicVideoUrlToBV: false,
 		});
-		(w.b.engine as unknown as { restartDetector(): void }).restartDetector();
+		w.b.timers[0]?.();
 		await settle();
 
 		expect(w.table.list()).toEqual([]);

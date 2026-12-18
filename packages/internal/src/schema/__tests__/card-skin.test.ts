@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
+import { bindTestTexts } from "../../__tests__/package-texts";
 import {
 	CARD_KIND_NAMES,
 	CARD_KINDS,
@@ -19,8 +20,7 @@ import {
 	parseCardSkinFontKnobValue,
 	parseCardSkinImageKnobValue,
 } from "../../card-skin";
-import { createI18n, type Locale } from "../../i18n";
-import { bindPackageText, type PackageTextKey, withPackageDicts } from "../../texts";
+import { bindPackageText } from "../../texts";
 import {
 	BLOCK_CARD_SKIN,
 	CARD_DATA_VERSION,
@@ -1587,18 +1587,7 @@ it("reads already loaded schema failures and skin version guidance at validation
 });
 
 it("localizes version rejection and built-in skin labels while preserving the skin identity", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	const skin = DEFAULT_CARD_SKIN;
 	const knobKeys = skin.knobs?.map((knob) => knob.key);
 	try {
@@ -1640,18 +1629,7 @@ it("localizes version rejection and built-in skin labels while preserving the sk
 });
 
 it("localizes held card catalogue entries while preserving model labels and field paths", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	const field = CARD_SKIN_FIELDS.live[0];
 	const cover = CARD_SKIN_BUILTIN_BLOCKS.live.cover;
 	try {

@@ -1,3 +1,5 @@
+import type { NewConnection } from "@bilibili-notify/internal";
+import { describe, expect, it } from "vite-plus/test";
 import type {
 	OnebotConnectionSettings,
 	OnebotTransport,
@@ -7,8 +9,6 @@ import {
 	OnebotWsReverseSettingsSchema,
 	OnebotWsSettingsSchema,
 } from "../../../../server/src/platforms/onebot-settings.js";
-import { QQOfficialConnectionSettingsSchema } from "../../../../server/src/platforms/qq-official-settings.js";
-import { WebhookConnectionSettingsSchema } from "../../../../server/src/platforms/webhook-settings.js";
 /**
  * 字段表与 zod schema 对表。
  *
@@ -19,10 +19,8 @@ import { WebhookConnectionSettingsSchema } from "../../../../server/src/platform
  * 这条守卫要求两边逐格对齐;真不打算给的格子必须写进 {@link HIDDEN} 并说明理由 ——
  * 「不给填」可以,「忘了给」不行,差别就在有没有人写下那句话。
  */
-
-import type { NewConnection } from "@bilibili-notify/internal";
-
-import { describe, expect, it } from "vite-plus/test";
+import { QQOfficialConnectionSettingsSchema } from "../../../../server/src/platforms/qq-official-settings.js";
+import { WebhookConnectionSettingsSchema } from "../../../../server/src/platforms/webhook-settings.js";
 import {
 	connectionFields,
 	makeEmptyConnection,

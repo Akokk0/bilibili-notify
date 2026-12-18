@@ -1,5 +1,4 @@
-import { useT } from "../i18n";
-
+import { creatorAccountLabel } from "@bilibili-notify/contract";
 /**
  * 作用域切换条 —— 「全局 / 全部 UP」+ 已定制 UP 的 tab + 「添加 UP」下拉。
  *
@@ -8,8 +7,6 @@ import { useT } from "../i18n";
  * 由调用方(Rules 全量 overrides / Cards 仅卡片 overrides)各自计算 tab 列表与
  * 计数,从而在同一 Subscription.overrides 上各管各的切片。
  */
-
-import { creatorAccountLabel } from "@bilibili-notify/contract";
 import {
 	ADD_LANGUAGE,
 	Avatar,
@@ -27,6 +24,7 @@ import {
 	useDismiss,
 } from "@bilibili-notify/ui";
 import { useRef, useState } from "react";
+import { useT } from "../i18n";
 import { type Identity, type Subscription, subscriptionIdentityOf } from "../types/domain";
 // 不走 pages/subscriptions/helpers —— 组件层反向 import 页面层是圈套。
 import { displayName, profileAvatarUrl, subscriptionColor } from "../utils/creator-display";

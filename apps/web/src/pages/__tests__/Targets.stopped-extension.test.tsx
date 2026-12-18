@@ -1,8 +1,5 @@
-// @vitest-environment jsdom
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
+import type { ExtensionsResponse } from "@bilibili-notify/contract";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 /**
  * 拓展停着时,推送目标页上它借来的连接(ADR-0019 决策 41)。
  *
@@ -13,14 +10,16 @@ import {
  * 走真的 `PlatformMetaRoot`:脸是从 `/api/ext` 经那张表喂给组件库的,手搭一张表等于替
  * 接线把答案写好了。
  */
-
-import type { ExtensionsResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+// @vitest-environment jsdom
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { PlatformMetaRoot } from "../../components/platform-meta";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({
@@ -95,18 +94,15 @@ function renderPage(
 		if (url.startsWith("/api/adapters/bridge/candidates")) throw new Error("not found");
 		return [];
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<MemoryRouter initialEntries={["/targets"]}>
-					<Routes>
-						<Route path="/targets" element={<Targets />} />
-						<Route path="/extensions/:id" element={<div>Extension settings destination</div>} />
-					</Routes>
-				</MemoryRouter>
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<MemoryRouter initialEntries={["/targets"]}>
+				<Routes>
+					<Route path="/targets" element={<Targets />} />
+					<Route path="/extensions/:id" element={<div>Extension settings destination</div>} />
+				</Routes>
+			</MemoryRouter>
+		</PlatformMetaRoot>,
 	);
 }
 

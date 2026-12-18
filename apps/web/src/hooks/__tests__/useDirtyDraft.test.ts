@@ -55,6 +55,20 @@ describe("runSaveFlow", () => {
 		_resetSavedLingerTimerForTest();
 	});
 
+	it.each(["success", "error"])(
+		"切到另一条订阅后，旧的 %s 结果不会覆盖当前保存状态",
+		async (result) => {
+			const { handle, state } = stubHandle({ current: dirtyCurrent });
+			await runSaveFlow(async () => {
+				state.current = { ...dirtyCurrent, onSave: () => {} };
+				state.uiState = "dirty";
+				if (result === "error") throw new Error("原订阅保存失败");
+			}, handle);
+			expect(state.uiState).toBe("dirty");
+			expect(state.errorMessage).toBeNull();
+		},
+	);
+
 	it("success:saving → saved,1.2s 后 → idle(diff 空时)", async () => {
 		const { handle, transitions } = stubHandle({ current: null });
 		const p = runSaveFlow(async () => {}, handle);

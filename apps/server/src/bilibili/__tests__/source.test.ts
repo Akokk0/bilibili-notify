@@ -1,13 +1,3 @@
-import type { BilibiliSourceAuth } from "../auth/index.js";
-import { GUARD_PROGRAM } from "../guard-program.js";
-import { DICTS as BILI_DICTS } from "../i18n.js";
-/**
- * B 站来源:`start(ctx)` 里造并启动动态轮询,`stop()` 里停它。
- *
- * 动态轮询用真的 `DynamicPoller`(假 `Api`,全程不外连);cron 换成惰性的假件,好数启停与新节奏。
- * 最后一组是「不用假名单」的端到端:真订阅仓 + 真来源上下文 + 真动态轮询,停用 / 启用 / 改全局作品开关逐个走一遍。
- */
-
 import {
 	type AiToolProvider,
 	fail,
@@ -24,6 +14,12 @@ import {
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ZodType } from "zod";
+/**
+ * B 站来源:`start(ctx)` 里造并启动动态轮询,`stop()` 里停它。
+ *
+ * 动态轮询用真的 `DynamicPoller`(假 `Api`,全程不外连);cron 换成惰性的假件,好数启停与新节奏。
+ * 最后一组是「不用假名单」的端到端:真订阅仓 + 真来源上下文 + 真动态轮询,停用 / 启用 / 改全局作品开关逐个走一遍。
+ */
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { memoryKeyValueStores } from "../../__tests__/support/memory-key-value-store.js";
 import { deferred } from "../../__tests__/support/track-context.js";
@@ -43,7 +39,10 @@ import {
 import { registerBuiltinSource } from "../../subscriptions/builtin-sources.js";
 import { createSourceRegistry } from "../../subscriptions/registry.js";
 import type { Api } from "../api/index.js";
+import type { BilibiliSourceAuth } from "../auth/index.js";
 import { failureFromBili } from "../error-codes.js";
+import { GUARD_PROGRAM } from "../guard-program.js";
+import { DICTS as BILI_DICTS } from "../i18n.js";
 import { type BiliSettings, BiliSettingsSchema } from "../settings.js";
 import { BILI_SOURCE_DESCRIPTOR, createBiliSource } from "../source.js";
 import { fakeLoginDeps, fakeLoginSystem } from "./support/fake-login-system.js";

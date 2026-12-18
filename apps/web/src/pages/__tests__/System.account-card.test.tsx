@@ -13,10 +13,11 @@
  */
 
 import type { SourceAuthResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { applySourceAuthChanged } from "../../hooks/use-source-auth";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
@@ -90,7 +91,7 @@ const QR = "data:image/png;base64,AAAA";
 let qc: QueryClient;
 
 function renderSystem() {
-	qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	qc = createTestQueryClient();
 	return render(
 		<MemoryRouter initialEntries={["/system"]}>
 			<QueryClientProvider client={qc}>
@@ -155,6 +156,7 @@ describe("扫码方式", () => {
 			send = vi.fn();
 			constructor(public url: string) {
 				super();
+				// oxlint-disable-next-line typescript/no-this-alias -- 测试通过当前实例模拟通道消息。
 				channel = this;
 				setTimeout(() => this.dispatchEvent(new Event("open")), 0);
 			}
@@ -294,6 +296,37 @@ describe("扫码方式", () => {
 		expect(modal()).toBeNull();
 		fireEvent.click(startButton());
 		expect(screen.getByRole("button", { name: "官网扫码" })).toBeTruthy();
+	});
+	const sending = { type: "sms", view: 2, canSend: false, sendState: "waiting" };
+	const waiting = { type: "waiting" };
+	it.each([
+		["短信页", [sending]],
+		["切页", [sending, waiting]],
+		["未确认后切页", [sending, { ...sending, sendState: "unconfirmed" }, waiting]],
+		["没有回包", []],
+	] as const)("发码后%s，限时提示未确认，后续验证页仍可接管", async (_, events) => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		const ws = socket();
+		ws.push({ type: "sms", view: 2, canSend: true });
+		vi.useFakeTimers();
+		try {
+			fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+			for (const event of events) ws.push(event);
+			await act(async () => vi.advanceTimersByTimeAsync(10000));
+			expect(screen.getByText(/官网尚未确认发码/)).toBeTruthy();
+			expect(ws.send).toHaveBeenCalledTimes(2);
+			expect(ws.close).not.toHaveBeenCalled();
+			ws.push({ type: "frame", view: 3, image: "data:image/jpeg;base64,AAAA" });
+			expect(screen.getByAltText("官网安全验证")).toBeTruthy();
+			expect(screen.queryByText(/官网尚未确认发码/)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	it("验证连接超时会关闭并提示重新扫码", async () => {
 		const socket = website();

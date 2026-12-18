@@ -7,10 +7,10 @@
  * - 右键菜单「复制 UID」只 B 站订阅有 —— 复制的是身份里的外部 id。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import { makeSource } from "../rules/__tests__/fixtures";
@@ -58,13 +58,12 @@ afterEach(() => {
 });
 
 async function renderSubs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/subs"]}>
-				<Subscriptions />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Subscriptions />
+		</MemoryRouter>,
+		qc,
 	);
 	await screen.findByText("UP甲");
 }
@@ -85,13 +84,12 @@ describe("搜索框按身份里的外部 id 搜", () => {
 				};
 			return [];
 		});
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<MemoryRouter>
-					<Subscriptions />
-				</MemoryRouter>
-			</QueryClientProvider>,
+		const qc = createTestQueryClient();
+		renderWithQueryClient(
+			<MemoryRouter>
+				<Subscriptions />
+			</MemoryRouter>,
+			qc,
 		);
 		await screen.findAllByText("Old source · 0007");
 		fireEvent.change(screen.getByPlaceholderText("搜索订阅的名字或 id…"), {

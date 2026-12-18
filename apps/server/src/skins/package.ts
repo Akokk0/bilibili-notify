@@ -1,5 +1,5 @@
+import { isSkinAssetName, type SkinManifest, skinAssetKind } from "@bilibili-notify/contract";
 import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
 /**
  * zip 皮肤包解析:不可信字节流 → { manifest, assets } 或拒绝。
  *
@@ -7,10 +7,9 @@ import { t as serverText } from "../i18n/index.js";
  * 解压后再按真实 byteLength 复核。包内文件走白名单(skin.json + assets/ 图片),
  * macOS 打包垃圾(__MACOSX/、.DS_Store)静默忽略 —— 用户自己压的包十有八九带。
  */
-
-import { isSkinAssetName, type SkinManifest, skinAssetKind } from "@bilibili-notify/contract";
 import { MAX_FONT_ASSET_BYTES } from "@bilibili-notify/internal/card-skin";
 import { strFromU8 } from "fflate";
+import { t as serverText } from "../i18n/index.js";
 import { parseAssetNames } from "../runtime/asset-labels.js";
 import { openZipEntries } from "../zip-junk.js";
 import { ASSET_NAMES_FILE } from "./asset-names.js";

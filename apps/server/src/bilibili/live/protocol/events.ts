@@ -1,6 +1,6 @@
 /**
  * 直播信息流对外的事件联合 —— 连接生命周期与业务消息走同一个 `onEvent` 漏斗,
- * 消费方(RoomSession)一个 switch 接完,活跃度标记也只需在漏斗口做一次。
+ * RoomConnection 统一记录活跃度，再交给 RoomSession 处理房态和互动。
  */
 
 /** 大航海等级。数值与 B 站原始 guard_level 一致。 */

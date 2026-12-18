@@ -23,7 +23,7 @@ import type {
 	PostEvent,
 	ServiceContext,
 } from "@bilibili-notify/internal";
-import { createSerialGate, type SerialGate } from "@bilibili-notify/internal";
+import { createSerialGate, sameIdentity, type SerialGate } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import { type DeliverPostDeps, deliverPost } from "./deliver-post";
 
@@ -37,96 +37,117 @@ export interface PostQueueOptions {
 export interface PostQueue extends Disposable {
 	/** 把一条作品交进装配。同步返回、没有返回值、永不抛。 */
 	enqueue(event: PostEvent): void;
+	/** 全局作品开关更新后，按订阅覆盖复核尚未送出的作品。 */
+	refreshSubscriptions(): void;
+	/** 来源撤销时立即作废该来源的旧作品，不能等异步 stop 完成。 */
+	stopSource(sourceKey: string): void;
+}
+
+interface PostLane {
+	identity: PostEvent["identity"];
+	gate: SerialGate;
+	pending: number;
 }
 
 export function createPostQueue(options: PostQueueOptions): PostQueue {
-	const { logger, bus, serviceCtx } = options;
-	/** 每条订阅一道闸。订阅删了就扔掉(还排着的照跑完,跑到时现折设置发现订阅不在了就不推)。 */
-	const gates = new Map<string, SerialGate>();
+	const { logger, bus, serviceCtx, deps } = options;
+	// 同一订阅只保留有任务的那道闸。停用时摘掉，重新启用后旧任务就算还在等待，也拿不到新闸的发送资格。
+	const lanes = new Map<string, PostLane>();
 	let disposed = false;
 
-	// 关停之后一步都不往下走:设置读口认「队列已关」,装配开头的现折与回问两处都会回 undefined。
-	const deps: DeliverPostDeps = {
-		...options.deps,
-		settings: (subscriptionId) => (disposed ? undefined : options.deps.settings(subscriptionId)),
-	};
+	function laneOf({ subscriptionId, identity }: PostEvent): PostLane {
+		const existing = lanes.get(subscriptionId);
+		if (existing && sameIdentity(existing.identity, identity)) return existing;
+		const lane = { identity, gate: createSerialGate(), pending: 0 };
+		lanes.set(subscriptionId, lane);
+		return lane;
+	}
 
-	const gateOf = (subscriptionId: string): SerialGate => {
-		let gate = gates.get(subscriptionId);
-		if (!gate) {
-			gate = createSerialGate();
-			gates.set(subscriptionId, gate);
+	const subscriptions = bus.on("subscription-changed", ({ ops }) => {
+		for (const { kind, sub } of ops) {
+			const lane = lanes.get(sub.id);
+			if (!lane) continue;
+			if (
+				kind === "remove" ||
+				!sub.enabled ||
+				!sameIdentity(lane.identity, sub.identity) ||
+				!deps.isActive(sub.id)
+			) {
+				lanes.delete(sub.id);
+			}
 		}
-		return gate;
-	};
-
-	const watch = bus.on("subscription-changed", ({ ops }) => {
-		for (const op of ops) if (op.kind === "remove") gates.delete(op.sub.id);
 	});
+	function stopSource(sourceKey: string) {
+		for (const [id, lane] of lanes) {
+			if (lane.identity.sourceKey === sourceKey) lanes.delete(id);
+		}
+	}
+	const sources = bus.on("extension-stopped", ({ extensionId }) => stopSource(extensionId));
 
 	return {
+		stopSource,
+		refreshSubscriptions() {
+			for (const id of lanes.keys()) {
+				if (!deps.isActive(id)) lanes.delete(id);
+			}
+		},
 		enqueue(event) {
-			// 关了之后:`deps.settings` 回 undefined,下面第一步就丢掉。
-			const id = event.subscriptionId;
+			// 关停后第一步就丢弃。
+			const { subscriptionId: id, identity, postId } = event;
+			const context = { subscriptionId: id, identity, postId };
 			try {
-				if (deps.settings(id) === undefined) {
+				if (disposed || !deps.isActive(id)) {
 					logger.debug(logText("log.posts.queueSkipped"), {
 						event: "post.queue_skipped",
-						subscriptionId: id,
-						identity: event.identity,
-						postId: event.postId,
+						...context,
 					});
 					return;
 				}
+				// 监听者可能同步停用订阅或来源，先记住当前闸，通知后才排队。
+				const lane = laneOf(event);
+				const current = () => lanes.get(id) === lane;
+				lane.pending++;
 				try {
 					bus.emit("post-detected", event);
 				} catch (e) {
-					// 总线上的监听者坏了不该挡住装配:这条作品照常往下走。
 					logger.error(
 						logText("log.posts.listenerFailed"),
-						{
-							event: "post.listener_failed",
-							subscriptionId: id,
-							identity: event.identity,
-							postId: event.postId,
-						},
+						{ event: "post.listener_failed", ...context },
 						e,
 					);
 				}
+				const task = lane.gate.run(async () => {
+					if (!current()) return;
+					await deliverPost(event, { ...deps, isActive: () => current() && deps.isActive(id) });
+				});
 				serviceCtx.track(
-					gateOf(id)
-						.run(() => deliverPost(event, deps))
+					task
 						.catch((err: unknown) => {
 							logger.error(
 								logText("log.posts.processingFailed"),
-								{
-									event: "post.processing_failed",
-									subscriptionId: id,
-									identity: event.identity,
-									postId: event.postId,
-								},
+								{ event: "post.processing_failed", ...context },
 								err,
 							);
+						})
+						.finally(() => {
+							lane.pending--;
+							if (lane.pending === 0 && current()) lanes.delete(id);
 						}),
 				);
 			} catch (e) {
-				// 入口永不抛:连设置读口自己出了意外也只记一笔。
+				// 入口永不抛，连设置读口自己出了意外也只记一笔。
 				logger.error(
 					logText("log.posts.enqueueFailed"),
-					{
-						event: "post.enqueue_failed",
-						subscriptionId: id,
-						identity: event.identity,
-						postId: event.postId,
-					},
+					{ event: "post.enqueue_failed", ...context },
 					e,
 				);
 			}
 		},
 		dispose() {
 			disposed = true;
-			watch.dispose();
-			gates.clear();
+			subscriptions.dispose();
+			sources.dispose();
+			lanes.clear();
 		},
 	};
 }

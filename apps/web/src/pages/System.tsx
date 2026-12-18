@@ -21,6 +21,7 @@ import { api } from "../services/api";
 import { CONNECTIONS_QUERY, TARGETS_QUERY } from "../services/list-queries";
 import type { GlobalSettingsPatch, SettingsPatch } from "../types/globals";
 import { SkinSection } from "./skins/SkinSection";
+import { buildSystemPatch } from "./system-save-patch";
 import { AccountSection } from "./system/account-section";
 import { CredentialsSection } from "./system/credentials-section";
 import { IntegrationSection, integrationDraftIssue } from "./system/integration-section";
@@ -29,7 +30,6 @@ import { MessagingSection } from "./system/messaging-section";
 import { PreferencesSection } from "./system/preferences-section";
 import { RuntimeSection } from "./system/runtime-section";
 import { StorageSection } from "./system/storage-section";
-import { buildSystemPatch } from "./system-save-patch";
 
 /**
  * 系统页的通用分区与集成分区 —— 按「用户什么时候会来找它」分,不按代码结构分。
@@ -142,11 +142,11 @@ export default function System() {
 				: "account";
 	// 集成元数据异步到齐后再定位；未知或损坏的深链保留可用默认页。
 	// 相同hash的新导航仍需定位：用户可能已手动切到别的侧栏项。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: location.key 是刻意的重触发条件
+	// location.key 是刻意的重触发条件
 	useEffect(() => {
 		const wanted = HASH_SECTION[location.hash] ?? integrationSection;
 		if (wanted) setSection(wanted);
-	}, [location.hash, location.key, integrationSection]);
+	}, [location.hash, location.key, integrationSection, setSection]);
 
 	const selectedIntegration = descriptors.find((entry) => `integration:${entry.key}` === section);
 	const targetsQuery = useQuery(TARGETS_QUERY);

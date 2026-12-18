@@ -1,5 +1,5 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 /**
  * 「拓展不在跑了」只认一处(ADR-0019 决策 61):它那面 ctx 开始收摊的那一刻,装载器递过去的
  * `onStopped` 叫一次。停用、加载失败、换代码、关机走的都是收摊,所以每条路都得叫到 —— 漏了哪条,
@@ -7,18 +7,16 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  *
  * 钉在装载器这一层(`loadExtensions()`),拓展是装进装载根的 v3 小拓展,代码经 `importModule` 换进来。
  */
-
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Logger, ServiceContext } from "@bilibili-notify/internal";
 import type { ExtensionContext, SourceDef } from "@bilibili-notify/internal/extension";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
-import { inertTransitImages } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { memoryIntegrationStore } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { createPlatformAdapterRegistry } from "../../push/registry.js";
 import { loadExtensions } from "../loader.js";
 import { createExtensionMounts } from "../mount.js";

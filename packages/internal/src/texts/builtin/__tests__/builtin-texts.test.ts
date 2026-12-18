@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { LOCALES } from "../../../i18n";
 import {
 	BUILTIN_PRESET_IDS,
 	builtinPresetsFor,
 	templateDefaultsFor,
 	withTemplateDefaults,
 } from "..";
+import { LOCALES } from "../../../i18n";
 import before from "./fixtures/builtin-texts-before-move.json";
 
 /** 一份只有几条的英文,别的键全靠简体打底。 */

@@ -1,14 +1,3 @@
-import { fail, ok, type Result } from "@bilibili-notify/internal";
-import { t as serverText } from "../i18n/index.js";
-/**
- * 抽屉内嵌 AI(「让女仆改」)的服务端逻辑。
- *
- * 产物**不落盘**:AI 输出 → 剥围栏 → parseSkinManifest(含 CSS 清洗)+ 资产引用
- * 校验 → 把清洗后的 manifest 还给编辑器 draft,实时预览;保存永远由主人点。
- * 首答校验不过时**带错误反馈自动重试一次**(弱模型常犯格式小错,直接报错太挫败),
- * 二败才对外报标准失败与逐条原因。
- */
-
 import {
 	SKIN_BEST_PRACTICES,
 	SKIN_COLOR_TOKEN_MAP,
@@ -24,6 +13,16 @@ import {
 	type SkinManifest,
 	splitSkinAssets,
 } from "@bilibili-notify/contract";
+import { fail, ok, type Result } from "@bilibili-notify/internal";
+/**
+ * 抽屉内嵌 AI(「让女仆改」)的服务端逻辑。
+ *
+ * 产物**不落盘**:AI 输出 → 剥围栏 → parseSkinManifest(含 CSS 清洗)+ 资产引用
+ * 校验 → 把清洗后的 manifest 还给编辑器 draft,实时预览;保存永远由主人点。
+ * 首答校验不过时**带错误反馈自动重试一次**(弱模型常犯格式小错,直接报错太挫败),
+ * 二败才对外报标准失败与逐条原因。
+ */
+import { t as serverText } from "../i18n/index.js";
 import { checkSkinAssets } from "./assets.js";
 import { parseSkinManifest } from "./schema.js";
 

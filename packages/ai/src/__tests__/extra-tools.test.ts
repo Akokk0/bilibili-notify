@@ -14,6 +14,7 @@ import { fail, ok } from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommentaryGenerator } from "../commentary-generator";
 import type { AiTool } from "../tools";
+import { oai } from "./chat-client";
 import {
 	aiConfig,
 	fakeServiceCtx,
@@ -24,14 +25,7 @@ import {
 	textChunk,
 } from "./harness";
 
-const oai = vi.hoisted(() => {
-	const create = vi.fn();
-	class FakeOpenAI {
-		chat = { completions: { create } };
-	}
-	return { create, FakeOpenAI };
-});
-vi.mock("openai", () => ({ default: oai.FakeOpenAI }));
+vi.mock("openai", () => import("./chat-client"));
 
 function makeTool(over: Partial<AiTool> = {}): AiTool & { execute: ReturnType<typeof vi.fn> } {
 	return {

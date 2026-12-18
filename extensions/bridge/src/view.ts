@@ -205,12 +205,10 @@ function connectedItem(
 							VIEW_LIMITS.tableText,
 						),
 					},
-					...BRIDGE_CAPABILITIES.map(
-						(capability): ExtensionTableCell => ({
-							kind: "tristate",
-							value: TRISTATE[bot.capabilities[capability]],
-						}),
-					),
+					...BRIDGE_CAPABILITIES.map((capability): ExtensionTableCell => ({
+						kind: "tristate",
+						value: TRISTATE[bot.capabilities[capability]],
+					})),
 				]),
 			},
 			...(unlisted > 0

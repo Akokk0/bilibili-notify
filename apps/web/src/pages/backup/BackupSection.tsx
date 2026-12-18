@@ -6,9 +6,9 @@ import { SECTION_ACCENT } from "../../config/section-accents";
 import { INVALID_SETTINGS_QUERY_PREFIX } from "../../hooks/useInvalidSettings";
 import { i18n, useT, useTextOptions } from "../../i18n";
 import { ApiError, api } from "../../services/api";
+import { type BackupKind, type BackupSectionSelection, backupFilename } from "./backup-file";
 import { BackupExportDialog } from "./BackupExportDialog";
 import { BackupImportDialog } from "./BackupImportDialog";
-import { type BackupKind, type BackupSectionSelection, backupFilename } from "./backup-file";
 import { downloadJson } from "./download";
 import { type ImportResult, summarizeImport } from "./summary";
 

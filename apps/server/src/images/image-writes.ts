@@ -1,9 +1,8 @@
-import { t as serverText } from "../i18n/index.js";
+import { fail, type ImageRef, ok } from "@bilibili-notify/internal";
 /**
  * 往图库存图的小件;存图的口一律是 `Pick<ImageWriter, "put">`。
  */
-
-import { fail, type ImageRef, ok } from "@bilibili-notify/internal";
+import { t as serverText } from "../i18n/index.js";
 import { type ImageWriter, imageRefOf } from "./image-store.js";
 
 /**

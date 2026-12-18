@@ -7,9 +7,9 @@
  */
 
 import type { UpdateStatusView } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { UPDATE_QUERY_KEY } from "../../components/update/status";
 import { i18n } from "../../i18n";
 import { useToastStore } from "../../store/notifications";
@@ -120,12 +120,8 @@ describe("useUpdateTransitionNotice", () => {
 
 	function mount(initial: UpdateStatusView) {
 		vi.mocked(api.get).mockResolvedValue(initial);
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		render(
-			<QueryClientProvider client={qc}>
-				<Harness />
-			</QueryClientProvider>,
-		);
+		const qc = createTestQueryClient();
+		renderWithQueryClient(<Harness />, qc);
 		return qc;
 	}
 

@@ -1,4 +1,4 @@
-import { DICTS as BILI_DICTS } from "../bilibili/i18n.js";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 /**
  * 自定义 UA 删了(浏览器身份一律由 `packages/http` 生成,UA 与 `sec-ch-ua` 永远配套,ADR-0025 决策 7)。
  *
@@ -8,13 +8,12 @@ import { DICTS as BILI_DICTS } from "../bilibili/i18n.js";
  * 跑真 app + 真 store(与 `globals-failures.test.ts` 同一套起法):剥掉发生在配置仓按登记的格式解析那一步,
  * 路由只管把 `bilibili` 键拆出来递过去,这条接线只有走完整条路才看得见。
  */
-
-import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IntegrationSettingsDescriptorsResponse } from "@bilibili-notify/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createApp, createCardSkinStore } from "../app.js";
+import { DICTS as BILI_DICTS } from "../bilibili/i18n.js";
 import { settingsSegment } from "../bilibili/settings.js";
 import type { BootstrapConfig } from "../config/schema.js";
 import { i18n } from "../i18n/index.js";

@@ -39,7 +39,7 @@ const docOf = (html: string) => new JSDOM(html).window.document;
 
 /** 块的 wrapper:内层那层 div,class 是 `bn-blk-<id>`。 */
 const blockWrappers = (doc: Document): Element[] =>
-	[...doc.querySelectorAll("div")].filter((el) => /^bn-blk-/.test(el.getAttribute("class") ?? ""));
+	[...doc.querySelectorAll("div")].filter((el) => el.getAttribute("class")?.startsWith("bn-blk-"));
 
 describe("data-rank:属性名是一个常量", () => {
 	it("就叫 data-rank(皮肤作者与 AI 做皮肤的说明读的是同一个常量)", () => {

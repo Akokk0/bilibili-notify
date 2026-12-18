@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { createHash, sign as cryptoSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 /**
  * 拓展市场(ADR-0013):一个内置的官方源(签名索引、走加速镜像)+ 主人自己加的第三方源
  * (裸 JSON、不签、不走镜像),每个源列它能装的拓展;装 = 下载 → 对索引里的 sha256 → 走
@@ -7,8 +7,6 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  * 🔴 这里最要紧的是**每条条目的状态**:能装 / 已装 / 有新版 / 契约不合 / 从别处装的 /
  * 已撤回 —— 面板上那颗钮画什么、能不能按,全看这一格。
  */
-
-import { createHash, sign as cryptoSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,6 +14,7 @@ import { join } from "node:path";
 import { EXTENSION_API_RANGE, type ExtensionApiRange } from "@bilibili-notify/internal";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import { createMarketplace, MARKETPLACE_PROVENANCE_FILE } from "../marketplace.js";
 

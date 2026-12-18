@@ -3,7 +3,7 @@ import { renderToString } from "@vue/server-renderer";
 import type { Component } from "vue";
 import { createSSRApp, h } from "vue";
 
-// biome-ignore lint/suspicious/noExplicitAny: UnoCSS generator type from dynamic import
+// oxlint-disable-next-line typescript/no-explicit-any -- UnoCSS generator type from dynamic import
 let unoPromise: Promise<any> | null = null;
 
 function getUno() {

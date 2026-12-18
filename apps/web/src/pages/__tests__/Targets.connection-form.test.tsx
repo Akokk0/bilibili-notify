@@ -1,10 +1,7 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // @vitest-environment jsdom
-import { i18n } from "../../i18n";
-import {
-	builtinAdapters,
-	builtinCandidatesResponse,
-} from "../../types/__tests__/connection-fixtures";
-
+import { renderWithQueryClient } from "../../__tests__/test-query";
 /**
  * 连接配置表单的**刻画测试** —— 三个平台各摆哪几栏、随连法怎么增减、标签与提示写什么。
  *
@@ -17,11 +14,12 @@ import {
  * 判据取 `Field` 的 `data-code` —— 它本来就是每栏全局唯一的身份(字段默认值广播、导览
  * 聚光灯都按它找),比按标签文本找稳:文案改了不该让这个文件红,少了一栏才该。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { PlatformMetaRoot } from "../../components/platform-meta";
+import { i18n } from "../../i18n";
+import {
+	builtinAdapters,
+	builtinCandidatesResponse,
+} from "../../types/__tests__/connection-fixtures";
 import Targets from "../Targets";
 
 vi.mock("../../services/api", () => ({
@@ -47,13 +45,10 @@ afterEach(() => {
 });
 
 async function openNewConnection(): Promise<HTMLElement> {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 	fireEvent.click(await screen.findByRole("button", { name: /新建连接/ }));
 	await waitFor(() =>

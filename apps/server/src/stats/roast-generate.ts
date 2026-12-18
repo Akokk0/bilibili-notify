@@ -1,4 +1,4 @@
-import { t } from "../i18n/index.js";
+import { CommentaryGenerator } from "@bilibili-notify/ai";
 /**
  * 服务端自主生成锐评 —— 取数 → 调 AI → 解析,一条不依赖前端的路。
  *
@@ -11,8 +11,6 @@ import { t } from "../i18n/index.js";
  * 时区对齐。路由与调度器传进来的都是 `createStatsOverview` 那个函数(经 `roastOverviewFetcher` 收成失败为
  * `null` 的形状),直接调用,不再绕一圈进程内 HTTP。
  */
-
-import { CommentaryGenerator } from "@bilibili-notify/ai";
 import type {
 	StatsOverviewResponse,
 	StatsRoastResult,
@@ -21,6 +19,7 @@ import type {
 } from "@bilibili-notify/contract";
 import { type Failure, fail, ok, type Result, type Subscription } from "@bilibili-notify/internal";
 import { promptNounsOf } from "../ai/prompt-nouns.js";
+import { t } from "../i18n/index.js";
 import type { RouteDeps } from "../routes/types.js";
 import {
 	builtinPersonasOf,
@@ -28,6 +27,7 @@ import {
 	toGeneratorConfig,
 	webSearchExecutorForAi,
 } from "../runtime/ai-config.js";
+import { roastPlatformLabel, roastRowName } from "./roast-subject.js";
 import {
 	buildRoastPrompt,
 	buildSoloRoastPrompt,
@@ -35,7 +35,6 @@ import {
 	parseSoloRoastReply,
 	type RoastInput,
 } from "./roast.js";
-import { roastPlatformLabel, roastRowName } from "./roast-subject.js";
 
 /** 生成只用得到这两样,不牵整份 RouteDeps —— 调度器不该为了生成一份周报去凑 puppeteer。 */
 export type RoastGenDeps = Pick<RouteDeps, "runtime" | "store">;

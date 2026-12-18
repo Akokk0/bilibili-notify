@@ -1,16 +1,15 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdtemp, rm } from "node:fs/promises";
 /**
  * 集成存储宿主给日志打码登记册喂值:`secrets` 里每一段字符串(递归走 JSON)、不管它是怎么进来的
  * (开把手时读进来的、写进去的、恢复备份整袋换进来的),都登记;换走的旧值不再遮;把手关了清掉。
  * 用真的存储宿主与临时数据根。值都是一眼看得出的假值。
  */
-
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Logger } from "@bilibili-notify/internal";
 import { createKeyProvider } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { createValueRedactor } from "../../logs/value-redactor.js";
 import { dataPath } from "../../runtime/roots.js";
 import { createIntegrationStore } from "../store.js";

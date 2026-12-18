@@ -1,5 +1,5 @@
-import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { t } from "./i18n.js";
+import { access, lstat, mkdir, readdir, readlink, stat, symlink } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 /**
  * 第 0 代 → 新的一代(ADR-0022 决策 4、7)。第 0 代就是 0.x 留在宿主根上的那些文件,它只读、一个字节不动;
  * 新的一代由调用方(`runtime/generations.ts` 的 `createGeneration`)在 `.partial` 里交给这里填。
@@ -16,10 +16,7 @@ import { t } from "./i18n.js";
  * 上个进程的残留、0.x 的备份与迁移中间件、卡片皮肤(不迁,决策 12)、女仆技能与女仆对话(连同聊天附件,
  * 不迁,决策 4)不带过来,都记进报告。
  */
-
-import { access, lstat, mkdir, readdir, readlink, stat, symlink } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-
+import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
 import {
 	copyFileAtomic,
 	type KeyMaterialState,
@@ -43,12 +40,13 @@ import { BILI_LOGIN_TARGET, migrateBiliLogin } from "./bili-login.js";
 import { migrateConnectionFiles } from "./connections.js";
 import { leftoverReason } from "./files.js";
 import { migrateFollowerCompression } from "./followers.js";
+import { createHistoryImages, historyInputReason } from "./history-images.js";
 import {
 	migrateHistoryDayFiles,
 	migrateRepushSnapshotFiles,
 	sweepMigratedHistory,
 } from "./history.js";
-import { createHistoryImages, historyInputReason } from "./history-images.js";
+import { t } from "./i18n.js";
 import { ZERO_GLOBAL_LIVE_FACTS } from "./live-split.js";
 import { migrateProfileAvatars } from "./profile-avatars.js";
 import { migrateRecordingLedger } from "./recording.js";

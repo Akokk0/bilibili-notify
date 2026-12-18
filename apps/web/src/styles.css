@@ -1024,7 +1024,7 @@
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.bn-source-account-row {
-			/* biome-ignore lint/complexity/noImportantStyles: Reduced motion must override the sortable inline transition. */
+			/* Reduced motion must override the sortable inline transition. */
 			transition: none !important;
 		}
 	}

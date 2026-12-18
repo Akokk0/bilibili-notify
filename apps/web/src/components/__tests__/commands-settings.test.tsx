@@ -9,9 +9,10 @@
  * 时才可信,否则回落草稿的规范形态。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import type { GlobalSettings } from "../../types/globals";
 import { CommandsSettings } from "../commands-settings";
 
@@ -47,7 +48,7 @@ function draftWith(aliases: Record<string, string[]>): GlobalSettings {
 function mount(aliases: Record<string, string[]>) {
 	vi.mocked(api.get).mockResolvedValue(JSON.parse(JSON.stringify(REGISTRY)));
 	let current: Record<string, string[]> = { ...aliases };
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const ui = (a: Record<string, string[]>) => (
 		<QueryClientProvider client={qc}>
 			<CommandsSettings draft={draftWith(a)} onPatch={onPatch} />

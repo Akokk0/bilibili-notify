@@ -1,5 +1,5 @@
+import { readFile } from "node:fs/promises";
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { t as serverText } from "./i18n.js";
 /**
  * 0.x 的 B 站登录 `secrets/cookies.json` → 集成的密钥文件 `secrets/bilibili/secrets.enc`。
  *
@@ -12,12 +12,11 @@ import { t as serverText } from "./i18n.js";
  *
  * 解不开、读不懂的不带过来(回 `dropped`,由调用方记成「需要重新扫码」),不挡迁移。第 0 代只读。
  */
-
-import { readFile } from "node:fs/promises";
 import type { Json } from "@bilibili-notify/internal";
 import { gcmDecrypt, isGcmBlob, type KeyMaterialState } from "@bilibili-notify/storage";
 import { integrationSecretsFile, writeIntegrationSecretsFile } from "../integration-store/files.js";
 import { errorMessageOf } from "../util/error-message.js";
+import { t as serverText } from "./i18n.js";
 
 /** 0.x 的 `cookies.json`:两格都是 GCM 块(旧的 CBC 形状不认)。 */
 interface ZeroStoredCookies {

@@ -16,9 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { i18n } from "../../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../../services/cardSkinAi";
 import type { CardSkinAiReadiness } from "../card-skin-ai";
+import { setBlockCss, setFrameCss } from "../skin-draft-ops";
 import type { SkinSelection } from "../SkinBlocks";
 import { type InspectorAi, SkinInspector } from "../SkinInspector";
-import { setBlockCss, setFrameCss } from "../skin-draft-ops";
 
 afterEach(cleanup);
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));

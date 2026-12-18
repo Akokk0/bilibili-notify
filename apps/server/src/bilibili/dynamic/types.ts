@@ -7,13 +7,13 @@ type RichTextNode = {
 	emoji?: { icon_url: string; size: number; text: string; type: number };
 	jump_url?: string;
 	rid?: string;
-	// biome-ignore lint/suspicious/noExplicitAny: API response
+	// oxlint-disable-next-line typescript/no-explicit-any -- API response
 	goods?: any;
 	icon_name?: string;
 };
 
 export type Dynamic = {
-	// biome-ignore lint/complexity/noBannedTypes: API response shape
+	// oxlint-disable-next-line typescript/no-wrapper-object-types -- API response shape
 	basic: Object;
 	id_str: string;
 	type: string;
@@ -30,11 +30,11 @@ export type Dynamic = {
 			pub_time: string;
 			pub_ts?: number | string;
 			type: string;
-			// biome-ignore lint/suspicious/noExplicitAny: API response
+			// oxlint-disable-next-line typescript/no-explicit-any -- API response
 			[key: string]: any;
 		};
 		module_dynamic: {
-			// biome-ignore lint/suspicious/noExplicitAny: API response
+			// oxlint-disable-next-line typescript/no-explicit-any -- API response
 			additional?: any;
 			desc?: {
 				rich_text_nodes: RichTextNode[];
@@ -60,10 +60,10 @@ export type Dynamic = {
 				archive?: {
 					title: string;
 					jump_url: string;
-					// biome-ignore lint/suspicious/noExplicitAny: API response
+					// oxlint-disable-next-line typescript/no-explicit-any -- API response
 					[key: string]: any;
 				};
-				// biome-ignore lint/suspicious/noExplicitAny: API response
+				// oxlint-disable-next-line typescript/no-explicit-any -- API response
 				[key: string]: any;
 			};
 		};
@@ -81,6 +81,3 @@ export type AllDynamicResponse = {
 		update_num: number;
 	};
 };
-
-/** 要推动态的人(作品开关开着的 uid)→ 「看到哪一刻为止」(秒)。 */
-export type DynamicAnchors = Map<string, number>;

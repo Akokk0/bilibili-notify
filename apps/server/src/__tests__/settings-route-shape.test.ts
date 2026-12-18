@@ -1,4 +1,4 @@
-import type { InvalidSettingsResponse } from "@bilibili-notify/contract";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 /**
  * `/api/settings` 的线上形状(第 4 期 4-08):核心那份挂在 `core` 下,各集成的设置挂在自己的键下,GET 与 PATCH
  * 同一个形状。PATCH 顶层只认 `core` 与登记过的集成键 —— 老面板(核心平铺在顶层)整份写回会被拒,不会被当成
@@ -6,10 +6,9 @@ import type { InvalidSettingsResponse } from "@bilibili-notify/contract";
  *
  * 跑真 app + 真 store。
  */
-
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { InvalidSettingsResponse } from "@bilibili-notify/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createApp, createCardSkinStore } from "../app.js";
 import { BUILTIN_INTEGRATION_SETTINGS } from "../compose.js";

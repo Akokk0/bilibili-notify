@@ -8,13 +8,13 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionsResponse } from "@bilibili-notify/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { CORE_SETTINGS_FILE, extensionSettingsFile } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 
 const BROKEN_ID = "broken-settings-probe";
@@ -36,22 +36,6 @@ function manifestOf(id: string): string {
 				supportedFeatures: ["post"],
 			},
 		},
-	});
-}
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
 	});
 }
 

@@ -1,9 +1,4 @@
-import {
-	PLATFORM_REGISTRY,
-	platformDescriptor,
-	WEBHOOK_PLATFORMS,
-} from "../platform-descriptors.js";
-
+import { PlatformSnapshotSchema } from "@bilibili-notify/internal";
 /**
  * 平台注册表与它的两份**投影**。
  *
@@ -16,11 +11,14 @@ import {
  *
  * (`atAll` / `inbound` 两列已经从注册表搬走,改由适配器回答,见服务端的 adapter-capabilities 测试。)
  */
-
-import { PlatformSnapshotSchema } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { builtinCandidatesFor } from "../builtin-candidates.js";
+import {
+	PLATFORM_REGISTRY,
+	platformDescriptor,
+	WEBHOOK_PLATFORMS,
+} from "../platform-descriptors.js";
 
 const templatePlatforms = Object.keys(PLATFORM_REGISTRY) as Array<keyof typeof PLATFORM_REGISTRY>;
 const platformsWhere = (pick: (p: (typeof templatePlatforms)[number]) => boolean) =>

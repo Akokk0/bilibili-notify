@@ -1,7 +1,5 @@
-// @vitest-environment jsdom
-import { chooseSelect } from "../../__tests__/select-controls";
-import { i18n } from "../../i18n";
-
+import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 /**
  * 编辑器的**皮肤这一档**:名字 / 作者 / 说明的接线(ADR-0014 第二步续)。
  *
@@ -16,12 +14,12 @@ import { i18n } from "../../i18n";
  * 下半场是**旋钮声明**:皮肤声明几枚,卡片页那个旋钮区就画几个控件。编辑器从前一枚都编
  * 不了,自制皮肤的旋钮区于是永远是空的。
  */
-
-import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect } from "../../__tests__/select-controls";
+import { i18n } from "../../i18n";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), upload: vi.fn() },

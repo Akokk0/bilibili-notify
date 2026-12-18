@@ -32,7 +32,7 @@ const logger = {
 	info() {},
 	warn() {},
 	error() {},
-	// biome-ignore lint/suspicious/noExplicitAny: 测试用的最小 logger 替身
+	// oxlint-disable-next-line typescript/no-explicit-any -- 测试用的最小 logger 替身
 } as any;
 
 let dir: string;

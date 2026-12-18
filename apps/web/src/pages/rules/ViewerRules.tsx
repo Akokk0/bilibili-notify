@@ -1,0 +1,160 @@
+import { GlassBox, Toggle, Icon } from "@bilibili-notify/ui";
+import { useMemo } from "react";
+import { ArrayEditor, Field, TArea } from "../../components/forms";
+import { InheritNote } from "../../components/inherit-note";
+import { SECTION_ACCENT } from "../../config/section-accents";
+import { useT } from "../../i18n";
+import type { SpecialViewer, TemplateOverride } from "../../types/domain";
+import { hasViewerRule } from "./section-scope";
+import { SpecialDanmakuVariableHints, SpecialEnterVariableHints } from "./TemplateHints";
+
+export function SpecialViewerBox({
+	feature,
+	viewers,
+	onViewersChange,
+	template,
+	onTemplateChange,
+	baselineTemplate,
+}: {
+	/** 这一节管的特性键;同名的也是文案键。 */
+	feature: SpecialViewer["features"][number];
+	viewers: SpecialViewer[];
+	onViewersChange: (next: SpecialViewer[]) => void;
+	template: TemplateOverride | undefined;
+	onTemplateChange: (next: TemplateOverride | undefined) => void;
+	baselineTemplate: string;
+}) {
+	const tx = useT();
+	const chat = feature === "viewerChat";
+	// 把 specialViewers 投影成"带这一把特性键的 UID 列表",编辑时再写回完整 specialViewers。
+	const uids = useMemo(
+		() => viewers.filter((v) => v.features.includes(feature)).map((v) => v.id),
+		[viewers, feature],
+	);
+
+	function setUids(nextUids: string[]): void {
+		// 同步:删去本特性不在 nextUids 里的;加上 nextUids 里没出现过的。
+		const set = new Set(nextUids.filter((u) => u.trim() !== ""));
+		const next: SpecialViewer[] = [];
+		const seen = new Set<string>();
+		for (const v of viewers) {
+			if (set.has(v.id)) {
+				const features = v.features.includes(feature) ? v.features : [...v.features, feature];
+				next.push({ ...v, features });
+				seen.add(v.id);
+			} else if (v.features.includes(feature)) {
+				const features = v.features.filter((k) => k !== feature);
+				if (features.length > 0) next.push({ ...v, features });
+				// features 为空 → 整个条目从 specialViewers 里去掉
+			} else {
+				next.push(v);
+			}
+		}
+		for (const id of set) {
+			if (!seen.has(id)) next.push({ id, features: [feature] });
+		}
+		onViewersChange(next);
+	}
+
+	const curTemplate = template ?? {};
+	const tplValue = curTemplate[feature] ?? baselineTemplate;
+	const tplOverridden = curTemplate[feature] !== undefined;
+
+	function setTemplate(v: string | undefined): void {
+		const next = { ...curTemplate };
+		if (v === undefined) delete next[feature];
+		else next[feature] = v;
+		onTemplateChange(Object.keys(next).length > 0 ? next : undefined);
+	}
+
+	const enabled = hasViewerRule(viewers, template, feature);
+
+	function toggle(on: boolean): void {
+		if (on) {
+			if (!enabled) setTemplate(baselineTemplate);
+		} else {
+			// 关闭:清空本 kind 所有 UID + 移除 template 覆盖
+			setUids([]);
+			setTemplate(undefined);
+		}
+	}
+
+	const inheritLabel = chat
+		? tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.41")
+		: tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.42");
+
+	return (
+		<GlassBox
+			title={
+				chat
+					? tx("sourceUi.pages.rules.PerUpEditor.title.3")
+					: tx("sourceUi.pages.rules.PerUpEditor.title.5")
+			}
+			subtitle={
+				chat
+					? tx("sourceUi.pages.rules.PerUpEditor.subtitle.4")
+					: tx("sourceUi.pages.rules.PerUpEditor.subtitle.6")
+			}
+			accent={chat ? SECTION_ACCENT.persona : "var(--color-bn-blue)"}
+			icon={chat ? <Icon.star size={14} /> : <Icon.user size={14} />}
+			badge={
+				enabled
+					? tx("sourceUi.pages.rules.PerUpEditor.badge.43")
+					: tx("sourceUi.pages.Dashboard.SystemHealthCard.33")
+			}
+			right={<Toggle value={enabled} onChange={toggle} />}
+		>
+			{enabled ? (
+				<>
+					<Field
+						code="specialViewers"
+						hint={
+							chat
+								? tx("sourceUi.pages.rules.PerUpEditor.hint.44")
+								: tx("sourceUi.pages.rules.PerUpEditor.hint.45")
+						}
+						full
+					>
+						<ArrayEditor
+							value={uids}
+							onChange={setUids}
+							placeholder={tx("sourceUi.pages.rules.PerUpEditor.placeholder.46")}
+						/>
+					</Field>
+					{chat ? <SpecialDanmakuVariableHints /> : <SpecialEnterVariableHints />}
+					<Field
+						code={`templates.${feature}`}
+						hint={
+							tplOverridden
+								? tx("sourceUi.pages.rules.PerUpEditor.hint.47")
+								: tx("sourceUi.pages.rules.PerUpEditor.hint.48")
+						}
+						full
+					>
+						<TArea
+							value={tplValue}
+							onChange={(v) => setTemplate(v)}
+							rows={2}
+							mono
+							placeholder={baselineTemplate}
+						/>
+						{tplOverridden ? (
+							<button
+								type="button"
+								onClick={() => setTemplate(undefined)}
+								className="mt-1 text-bn-xs text-bn-text-tertiary underline-offset-2 hover:text-bn-pink hover:underline"
+							>
+								{tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.49")}
+							</button>
+						) : null}
+					</Field>
+				</>
+			) : (
+				<InheritNote>
+					{tx("sourceUi.pages.rules.PerUpEditor.SpecialViewerBox.50")}
+					{inheritLabel}
+				</InheritNote>
+			)}
+		</GlassBox>
+	);
+}

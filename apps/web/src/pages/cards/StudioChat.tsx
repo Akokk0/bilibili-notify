@@ -205,6 +205,7 @@ export function StudioChat({ chat }: { chat: StudioConversation }) {
 						))}
 					</div>
 				)}
+				{/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 表单接收输入框冒泡的快捷键，提交按钮仍可独立操作。 */}
 				<form
 					className="space-y-2"
 					onSubmit={(e) => {

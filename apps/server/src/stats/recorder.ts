@@ -413,7 +413,8 @@ export interface StatsRecorderOptions {
 
 /** Recorder 句柄:除了解绑,还要在关服前把在播的场次收尾。 */
 export interface StatsRecorderHandle
-	extends Disposable,
+	extends
+		Disposable,
 		Pick<
 			StatsRecorderCore,
 			"drop" | "recordActive" | "recordFollowers" | "recordReportedFollowers"

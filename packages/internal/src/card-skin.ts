@@ -328,7 +328,7 @@ export const CARD_PREVIEW_SCENES: Readonly<Record<CardKind, readonly PreviewScen
  */
 export function resolvePreviewScene(kind: CardKind, scene?: string): PreviewScene {
 	const scenes = CARD_PREVIEW_SCENES[kind];
-	// biome-ignore lint/style/noNonNullAssertion: 表里每种卡都至少一个场景,有测试钉着
+	// oxlint-disable-next-line typescript/no-non-null-assertion -- 表里每种卡都至少一个场景,有测试钉着
 	return scenes.find((s) => s.id === scene) ?? scenes[0]!;
 }
 

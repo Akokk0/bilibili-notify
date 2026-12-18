@@ -11,7 +11,6 @@
  */
 
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SubscriptionView } from "@bilibili-notify/contract";
@@ -20,28 +19,13 @@ import { IMAGE_GRACE_MS, isValidImageRef } from "../images/image-store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { avatarDataUrl, PNG_BYTES } from "./support/avatar-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { openTestGeneration } from "./support/generation.js";
 
 const FIXTURE_ID = "avatar-probe";
 /** 没有任何资料引用的一张图(过了宽限期的孤儿)。 */
 const ORPHAN_REF = `${"f".repeat(64)}.png`;
 const SUB_ID = "b0000000-0000-4000-8000-000000000001";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("头像 e2e:新建认真的拓展名单、头像进图库、删订阅后由清扫收走", () => {
 	let dataDir: string;

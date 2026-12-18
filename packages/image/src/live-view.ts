@@ -1,12 +1,3 @@
-import { packageText } from "@bilibili-notify/internal/texts";
-/**
- * 直播卡的**中立输入 → 块吃的那一份**(ADR-0019 决策 68)。
- *
- * 出卡入口(`ImageRenderer.generateLiveCard`)在这里把 {@link LiveCardInput} 排成
- * {@link LiveCardView}:数字排成「1.2万」、开播时刻算成卡上那句时间、图库引用换成可画的地址、
- * 自定义封面盖上去。块与皮肤契约只认排好的那一份,不读时钟 —— 预览的示例数据也就能直接写它、每次画出同一张。
- */
-
 import {
 	DEFAULT_TIMEZONE,
 	type FormatCountOptions,
@@ -14,6 +5,14 @@ import {
 	formatDuration,
 	type PostImage,
 } from "@bilibili-notify/internal";
+/**
+ * 直播卡的**中立输入 → 块吃的那一份**(ADR-0019 决策 68)。
+ *
+ * 出卡入口(`ImageRenderer.generateLiveCard`)在这里把 {@link LiveCardInput} 排成
+ * {@link LiveCardView}:数字排成「1.2万」、开播时刻算成卡上那句时间、图库引用换成可画的地址、
+ * 自定义封面盖上去。块与皮肤契约只认排好的那一份,不读时钟 —— 预览的示例数据也就能直接写它、每次画出同一张。
+ */
+import { packageText } from "@bilibili-notify/internal/texts";
 import { DateTime } from "luxon";
 import { formatCardTime } from "./format";
 import { escapeHtml } from "./html-escape";

@@ -1,4 +1,8 @@
-import { i18n, useT } from "../../i18n";
+import type {
+	ExtensionEntryView,
+	RestartAbility,
+	RestartResponse,
+} from "@bilibili-notify/contract";
 /**
  * 「新版等着换上」那块提示(ADR-0012 决策 47)—— 装完那句话与详情页头卡**共用**。
  *
@@ -13,12 +17,6 @@ import { i18n, useT } from "../../i18n";
  *
  * ⛔ 那颗重启按钮仍然**不是常驻的**:它只在这件确实需要它的事旁边出现。
  */
-
-import type {
-	ExtensionEntryView,
-	RestartAbility,
-	RestartResponse,
-} from "@bilibili-notify/contract";
 import { Btn, ErrorNote, HintNote, LoadingBlock } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -32,6 +30,7 @@ import {
 	extensionStatusKey,
 	invalidateExtensionTables,
 } from "../../hooks/useExtensions";
+import { i18n, useT } from "../../i18n";
 import { api } from "../../services/api";
 import { PARAGRAPH_CLS, reasonOf } from "./shared";
 

@@ -16,9 +16,9 @@
 
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
+import { bindTestTexts } from "../../__tests__/package-texts";
 import * as wire from "../../extension/wire";
-import { createI18n, type Locale } from "../../i18n";
-import { bindPackageText, type PackageTextKey, withPackageDicts } from "../../texts";
+import { bindPackageText } from "../../texts";
 import {
 	ActionNameSchema,
 	apiVersionAccepted,
@@ -1320,7 +1320,7 @@ describe("拓展 id 的命名空间", () => {
 it("全新1.0契约仍接受1/0的严格清单,拒历史v1及伪装旧v2嵌套", () => {
 	const current = currentManifest({ apiVersion: 1 });
 	expect(parseExtensionManifest(current).ok).toBe(true);
-	expect(EXTENSION_API_RANGE).toEqual({ min: 1, current: 1, revision: 10 });
+	expect(EXTENSION_API_RANGE).toEqual({ min: 1, current: 1, revision: 11 });
 	expect(parseExtensionManifest(historicalV1()).ok).toBe(false);
 	expect(parseExtensionManifest({ ...current, provides: ["push"] }).ok).toBe(false);
 	const oldV2 = {
@@ -1418,18 +1418,7 @@ it("已加载的清单schema在校验发生时取当前文案", () => {
 });
 
 it("reports contract incompatibility in the current language and keeps extension identity intact", () => {
-	const texts = createI18n<PackageTextKey, Locale>({
-		dicts: withPackageDicts({
-			"zh-CN": { plain: {} },
-			en: { plain: {} },
-			ja: { plain: {} },
-			"zh-TW": { plain: {} },
-		}),
-		fallback: "zh-CN",
-		locale: "zh-CN",
-		voice: "plain",
-	});
-	const binding = bindPackageText(texts.t, () => texts.state().locale);
+	const { texts, binding } = bindTestTexts();
 	try {
 		for (const [locale, message] of [
 			["en", "The extension requires contract version 99, which is incompatible with this host."],

@@ -1,4 +1,4 @@
-import { t as serverText } from "./i18n.js";
+import { join } from "node:path";
 /**
  * 推送历史里跟图有关的格 → 图库(ADR-0022 决策 9 下 10-04「⑳ 开片」的 🔗,⑳d)。
  *
@@ -23,11 +23,10 @@ import { t as serverText } from "./i18n.js";
  *
  * 不联网、不走 `ImageWriter`:新代的图库此刻没在跑,这里直接落文件,文件名只认 `imageRefOf` 一份规矩。
  */
-
-import { join } from "node:path";
 import type { ImageRef } from "@bilibili-notify/internal";
 import { isPatchLine } from "../history/store.js";
 import { isPlainObject, leftoverReason, listFiles, parseJsonLine } from "./files.js";
+import { t as serverText } from "./i18n.js";
 import { createImageCopier, isCleanFileName } from "./image-library.js";
 
 /**

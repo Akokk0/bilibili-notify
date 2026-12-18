@@ -1,24 +1,16 @@
-/**
- * per-UP section 的「字段分域」判定 —— 单一真源。
- *
- * 「动态过滤」域是 `overrides.filters`(block* / allow*,见 FILTER_CONTENT_KEYS);「直播阈值」域是
- * `overrides.superchat`(醒目留言金额门槛)、`overrides.membership`(上舰档位门槛,B 站的是 `minRank.guard`)、独立的
- * `overrides.schedule`,与直播拆键搬出来的 `overrides.liveStart` / `overrides.liveStreaming`。
- * ㉓d 之前两个门槛和过滤共用 `overrides.filters` 一个切片,开一个域会让另一个 section 的 toggle / 侧栏小点被动亮起;
- * 搬成各自的切片以后这类误判从结构上没有了,但「这个 section 是否已覆盖 / 是否开启」的判定仍要按各自域内的字段来判,
- * box 内部 toggle 与侧栏 isSectionCustomized 共用此处常量,保证两处口径一致。
- */
+/** 订阅规则分域。按来源声明决定哪些字段可编辑，表单开关与导航标记共用同一套判定。 */
 
-import { type MembershipProgram, membershipTiersOf } from "../../config/membership-programs";
+import type { EffectiveTemplates } from "@bilibili-notify/internal/texts/builtin";
+import { rankedMembershipPrograms } from "../../config/membership-programs";
 import type {
 	ContentFiltersOverride,
 	LiveStartOverride,
 	LiveStreamingOverride,
-	MembershipOverride,
 	ScheduleOverride,
 	Subscription,
-	SuperchatOverride,
+	TemplateOverride,
 } from "../../types/domain";
+import type { SubscriptionPlatform } from "../subscriptions/subscription-source";
 import type { SectionId } from "./sections";
 
 /**
@@ -43,52 +35,32 @@ export function hasFilterContentOverride(f: ContentFiltersOverride | undefined):
 	return FILTER_CONTENT_KEYS.some((k) => f?.[k] !== undefined);
 }
 
-/**
- * 推送时间那几段 —— 免扰 / 断流接续(`schedule`),外加直播拆键(⑬d)从 `schedule` 里搬出来的周期间隔
- * (`liveStreaming`)与启动补报(`liveStart`)。拓展订阅的「推送时段」就是这几段。
- */
-export interface LiveTimingSlices {
-	schedule: ScheduleOverride | undefined;
-	liveStart: LiveStartOverride | undefined;
-	liveStreaming: LiveStreamingOverride | undefined;
+/** 同一套时间字段用于展示、覆盖判定、固定全局值和恢复继承。 */
+export interface LiveTimingFields {
+	schedule: Exclude<keyof ScheduleOverride, "quietHours">[];
+	liveStart: (keyof LiveStartOverride)[];
+	liveStreaming: (keyof LiveStreamingOverride)[];
 }
 
-/** 推送时间那几段是否有任何覆盖。 */
-export function hasLiveTimingOverride(slices: LiveTimingSlices): boolean {
+type LiveTimingSlices = Pick<Subscription["overrides"], keyof LiveTimingFields>;
+
+function hasLiveTimingOverride(slices: LiveTimingSlices, timing: LiveTimingFields) {
 	return (
-		slices.schedule !== undefined ||
-		slices.liveStart !== undefined ||
-		slices.liveStreaming !== undefined
+		timing.schedule.some((key) => slices.schedule?.[key] !== undefined) ||
+		timing.liveStart.some((key) => slices.liveStart?.[key] !== undefined) ||
+		timing.liveStreaming.some((key) => slices.liveStreaming?.[key] !== undefined)
 	);
 }
 
-/** 「直播阈值」域里两个门槛的覆盖(㉓d,原先是 `overrides.filters` 里的 minScPrice / minGuardLevel)。 */
-export interface LiveThresholdSlices {
-	superchat: SuperchatOverride | undefined;
-	membership: MembershipOverride | undefined;
-}
-
-/** 门槛那两段是否有任何覆盖:金额门槛,或 B 站的上舰档位门槛(别的体系的门槛没有界面,不看)。 */
-function hasLiveGateOverride(
-	slices: LiveThresholdSlices,
-	programs: readonly MembershipProgram[],
-): boolean {
-	return (
-		slices.superchat?.minAmount !== undefined ||
-		programs.some(
-			(program) =>
-				membershipTiersOf(programs, program.id).length > 0 &&
-				slices.membership?.minRank?.[program.id] !== undefined,
-		)
-	);
-}
-
-/** 当前可编辑的门槛或推送时间是否有覆盖。 */
 export function hasLiveThresholdOverride(
-	slices: LiveThresholdSlices & LiveTimingSlices,
-	programs: readonly MembershipProgram[],
-): boolean {
-	return hasLiveGateOverride(slices, programs) || hasLiveTimingOverride(slices);
+	slices: Pick<Subscription["overrides"], "superchat" | "membership"> & LiveTimingSlices,
+	scope: SubscriptionRuleScope,
+) {
+	return (
+		(scope.superchat && slices.superchat?.minAmount !== undefined) ||
+		scope.ranked.some(({ program }) => slices.membership?.minRank?.[program.id] !== undefined) ||
+		hasLiveTimingOverride(slices, scope.timing)
+	);
 }
 
 /**
@@ -119,6 +91,77 @@ export function hasAiCustomization(
 	);
 }
 
+// 一个 templates 对象下有多组独立开关。判断、开启和恢复继承都按同一组键操作。
+export const LIVE_TEMPLATE_KEYS = ["liveStart", "liveStreaming", "liveEnd"] as const;
+export type LiveTemplateKey = (typeof LIVE_TEMPLATE_KEYS)[number];
+export const POST_TEMPLATE_KEYS = ["post", "postVideo"] as const;
+const SUMMARY_TEMPLATE_KEYS = ["liveSummary", "wordcloudStopWords"] as const;
+type TemplateField =
+	| LiveTemplateKey
+	| (typeof POST_TEMPLATE_KEYS)[number]
+	| (typeof SUMMARY_TEMPLATE_KEYS)[number];
+
+export function subscriptionRuleScope({
+	features,
+	supportedExtras,
+	membershipPrograms = [],
+}: Pick<SubscriptionPlatform, "features" | "supportedExtras" | "membershipPrograms">) {
+	const programs = features.includes("membership") ? membershipPrograms : [];
+	const msg = LIVE_TEMPLATE_KEYS.filter((key) => features.includes(key));
+	const timing: LiveTimingFields = { schedule: [], liveStart: [], liveStreaming: [] };
+	if (msg.length) timing.liveStart.push("isRestrictedLiveFilterEnabled");
+	if (msg.includes("liveStart")) timing.liveStart.push("catchUpOnBoot");
+	if (msg.includes("liveEnd")) timing.schedule.push("liveEndGrace", "liveEndGraceMinutes");
+	if (msg.includes("liveStreaming")) timing.liveStreaming.push("streamingIntervalHours");
+	return {
+		timing,
+		programs,
+		ranked: rankedMembershipPrograms(programs),
+		superchat: features.includes("superchat"),
+		viewerChat: features.includes("viewerChat"),
+		viewerEnter: features.includes("viewerEnter"),
+		msg,
+		dynamicMsg: features.includes("post") ? POST_TEMPLATE_KEYS : [],
+		summary: msg.includes("liveEnd")
+			? SUMMARY_TEMPLATE_KEYS.filter((key) =>
+					supportedExtras.includes(key === "liveSummary" ? "liveSummary" : "wordcloud"),
+				)
+			: [],
+	};
+}
+export type SubscriptionRuleScope = ReturnType<typeof subscriptionRuleScope>;
+
+export function hasTemplateGroup(
+	value: TemplateOverride | undefined,
+	keys: readonly TemplateField[],
+) {
+	return keys.some((key) => value?.[key] !== undefined);
+}
+
+export function toggleTemplateGroup(
+	value: TemplateOverride | undefined,
+	keys: readonly TemplateField[],
+	baseline: EffectiveTemplates,
+	enabled: boolean,
+): TemplateOverride | undefined {
+	const next = { ...value };
+	for (const key of keys) {
+		if (!enabled) delete next[key];
+		// 词云和总结同时可用时，总结正文沿用独立开关。
+		else if (key !== "liveSummary" || !keys.includes("wordcloudStopWords"))
+			next[key] ??= baseline[key];
+	}
+	return Object.keys(next).length > 0 ? next : undefined;
+}
+
+export function hasViewerRule(
+	viewers: Subscription["specialViewers"],
+	templates: TemplateOverride | undefined,
+	feature: "viewerChat" | "viewerEnter",
+) {
+	return templates?.[feature] !== undefined || viewers.some((v) => v.features.includes(feature));
+}
+
 /**
  * per-UP 子分类是否当前 sub 已设置覆盖 → 侧栏小红点。
  *
@@ -126,64 +169,33 @@ export function hasAiCustomization(
  * 任何 preset 都指不着 = AI 那格恒不亮,对其余分类没有影响。
  */
 export function isSectionCustomized(
-	sub: Subscription,
+	sub: Pick<Subscription, "overrides" | "specialViewers">,
 	sectionId: SectionId,
 	presets: readonly { id: string }[],
-	programs: readonly MembershipProgram[],
+	scope: SubscriptionRuleScope,
 ): boolean {
+	const { programs } = scope;
 	switch (sectionId) {
 		case "filter":
 			return hasFilterContentOverride(sub.overrides.filters);
 		case "live":
-			return hasLiveThresholdOverride(
-				{
-					superchat: sub.overrides.superchat,
-					membership: sub.overrides.membership,
-					schedule: sub.overrides.schedule,
-					liveStart: sub.overrides.liveStart,
-					liveStreaming: sub.overrides.liveStreaming,
-				},
-				programs,
-			);
+			return hasLiveThresholdOverride(sub.overrides, scope);
 		case "schedule":
-			return hasLiveTimingOverride({
-				schedule: sub.overrides.schedule,
-				liveStart: sub.overrides.liveStart,
-				liveStreaming: sub.overrides.liveStreaming,
-			});
+			return sub.overrides.schedule?.quietHours !== undefined;
 		case "summary":
-			return (
-				sub.overrides.templates?.liveSummary !== undefined ||
-				sub.overrides.templates?.wordcloudStopWords !== undefined
-			);
 		case "msg":
-			return (
-				sub.overrides.templates?.liveStart !== undefined ||
-				sub.overrides.templates?.liveStreaming !== undefined ||
-				sub.overrides.templates?.liveEnd !== undefined
-			);
 		case "dynamicMsg":
-			return (
-				sub.overrides.templates?.post !== undefined ||
-				sub.overrides.templates?.postVideo !== undefined
-			);
+			return hasTemplateGroup(sub.overrides.templates, scope[sectionId]);
 		case "messageLayout":
 			return sub.overrides.messageLayout !== undefined;
 		case "guard":
 			return programs.some(
 				(program) => sub.overrides.templates?.membership?.[program.id]?.enabled === true,
 			);
-		// 特别关注是订阅的公共格;来源不支持的这一格恒空,自然判成没自定义。
 		case "specialDanmaku":
-			return (
-				sub.specialViewers.some((v) => v.features.includes("viewerChat")) ||
-				Boolean(sub.overrides.templates?.viewerChat)
-			);
+			return hasViewerRule(sub.specialViewers, sub.overrides.templates, "viewerChat");
 		case "specialEnter":
-			return (
-				sub.specialViewers.some((v) => v.features.includes("viewerEnter")) ||
-				Boolean(sub.overrides.templates?.viewerEnter)
-			);
+			return hasViewerRule(sub.specialViewers, sub.overrides.templates, "viewerEnter");
 		case "ai":
 			return hasAiCustomization(sub.overrides.ai, presets);
 		case "imageGroup":

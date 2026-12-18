@@ -93,6 +93,7 @@ function baseSettings(over: Partial<LiveSettings> = {}): LiveSettings {
 		},
 		streamingIntervalHours: 1,
 		catchUpOnBoot: false,
+		isRestrictedLiveFilterEnabled: false,
 		liveEndGrace: false,
 		liveEndGraceMinutes: 2,
 		...over,
@@ -327,6 +328,127 @@ describe("开播", () => {
 	});
 });
 
+describe("受限直播", () => {
+	it("同场已报受限，迟到的公开核对不能解锁或推周期卡，下一次核对仍可解锁", async () => {
+		settings = baseSettings({ liveStreaming: true, isRestrictedLiveFilterEnabled: true });
+		const pending = deferred<LiveStatusResult>();
+		statusReader = { has: () => true, fetch: () => pending.promise };
+		start();
+		liveStart({ isRestricted: false });
+		await settle();
+		const tick = sessions.tickNow(SUB.id);
+		liveStatus({ isRestricted: true });
+		// 人数帧可能紧跟在权限之后。
+		liveStatus({ totalViewers: 42 });
+		pending.resolve({ ok: true, kind: "live", details: { isRestricted: false } });
+		await tick;
+		await settle();
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(true);
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+
+		const next = sessions.tickNow(SUB.id);
+		liveStatus({ totalViewers: 43 });
+		await next;
+		await settle();
+		expect(table.get(SUB.id)?.details.isRestricted).toBe(false);
+		expect(sent.map((card) => card.type)).toEqual([
+			LivePushKind.LiveStart,
+			LivePushKind.LiveStreaming,
+		]);
+	});
+
+	it("isRestrictedLiveFilterEnabled 开着:受限场的开播、下播与回顾都不推", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
+		start();
+		liveStart({ isRestricted: true });
+		await settle();
+		await vi.advanceTimersByTimeAsync(2 * HOUR);
+		liveEnd({ details: { isRestricted: true } });
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it("下播未重复上报限制时也不读取回顾快照或调用总结", async () => {
+		settings = baseSettings({
+			isRestrictedLiveFilterEnabled: true,
+			extras: { atAllPost: false, atAllLiveStart: false, wordcloud: true, liveSummary: true },
+		});
+		const snapshot = vi.spyOn(chats, "snapshot");
+		start();
+		liveStart({ isRestricted: true });
+		await settle();
+		liveEnd();
+		await settle();
+		expect(summaryCalls).toHaveLength(0);
+		expect(snapshot).not.toHaveBeenCalled();
+		expect(sent).toEqual([]);
+	});
+
+	it.each(["开播", "补报"])("%s卡渲染中才确认同场受限，发送前仍能拦下", async (kind) => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true, catchUpOnBoot: true });
+		start();
+		const rendering = deferred();
+		slowNext = rendering.promise;
+		if (kind === "开播") liveStart();
+		else liveStatus();
+		await settle();
+		expect(renderedInputs).toHaveLength(1);
+		liveStatus({ isRestricted: true });
+		rendering.resolve(undefined);
+		await settle();
+		expect(sent).toEqual([]);
+	});
+
+	it.each([false, true])(
+		"下播才确认受限时拦下渲染中的开播卡，断流接续 %s",
+		async (liveEndGrace) => {
+			settings = baseSettings({ isRestrictedLiveFilterEnabled: true, liveEndGrace });
+			start();
+			const rendering = deferred();
+			slowNext = rendering.promise;
+			liveStart();
+			await settle();
+			expect(renderedInputs).toHaveLength(1);
+			liveEnd({ details: { isRestricted: true } });
+			rendering.resolve(undefined);
+			await vi.advanceTimersByTimeAsync(2 * MINUTE);
+			expect(sent).toEqual([]);
+		},
+	);
+
+	it("断流等待期间新确认的限制优先于下播信号中的公开状态", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true, liveEndGrace: true });
+		start();
+		liveStart();
+		await settle();
+		liveEnd({ details: { isRestricted: false } });
+		liveStatus({ isRestricted: true });
+		await vi.advanceTimersByTimeAsync(2 * MINUTE);
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+	});
+
+	it("新一场的限制不会拦下上一场仍在渲染的公开开播卡", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: true });
+		start();
+		const rendering = deferred();
+		slowNext = rendering.promise;
+		liveStart({ title: "公开场" });
+		await settle();
+		liveStart({ title: "受限场", isRestricted: true });
+		rendering.resolve(undefined);
+		await settle();
+		expect(sent.map((card) => card.input?.title)).toEqual(["公开场"]);
+	});
+
+	it("isRestrictedLiveFilterEnabled 关着:受限场照常推", async () => {
+		settings = baseSettings({ isRestrictedLiveFilterEnabled: false });
+		start();
+		liveStart({ isRestricted: true });
+		await settle();
+		expect(sent).toHaveLength(1);
+	});
+});
+
 describe("下播", () => {
 	it("断流接续没开:下播事件一到就推下播卡 —— 时长从开播算到下播,点赞 / 累计观看 / 粉丝数变化进输入", async () => {
 		start();
@@ -549,6 +671,31 @@ describe("断流接续", () => {
 		expect(sent.map((s) => s.type)).toEqual([3, 9]);
 		expect(sent[1]?.text).toContain("本次直播了 2小时11分，");
 		expect(sent[1]?.input?.startedAt).toBe(isoOf(T0));
+	});
+
+	it.each(["全局", "订阅"])("%s关闭所有直播推送后重新启用，等待中的下播卡不补发", async (scope) => {
+		const notify = () => {
+			if (scope === "全局") bus.emit("config-changed", { scope: "globals" });
+			else bus.emit("subscription-changed", { ops: [{ kind: "update", sub: SUB }] });
+		};
+		start();
+		liveStart();
+		await settle();
+		liveEnd();
+		settings = { ...settings, liveStart: false, liveEnd: false, liveStreaming: false };
+		notify();
+		expect(sessions.get(SUB.id)?.pendingEnd).toBeDefined();
+		settings = { ...settings, liveEnd: true };
+		notify();
+		liveStatus({ totalViewers: 72 });
+		await vi.advanceTimersByTimeAsync(3 * MINUTE);
+		expect(sessions.get(SUB.id)).toBeUndefined();
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+
+		liveStart();
+		liveEnd();
+		await vi.advanceTimersByTimeAsync(3 * MINUTE);
+		expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart, LivePushKind.LiveEnd]);
 	});
 
 	it("拓展停了:等着的下播卡作废,不补推", async () => {
@@ -1012,6 +1159,35 @@ describe("推送中途关掉又打开", () => {
 });
 
 describe("同一条订阅的推送按顺序", () => {
+	it.each(["拓展", "订阅"])(
+		"%s停用又启用，只送新场，旧场渲染中和排队中的卡都作废",
+		async (kind) => {
+			start();
+			const rendering = deferred();
+			slowNext = rendering.promise;
+			liveStart({ title: "旧场" });
+			liveEnd();
+			await settle();
+			expect(renderedInputs).toHaveLength(1);
+			if (kind === "拓展") {
+				running = false;
+				bus.emit("extension-stopped", { extensionId: EXT });
+				running = true;
+			} else {
+				for (const enabled of [false, true]) {
+					const sub = { ...SUB, enabled };
+					subs.set(SUB.id, sub);
+					bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+				}
+			}
+			liveStart({ title: "新场" });
+			rendering.resolve(undefined);
+			await settle();
+			expect(sent.map((card) => card.type)).toEqual([LivePushKind.LiveStart]);
+			expect(renderedInputs.map((input) => input.title)).toEqual(["旧场", "新场"]);
+		},
+	);
+
 	it("开播卡出卡慢、下播紧跟着到:送出去仍是先开播后下播", async () => {
 		start();
 		let release: () => void = () => {};

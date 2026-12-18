@@ -20,7 +20,7 @@ vp run gate            # 仅发版前执行一次，先确认已排除浏览器�
 vp run build           # 全 workspace 拓扑序构建
 vp run typecheck       # 全 workspace tsc --noEmit
 vp test                # vitest,全包;定向跑用 vp test <路径> --reporter=dot(只出点和汇总)。别用 vpx vitest:根不声明 vitest,会 dlx 一份野的 runner
-vp run check           # Biome lint + format 检查(check:fix 自动修)
+vp run check           # Vite+ 格式和 lint 检查，加 CSS/JSON 校验（check:fix 自动修）
 vp run dev:apps        # apps/server + apps/web；拓展源码由BN挂载与监听
 vp run -F <pkg> build  # 构建单个包
 vp run build:update-payload   # server 自包含 bundle + 装配 + web dist(Docker / 桌面 / 应用内更新共用的载荷)
@@ -28,7 +28,7 @@ vp run build:update-payload   # server 自包含 bundle + 装配 + web dist(Dock
 
 - **`-F` filter 必须在 script 名之前**:`vp run -F <pkg> <script>`。写成 `vp run <script> -F <pkg>` 会把 `-F` 转发给 script(如 tsc)而出错。
 - **测试文件一律 `import ... from "vite-plus/test"`,不从 `vitest`**:vitest 是 vite-plus 自带的,仓库里没有任何包声明它。`from "vitest"` 在嵌套于别的工程里的 checkout 可能被外层 node_modules 兜底而本地全绿,CI 干净安装必报 TS2307。
-- Git hooks(Lefthook)在 `vp install` 时装好:pre-commit 跑 Biome,commit-msg 强制 conventional-commits。
+- Git hooks(Lefthook)在 `vp install` 时装好:pre-commit 对暂存文件执行 `vp check --fix` 并校验 CSS 和 JSON，commit-msg 强制 conventional-commits。
 
 ## 顶层布局
 
@@ -42,6 +42,8 @@ tools/        独立开发工具(拓展创建器/发布器),不被宿主加载
 单 workspace、单 lockfile,pnpm 默认 isolated 布局;`apps/server` 经 pnpm `workspace:*` 消费业务核心。包清单与模块图见 `docs/agents/architecture.md`。
 
 ## 硬约束(违反即 bug)
+
+- **独立皮肤放在仓库外。** 界面皮肤和卡片皮肤遵循[皮肤文件约定](AGENTS.md#皮肤文件)。
 
 - **动手前先对仓库规范**:`docs/agents/conventions/`(索引是里面的 `README.md`)—— 命名(后缀表与词表)、失败形状与标准码、中立性、叫法、集成副作用只经 ctx、设置校验、统计收集、没有实现者的接口不造,每条一篇。都是活规范,加条、改条要主人拍板。
 

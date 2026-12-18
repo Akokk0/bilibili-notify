@@ -163,9 +163,9 @@ describe("shouldRunAiEnableCheck", () => {
  */
 describe("checkApprovalEnable", () => {
 	/** 这条检查只读 id / platform 两个字段,不为测试再造一遍完整的 PushTarget。 */
-	// biome-ignore lint/suspicious/noExplicitAny: 见上
+	// oxlint-disable-next-line typescript/no-explicit-any -- 见上
 	type Targets = any;
-	// biome-ignore lint/suspicious/noExplicitAny: 同上
+	// oxlint-disable-next-line typescript/no-explicit-any -- 同上
 	type Connections = any;
 
 	function withApproval(on: boolean) {

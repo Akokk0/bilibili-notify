@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { fail, type GlobalSettings, ok, type Result } from "@bilibili-notify/internal";
 /**
  * 保存指令别名时的冲突检查。
  *
@@ -9,8 +9,7 @@ import { t as serverText } from "../i18n/index.js";
  * 判定必须和 dispatcher 编译触发词表时**用同一份规则**(`effectiveAliases`):
  * 各写一份的话,这里放行的配置到了那边照样撞,而那边只会记一行日志。
  */
-
-import { fail, type GlobalSettings, ok, type Result } from "@bilibili-notify/internal";
+import { t as serverText } from "../i18n/index.js";
 import { effectiveAliases } from "../runtime/command-dispatcher.js";
 
 /** 检查只需要主名和内置别名,不需要 handler。 */

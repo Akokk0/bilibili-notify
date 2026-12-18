@@ -12,6 +12,7 @@ import {
 import { builtinPresetsFor, templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
 import {
 	ConfirmDialog,
+	ErrorNote,
 	type FieldUpdate,
 	FieldUpdatesProvider,
 	LoadingBlock,
@@ -30,31 +31,31 @@ import { api } from "../services/api";
 import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
-import { buildOverridesPatch } from "./rules/overrides-patch";
+import { LiveThresholdsSection } from "./rules/LiveRules";
+import { GuardSection } from "./rules/MembershipRules";
+import { DynamicMsgSection, LiveMsgSection } from "./rules/MessageRules";
+import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/overrides-patch";
+import { FilterSection, ImageGroupSection } from "./rules/PostRules";
+import { QuietHoursSection } from "./rules/QuietHoursRules";
+import { SummarySection } from "./rules/RecapRules";
+import { globalRules, hasRuleCustomization, projectGlobalIsland } from "./rules/rule-fields";
 import {
-	type SubscriptionOverrideKey,
-	SubscriptionRulesEditor,
-	subscriptionOverrideKeys,
-} from "./rules/SubscriptionRulesEditor";
-import { isSectionCustomized } from "./rules/section-scope";
+	isSectionCustomized,
+	subscriptionRuleScope,
+	type SubscriptionRuleScope,
+} from "./rules/section-scope";
 import {
-	DynamicMsgSection,
-	FilterSection,
-	GuardSection,
 	globalSectionsOf,
-	ImageGroupSection,
-	LiveMsgSection,
-	LiveThresholdsSection,
 	perUpSectionsFor,
 	type SectionId,
 	type SectionMeta,
-	SummarySection,
 } from "./rules/sections";
+import { SubscriptionRulesEditor } from "./rules/SubscriptionRulesEditor";
+import { useSubscriptionRuleDrafts } from "./rules/useSubscriptionRuleDrafts";
 import { displayName } from "./subscriptions/helpers";
 import {
 	type SubscriptionPlatform,
 	subscriptionPlatformOf,
-	visibleFeaturesOf,
 } from "./subscriptions/subscription-source";
 
 // 账本(「默认文案有更新」)按简体原文算,不随语言变:换语言不亮,以后补上别的语言的译文也不亮。
@@ -71,27 +72,6 @@ function nestByPath(path: string, value: string | null): Record<string, unknown>
 	for (let i = segs.length - 2; i >= 0; i -= 1) node = { [segs[i] as string]: node };
 	return node;
 }
-
-/** Slices on Subscription.overrides that are populated; per-UP "已覆盖" 状态来源。 */
-function overrideKeysOf(sub: Subscription): Set<SubscriptionOverrideKey> {
-	const keys = new Set<SubscriptionOverrideKey>();
-	for (const key of subscriptionOverrideKeys) {
-		if (sub.overrides[key] !== undefined) keys.add(key);
-	}
-	return keys;
-}
-
-/** 特别关注是订阅的公共格;来源不支持的(今天只有 B 站支持)这一格恒空,所以恒 false。 */
-function hasSpecialViewers(sub: Subscription): boolean {
-	return sub.specialViewers.length > 0;
-}
-
-function hasAnyCustomization(sub: Subscription): boolean {
-	return overrideKeysOf(sub).size > 0 || hasSpecialViewers(sub);
-}
-
-// isSectionCustomized 已抽到 ./rules/section-scope(与 SubscriptionRulesEditor 的 toggle 判定共用
-// 同一份字段分域常量,避免 filter/live 共享 overrides.filters 切片时口径不一致)。
 
 // ── Sidebar (规则分类) ─────────────────────────────────────────────────────
 
@@ -159,38 +139,11 @@ export function GlobalDraftBinder({
 }): null {
 	const tx = useT();
 	const islandDraft = useMemo(
-		() => ({
-			...defaults.filters,
-			imageGroup: defaults.imageGroup,
-			schedule: defaults.schedule,
-			liveStart: defaults.liveStart,
-			liveStreaming: defaults.liveStreaming,
-			// 醒目留言与会员的门槛(㉓d):漏了的话改了门槛保存条不亮,离开页面改动就丢。
-			superchat: defaults.superchat,
-			membership: defaults.membership,
-			features: { liveStreaming: defaults.features.liveStreaming },
-			templates: defaults.templates,
-			messageLayout: defaults.messageLayout,
-			// 账本也算脏:点「保持我的」时**只有**它变,不纳进来保存条就不亮,
-			// 主人一离开页面这个决定就丢了,下次进来还被问同一件事。
-			templatesSeen,
-		}),
+		() => projectGlobalIsland(defaults, templatesSeen),
 		[defaults, templatesSeen],
 	);
 	const islandBaseline = useMemo(
-		() => ({
-			...baseline.filters,
-			imageGroup: baseline.imageGroup,
-			schedule: baseline.schedule,
-			liveStart: baseline.liveStart,
-			liveStreaming: baseline.liveStreaming,
-			superchat: baseline.superchat,
-			membership: baseline.membership,
-			features: { liveStreaming: baseline.features.liveStreaming },
-			templates: baseline.templates,
-			messageLayout: baseline.messageLayout,
-			templatesSeen: baselineTemplatesSeen,
-		}),
+		() => projectGlobalIsland(baseline, baselineTemplatesSeen),
 		[baseline, baselineTemplatesSeen],
 	);
 	useDirtyDraft({
@@ -211,85 +164,45 @@ export default function Rules() {
 	const qc = useQueryClient();
 	const globalsQuery = useCoreSettings();
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
+	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
+	const drafts = useSubscriptionRuleDrafts(allSubs);
 
 	const [scope, setScope] = useState<Scope>("__global");
 	const [section, setSection] = useState<SectionId>("filter");
 	const [draft, setDraft] = useSettingsDraft(globalsQuery.data);
 	// 用户主动通过「添加 UP」加进来,但还没设任何 override 的 sub.id;客户端内存,刷新即清空。
 	const [addedSubIds, setAddedSubIds] = useState<Set<string>>(new Set());
-	// 待确认移除的 per-UP(有实际覆盖项,点 tab 的 x 后先弹确认 dialog 再清空)。
+	// 已保存的规则和仅在本地的修改都要确认后才能丢弃。
 	const [pendingRemoval, setPendingRemoval] = useState<Subscription | null>(null);
 
 	const save = useMutation({
 		mutationFn: async (next: GlobalSettingsView) => {
-			// Only the scopes this page actually edits — filter / live thresholds /
-			// templates / imageGroup。Posting the full draft would put
-			// `defaults.cards` and `ai` into the body and trigger the
-			// backend enable-check (puppeteer launch + chat.completions probe)
-			// every save, even though nothing here touches those scopes.
-			// 与基线 diff 而不是整份回传:这几片眼下全是必填字段,整份发也不会出事,
-			// 但哪天有人往里加一个可选字段,「清空」就会又一次变成「什么都没说」。
-			// 统一走 buildPatch,不给这个坑留复发的机会。
 			const base = globalsQuery.data;
-			await patchCoreSettings(
-				buildPatch(
-					{
-						defaults: {
-							filters: next.defaults.filters,
-							schedule: next.defaults.schedule,
-							liveStart: next.defaults.liveStart,
-							liveStreaming: next.defaults.liveStreaming,
-							superchat: next.defaults.superchat,
-							membership: next.defaults.membership,
-							// 特性开关这一页只编辑周期那一把;整个 features 对象带上也只会被 diff 成这一格,
-							// 不过只列它,免得哪天别的格被谁顺手改了、悄悄跟着下发。
-							features: { liveStreaming: next.defaults.features.liveStreaming },
-							templates: next.defaults.templates,
-							imageGroup: next.defaults.imageGroup,
-							messageLayout: next.defaults.messageLayout,
-						},
-						// 账本必须跟模板同批下发:主人点「保持我的」时**只有**账本变了,
-						// 不带上它这一下就等于什么都没保存,下次进来还问同一件事。
-						// 它在核心设置顶层、不在 defaults 里 —— 写进 defaults 会被服务端悄悄剥掉。
-						templatesSeen: next.templatesSeen,
-					},
-					{
-						defaults: {
-							filters: base?.defaults.filters,
-							schedule: base?.defaults.schedule,
-							liveStart: base?.defaults.liveStart,
-							liveStreaming: base?.defaults.liveStreaming,
-							superchat: base?.defaults.superchat,
-							membership: base?.defaults.membership,
-							features: { liveStreaming: base?.defaults.features.liveStreaming },
-							templates: base?.defaults.templates,
-							imageGroup: base?.defaults.imageGroup,
-							messageLayout: base?.defaults.messageLayout,
-						},
-						templatesSeen: base?.templatesSeen,
-					},
-				),
+			if (!base) return;
+			const patch = buildPatch(
+				globalRules(next.defaults, next.templatesSeen),
+				globalRules(base.defaults, base.templatesSeen),
+				{ changedOnly: true },
 			);
+			if (Object.keys(patch).length) await patchCoreSettings(patch);
 		},
 		onSuccess: () => qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
 	});
 
 	const removeSubCustomization = useMutation({
 		mutationFn: async (sub: Subscription) => {
-			// 移除该 UP 的所有 per-UP 配置。注意:发 `overrides: {}` 不行 —— 空对象给 store
-			// 空补丁没有任何键 → 当「不改」→ 旧 slice 原样保留(同 SY1)。须把每个
-			// 现存 slice 显式置 null(清除哨兵),buildOverridesPatch({}, base) 正好生成。
-			const overrides = buildOverridesPatch({}, sub.overrides);
-			// 特别关注只有 B 站订阅有,拓展订阅那一支没有这一格,不发。
-			const supportsViewers = platformOf(sub).features.some(
-				(feature) => feature === "viewerChat" || feature === "viewerEnter",
+			const patch = buildSubscriptionRulesPatch(
+				{ overrides: {}, specialViewers: [] },
+				sub,
+				platformOf(sub).features,
 			);
-			return api.patch<Subscription>(
-				`/api/subscriptions/${sub.id}`,
-				supportsViewers ? { overrides, specialViewers: [] } : { overrides },
-			);
+			if (Object.keys(patch).length) await api.patch(`/api/subscriptions/${sub.id}`, patch);
 		},
-		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+		onSuccess: async (_, sub) => {
+			detachSub(sub);
+			setPendingRemoval(null);
+			await qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey });
+		},
 	});
 
 	// useCallback 不是为了省渲染:下面 `fieldUpdates` 那个 useMemo 要把它列进依赖,
@@ -377,26 +290,43 @@ export default function Rules() {
 		};
 	}, [draft, factory, patchDraft]);
 
-	// 拓展订阅也能按 UP 定制(ADR-0019 决策 64),只是露的节少 —— 见 perUpSectionsFor。
-	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
-
 	// 拓展订阅是哪个平台、那个源报得出什么:决定露哪几节、tab 上怎么称呼它。都照来源表里的描述符;来源表没回来
 	// (还在读 / 读失败)时按拓展订阅最多能有的那几种画,同配置弹层。
 	const sources = useSources().data?.sources;
 	const programs = sources?.flatMap((source) => source.descriptor.membershipPrograms ?? []) ?? [];
 	const platformOf = (s: Subscription): SubscriptionPlatform =>
 		subscriptionPlatformOf(subscriptionIdentityOf(s), sources);
-	const sectionsOf = (s: Subscription): SectionMeta[] =>
-		perUpSectionsFor(s, visibleFeaturesOf(s, platformOf(s)), platformOf(s));
+	// 同一来源的分类和会员体系相同。计算整条标签栏时，每个来源只生成一次导航。
+	const rulesBySource = new Map<
+		string,
+		{ scope: SubscriptionRuleScope; sections: SectionMeta[] }
+	>();
+	function rulesOf(sub: Subscription) {
+		const key = sub.identity.sourceKey;
+		let rules = rulesBySource.get(key);
+		if (!rules) {
+			const scope = subscriptionRuleScope(platformOf(sub));
+			rules = { scope, sections: perUpSectionsFor(scope) };
+			rulesBySource.set(key, rules);
+		}
+		return rules;
+	}
 
-	// Tab 栏只显示:已经在 backend 有 overrides / specialViewers 的 sub + 客户端本轮添加的 sub。
+	// 后台清空了覆盖时，仍保留有本地草稿的标签。
 	const tabSubs = useMemo(() => {
 		const result: Subscription[] = [];
 		for (const s of allSubs) {
-			if (hasAnyCustomization(s) || addedSubIds.has(s.id)) result.push(s);
+			if (
+				scope === s.id ||
+				hasRuleCustomization(s) ||
+				addedSubIds.has(s.id) ||
+				hasRuleCustomization(drafts.get(s))
+			) {
+				result.push(s);
+			}
 		}
 		return result;
-	}, [allSubs, addedSubIds]);
+	}, [allSubs, addedSubIds, drafts, scope]);
 
 	const availableSubs = useMemo(() => {
 		const taken = new Set(tabSubs.map((s) => s.id));
@@ -413,38 +343,42 @@ export default function Rules() {
 	}
 
 	// 把 sub 从 tab 栏摘除(仅客户端态:addedSubIds 移除 + scope 回退全局),不动 backend。
-	function detachSub(id: string): void {
+	function detachSub(sub: Subscription): void {
+		const { id } = sub;
+		drafts.discard(sub);
 		setAddedSubIds((set) => {
 			const next = new Set(set);
 			next.delete(id);
 			return next;
 		});
-		if (scope === id) setScope("__global");
+		setScope((current) => (current === id ? "__global" : current));
 	}
 
 	function handleRemoveSub(id: string): void {
 		const sub = allSubs.find((s) => s.id === id);
-		// 已有 backend 覆盖项 → 销毁性操作(清空 overrides + specialViewers),先弹确认再执行。
-		if (sub && hasAnyCustomization(sub)) {
+		if (!sub) return;
+		if (hasRuleCustomization(sub) || hasRuleCustomization(drafts.get(sub))) {
+			removeSubCustomization.reset();
 			setPendingRemoval(sub);
 			return;
 		}
-		// 纯客户端临时添加(无任何覆盖)→ 无数据可丢,直接摘除。
-		detachSub(id);
+		detachSub(sub);
 	}
 
-	// 确认后真正清空该 UP 的 per-UP 配置(PATCH overrides:{} + specialViewers:[])。
 	function confirmRemoveSub(): void {
-		if (!pendingRemoval) return;
-		removeSubCustomization.mutate(pendingRemoval);
-		detachSub(pendingRemoval.id);
-		setPendingRemoval(null);
+		if (!pendingRemoval || removeSubCustomization.isPending) return;
+		if (hasRuleCustomization(pendingRemoval)) {
+			removeSubCustomization.mutate(pendingRemoval);
+		} else {
+			detachSub(pendingRemoval);
+			setPendingRemoval(null);
+		}
 	}
 
 	function sectionsFor(next: Scope): SectionMeta[] {
 		if (next === "__global") return globalSectionsOf();
 		const sub = allSubs.find((s) => s.id === next);
-		return sub ? sectionsOf(sub) : [];
+		return sub ? rulesOf(sub).sections : [];
 	}
 
 	function handleScopeChange(next: Scope): void {
@@ -470,34 +404,27 @@ export default function Rules() {
 			? section
 			: (sections[0] as SectionMeta).id;
 
-	// 灵动岛绑定改由互斥子组件承载:isGlobal → <GlobalDraftBinder>,per-UP →
-	// <SubscriptionRulesEditor> 自调 useDirtyDraft。两者条件渲染互斥,见下方 JSX 与
-	// GlobalDraftBinder 注释。
-	// presets 只被「AI 人格」那一格用到 —— 它判的是「挑中的人格还在不在」,
-	// 与 SubscriptionRulesEditor 里那颗开关同一个判据(见 section-scope#hasAiPersonaOverride)。
-	const customizedIds: Set<SectionId> | undefined =
-		!isGlobal && focusedSub
-			? new Set(
-					sections
-						.map((s) => s.id)
-						.filter((id) =>
-							isSectionCustomized(
-								focusedSub,
-								id,
-								personaList,
-								focusedPlatform?.membershipPrograms ?? [],
-							),
-						),
-				)
-			: undefined;
+	// 页签数字和侧栏标记只统计来源能显示的分类，并即时反映尚未保存的修改。
+	function customizedSections(sub: Subscription) {
+		const { scope: ruleScope, sections } = rulesOf(sub);
+		const current = drafts.get(sub);
+		const ids = new Set<SectionId>();
+		for (const { id } of sections) {
+			if (isSectionCustomized(current, id, personaList, ruleScope)) {
+				ids.add(id);
+			}
+		}
+		return ids;
+	}
+	const customizedIds = focusedSub ? customizedSections(focusedSub) : undefined;
 
-	if (!draft) {
+	if (!draft || !globalsQuery.data) {
 		return <LoadingBlock label={tx("sourceUi.pages.Rules.label.3")} />;
 	}
 
 	return (
 		<div className="bn-anim-page-in flex flex-col gap-4">
-			{isGlobal && globalsQuery.data ? (
+			{isGlobal ? (
 				<GlobalDraftBinder
 					defaults={draft.defaults}
 					baseline={globalsQuery.data.defaults}
@@ -516,7 +443,9 @@ export default function Rules() {
 				availableSubs={availableSubs}
 				onAddSub={handleAddSub}
 				onRemoveSub={handleRemoveSub}
-				overridesCountFor={(s) => overrideKeysOf(s).size + (hasSpecialViewers(s) ? 1 : 0)}
+				overridesCountFor={(s) =>
+					(s.id === scope && customizedIds ? customizedIds : customizedSections(s)).size
+				}
 				platformOf={(identity) => subscriptionPlatformOf(identity, sources)}
 			/>
 
@@ -541,9 +470,12 @@ export default function Rules() {
 					<div className="min-w-0 space-y-4">
 						{!isGlobal && focusedSub ? (
 							<SubscriptionRulesEditor
+								key={focusedSub.id}
 								sub={focusedSub}
+								drafts={drafts}
 								platform={focusedPlatform}
-								defaults={draft.defaults}
+								defaults={globalsQuery.data.defaults}
+								timezone={globalsQuery.data.timezone}
 								factory={{
 									...factory,
 									...focusedSource?.postTemplates,
@@ -562,6 +494,12 @@ export default function Rules() {
 							/>
 						) : section === "imageGroup" ? (
 							<ImageGroupSection value={draft.defaults.imageGroup} onPatch={patchDraft} />
+						) : section === "schedule" ? (
+							<QuietHoursSection
+								timezone={draft.timezone}
+								value={draft.defaults.schedule.quietHours}
+								onPatch={patchDraft}
+							/>
 						) : section === "live" ? (
 							<LiveThresholdsSection
 								programs={programs}
@@ -605,7 +543,17 @@ export default function Rules() {
 				</FieldUpdatesProvider>
 			</div>
 
-			{pendingRemoval ? (
+			{pendingRemoval && !hasRuleCustomization(pendingRemoval) ? (
+				<ConfirmDialog
+					title={tx("sourceUi.pages.up.UpDialog.title.35")}
+					message={tx("sourceUi.pages.up.UpDialog.message.36")}
+					confirmLabel={tx("sourceUi.pages.up.UpDialog.confirmLabel.37")}
+					cancelLabel={tx("sourceUi.pages.up.UpDialog.cancelLabel.38")}
+					danger
+					onConfirm={confirmRemoveSub}
+					onCancel={() => setPendingRemoval(null)}
+				/>
+			) : pendingRemoval ? (
 				<ConfirmDialog
 					title={tx("sourceUi.pages.Rules.title.6")}
 					message={
@@ -615,19 +563,22 @@ export default function Rules() {
 								{displayName(pendingRemoval, platformOf(pendingRemoval))}
 							</b>
 							{tx("sourceUi.pages.Rules.message.8")}
-							{platformOf(pendingRemoval).features.some(
-								(feature) => feature === "viewerChat" || feature === "viewerEnter",
-							)
+							{supportsSpecialViewers(platformOf(pendingRemoval).features)
 								? tx("sourceUi.pages.Rules.message.9")
 								: ""}
 							{tx("sourceUi.pages.Rules.message.10")}
+							{removeSubCustomization.error ? (
+								<ErrorNote>{removeSubCustomization.error.message}</ErrorNote>
+							) : null}
 						</>
 					}
 					confirmLabel={tx("cards.remove.confirm")}
 					cancelLabel={tx("subs.new.cancel")}
 					danger
 					onConfirm={confirmRemoveSub}
-					onCancel={() => setPendingRemoval(null)}
+					onCancel={() => {
+						if (!removeSubCustomization.isPending) setPendingRemoval(null);
+					}}
 				/>
 			) : null}
 		</div>

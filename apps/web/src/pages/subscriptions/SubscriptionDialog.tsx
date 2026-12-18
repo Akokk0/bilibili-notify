@@ -5,6 +5,7 @@ import type {
 } from "@bilibili-notify/contract";
 import { creatorAccountLabel } from "@bilibili-notify/contract";
 import { formatCount } from "@bilibili-notify/internal/format";
+import { DEFAULT_LIVE_START } from "@bilibili-notify/internal/live-monitor";
 import { isPrivateTarget } from "@bilibili-notify/internal/push-target";
 import {
 	AddButton,
@@ -40,6 +41,7 @@ import {
 	type SubscriptionTag,
 	subscriptionIdentityOf,
 } from "../../types/domain";
+import type { LiveStartSettings } from "../../types/globals";
 import {
 	displayName,
 	targetsById as makeTargetsById,
@@ -54,8 +56,8 @@ import {
 	type SubscriptionPlatform,
 	visibleFeaturesOf,
 } from "./subscription-source";
-import { TagEditDialog } from "./TagEditDialog";
 import { resolveTagNames } from "./tag-edit";
+import { TagEditDialog } from "./TagEditDialog";
 
 type FeatureGroup = {
 	label: string;
@@ -214,6 +216,10 @@ export interface SubscriptionDialogProps {
 	 * (直播拆键,⑬d)—— 继承着它的订阅得显示成开、也得能关,基线就得是真正的全局值。
 	 */
 	globalFeatures?: FeatureFlagValues;
+	/**
+	 * 全局开播设置(`globals.defaults.liveStart`):订阅没覆盖的那一格继承它。不给 = 出厂值。
+	 */
+	globalLiveStart?: LiveStartSettings;
 }
 
 /**
@@ -308,6 +314,7 @@ export function SubscriptionDialog({
 	platform,
 	tags,
 	globalFeatures = DEFAULT_FEATURE_FLAGS,
+	globalLiveStart = DEFAULT_LIVE_START,
 }: SubscriptionDialogProps) {
 	const tx = useT();
 	const [draft, setDraft] = useState<Subscription | null>(sub);
@@ -417,6 +424,25 @@ export function SubscriptionDialog({
 			const { [k]: _drop, ...rest } = d.overrides.features ?? {};
 			const next: FeaturesOverride = on === globalFeatures[k] ? rest : { ...rest, [k]: on };
 			return { ...d, overrides: { ...d.overrides, features: compactFeatures(next) } };
+		});
+	}
+
+	/** 不推送受限直播:写 `overrides.liveStart.isRestrictedLiveFilterEnabled`,与全局相同就删覆盖。 */
+	function setRestrictedLiveFilter(on: boolean): void {
+		setDraft((d) => {
+			if (!d) return d;
+			const { isRestrictedLiveFilterEnabled: _drop, ...rest } = d.overrides.liveStart ?? {};
+			const next =
+				on === globalLiveStart.isRestrictedLiveFilterEnabled
+					? rest
+					: { ...rest, isRestrictedLiveFilterEnabled: on };
+			return {
+				...d,
+				overrides: {
+					...d.overrides,
+					...(Object.keys(next).length > 0 ? { liveStart: next } : { liveStart: undefined }),
+				},
+			};
 		});
 	}
 
@@ -758,6 +784,19 @@ export function SubscriptionDialog({
 											</div>
 										);
 									})}
+									{g.keys.some(({ key }) => key === "liveStart" || key === "liveEnd") ? (
+										<div className="col-span-2 border-t border-bn-border-subtle pt-2">
+											<FeatureToggleRow
+												label={tx("sourceUi.config.field.labels.label.189")}
+												sub={tx("sourceUi.config.field.labels.hint.190")}
+												value={
+													draft.overrides.liveStart?.isRestrictedLiveFilterEnabled ??
+													globalLiveStart.isRestrictedLiveFilterEnabled
+												}
+												onChange={setRestrictedLiveFilter}
+											/>
+										</div>
+									) : null}
 								</div>
 							</div>
 						))}

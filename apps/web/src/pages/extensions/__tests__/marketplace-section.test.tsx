@@ -9,11 +9,12 @@
 
 import type { MarketplaceResponse } from "@bilibili-notify/contract";
 import { ErrorNote } from "@bilibili-notify/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 
 const { apiGetMock, apiPostMock, apiPatchMock } = vi.hoisted(() => ({
 	apiGetMock: vi.fn(),
@@ -188,7 +189,7 @@ function renderSection(
 		if (url === "/api/system/restart") return { version: "0.10.1", startedAt: "OLD" };
 		throw new Error(`没有这一口:${url}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidate = vi.spyOn(qc, "invalidateQueries");
 	const view = render(
 		<QueryClientProvider client={qc}>

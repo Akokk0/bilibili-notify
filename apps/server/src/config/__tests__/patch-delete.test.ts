@@ -10,66 +10,18 @@
  * 纯合并 —— 那种回归在前端测试里看不出来(前端只管发对了 null)。
  */
 
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-	type BusEvents,
-	type Disposable,
-	type MessageBus,
-	makeEmptySubscription,
-	type ServiceContext,
-} from "@bilibili-notify/internal";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../schema.js";
-import { type ConfigStore, createConfigStore } from "../store.js";
-
-function makeBus(): MessageBus {
-	const listeners = new Map<keyof BusEvents, Set<(...a: unknown[]) => void>>();
-	return {
-		emit(event, ...args) {
-			for (const h of [...(listeners.get(event) ?? [])]) (h as (...a: unknown[]) => void)(...args);
-		},
-		on(event, handler): Disposable {
-			let s = listeners.get(event);
-			if (!s) {
-				s = new Set();
-				listeners.set(event, s);
-			}
-			const w = (...a: unknown[]) => (handler as (...x: unknown[]) => void)(...a);
-			s.add(w);
-			return { dispose: () => listeners.get(event)?.delete(w) };
-		},
-	};
-}
-
-function makeCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
+import { makeEmptySubscription } from "@bilibili-notify/internal";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { createTestConfigStore } from "../../__tests__/support/config-store.js";
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
+import type { ConfigStore } from "../store.js";
 
 let dataDir: string;
 let store: ConfigStore;
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-patch-del-"));
-	const b: BootstrapConfig = {
-		server: { host: "127.0.0.1", port: 8787 },
-		dataDir,
-		logLevel: "info",
-	};
-	store = createConfigStore({
-		bootstrap: b,
-		dataRoot: dataDir,
-		bus: makeBus(),
-		serviceCtx: makeCtx(),
-	});
+	dataDir = await testDataDir("bn-patch-del-");
+	store = createTestConfigStore(dataDir);
 	await store.load();
 });
 

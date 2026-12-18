@@ -27,7 +27,7 @@ const noop = () => {};
 describe("ariaLabel —— 无障碍名落在控件本身", () => {
 	it("TInput 给了 ariaLabel 就用它当无障碍名,不被外层 label 的整段文字盖过", () => {
 		render(
-			// biome-ignore lint/a11y/noLabelWithoutControl: 控件由 TInput 渲染在内部
+			// oxlint-disable-next-line jsx-a11y/label-has-associated-control -- 控件由 TInput 渲染在内部
 			<label>
 				<span>手填字体名</span>
 				<TInput ariaLabel="手填字体名" value="" onChange={noop} />

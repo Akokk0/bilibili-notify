@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/platform-snapshot";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { PlatformMetaRoot } from "../../components/platform-meta";
 import { i18n } from "../../i18n";
 import {
@@ -73,13 +74,10 @@ afterEach(() => {
 });
 
 function renderPage() {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={client}>
-			<PlatformMetaRoot>
-				<Targets />
-			</PlatformMetaRoot>
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<PlatformMetaRoot>
+			<Targets />
+		</PlatformMetaRoot>,
 	);
 }
 

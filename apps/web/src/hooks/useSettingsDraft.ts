@@ -19,12 +19,14 @@ export function mergeSettingsDraft<T>(base: T, patch: Record<string, unknown>): 
 
 /** 新快照只更新未编辑的格；本地删除和数组替换同样是编辑，不能被后台刷新抹掉。 */
 function rebase(previous: unknown, draft: unknown, next: unknown): unknown {
-	if (JSON.stringify(previous) === JSON.stringify(draft)) return next;
-	if (!record(previous) || !record(draft) || !record(next)) return draft;
+	if (previous === draft || JSON.stringify(previous) === JSON.stringify(draft)) return next;
+	// 两端可能同时首次创建同一组设置。以空对象为共同起点，保留后台新增的兄弟字段。
+	const base = previous === undefined ? {} : previous;
+	if (!record(base) || !record(draft) || !record(next)) return draft;
 	const merged: Record<string, unknown> = {};
 	for (const key of new Set([...Object.keys(draft), ...Object.keys(next)])) {
-		if (!(key in draft) && key in previous) continue;
-		const value = rebase(previous[key], draft[key], next[key]);
+		if (!(key in draft) && key in base) continue;
+		const value = rebase(base[key], draft[key], next[key]);
 		if (value !== undefined) merged[key] = value;
 	}
 	return merged;

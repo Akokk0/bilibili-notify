@@ -74,7 +74,7 @@ describe("PopoverShell", () => {
 		const pad = (t: string) =>
 			shellOf(t)
 				.className.split(/\s+/)
-				.filter((c) => /^p-/.test(c));
+				.filter((c) => c.startsWith("p-"));
 		expect(pad("I")).not.toEqual([]);
 		expect(pad("F")).toEqual([]);
 		expect(pad("P")).not.toEqual(pad("I"));

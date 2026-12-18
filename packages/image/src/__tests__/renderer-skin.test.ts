@@ -13,13 +13,7 @@
  * 每条的验红方式都写在用例里 —— 「守卫只钉形状不钉性质」那一族的防身符。
  */
 
-import type {
-	CardKind,
-	CardSkinManifest,
-	ImageRef,
-	Post,
-	ServiceContext,
-} from "@bilibili-notify/internal";
+import type { CardKind, CardSkinManifest, ImageRef, Post } from "@bilibili-notify/internal";
 import {
 	BLOCK_CARD_SKIN,
 	CARD_SKIN_LIMITS,
@@ -28,25 +22,12 @@ import {
 } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	ImageRenderer,
-	type ImageRendererOptions,
-	type ImageRendererSettings,
-} from "../image-renderer";
-import type { PuppeteerLike } from "../puppeteer";
+import type { ImageRenderer, ImageRendererOptions, ImageRendererSettings } from "../image-renderer";
 import { CSS_CUSTOM_PROPERTY_MAX_CHARS } from "../skin/knob-assets";
 import type { LiveCardInput } from "../templates/live-card";
+import { makeCardRenderer } from "./card-renderer";
 
 // ── 夹具 ──────────────────────────────────────────────────────────────────────
-
-const SERVICE_CTX: ServiceContext = {
-	logger: { debug() {}, info() {}, warn() {}, error() {} },
-	setInterval: () => ({ dispose() {} }),
-	setTimeout: () => ({ dispose() {} }),
-	onDispose: () => {},
-	signal: new AbortController().signal,
-	track: () => {},
-};
 
 const BASE_CONFIG: ImageRendererSettings = {
 	font: "PingFang SC, sans-serif",
@@ -68,27 +49,6 @@ const LIVE_INPUT: LiveCardInput = {
 	followers: 1,
 };
 
-/**
- * 截图那一步的替身:把灌进去的 HTML 留下来,并让每张卡的**高度**可控
- * (最大高度那道闸只认 boundingBox 的 height,别处造不出来)。
- */
-function makePuppeteer(height = 400) {
-	const captured: string[] = [];
-	const page = {
-		setContent: async (html: string) => {
-			captured.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-jpeg"),
-		close: async () => {},
-	};
-	return { captured, puppeteer: { page: async () => page } as unknown as PuppeteerLike };
-}
-
 interface Harness {
 	renderer: ImageRenderer;
 	captured: string[];
@@ -96,18 +56,11 @@ interface Harness {
 }
 
 function makeHarness(extra: Partial<ImageRendererOptions> = {}, height = 400): Harness {
-	const { captured, puppeteer } = makePuppeteer(height);
 	const fallbacks: Harness["fallbacks"] = [];
-	const renderer = new ImageRenderer({
-		serviceCtx: SERVICE_CTX,
-		puppeteer,
-		config: BASE_CONFIG,
-		resolveAsset: async () => "",
-		resolveFontFace: async () => "",
-		timezone: () => "Asia/Shanghai",
-		onCardSkinFallback: (info) => fallbacks.push(info),
-		...extra,
-	});
+	const { renderer, captured } = makeCardRenderer(
+		{ config: BASE_CONFIG, onCardSkinFallback: (info) => fallbacks.push(info), ...extra },
+		height,
+	);
 	return { renderer, captured, fallbacks };
 }
 
@@ -248,7 +201,7 @@ describe("ImageRenderer 一律按皮肤出图", () => {
 	it("宽度取皮肤定的 card.width,不是写死的 600", async () => {
 		const wide: CardSkinManifest = {
 			...DEFAULT_CARD_SKIN,
-			// biome-ignore lint/style/noNonNullAssertion: 出厂默认皮肤七种卡齐全
+			// oxlint-disable-next-line typescript/no-non-null-assertion -- 出厂默认皮肤七种卡齐全
 			cards: { ...DEFAULT_CARD_SKIN.cards, live: { ...DEFAULT_CARD_SKIN.cards.live!, width: 880 } },
 		};
 		const h = makeHarness({ resolveCardSkin: (id) => (id === "wide" ? wide : undefined) });

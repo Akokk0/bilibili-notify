@@ -15,7 +15,7 @@ import { createRoastCommandHandler, parseRoastCommand } from "../roast-command.j
 import { createRoastDraftStore, type RoastDraftStore } from "../roast-draft-store.js";
 
 /** 测试替身收口 —— 只填被读到的字段。 */
-// biome-ignore lint/suspicious/noExplicitAny: 见上
+// oxlint-disable-next-line typescript/no-explicit-any -- 见上
 type Any = any;
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} } as Any;

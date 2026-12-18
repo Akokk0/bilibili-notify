@@ -21,7 +21,6 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionPanelView } from "@bilibili-notify/contract";
@@ -30,6 +29,7 @@ import { WebSocket } from "ws";
 import { CONFIG_DIR, CORE_SETTINGS_FILE, extensionSettingsFile } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installBridgeInto } from "./support/install-bridge.js";
 
@@ -40,22 +40,6 @@ const TOKEN = "e2e-bridge-token-0123456789";
 const LINK_ID = "link-home";
 const BOT_ID = "bot-1";
 const GROUP_ADDRESS = "g-42";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 type Frame = Record<string, unknown>;
 

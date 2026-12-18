@@ -29,9 +29,8 @@ type LoginQrResult = Awaited<ReturnType<Api["fetchLoginQrCode"]>>;
 function makeHarness() {
 	const api = {
 		fetchMyselfInfo: vi.fn(),
-		fetchLoginQrCode: vi.fn(
-			async (): Promise<LoginQrResult> =>
-				ok({ data: { url: "https://example.com/qr", qrcode_key: "key" } }),
+		fetchLoginQrCode: vi.fn(async (): Promise<LoginQrResult> =>
+			ok({ data: { url: "https://example.com/qr", qrcode_key: "key" } }),
 		),
 		fetchLoginStatus: vi.fn(),
 		getCookiesJson: vi.fn(() => '[{"key":"SESSDATA","value":"x"}]'),

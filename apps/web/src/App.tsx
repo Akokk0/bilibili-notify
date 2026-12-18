@@ -2,9 +2,9 @@ import { Btn, ErrorNote, LoadingBlock, UiTextProvider, WarnNote } from "@bilibil
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { Route, Routes } from "react-router-dom";
-import { AuthGate } from "./components/AuthGate";
 import { AiChatDock, CHAT_PATH } from "./components/ai-chat";
 import { AlertShell } from "./components/alert-shell";
+import { AuthGate } from "./components/AuthGate";
 import {
 	type DevelopmentExtensionUi,
 	DevelopmentExtensionUiContext,

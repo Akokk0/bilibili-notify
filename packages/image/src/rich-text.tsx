@@ -1,6 +1,5 @@
-import { packageText } from "@bilibili-notify/internal/texts";
+import type { ImageRef, RichText } from "@bilibili-notify/internal";
 /** @jsxImportSource vue */
-
 /**
  * 动态正文的富文本渲染。
  *
@@ -13,12 +12,11 @@ import { packageText } from "@bilibili-notify/internal/texts";
  * 表情图;没有引用或解析不到(图已被清扫)就退成文字:链接只画文字(颜色照旧),表情画它的 `text`(「[doge]」)。
  * B 站这边只给表情图(出卡前由服务端抓进图库);链接前的小图标 B 站不给。
  */
-
-import type { ImageRef, RichText } from "@bilibili-notify/internal";
 import {
 	DEFAULT_ARTICLE_MAX_LINES,
 	DEFAULT_POST_MAX_LINES,
 } from "@bilibili-notify/internal/card-skin";
+import { packageText } from "@bilibili-notify/internal/texts";
 import { escapeHtml } from "./html-escape";
 
 /** 图库引用 → 可画的地址;解析不到回 `undefined`(调用方预先解析好的表,同步查)。 */

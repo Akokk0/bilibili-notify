@@ -22,9 +22,9 @@ import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Connection, ExtensionView } from "@bilibili-notify/extension";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { WebSocket } from "ws";
 import { BRIDGE_CLOSE_CODES } from "../contract.js";
 import { activate } from "../index.js";
+import { eventually, peer } from "./bridge-peer.js";
 import {
 	BOT_ICON,
 	BOT_ID,
@@ -47,66 +47,6 @@ const PNG = Buffer.from(
 		"05fe02fea7000000004945",
 	"hex",
 );
-
-type Frame = Record<string, unknown>;
-
-/** 一个真插件:真 socket、真 `Authorization` 头、真 JSON 帧。 */
-function peer(port: number, token: string) {
-	const socket = new WebSocket(`ws://127.0.0.1:${port}${MOUNT_PREFIX}`, {
-		headers: { Authorization: `Bearer ${token}` },
-	});
-	const frames: Frame[] = [];
-	let waiter: ((frame: Frame) => void) | null = null;
-	let closeCode: number | null = null;
-	let closeWaiter: ((code: number) => void) | null = null;
-
-	socket.on("message", (raw) => {
-		const frame = JSON.parse(raw.toString("utf8")) as Frame;
-		if (waiter) {
-			const resolve = waiter;
-			waiter = null;
-			resolve(frame);
-		} else frames.push(frame);
-	});
-	socket.on("close", (code) => {
-		closeCode = code;
-		closeWaiter?.(code);
-	});
-	socket.on("error", () => {});
-
-	return {
-		open(): Promise<void> {
-			return new Promise((resolve, reject) => {
-				socket.once("open", () => resolve());
-				socket.once("error", reject);
-			});
-		},
-		send(frame: unknown): void {
-			socket.send(JSON.stringify(frame));
-		},
-		next(): Promise<Frame> {
-			const buffered = frames.shift();
-			if (buffered) return Promise.resolve(buffered);
-			return new Promise((resolve) => {
-				waiter = resolve;
-			});
-		},
-		/** BN 关这条 socket 时给的 close code —— 插件拿它决定要不要重连。 */
-		waitClose(): Promise<number> {
-			if (closeCode !== null) return Promise.resolve(closeCode);
-			return new Promise((resolve) => {
-				closeWaiter = resolve;
-			});
-		},
-		dispose(): void {
-			try {
-				socket.terminate();
-			} catch {
-				// already gone
-			}
-		},
-	};
-}
 
 describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET 取图 → result", () => {
 	let httpServer: HttpServer;
@@ -139,8 +79,8 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 		await new Promise<void>((resolve) => httpServer.close(() => resolve()));
 	});
 
-	async function handshake(): Promise<void> {
-		client = peer(port, TOKEN);
+	async function handshake() {
+		client = peer(port, TOKEN, MOUNT_PREFIX);
 		await client.open();
 		client.send({
 			type: "hello",
@@ -160,29 +100,13 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 			bots: [{ botId: BOT_ID, platform: "telegram", name: "小电视", icon: BOT_ICON }],
 		});
 		// bots 是异步到达的,adapter 要在名单里找得到这个 bot 才发得出去。
-		await expectEventually(() =>
-			expect(host.adapter().isAvailable?.(CONNECTION, TARGET)).toBe(true),
-		);
-	}
-
-	async function expectEventually(assertion: () => void): Promise<void> {
-		let last: unknown;
-		const deadline = Date.now() + 1_000;
-		while (Date.now() < deadline) {
-			try {
-				assertion();
-				return;
-			} catch (err) {
-				last = err;
-				await new Promise((resolve) => setTimeout(resolve, 5));
-			}
-		}
-		throw last;
+		await client.flush();
+		expect(host.adapter().isAvailable?.(CONNECTION, TARGET)).toBe(true);
+		return client;
 	}
 
 	it("图片推送:帧里那条 URL 真的取得到,取回来的就是存进去的那张", async () => {
-		await handshake();
-		if (!client) throw new Error("unreachable");
+		const bridge = await handshake();
 
 		const delivered = host.adapter().send(CONNECTION, TARGET, {
 			kind: "image",
@@ -190,7 +114,7 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 			caption: "看图",
 		});
 
-		const frame = await client.next();
+		const frame = await bridge.next();
 		expect(frame).toMatchObject({
 			type: "send",
 			botId: BOT_ID,
@@ -216,7 +140,7 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 		// 取过即焚:同一条 URL 再来一次就没了。
 		expect((await fetch(url)).status).toBe(404);
 
-		client.send({ type: "result", id: frame.id, ok: true });
+		bridge.send({ type: "result", id: frame.id, ok: true });
 		expect(await delivered).toMatchObject({ ok: true });
 	});
 
@@ -255,15 +179,11 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 
 	it("statusChanged:握完手喊一声,断开再喊一声 —— 面板不用切页就刷新", async () => {
 		expect(host.statusChanges()).toBe(0);
-		await handshake();
+		const bridge = await handshake();
 		const shook = host.statusChanges();
 		expect(shook).toBeGreaterThanOrEqual(1);
-		client?.dispose();
-		const deadline = Date.now() + 2_000;
-		while (host.statusChanges() <= shook && Date.now() < deadline) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		expect(host.statusChanges()).toBeGreaterThan(shook);
+		bridge.dispose();
+		await eventually(() => expect(host.statusChanges()).toBeGreaterThan(shook), 2_000);
 		expect(itemView(host.status())?.status).toEqual({ tone: "off", text: "没连上" });
 	});
 
@@ -273,9 +193,9 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 	 * 探测结果要等主人切一次页才看得见,而这正是「面板说不支持、其实支持」的来路。
 	 */
 	it("bots 快照又来一份 → 再喊一声 statusChanged,能力矩阵跟着换", async () => {
-		await handshake();
+		const bridge = await handshake();
 		const before = host.statusChanges();
-		client?.send({
+		bridge.send({
 			type: "bots",
 			bots: [
 				{
@@ -286,7 +206,7 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 				},
 			],
 		});
-		await expectEventually(() => expect(host.statusChanges()).toBeGreaterThan(before));
+		await eventually(() => expect(host.statusChanges()).toBeGreaterThan(before));
 		// 表头:方块、名字,然后六项能力 —— 「小程序卡」是第四项,落在第 6 格。
 		expect(botRows(host.status())[0]?.[5]).toEqual({ kind: "tristate", value: "yes" });
 	});
@@ -294,14 +214,14 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 	// ---- 入站归属 ------------------------------------------------------------
 
 	it("桥驮上来的消息归那条绑好的连接,喂回核心时带着两坐标", async () => {
-		await handshake();
-		client?.send({
+		const bridge = await handshake();
+		bridge.send({
 			type: "inbound",
 			botId: BOT_ID,
 			platform: "telegram",
 			message: { scope: "private", userId: "u1", text: "/status" },
 		});
-		await expectEventually(() => expect(host.inbound()).toHaveLength(1));
+		await eventually(() => expect(host.inbound()).toHaveLength(1));
 		// 桥只报是哪条连接收到的 —— 平台不由桥自报,宿主按连接补。
 		expect(host.inbound()[0]).toMatchObject({
 			route: "private",
@@ -317,15 +237,15 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 	 * 的意思是「这个 bot 现在跟 BN 没关系」,而不是「它说的话照听、只是不回」。
 	 */
 	it("绑的那条连接停用了 → 驮上来的消息**一条都不收**", async () => {
-		await handshake();
+		const bridge = await handshake();
 		connections = [{ ...CONNECTION, enabled: false }];
-		client?.send({
+		bridge.send({
 			type: "inbound",
 			botId: BOT_ID,
 			platform: "telegram",
 			message: { scope: "private", userId: "u1", text: "/status" },
 		});
-		await new Promise((resolve) => setTimeout(resolve, 60));
+		await bridge.flush();
 		expect(host.inbound()).toEqual([]);
 	});
 
@@ -341,7 +261,7 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 	 * close code 要的是 4005 而不是 4004:握手超时也会关它,那样绿是假绿。
 	 */
 	it("握手窗口里重新生成了 token → 那条以 4005 被关,拿不到 welcome,也成不了会话", async () => {
-		client = peer(port, TOKEN);
+		client = peer(port, TOKEN, MOUNT_PREFIX);
 		await client.open();
 		const [link] = SETTINGS.links;
 		if (!link) throw new Error("unreachable");
@@ -373,7 +293,7 @@ describe("桥协议往返:hello → welcome → bots → send(带图)→ 真 GET
 		settings = UNREADABLE;
 		host.settingsChanged();
 
-		const second = peer(port, TOKEN);
+		const second = peer(port, TOKEN, MOUNT_PREFIX);
 		try {
 			await second.open();
 			second.send({

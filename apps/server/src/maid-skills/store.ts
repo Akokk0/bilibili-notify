@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 /**
  * 女仆技能库:`<dir>/<name>/SKILL.md`,一条一目录,目录名即技能名。
  *
@@ -10,8 +10,6 @@ import { t as serverText } from "../i18n/index.js";
  * 「我大概没放对地方」长得一模一样 —— 主人无从查起。所以每次读盘都攒一份
  * {@link MaidSkillStore.problems},交给界面显示。
  */
-
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { MAID_SKILL_LIMITS } from "@bilibili-notify/contract";
 import {
@@ -22,6 +20,7 @@ import {
 	type Result,
 } from "@bilibili-notify/internal";
 import { atomicWriteFile, isLeftoverName } from "@bilibili-notify/storage";
+import { t as serverText } from "../i18n/index.js";
 import { BUILTIN_SKILL_NAMES, BUILTIN_SKILLS } from "./builtin.js";
 import {
 	formatSkillFile,

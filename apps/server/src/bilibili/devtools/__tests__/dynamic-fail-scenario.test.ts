@@ -15,17 +15,16 @@ import { biliRegistry, rosterEntry } from "./support/registry.js";
 const ROSTER = [rosterEntry("100")];
 
 class FakeApi {
-	real = vi.fn(
-		async (): ReturnType<Api["fetchAllDynamic"]> =>
-			ok({
-				data: {
-					has_more: false,
-					items: [{ id_str: "real-1" }] as never,
-					offset: "",
-					update_baseline: "",
-					update_num: 0,
-				},
-			}),
+	real = vi.fn(async (): ReturnType<Api["fetchAllDynamic"]> =>
+		ok({
+			data: {
+				has_more: false,
+				items: [{ id_str: "real-1" }] as never,
+				offset: "",
+				update_baseline: "",
+				update_num: 0,
+			},
+		}),
 	);
 	fetchAllDynamic() {
 		return this.real();

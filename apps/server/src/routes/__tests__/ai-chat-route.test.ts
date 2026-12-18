@@ -11,7 +11,7 @@
  * OpenAI 那一跳是外部边界,mock 掉。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";

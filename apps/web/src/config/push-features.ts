@@ -1,4 +1,4 @@
-import { i18n } from "../i18n";
+import type { PushStatus } from "@bilibili-notify/contract";
 /**
  * 推送(按特性键)的**唯一色表与文案表**。
  *
@@ -18,9 +18,8 @@ import { i18n } from "../i18n";
  * 危险红同类。皮肤重上色会让两种推送撞成一个颜色,一眼分辨的能力就没了 ——
  * 所以这里写字面量,而 `Pill` / `GlassStatCard` 的 `color` 两种都收。
  */
-
-import type { PushStatus } from "@bilibili-notify/contract";
 import type { IconName } from "@bilibili-notify/ui";
+import { i18n } from "../i18n";
 import type { FeatureKey } from "../types/domain";
 
 /** 四个主家族的色,外加 SubscriptionCard 给「衍生能力」用的那一档。键与 {@link PushFamily} 同一套说法(特性键那套)。 */

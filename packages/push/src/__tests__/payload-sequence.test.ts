@@ -13,21 +13,23 @@
 
 import {
 	type DeliveryResult,
-	FEATURE_KEYS,
 	fail,
-	type GlobalDefaults,
-	makeDefaultGlobalSettings,
 	makeEmptySubscription,
 	type NotificationPayload,
 	type PushTarget,
 	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it } from "vite-plus/test";
 import { PushRouter, type PushSendResult } from "../push-router";
-import { type FakeDispatcher, pushBase, pushMain, setExtraDefault, silentLogger } from "./helpers";
+import {
+	type FakeDispatcher,
+	loopbackDefaults,
+	makeStore,
+	pushBase,
+	pushMain,
+	setExtraDefault,
+	silentLogger,
+} from "./helpers";
 
 interface SendCall {
 	targetId: string;
@@ -65,27 +67,6 @@ function makeDispatcher(failOn?: (targetId: string, nthCallForTarget: number) =>
 			}) as unknown as PushTarget,
 	};
 	return { dispatcher, calls };
-}
-
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
-}
-
-function loopbackDefaults(): GlobalDefaults {
-	const g = makeDefaultGlobalSettings();
-	for (const k of FEATURE_KEYS) g.defaults.features[k] = true;
-	g.defaults.schedule.quietHours = [];
-	return g.defaults;
 }
 
 const T1 = "11111111-1111-4111-8111-111111111111";

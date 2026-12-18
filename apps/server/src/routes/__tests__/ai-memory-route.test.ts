@@ -1,4 +1,4 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: HTTP wire payload assertions
+/* oxlint-disable typescript/no-explicit-any -- HTTP wire payload assertions */
 
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -29,7 +29,7 @@ export function ExtensionIcon({ svg, size = 17 }: { svg?: string; size?: number 
 			data-bn-ext-icon="manifest"
 			className="flex [&>svg]:h-4.5 [&>svg]:w-4.5"
 			// 这段 SVG 要吃 currentColor 才能在渐变方块上是白的,`<img src="data:">` 做不到。
-			// biome-ignore lint/security/noDangerouslySetInnerHtml: 服务端读清单那一刻就过了白名单(safeExtensionIcon),那是唯一的门
+			// oxlint-disable-next-line react/no-danger -- 服务端读清单那一刻就过了白名单(safeExtensionIcon),那是唯一的门
 			dangerouslySetInnerHTML={{ __html: svg }}
 		/>
 	);

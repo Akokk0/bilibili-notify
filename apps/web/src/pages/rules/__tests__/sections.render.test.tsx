@@ -12,19 +12,19 @@ import { defaultMessageKindLayout } from "@bilibili-notify/internal";
 import { DEFAULT_LOCALE } from "@bilibili-notify/internal/i18n";
 import { TEMPLATE_VARIABLES, type TemplateKey } from "@bilibili-notify/internal/template-variables";
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
+import { LiveMsgSection, DynamicMsgSection } from "../MessageRules";
 import {
 	DynamicMsgVariableHints,
 	GuardVariableHints,
-	LiveMsgSection,
 	LiveMsgVariableHints,
 	SpecialDanmakuVariableHints,
 	SpecialEnterVariableHints,
 	StopWordsHint,
 	SummaryVariableHints,
-} from "../sections";
+} from "../TemplateHints";
 
 const FACTORY_TEMPLATES = templateDefaultsFor(DEFAULT_LOCALE);
 
@@ -80,6 +80,33 @@ describe("提示条的变量代码与表一致", () => {
 				.sort(),
 		).toEqual(codesInTable(["liveStart"]).sort());
 	});
+});
+
+it.each([
+	["直播中", "liveStreaming", LiveMsgSection, "live"],
+	["下播", "liveEnd", LiveMsgSection, "live"],
+	["视频投稿", "postVideo", DynamicMsgSection, "post"],
+] as const)("切到%s编辑时，提示条和保存字段跟随所选模板", (label, key, Section, kind) => {
+	const onPatch = vi.fn();
+	const view = render(
+		<Section
+			templates={{ ...FACTORY_TEMPLATES, wordcloudStopWords: "", membership: {} }}
+			factory={FACTORY_TEMPLATES}
+			layout={defaultMessageKindLayout(kind)}
+			onPatch={onPatch}
+		/>,
+	);
+	fireEvent.click(view.getByText(label));
+	expect(
+		codesOf(view.container)
+			.filter((code) => code.startsWith("{"))
+			.sort(),
+	).toEqual(codesInTable([key]).sort());
+	const field = view.container.querySelector(
+		`[data-code="templates.${key}"] textarea`,
+	) as HTMLTextAreaElement;
+	fireEvent.change(field, { target: { value: "新文案" } });
+	expect(onPatch).toHaveBeenCalledWith({ defaults: { templates: { [key]: "新文案" } } });
 });
 
 describe("SummaryVariableHints", () => {

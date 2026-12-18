@@ -1,16 +1,10 @@
 import { ok } from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AiTool } from "../tools";
+import { oai } from "./chat-client";
 import { makeGen, streamOf, textChunk } from "./harness";
 
-const oai = vi.hoisted(() => {
-	const create = vi.fn();
-	class FakeOpenAI {
-		chat = { completions: { create } };
-	}
-	return { create, FakeOpenAI };
-});
-vi.mock("openai", () => ({ default: oai.FakeOpenAI }));
+vi.mock("openai", () => import("./chat-client"));
 
 const HIST = [{ role: "user" as const, content: "看看提供方那边" }];
 

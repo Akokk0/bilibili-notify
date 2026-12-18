@@ -1,8 +1,5 @@
-import { t as serverText } from "../i18n/index.js";
-import {
-	builtinCommandAliases,
-	displayedBuiltinCommandAliases,
-} from "./builtin-command-aliases.js";
+import { ok } from "@bilibili-notify/internal";
+import { t as serverText, t } from "../i18n/index.js";
 /**
  * `/mute` —— 「安静一会儿」。
  *
@@ -13,9 +10,10 @@ import {
  * 静音了还是系统挂了,而这两件事的处理方式完全相反。把恢复时刻印在回复里,他往上翻
  * 一条就能确认。
  */
-
-import { ok } from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
+import {
+	builtinCommandAliases,
+	displayedBuiltinCommandAliases,
+} from "./builtin-command-aliases.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 import type { MuteState } from "./mute-state.js";
 

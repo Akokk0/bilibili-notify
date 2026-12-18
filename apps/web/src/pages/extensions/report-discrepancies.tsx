@@ -49,7 +49,7 @@ export function ReportDiscrepanciesBox({
 					{discrepancies.map((discrepancy, index) => (
 						<DiscrepancyRow
 							// 同一毫秒里可能有两条,时间当不了键;列表只会整份换,序号够用。
-							// biome-ignore lint/suspicious/noArrayIndexKey: 整份替换的只读列表,没有增删动画
+							// oxlint-disable-next-line react/no-array-index-key -- 整份替换的只读列表,没有增删动画
 							key={index}
 							discrepancy={discrepancy}
 							who={whoOf(discrepancy, subs, sources)}
@@ -93,7 +93,7 @@ function DiscrepancyRow({
 				</span>
 			</div>
 			{discrepancy.reasons.map((reason, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: 原因可能重句,整份替换的只读列表
+				// oxlint-disable-next-line react/no-array-index-key -- 原因可能重句,整份替换的只读列表
 				<p key={index} className={`${PARAGRAPH_CLS} break-words`}>
 					{reason}
 				</p>

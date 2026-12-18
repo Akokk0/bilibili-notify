@@ -7,10 +7,10 @@
  */
 
 import { BUILTIN_UPDATE_MIRRORS, type MirrorProbeResult } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { MirrorPicker } from "../mirror-picker";
 
@@ -23,11 +23,8 @@ import { api } from "../../../services/api";
 
 function renderPicker(props: { active?: string; disabled?: boolean } = {}) {
 	const onSelect = vi.fn();
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MirrorPicker active={props.active ?? ""} onSelect={onSelect} disabled={props.disabled} />
-		</QueryClientProvider>,
+	renderWithQueryClient(
+		<MirrorPicker active={props.active ?? ""} onSelect={onSelect} disabled={props.disabled} />,
 	);
 	return { onSelect };
 }

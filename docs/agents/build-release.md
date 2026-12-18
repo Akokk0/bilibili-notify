@@ -7,14 +7,15 @@
 Node 版本见 [`.node-version`](../../.node-version)。Vite+ 与 pnpm 分别读取根 `package.json` 的 `devDependencies.vite-plus` 和 `packageManager`。
 
 - **vp pack** —— 每个包只构建成 ESM(`.mjs`)+ 声明文件(`.d.mts`);消费方全是 ESM,CJS 产物随 koishi 插件一起退场
-- **Biome** —— linter + formatter(tab 缩进,100 列)
-- **Lefthook** —— `vp install` 时经 prepare 钩子自动装。pre-commit 对暂存的 `*.ts/.js/.mjs/.json` 跑 `biome check --staged --write`;commit-msg 跑 commitlint(强制 conventional-commits)
+- **Vite+** 用 `vp run check` 运行 Oxfmt（Tab 缩进、100 列）、Oxlint 和 CSS/JSON 检查。配置在根 `vite.config.ts`。用 `vp run check:fix` 自动修复格式和可安全修复的 lint 问题。类型检查单独运行。
+- **静态文件** 用 `vp run check:static` 检查 JSON 重复键、CSS 重复声明、未知属性与静态值。同名 CSS 属性用于兼容回退时，在两条声明之间写 `/* fallback */`。带浏览器前缀的回退值自动识别。只查改动时，用 `vp check <文件…>`，再对 CSS 和 JSON 用 `vp run check:static <文件…>`。
+- **Lefthook** 随 `vp install` 安装。pre-commit 只对暂存文件运行 `vp check --fix`，另从暂存区读取 CSS 和 JSON 做静态检查，并检查本机绝对路径。commit-msg 继续用 commitlint 校验 conventional-commits。
 - **Vitest** —— 单测(`vp test`)
 - **发版** —— 无版本编排工具(changesets 已弃用),宿主成品与开发工具分别按发行定案走npm;独立端由 git tag `v<VERSION>` 驱动(见下)
 
 ## 共享发行门禁（`gate.yml`）
 
-CI、本体、开发工具和官方拓展发行都调用 `.github/workflows/gate.yml`。同一 SHA 的调用在 GitHub 排队。第一个调用运行 Biome、构建、类型检查和测试，后续调用从 Actions 核实同仓同提交的真实分片汇总。失败、取消、跳过或查不到记录时重新执行门禁。PR 独立验证合并结果。
+CI、本体、开发工具和官方拓展发行都调用 `.github/workflows/gate.yml`。同一 SHA 的调用在 GitHub 排队。第一个调用运行静态检查、构建、类型检查和测试，后续调用从 Actions 核实同仓同提交的真实分片汇总。失败、取消、跳过或查不到记录时重新执行门禁。PR 独立验证合并结果。
 
 | workflow | 结构 |
 | --- | --- |
@@ -28,7 +29,7 @@ CI、本体、开发工具和官方拓展发行都调用 `.github/workflows/gate
 
 仓外装包测试从空工程执行离线安装。新机器按主仓锁文件安装后，还需要为这些工程解析公共依赖所用的元数据。CI 在构建后运行 `bash .github/scripts/shared/prepare-package-test-cache.sh`，用本地打出的 SDK 和创建器安装一次临时拓展工程。本地冷缓存可复用这条命令。后续测试仍执行 `--offline`。
 
-CI 完成一次全仓构建后，四个 Vitest 分片从同一归档还原库、面板、拓展和工具。分到仓外离线安装测试的分片会预热依赖缓存。第 1 片运行一次全仓 Biome 检查，执行 `typecheck:after-build` 检查面板以外的包，并运行 Arabic locale 回归。面板已在构建时由 `tsc -b` 检查。四片全部成功才通过统一的 `gate`。本地用 `vp run test` 跑全集，复现某片用 `vp run test --shard=1/4`，分片总数以 `gate.yml` 的矩阵为准。
+CI 完成一次全仓构建后，四个 Vitest 分片从同一归档还原库、面板、拓展和工具。分到仓外离线安装测试的分片会预热依赖缓存。第 1 片运行一次 `vp run check`，执行 `typecheck:after-build` 检查面板以外的包，并运行 Arabic locale 回归。面板已在构建时由 `tsc -b` 检查。四片全部成功才通过统一的 `gate`。本地用 `vp run test` 跑全集，复现某片用 `vp run test --shard=1/4`，分片总数以 `gate.yml` 的矩阵为准。
 
 dev 推送只修改根 `README.md`，且直接父提交已有成功门禁时，类型检查复用父提交的结果。文档守卫、构建、四个测试分片和 Arabic locale 回归仍运行。
 

@@ -1,4 +1,4 @@
-import { logText, t as serverText } from "../i18n/index.js";
+import type { Logger } from "@bilibili-notify/internal";
 /**
  * 核心设置的坏格表 → 问题表里的那一条,以及那句话。
  *
@@ -12,8 +12,7 @@ import { logText, t as serverText } from "../i18n/index.js";
  * - **其余的格**(含 `ai` 的其余子格):到面板改好保存就好(`ai` 的其余子格重存不碰密钥,
  *   由 `__tests__/store-invalid-settings.test.ts` 用真密钥袋钉着)。
  */
-
-import type { Logger } from "@bilibili-notify/internal";
+import { logText, t as serverText } from "../i18n/index.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import {
 	instanceIdOfEntry,

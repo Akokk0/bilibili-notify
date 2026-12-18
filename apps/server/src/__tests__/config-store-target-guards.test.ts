@@ -8,11 +8,10 @@ import type {
 	Disposable,
 	MessageBus,
 	PushTarget,
-	ServiceContext,
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../config/schema.js";
-import { CONFIG_DIR, type ConfigStore, createConfigStore } from "../config/store.js";
+import { CONFIG_DIR, type ConfigStore } from "../config/store.js";
+import { createTestConfigStore } from "./support/config-store.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
 
 // 目标不再自带平台:平台只在连接上。这份测试钉的是两道「改挂连接」的守卫(逐条写入与整节替换)
@@ -27,28 +26,8 @@ function makeBus(): MessageBus {
 	} as unknown as MessageBus;
 }
 
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	} as unknown as ServiceContext;
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
-
 function makeStore(dir: string): ConfigStore {
-	return createConfigStore({
-		bootstrap: makeBootstrap(dir),
-		dataRoot: dir,
-		bus: makeBus(),
-		serviceCtx: makeServiceCtx(),
-	});
+	return createTestConfigStore(dir, { bus: makeBus() });
 }
 
 function onebotConnection(id: string = randomUUID(), name = "NapCat"): Connection {

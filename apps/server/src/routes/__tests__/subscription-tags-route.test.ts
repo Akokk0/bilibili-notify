@@ -3,49 +3,28 @@
  * 所以这里接真的配置仓,只看路由把结果与失败原样交出去。
  */
 
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { ServiceContext } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { CONFIG_DIR, type ConfigStore, createConfigStore } from "../../config/store.js";
-import { createNodeMessageBus } from "../../runtime/message-bus.js";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { createTestConfigStore } from "../../__tests__/support/config-store.js";
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
+import { CONFIG_DIR, type ConfigStore } from "../../config/store.js";
 import { createSubscriptionTagsRoute } from "../subscription-tags.js";
 import type { RouteDeps } from "../types.js";
 
 const GAME = { id: "11111111-1111-4111-8111-111111111111", name: "游戏" };
 const CHAT = { id: "22222222-2222-4222-8222-222222222222", name: "杂谈" };
 
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
 let dataDir: string;
 let store: ConfigStore;
 let app: ReturnType<typeof createSubscriptionTagsRoute>;
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-subscription-tags-route-"));
+	dataDir = await testDataDir("bn-subscription-tags-route-");
 	await mkdir(join(dataDir, ...CONFIG_DIR), { recursive: true });
-	store = createConfigStore({
-		bootstrap: { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" },
-		dataRoot: dataDir,
-		bus: createNodeMessageBus(),
-		serviceCtx: makeServiceCtx(),
-	});
+	store = createTestConfigStore(dataDir);
 	await store.load();
 	app = createSubscriptionTagsRoute({ store } as unknown as RouteDeps);
-});
-
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
 });
 
 const put = (body: string) =>

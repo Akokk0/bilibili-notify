@@ -1,16 +1,14 @@
-import { platformDescriptor } from "../platform-descriptors.js";
+import type { Connection, PlatformAdapter, ServiceContext } from "@bilibili-notify/internal";
 /**
  * 三个内置适配器对「@全体 / 收不收得到回复 / 小程序卡」的回答。
  *
  * 能力由适配器回答；QQ 官方已接入群聊 / 频道 @全体，不能再沿用旧平台表的不支持结论。
  */
-
-import type { Connection, PlatformAdapter, ServiceContext } from "@bilibili-notify/internal";
-
 import { describe, expect, it, vi } from "vite-plus/test";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { createOnebotAdapter } from "../onebot.js";
+import { platformDescriptor } from "../platform-descriptors.js";
 import { createQQOfficialAdapter, createQQSessionRegistry } from "../qq-official.js";
 import { createWebhookAdapter } from "../webhook.js";
 

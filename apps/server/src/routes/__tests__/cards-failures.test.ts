@@ -12,7 +12,7 @@
  * 别的用例(成功路径、引用拦截、热切换……)在 cards-route.test.ts / library-route.test.ts,这里只放失败。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

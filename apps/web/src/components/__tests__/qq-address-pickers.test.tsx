@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { ChannelAddressPicker, SessionAddressPicker } from "../address-candidates";
 
@@ -11,8 +12,7 @@ const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
 vi.mock("../../services/api", () => ({ api: { get: getMock } }));
 
 function wrap(node: ReactNode) {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+	return renderWithQueryClient(node);
 }
 
 beforeEach(() => {

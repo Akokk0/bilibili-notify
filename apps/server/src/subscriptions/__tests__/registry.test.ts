@@ -7,7 +7,7 @@ import { makeIntegration, makeLogger, makeSource, SOURCE_KEY } from "./fixtures.
 // 登记表只认 `SourceContext` 的形状;这里的上下文只用到 logger,其余不碰。
 const ctxOf = () => {
 	const logger = makeLogger();
-	// biome-ignore lint/suspicious/noExplicitAny: 登记表测试只需要 logger
+	// oxlint-disable-next-line typescript/no-explicit-any -- 登记表测试只需要 logger
 	return { logger, ctx: { ...makeIntegration(logger) } as any };
 };
 

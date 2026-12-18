@@ -19,10 +19,10 @@ import {
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CardSourceEditor } from "./CardSourceEditor";
-import { HtmlSection } from "./SkinInspector";
-import { HookList, PropertyList } from "./StudioStyle";
 import { mapCard, setFrameCss } from "./skin-draft-ops";
+import { HtmlSection } from "./SkinInspector";
 import type { StudioCard, StudioEdit } from "./studio-hooks";
+import { HookList, PropertyList } from "./StudioStyle";
 import { useStudioLabels } from "./use-studio-labels";
 import { readDefaults } from "./use-studio-preview";
 

@@ -22,7 +22,6 @@
 
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -40,6 +39,7 @@ import { isValidImageRef } from "../images/image-store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { zeroBiliRow } from "../migration/__tests__/zero-fixtures.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
@@ -47,38 +47,9 @@ import { subscriptionsFileText } from "./support/subscriptions-file.js";
 /** 假浏览器:截图恒交这串字节,灌进去的每一份 HTML 留下来。 */
 const renderedHtml = vi.hoisted(() => [] as string[]);
 
-vi.mock("../runtime/puppeteer.js", async (importOriginal) => {
-	const real = await importOriginal<typeof import("../runtime/puppeteer.js")>();
-	const page = () => ({
-		setContent: async (html: string) => {
-			renderedHtml.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-card-jpeg"),
-		close: async () => {},
-		// 适配层给每一页开请求闸(只放行 data:);替身页不发请求,两样都是空操作。
-		on: () => {},
-		setRequestInterception: async () => {},
-	});
-	const browser = () => ({
-		connected: true,
-		newPage: async () => page(),
-		close: async () => {},
-		disconnect: () => {},
-		process: () => null,
-	});
-	return {
-		...real,
-		createPuppeteerAdapter: (opts: Parameters<typeof real.createPuppeteerAdapter>[0]) =>
-			real.createPuppeteerAdapter({
-				...opts,
-				launcher: { launch: async () => browser(), connect: async () => browser() },
-			}),
-	};
+vi.mock(import("../runtime/puppeteer.js"), async (importOriginal) => {
+	const { captureCards } = await import("./support/card-browser.js");
+	return captureCards(await importOriginal(), renderedHtml);
 });
 
 const FAKE = "fake-source";
@@ -103,22 +74,6 @@ interface Hook {
 	payload: { kind: string; text?: string; caption?: string; image?: { mime: string } };
 }
 
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
-
 /** 起一个只收 JSON 的本地 HTTP 服务,每个请求体交给 `onBody`,回它给的那份 JSON。 */
 async function listenJson(
 	onBody: (body: unknown) => unknown,
@@ -138,10 +93,7 @@ async function listenJson(
 			res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply));
 		});
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const address = server.address();
-	if (!address || typeof address === "string") throw new Error("本地服务没起来");
-	return { server, port: address.port };
+	return { server, port: await listenLoopback(server) };
 }
 
 /** 女仆聊天口(流式)那一问:第一轮回一次 `get_creator_stats` 的工具调用,工具结果喂回来之后回一句话;喂回来的正文记下。 */
@@ -180,8 +132,8 @@ describe("B 站 + 拓展同在一台 BN e2e:统计页、粉丝面板、锐评按
 	let gen: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let aiServer: Server;
-	let hookServer: Server;
+	let aiServer: Server | undefined;
+	let hookServer: Server | undefined;
 	let webhookTarget: string;
 	const aiCalls: AiCall[] = [];
 	const hooks: Hook[] = [];
@@ -465,9 +417,9 @@ describe("B 站 + 拓展同在一台 BN e2e:统计页、粉丝面板、锐评按
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await new Promise<void>((resolve) => hookServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(aiServer);
+		await closeTestServer(hookServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("统计页:两行按订阅 id 认;B 站行照老规矩(今天没采样就是无记录),拓展行的「那天有记录」只看它自己的「在记」", async () => {

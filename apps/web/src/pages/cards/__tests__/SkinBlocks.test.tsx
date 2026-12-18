@@ -1,7 +1,10 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
-import { i18n } from "../../../i18n";
-
+import type { CardSkinManifest } from "@bilibili-notify/contract";
+import {
+	CARD_PREVIEW_SCENES,
+	CARD_SKIN_LIMITS,
+	CARD_SKIN_RANK_GUIDE,
+	type CardKind,
+} from "@bilibili-notify/internal/card-skin";
 /**
  * 内容列表 + 检查器那条回路(ADR-0014 决策 6 / 20 / 21)。
  *
@@ -10,19 +13,12 @@ import { i18n } from "../../../i18n";
  * 而页面看着还是一排块);② 点一下真的选中;③ 检查器里改一个数,**改动真的回到调用方**
  * (断了的话界面上数字变了、草稿一个字没动);④ 皮肤没定义这种卡时说人话而不是白屏。
  */
-
-import type { CardSkinManifest } from "@bilibili-notify/contract";
-import {
-	CARD_PREVIEW_SCENES,
-	CARD_SKIN_LIMITS,
-	CARD_SKIN_RANK_GUIDE,
-	type CardKind,
-} from "@bilibili-notify/internal/card-skin";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { SkinBlocks, type SkinSelection } from "../SkinBlocks";
-import { SkinInspector } from "../SkinInspector";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../../__tests__/select-controls";
+import { i18n } from "../../../i18n";
 import {
 	addBlock,
 	addCustomBlock,
@@ -34,6 +30,8 @@ import {
 	setFrame,
 	setFrameCss,
 } from "../skin-draft-ops";
+import { SkinBlocks, type SkinSelection } from "../SkinBlocks";
+import { SkinInspector } from "../SkinInspector";
 
 // This scenario uses Chinese UI; it must not depend on untranslated fallbacks.
 beforeEach(() => {

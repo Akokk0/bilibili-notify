@@ -1,5 +1,5 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
-import { BUILTIN_INTEGRATION_KEYS, BUILTIN_INTEGRATION_SETTINGS } from "../../compose.js";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 /**
  * `/api/ext/:id/settings` —— 拓展设置自己的读写口(ADR-0019 决策 35)。
  *
@@ -13,9 +13,6 @@ import { BUILTIN_INTEGRATION_KEYS, BUILTIN_INTEGRATION_SETTINGS } from "../../co
  * 搭的是**真的**一整条:真的 ConfigStore(落盘、排队)、真的装载器(拓展经 `ctx.settings(schema)`
  * 交 zod,宿主从跑着的那份把手上取)、真的 bus → WS 帧接线。零件各自绿证明不了接上了。
  */
-
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
 	ErrorResponse,
@@ -30,10 +27,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { z } from "zod";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
-import { inertTransitImages } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { memoryIntegrationStore } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { createApp, createCardSkinStore } from "../../app.js";
+import { BUILTIN_INTEGRATION_KEYS, BUILTIN_INTEGRATION_SETTINGS } from "../../compose.js";
 import type { BootstrapConfig } from "../../config/schema.js";
 import { extensionSettingsFile } from "../../config/store.js";
 import { type LoadedExtensions, loadExtensions } from "../../extensions/loader.js";

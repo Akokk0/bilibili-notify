@@ -1,5 +1,5 @@
 import { type SourceNounsView, sourceNounsOf } from "@bilibili-notify/contract";
-import { logText, t } from "../i18n/index.js";
+import type { RoastCardCreator } from "@bilibili-notify/image";
 /**
  * 把一份锐评发出去 —— 文案、卡片、降级、多目标。
  *
@@ -7,8 +7,6 @@ import { logText, t } from "../i18n/index.js";
  * 由页面回传)和定时推送(调度器,多目标、内容自己生成)最终都落到这里。分成两份写
  * 的话,「渲染挂了降级成文字」这类行为迟早只有一条路上还留着。
  */
-
-import type { RoastCardCreator } from "@bilibili-notify/image";
 import {
 	colorFromSeed,
 	type Failure,
@@ -19,6 +17,7 @@ import {
 	type Subscription,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
+import { logText, t } from "../i18n/index.js";
 import { imageDataUrl, readProfileAvatar } from "../images/profile-avatar.js";
 import type { RouteDeps } from "../routes/types.js";
 import { roastSubjectName } from "./roast-subject.js";

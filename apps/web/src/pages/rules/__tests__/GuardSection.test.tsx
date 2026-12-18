@@ -5,7 +5,6 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
  * 每档一块;某一档某一格没填时输入框的占位显示跟随的默认。补丁落在 `defaults.templates.membership.guard` 上:
  * 清空一格是显式 `null`(JSON Merge Patch 语义),一档两格都清空就把这一档整个 `null` 掉。
  */
-
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
@@ -15,7 +14,7 @@ beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
 });
 
-import { GuardSection } from "../sections";
+import { GuardSection } from "../MembershipRules";
 import { makeDefaults, makeSource } from "./fixtures";
 
 afterEach(cleanup);

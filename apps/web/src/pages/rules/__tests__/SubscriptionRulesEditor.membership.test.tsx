@@ -1,4 +1,6 @@
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 // @vitest-environment jsdom
 /**
  * per-UP 编辑器里会员与醒目留言的两处(㉓d):
@@ -8,36 +10,26 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
  * - 「上舰提示覆盖」:订阅自己的一整份 B 站体系文案(`overrides.templates.membership.guard`:enabled + 体系默认 + 按档覆盖),
  *   开 = 以全局那份为起点整份换成订阅的;关 = 这一项拿掉。
  *
- * 清空一个覆盖要真的能清掉(这个仓里反复栽的「关不掉」):保存走 `buildOverridesPatch`,这里直接看下发给服务端的 PATCH body。
+ * 清空一个覆盖要真的能清掉(这个仓里反复栽的「关不掉」):保存走 `buildSubscriptionRulesPatch`,这里直接看下发给服务端的 PATCH body。
  */
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { resetDraftStore } from "../../../__tests__/draft-store";
 import { chooseSelect } from "../../../__tests__/select-controls";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import type { MembershipProgram } from "../../../config/membership-programs";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
 import { useDraftStore } from "../../../store/draft";
 import { makeEmptySubscription, type Subscription } from "../../../types/domain";
 import type { GlobalDefaults } from "../../../types/globals";
-import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import type { SectionId } from "../sections";
+import { SubscriptionRulesEditor } from "../SubscriptionRulesEditor";
 import { makeAi, makeDefaults } from "./fixtures";
 
 vi.mock("../../../services/api", () => ({
 	api: { patch: vi.fn() },
 	ApiError: class extends Error {},
 }));
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-}
 
 const subOf = (overrides: Subscription["overrides"] = {}): Subscription => ({
 	...makeEmptySubscription({ sourceKey: "sample-source", externalId: "123456" }),
@@ -62,26 +54,25 @@ function renderEditor(
 	defaults: GlobalDefaults,
 	programs = PROGRAMS,
 ) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<SubscriptionRulesEditor
-				sub={sub}
-				platform={{
-					label: "Sample",
-					features: ["superchat", "membership", "liveStart", "liveEnd", "liveStreaming"],
-					supportedExtras: [],
-					status: "running",
-					absent: false,
-					showBadge: false,
-					membershipPrograms: programs,
-				}}
-				defaults={defaults}
-				factory={templateDefaultsFor("zh-CN")}
-				presets={makeAi().presets}
-				section={section}
-			/>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(
+		<SubscriptionRulesEditor
+			sub={sub}
+			platform={{
+				label: "Sample",
+				features: ["superchat", "membership", "liveStart", "liveEnd", "liveStreaming"],
+				supportedExtras: [],
+				status: "running",
+				absent: false,
+				showBadge: false,
+				membershipPrograms: programs,
+			}}
+			defaults={defaults}
+			factory={templateDefaultsFor("zh-CN")}
+			presets={makeAi().presets}
+			section={section}
+		/>,
+		qc,
 	);
 	const field = (code: string) => view.container.querySelector(`[data-code="${code}"]`);
 	const headerToggle = () => view.container.querySelector("button") as HTMLButtonElement;
@@ -105,14 +96,14 @@ async function saveAndGetOverrides(sub: Subscription): Promise<Record<string, un
 
 beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
+	resetDraftStore();
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.patch).mockResolvedValue({});
 });
 
 afterEach(() => {
 	cleanup();
-	resetStore();
+	resetDraftStore();
 	vi.clearAllMocks();
 });
 
@@ -159,7 +150,7 @@ describe("公共会员门槛", () => {
 	it("来源和语言刷新不重置未保存门槛，隐藏体系仍保留且不自动保存", async () => {
 		const sub = subOf({ superchat: { minAmount: 10 }, membership: { minRank: { retired: 8 } } });
 		const defaults = makeDefaults();
-		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const qc = createTestQueryClient();
 		const props = {
 			sub,
 			defaults,
@@ -178,10 +169,9 @@ describe("公共会员门槛", () => {
 				{ id: "readers", name: "Readers", tiers: [{ key: "silver", name: "Silver", rank: 4 }] },
 			],
 		};
-		const view = render(
-			<QueryClientProvider client={qc}>
-				<SubscriptionRulesEditor {...props} platform={platform} />
-			</QueryClientProvider>,
+		const view = renderWithQueryClient(
+			<SubscriptionRulesEditor {...props} platform={platform} />,
+			qc,
 		);
 		const amount = () =>
 			view.container.querySelector('[data-code="superchat.minAmount"] input') as HTMLInputElement;
@@ -201,7 +191,7 @@ describe("公共会员门槛", () => {
 			expect(api.patch).not.toHaveBeenCalled();
 			const overrides = await saveAndGetOverrides(sub);
 			expect(overrides.superchat).toEqual({ minAmount: 77 });
-			expect(overrides.membership).toEqual({ minRank: { retired: 8 } });
+			expect(overrides).not.toHaveProperty("membership");
 		} finally {
 			act(() => i18n.set(prior));
 		}
@@ -225,7 +215,7 @@ describe("公共会员门槛", () => {
 		expect(field("membership.minRank.custom")).toBeNull();
 		expect(field("membership.minRank.empty")).toBeNull();
 		const overrides = await saveAndGetOverrides(sub);
-		expect(overrides.membership).toEqual({ minRank: { retired: 8, readers: 4 } });
+		expect(overrides.membership).toEqual({ minRank: { readers: 4 } });
 	});
 });
 
@@ -313,7 +303,7 @@ describe("「直播阈值覆盖」× 醒目留言与会员的门槛", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.superchat).toBeNull();
-		expect(overrides.membership).toEqual({ minRank: { guard: null, other: 3 } });
+		expect(overrides.membership).toEqual({ minRank: { guard: null } });
 	});
 });
 
@@ -384,7 +374,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.templates).toEqual({
-			membership: { guard: ownGuard({ tiers: { commander: { template: "提督来了" } } }) },
+			membership: { guard: { tiers: { commander: { template: "提督来了" } } } },
 		});
 	});
 
@@ -407,9 +397,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 		expect(overrides.templates).toEqual({
 			membership: {
 				guard: {
-					enabled: true,
-					default: { template: "订阅默认 {viewer}", imageUrl: "" },
-					tiers: { captain: { template: null, imageUrl: "k.png" }, governor: null },
+					tiers: { captain: { template: null }, governor: null },
 				},
 			},
 		});
@@ -425,7 +413,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.templates).toEqual({
-			membership: { guard: ownGuard({ default: { template: "新的订阅默认", imageUrl: "d.png" } }) },
+			membership: { guard: { default: { template: "新的订阅默认", imageUrl: "d.png" } } },
 		});
 	});
 
@@ -450,8 +438,7 @@ describe("「上舰提示覆盖」× 体系文案", () => {
 
 		const overrides = await saveAndGetOverrides(sub);
 		expect(overrides.templates).toEqual({
-			liveStart: "我的开播",
-			membership: { guard: null, other },
+			membership: { guard: null },
 		});
 	});
 });

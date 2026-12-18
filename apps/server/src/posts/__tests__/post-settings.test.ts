@@ -199,16 +199,32 @@ describe("makePostSettingsReader — 不该推就回 undefined", () => {
 		};
 		const subscription = vi.fn((id: string) => (id === state.sub?.id ? state.sub : undefined));
 		const sourceRunning = vi.fn((_sub: Subscription) => state.running);
-		const read = makePostSettingsReader({
+		const targetIds = vi.fn(() => state.targetIds);
+		const globals = vi.fn(() => state.g);
+		const { settings: read, isActive } = makePostSettingsReader({
 			subscription,
-			globals: () => state.g,
+			globals,
+			defaultPostEnabled: () => state.g.defaults.features.post,
 			sourceRunning,
 			postTemplates: () => undefined,
-			targetIds: () => state.targetIds,
+			targetIds,
 		});
-		return { state, read, subscription, sourceRunning };
+		return { state, read, subscription, sourceRunning, targetIds, isActive, globals };
 	}
 	const ID = biliSub().id;
+
+	it("入队与异步回问跟随全局开关、订阅覆盖和来源状态，无需枚举 AI 目标", () => {
+		const t = setup();
+		expect(t.isActive(ID)).toBe(true);
+		t.state.g.defaults.features.post = false;
+		expect(t.isActive(ID)).toBe(false);
+		t.state.sub = biliSub({ features: { post: true } });
+		expect(t.isActive(ID)).toBe(true);
+		t.state.running = false;
+		expect(t.isActive(ID)).toBe(false);
+		expect(t.targetIds).not.toHaveBeenCalled();
+		expect(t.globals).not.toHaveBeenCalled();
+	});
 
 	it("订阅在、启用着、作品开关开着、来源在跑 → 折好的设置(与 postSettingsOf 同一份)", () => {
 		const t = setup();
@@ -277,9 +293,10 @@ describe("makePostSettingsReader — 要不要生成点评(aiEnabled 的折法,A
 		g.ai.enabled = opts.master ?? true;
 		g.ai.writing.post = { isOnByDefault: opts.enabled, byTarget: opts.byTarget ?? {} };
 		const sub = biliSub();
-		const read = makePostSettingsReader({
+		const { settings: read } = makePostSettingsReader({
 			subscription: () => sub,
 			globals: () => g,
+			defaultPostEnabled: () => g.defaults.features.post,
 			sourceRunning: () => true,
 			postTemplates: () => undefined,
 			targetIds: () => opts.targetIds ?? [T1],
@@ -313,9 +330,10 @@ describe("makePostSettingsReader — 要不要生成点评(aiEnabled 的折法,A
 		g.ai.enabled = true;
 		g.ai.writing.post = { isOnByDefault: false, byTarget: { [T1]: true } };
 		let ids = [T1];
-		const read = makePostSettingsReader({
+		const { settings: read } = makePostSettingsReader({
 			subscription: () => biliSub(),
 			globals: () => g,
+			defaultPostEnabled: () => g.defaults.features.post,
 			sourceRunning: () => true,
 			postTemplates: () => undefined,
 			targetIds: () => ids,
@@ -333,9 +351,10 @@ it("普通作品和视频分别取来源模板，订阅和全局覆盖优先，�
 		post: "source {name}",
 		postVideo: "source video {name}",
 	};
-	const read = makePostSettingsReader({
+	const { settings: read } = makePostSettingsReader({
 		subscription: () => sub,
 		globals: () => globals,
+		defaultPostEnabled: () => globals.defaults.features.post,
 		sourceRunning: () => true,
 		postTemplates: () => templates,
 		targetIds: () => [],
@@ -357,9 +376,10 @@ describe("单订阅 AI 提示词与记忆开关折叠", () => {
 		const g = makeDefaultGlobalSettings();
 		const sub = biliSub();
 		sub.overrides.ai = { prompt: "这是固定系列《夜航》" };
-		const read = makePostSettingsReader({
+		const { settings: read } = makePostSettingsReader({
 			subscription: () => sub,
 			globals: () => g,
+			defaultPostEnabled: () => g.defaults.features.post,
 			sourceRunning: () => true,
 			postTemplates: () => undefined,
 			targetIds: () => [],
@@ -373,9 +393,10 @@ describe("单订阅 AI 提示词与记忆开关折叠", () => {
 		const g = makeDefaultGlobalSettings();
 		g.ai.memory.enabled = false;
 		const sub = biliSub();
-		const read = makePostSettingsReader({
+		const { settings: read } = makePostSettingsReader({
 			subscription: () => sub,
 			globals: () => g,
+			defaultPostEnabled: () => g.defaults.features.post,
 			sourceRunning: () => true,
 			postTemplates: () => undefined,
 			targetIds: () => [],

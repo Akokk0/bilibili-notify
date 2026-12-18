@@ -1,4 +1,4 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import { mkdtemp, rm } from "node:fs/promises";
 /**
  * **真装配里,日志出口按集成存下的值与 B 站罐子里的 cookie 打码**(接线守卫)。
  *
@@ -8,13 +8,11 @@ import { fixedTimezone } from "../../__tests__/support/integration-io.js";
  * 一条 cookie 进罐、打一条日志,日志钩子(环形缓冲 / 归档用的那个)里看不到明文。
  * 值都是一眼看得出的假值。
  */
-
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { inertSettingsOf } from "../../__tests__/support/inert-settings.js";
-import { inertTransitImages } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, inertTransitImages } from "../../__tests__/support/integration-io.js";
 import { Api } from "../../bilibili/api/index.js";
 import { createBiliContext } from "../../bilibili/context.js";
 import { settingsSegment } from "../../bilibili/settings.js";

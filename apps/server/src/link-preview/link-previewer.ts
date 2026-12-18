@@ -1,4 +1,4 @@
-import { logText } from "../i18n/index.js";
+import type { CardColorOptions, RenderPriority } from "@bilibili-notify/image";
 /**
  * 链接解析 —— 群里有人贴了某个集成的解析器认得的链接(今天是 B 站视频),机器人自动回一张卡片
  * (图片卡或原生分享卡),或者只回一段文字(作者名 + 作品文字)。
@@ -14,8 +14,6 @@ import { logText } from "../i18n/index.js";
  * **只有一个入口** {@link LinkPreviewer.handleMessage}:进来的已经是 adapter 归一化好的群
  * 消息,平台的原始帧长什么样到这里已经不可见了 —— 桥后面那些平台我们连帧都没见过。
  */
-
-import type { CardColorOptions, RenderPriority } from "@bilibili-notify/image";
 import type { InboundGroupMessage } from "@bilibili-notify/internal";
 import {
 	type ConnectionCapabilities,
@@ -30,6 +28,7 @@ import {
 	type NotificationPayload,
 	type Post,
 } from "@bilibili-notify/internal";
+import { logText } from "../i18n/index.js";
 import { clip, postText } from "../posts/post-text.js";
 import { RecencyTable } from "../util/recency-table.js";
 import { extractUrls } from "./extract-urls.js";

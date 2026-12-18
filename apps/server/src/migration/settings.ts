@@ -32,8 +32,8 @@ import {
 	isPrivateTarget,
 	type PushTarget,
 } from "@bilibili-notify/internal";
-import { migrateAiSettings, removeZeroBuiltinPresets, zeroAiPresetsWereEmpty } from "./ai.js";
 import { renameAiSearchScenes } from "./ai-search.js";
+import { migrateAiSettings, removeZeroBuiltinPresets, zeroAiPresetsWereEmpty } from "./ai.js";
 import { moveGlobalCards } from "./card-moves.js";
 import { moveGlobalAi, moveTemplateLedger, splitAppSettings } from "./core-sections.js";
 import { renameGlobalSettingsKeys } from "./feature-renames.js";

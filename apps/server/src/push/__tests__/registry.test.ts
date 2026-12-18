@@ -253,7 +253,7 @@ describe("adapter 注册表 · 登记即 start、注销即 stop", () => {
 		vi.mocked(adapter.stop).mockImplementation(
 			() =>
 				({
-					// biome-ignore lint/suspicious/noThenProperty: 故意造一个非原生的 thenable
+					// oxlint-disable-next-line unicorn/no-thenable -- 故意造一个非原生的 thenable
 					then(_resolve: (v: unknown) => void, reject: (e: unknown) => void) {
 						reject(new Error("thenable-fail"));
 					},

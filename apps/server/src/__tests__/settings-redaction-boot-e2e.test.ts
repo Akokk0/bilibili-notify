@@ -9,7 +9,6 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -18,6 +17,7 @@ import { type ServerHandle, startServer } from "../index.js";
 import type { NodeServiceContext } from "../runtime/service-context.js";
 import type { LogEntry } from "../ws/types.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installBridgeInto } from "./support/install-bridge.js";
 
@@ -55,22 +55,6 @@ const NEW_TOKEN = "FAKE-bridge-token-new";
 const ACCESS_TOKEN = "FAKE-onebot-access-token";
 const ONEBOT_URL = "http://FAKE-onebot-host:5700/";
 const AI_KEY = "FAKE-ai-api-key-value";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("设置里的机密接在开机路径上", () => {
 	let dataDir: string;

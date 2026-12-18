@@ -1,16 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { CommentaryGenerator } from "../commentary-generator";
 import { formatLiveSummaryInput, formatPostCommentInput } from "../tool-texts";
+import { oai } from "./chat-client";
 import { aiConfig, fakeServiceCtx, testNouns } from "./harness";
 
-const oai = vi.hoisted(() => {
-	const create = vi.fn();
-	class FakeOpenAI {
-		chat = { completions: { create } };
-	}
-	return { create, FakeOpenAI };
-});
-vi.mock("openai", () => ({ default: oai.FakeOpenAI }));
+vi.mock("openai", () => import("./chat-client"));
 
 beforeEach(() => {
 	oai.create.mockReset();

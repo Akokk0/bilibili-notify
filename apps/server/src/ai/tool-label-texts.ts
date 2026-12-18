@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import type { AiToolLabelFields } from "@bilibili-notify/ai";
 /**
  * 服务端注入给聊天的几把工具(读技能、做皮肤、卡片工坊)给人看的标签。
  *
@@ -7,10 +7,9 @@ import { t as serverText } from "../i18n/index.js";
  *
  * `labelArg`:小条上补哪一格入参(`keys` 按顺序取第一个有值的,`format` 翻那一格的值)。
  */
-
-import type { AiToolLabelFields } from "@bilibili-notify/ai";
 import type { AI_CARD_WORKSHOP_TOOLS as CARD } from "@bilibili-notify/contract";
 import { CARD_KIND_NAMES } from "@bilibili-notify/internal";
+import { t as serverText } from "../i18n/index.js";
 
 /** 卡种名翻成中文;认不出就原样留着,别留一片空白。 */
 const kindName = (kind: string): string =>

@@ -71,7 +71,7 @@ export function decodeFrames(data: Uint8Array): DecodedPacket[] {
 const textDecoder = new TextDecoder();
 
 function collectPackets(data: Uint8Array, out: DecodedPacket[]): void {
-	for (let offset = 0; offset + HEADER_LENGTH <= data.length; ) {
+	for (let offset = 0; offset + HEADER_LENGTH <= data.length;) {
 		const view = new DataView(data.buffer, data.byteOffset + offset);
 		const packetLength = view.getUint32(0);
 		if (packetLength < HEADER_LENGTH || offset + packetLength > data.length) return;

@@ -252,11 +252,13 @@ describe("日志跟给它的那个宿主上下文", () => {
 		let flow: LoginFlow | undefined;
 		const apiStart = Api.prototype.start;
 		vi.spyOn(Api.prototype, "start").mockImplementation(function (this: Api) {
+			// oxlint-disable-next-line typescript/no-this-alias -- 测试替身把当前实例交给断言。
 			api = this;
 			return apiStart.call(this);
 		});
 		const flowStart = LoginFlow.prototype.start;
 		vi.spyOn(LoginFlow.prototype, "start").mockImplementation(function (this: LoginFlow) {
+			// oxlint-disable-next-line typescript/no-this-alias -- 测试替身把当前实例交给断言。
 			flow = this;
 			return flowStart.call(this);
 		});

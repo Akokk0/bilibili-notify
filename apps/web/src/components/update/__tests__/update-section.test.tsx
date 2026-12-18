@@ -9,11 +9,12 @@
  */
 
 import type { UpdateStatusView } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import { browser, useRestartStore } from "../restart";
 import { UpdateSection, type UpdateSectionProps } from "../update-section";
@@ -57,7 +58,7 @@ function serve(state: UpdateStatusView["state"], over: Partial<UpdateStatusView>
 }
 
 function renderSection(at = "/system", props: UpdateSectionProps = {}) {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return render(
 		<MemoryRouter initialEntries={[at]}>
 			<QueryClientProvider client={qc}>
@@ -467,7 +468,24 @@ describe("UpdateSection —— 设置", () => {
 		],
 	] as const)(
 		"%s translates loading, controls and download choices without changing actions",
-		async (locale, heading, loading, subtitle, release, check, download, apply, noRollback, stable, prerelease, channel, auto, autoLabel, onlyDownload, manualApply) => {
+		async (
+			locale,
+			heading,
+			loading,
+			subtitle,
+			release,
+			check,
+			download,
+			apply,
+			noRollback,
+			stable,
+			prerelease,
+			channel,
+			auto,
+			autoLabel,
+			onlyDownload,
+			manualApply,
+		) => {
 			i18n.set({ locale, voice: "plain" });
 			const initial = serve({
 				phase: "available",

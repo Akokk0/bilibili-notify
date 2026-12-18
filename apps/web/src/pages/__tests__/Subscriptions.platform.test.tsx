@@ -7,11 +7,11 @@
  */
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import Subscriptions from "../Subscriptions";
 
@@ -111,16 +111,13 @@ afterEach(() => {
 });
 
 function renderSubs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/subs"]}>
-				<Routes>
-					<Route path="/subs" element={<Subscriptions />} />
-					<Route path="/extensions/:id" element={<div>Source settings destination</div>} />
-				</Routes>
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Routes>
+				<Route path="/subs" element={<Subscriptions />} />
+				<Route path="/extensions/:id" element={<div>Source settings destination</div>} />
+			</Routes>
+		</MemoryRouter>,
 	);
 }
 

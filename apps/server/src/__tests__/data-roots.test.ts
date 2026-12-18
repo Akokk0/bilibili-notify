@@ -130,7 +130,7 @@ describe("守卫 13 后半:数据根下只经目录表拼路径", () => {
 				'join(dataRoot, "state");',
 				'resolvePath(opts.dataRoot, "extensions");',
 				'path.join(runtime.hostRoot, "logs");',
-				// biome-ignore lint/suspicious/noTemplateCurlyInString: 样例源码里本来就要有模板串
+				// oxlint-disable-next-line no-template-curly-in-string -- 样例源码里本来就要有模板串
 				"const t = `${dataRoot}/history`;",
 				'const s = dataRoot + "/fans";',
 			].join("\n"),
@@ -139,7 +139,7 @@ describe("守卫 13 后半:数据根下只经目录表拼路径", () => {
 			'3: join(dataRoot, "state")',
 			'4: resolvePath(opts.dataRoot, "extensions")',
 			'5: path.join(runtime.hostRoot, "logs")',
-			// biome-ignore lint/suspicious/noTemplateCurlyInString: 样例源码里本来就要有模板串
+			// oxlint-disable-next-line no-template-curly-in-string -- 样例源码里本来就要有模板串
 			"6: `${dataRoot}/history`",
 			'7: dataRoot + "/fans"',
 		]);
@@ -153,7 +153,7 @@ describe("守卫 13 后半:数据根下只经目录表拼路径", () => {
 				'join(stateDir, "globals.json");',
 				"relative(dataRoot, file);",
 				"join(other, dataRoot);",
-				// biome-ignore lint/suspicious/noTemplateCurlyInString: 样例源码里本来就要有模板串
+				// oxlint-disable-next-line no-template-curly-in-string -- 样例源码里本来就要有模板串
 				"const t = `root=${dataRoot}`;",
 				'myJoin(dataRoot, "x");',
 			].join("\n"),

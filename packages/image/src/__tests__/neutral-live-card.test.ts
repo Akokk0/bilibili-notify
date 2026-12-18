@@ -15,7 +15,7 @@
  *    契约的 `creator.avatar` 随之是地址 / 空串。
  */
 
-import type { CardSkinManifest, ImageRef, ServiceContext } from "@bilibili-notify/internal";
+import type { CardSkinManifest, ImageRef } from "@bilibili-notify/internal";
 import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { createI18n, type Locale } from "@bilibili-notify/internal/i18n";
 import {
@@ -25,19 +25,9 @@ import {
 } from "@bilibili-notify/internal/texts";
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ImageRenderer } from "../image-renderer";
 import { liveCoverPlaceholder } from "../live-view";
-import type { PuppeteerLike } from "../puppeteer";
 import type { LiveCardInput } from "../templates/live-card";
-
-const SERVICE_CTX: ServiceContext = {
-	logger: { debug() {}, info() {}, warn() {}, error() {} },
-	setInterval: () => ({ dispose() {} }),
-	setTimeout: () => ({ dispose() {} }),
-	onDispose: () => {},
-	signal: new AbortController().signal,
-	track: () => {},
-};
+import { makeBlockRenderer } from "./card-renderer";
 
 /** 两个图库引用与它们解析出的地址(宿主注入的解析口换的是 data URL)。 */
 const FACE_REF: ImageRef = `${"a".repeat(64)}.png`;
@@ -56,33 +46,13 @@ function makeRenderer(
 		timezone?: () => string;
 	} = {},
 ) {
-	const captured: string[] = [];
-	const page = {
-		setContent: async (html: string) => {
-			captured.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-jpeg"),
-		close: async () => {},
-	};
-	const renderer = new ImageRenderer({
-		serviceCtx: SERVICE_CTX,
-		puppeteer: { page: async () => page } as unknown as PuppeteerLike,
-		config: { font: "sans-serif" },
-		resolveAsset: opts.resolveAsset ?? (async () => ""),
-		resolveFontFace: async () => "",
-		timezone: opts.timezone ?? (() => "Asia/Shanghai"),
-		resolveCardSkin: opts.resolveCardSkin ?? (() => BLOCK_CARD_SKIN),
+	return makeBlockRenderer({
+		...opts,
 		resolveImageRef:
 			opts.resolveImageRef === null
 				? undefined
 				: (opts.resolveImageRef ?? (async (ref) => RESOLVED[ref])),
 	});
-	return { renderer, captured };
 }
 
 const COVER = "data:image/png;base64,COVER";

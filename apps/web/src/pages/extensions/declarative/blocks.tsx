@@ -282,7 +282,7 @@ function KeyValueBlock({
 	return (
 		<dl className={`grid gap-2.5 ${kvColumns(items.length)}`}>
 			{items.map((item, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: 标签不保证不重名;整份交来的一排,按位置就是身份
+				// oxlint-disable-next-line react/no-array-index-key -- 标签不保证不重名;整份交来的一排,按位置就是身份
 				<div key={i} className="min-w-0 rounded-lg bg-bn-surface-muted px-2.5 py-2">
 					<dt className="text-bn-2xs text-bn-text-tertiary">{item.label}</dt>
 					<dd
@@ -387,7 +387,7 @@ function TableBlock({
 				<div className="flex flex-col divide-y divide-bn-border-subtle">
 					{rows.map((row, r) => (
 						<div
-							// biome-ignore lint/suspicious/noArrayIndexKey: 行是拓展整份交来的,没有自带身份
+							// oxlint-disable-next-line react/no-array-index-key -- 行是拓展整份交来的,没有自带身份
 							key={r}
 							className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-[9px]"
 						>

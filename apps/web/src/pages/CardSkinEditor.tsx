@@ -25,15 +25,10 @@ import { useCoreSettings } from "../hooks/useSettings";
 import { useT } from "../i18n";
 import { streamCardSkinAiCss } from "../services/cardSkinAi";
 import { errorTextOf } from "../services/error-text";
-
-import { CardWorkshopButton } from "./cards/CardWorkshopButton";
 import { cardSkinAiReadiness } from "./cards/card-skin-ai";
 import { useCardSkinList } from "./cards/card-skins-query";
+import { CardWorkshopButton } from "./cards/CardWorkshopButton";
 import { serverErrors } from "./cards/preview-error";
-import { SkinBlocks, type SkinSelection } from "./cards/SkinBlocks";
-import { type InspectorAi, SkinInspector } from "./cards/SkinInspector";
-import { SkinStudio } from "./cards/SkinStudio";
-import { useStudioChat } from "./cards/StudioChat";
 import {
 	addBlock,
 	addCustomBlock,
@@ -73,6 +68,10 @@ import {
 	useStudioCopy,
 	useUploadCardSkinAsset,
 } from "./cards/skin-editor-query";
+import { SkinBlocks, type SkinSelection } from "./cards/SkinBlocks";
+import { type InspectorAi, SkinInspector } from "./cards/SkinInspector";
+import { SkinStudio } from "./cards/SkinStudio";
+import { useStudioChat } from "./cards/StudioChat";
 import { useSkinHistory } from "./cards/use-skin-history";
 
 /** Stable card icons; localized names are read during rendering. */

@@ -1,4 +1,4 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 /**
  * 开一个集成(`integrations/open.ts`):请求客户端、上下文、收尾挂在一起。每个集成(B 站、内置适配器、对拍的假来源)
  * 经它开出自己的 `ctx.http` / `ctx.fetchImage` / `ctx.storeImage`。
@@ -6,14 +6,12 @@ import { fixedTimezone } from "../../__tests__/support/integration-io.js";
  * 请求打到本地回环的 HTTP / WebSocket 服务;存储用内存版(`memoryStoreHandle`),图库的「在途」写口用记账的假的
  * (`integrationIo`)。
  */
-
-import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fail, type Json } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { WebSocketServer } from "ws";
 import { inertSettings } from "../../__tests__/support/inert-settings.js";
-import { integrationIo } from "../../__tests__/support/integration-io.js";
+import { fixedTimezone, integrationIo } from "../../__tests__/support/integration-io.js";
 import { memoryStoreHandle } from "../../__tests__/support/memory-key-value-store.js";
 import { png } from "../../__tests__/support/report-images.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";

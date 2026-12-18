@@ -11,10 +11,10 @@
  */
 
 import type { ExtensionEntryView, ExtensionsResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import ExtensionDetail from "../ExtensionDetail";
 
@@ -85,15 +85,12 @@ function renderDetail() {
 		if (url === "/api/ext/douyin/docs") return {};
 		throw new Error(`没有这个口:${url}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/extensions/douyin"]}>
-				<Routes>
-					<Route path="/extensions/:id" element={<ExtensionDetail />} />
-				</Routes>
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/extensions/douyin"]}>
+			<Routes>
+				<Route path="/extensions/:id" element={<ExtensionDetail />} />
+			</Routes>
+		</MemoryRouter>,
 	);
 }
 

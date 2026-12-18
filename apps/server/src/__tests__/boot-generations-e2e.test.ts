@@ -24,7 +24,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ExtensionsResponse } from "@bilibili-notify/contract";
@@ -38,6 +37,7 @@ import {
 	writePendingGeneration,
 } from "../runtime/generations.js";
 import { createSystemNoticeStore } from "../runtime/system-notices.js";
+import { findFreePort } from "./support/free-port.js";
 
 const gate = vi.hoisted(() => ({
 	hold: undefined as Promise<void> | undefined,
@@ -77,22 +77,6 @@ vi.mock("../migration/zero-generation.js", async (importOriginal) => {
 		},
 	};
 });
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 async function waitForResponse(url: string, timeoutMs = 3_000): Promise<Response> {
 	const deadline = Date.now() + timeoutMs;

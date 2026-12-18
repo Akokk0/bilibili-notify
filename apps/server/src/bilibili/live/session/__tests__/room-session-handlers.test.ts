@@ -24,6 +24,21 @@ const CAPTAIN: LiveEvent = {
 	price: 198_000,
 };
 
+describe("付费互动与下播", () => {
+	it.each([SUPERCHAT, CAPTAIN])("等待主播资料时收到下播，忽略迟到的 $kind", async (event) => {
+		const h = await listening();
+		h.setReportedLive(true);
+		h.fetchUpProfile.mockImplementationOnce(async () => {
+			await h.dispatch({ kind: "live-end" });
+			return { name: "U1", fanClubName: "测试牌" };
+		});
+		await h.dispatch(event);
+		expect(h.reports.at(-1)?.report).toMatchObject({ kind: "end" });
+		expect(h.interactions).toEqual([]);
+		expect(h.superchatAvatars).toEqual([]);
+	});
+});
+
 describe("醒目留言翻译", () => {
 	it("出卡输入是翻译出的事件:观众名、留言、金额、币种、按价格算出的档与消息自带的留言时长", async () => {
 		const h = await listening();

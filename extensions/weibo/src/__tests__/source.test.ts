@@ -32,11 +32,10 @@ it.each([
 it("honors a dated Retry-After across a restart, including before checking the saved account", async () => {
 	const until = Date.UTC(2026, 10, 23, 1);
 	vi.setSystemTime(until - 123000);
-	const app = host(
-		(url): Reply =>
-			url.pathname === "/ajax/profile/info"
-				? { status: 429, headers: { "Retry-After": new Date(until).toUTCString() } }
-				: loginReply(url),
+	const app = host((url): Reply =>
+		url.pathname === "/ajax/profile/info"
+			? { status: 429, headers: { "Retry-After": new Date(until).toUTCString() } }
+			: loginReply(url),
 	);
 	await app.auth.beginLogin();
 	await vi.advanceTimersByTimeAsync(3000);

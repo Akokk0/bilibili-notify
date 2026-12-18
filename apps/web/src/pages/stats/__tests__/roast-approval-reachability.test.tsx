@@ -6,9 +6,10 @@
  */
 
 import type { ConnectionCapabilitiesMap } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
 import type { Connection, PushTarget } from "../../../types/domain";
 import { useApprovalReachability } from "../RoastScheduleFields";
@@ -69,7 +70,7 @@ function reachability(
 		}
 		throw new Error(`unexpected GET ${path}`);
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	return renderHook(() => useApprovalReachability(), {
 		wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
 	});

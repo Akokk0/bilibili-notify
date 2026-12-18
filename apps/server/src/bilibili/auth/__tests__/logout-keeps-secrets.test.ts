@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../../compose.js";
+import { mkdtemp, rm } from "node:fs/promises";
 /**
  * 回归守护 — 「退出登录」不许把配置密钥一起清掉。
  *
@@ -10,14 +10,13 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../../compose.js";
  * 这里走真的 `createAuthSystem().logout()` + 真的 FileKeyProvider /
  * SecretStore / 集成存储宿主,只把会联网的 B 站 API 与登录流换成替身。
  */
-
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ok, type ServiceContext } from "@bilibili-notify/internal";
 import { FileKeyProvider } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { inertTransitImages } from "../../../__tests__/support/integration-io.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../../compose.js";
 import { createSecretStore } from "../../../config/secret-store.js";
 import { createIntegrationStore } from "../../../integration-store/store.js";
 import { createValueRedactor } from "../../../logs/value-redactor.js";

@@ -1,4 +1,10 @@
-import { t as serverText } from "../i18n/index.js";
+import {
+	CARD_SKIN_BUILTIN_BLOCKS,
+	CARD_SKIN_FRAME_HOOKS,
+	CARD_SKIN_LIMITS,
+	CARD_SKIN_SELF_HOOK,
+	type CardKind,
+} from "@bilibili-notify/internal";
 /**
  * **卡片皮肤**的 CSS 清洗层(ADR-0014 决策 13,2026-09-13「开放重写」那一版)——
  * dashboard 皮肤方言按**块**收窄,但**开得比 dashboard 宽**。
@@ -27,14 +33,7 @@ import { t as serverText } from "../i18n/index.js";
  * 只有精确等号这一种写法。翻译成真实选择器是渲染器(`packages/image`)的事 —— 内部
  * class 怎么重构都不固化进存量皮肤。
  */
-
-import {
-	CARD_SKIN_BUILTIN_BLOCKS,
-	CARD_SKIN_FRAME_HOOKS,
-	CARD_SKIN_LIMITS,
-	CARD_SKIN_SELF_HOOK,
-	type CardKind,
-} from "@bilibili-notify/internal";
+import { t as serverText } from "../i18n/index.js";
 import {
 	type SanitizeCssResult,
 	type ScopedCssOptions,

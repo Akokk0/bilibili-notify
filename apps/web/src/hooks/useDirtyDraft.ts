@@ -156,9 +156,12 @@ export async function runSaveFlow(
 	handle: SaveFlowHandle,
 	savedLingerMs: number = SAVED_LINGER_MS,
 ): Promise<void> {
+	// 同一编辑器重注册时 onSave 引用稳定。切换订阅或页面后，旧请求不能替新草稿报结果。
+	const owner = handle.getState().current?.onSave;
 	handle.setUiState("saving");
 	try {
 		await onSave();
+		if (handle.getState().current?.onSave !== owner) return;
 		handle.setUiState("saved");
 		// 新 saved 顶替旧 saved linger:连续点保存场景下,旧 timer fire 会把
 		// 状态错置成 deriveNaturalUiState(),把新 saved 抹早 ~(2× linger - 实际间隔)
@@ -172,6 +175,7 @@ export async function runSaveFlow(
 			}
 		}, savedLingerMs);
 	} catch (err) {
+		if (handle.getState().current?.onSave !== owner) return;
 		const msg = err instanceof Error ? err.message : String(err);
 		handle.setUiState("error", msg);
 	}

@@ -10,46 +10,29 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	FEATURE_KEYS,
 	type MessageBus,
 	makeDefaultGlobalSettings,
 	makeEmptySubscription,
-	type ServiceContext,
 	type Subscription,
 } from "@bilibili-notify/internal";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../config/schema.js";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	CONFIG_DIR,
 	CORE_SETTINGS_FILE,
 	type ConfigStore,
 	ConfigValidationError,
-	createConfigStore,
 } from "../config/store.js";
 import { zeroBiliRow } from "../migration/__tests__/zero-fixtures.js";
 import { createNodeMessageBus } from "../runtime/message-bus.js";
+import { createTestConfigStore } from "./support/config-store.js";
 import { snapshotFor } from "./support/connection-snapshot.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
-
-function makeServiceCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function makeBootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
+import { testDataDir } from "./support/test-data-dir.js";
 
 /** 一条 B 站来源的订阅。 */
 function biliSub(uid: string, id = randomUUID()): Subscription {
@@ -118,24 +101,15 @@ let bus: MessageBus;
 let subsFile: string;
 
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-config-subs-"));
+	dataDir = await testDataDir("bn-config-subs-");
 	stateDir = join(dataDir, ...CONFIG_DIR);
 	await mkdir(stateDir, { recursive: true });
 	subsFile = join(stateDir, "subscriptions.json");
 	bus = createNodeMessageBus();
 });
 
-afterEach(async () => {
-	await rm(dataDir, { recursive: true, force: true });
-});
-
 async function open(): Promise<ConfigStore> {
-	const store = createConfigStore({
-		bootstrap: makeBootstrap(dataDir),
-		dataRoot: dataDir,
-		bus,
-		serviceCtx: makeServiceCtx(),
-	});
+	const store = createTestConfigStore(dataDir, { bus });
 	await store.load();
 	return store;
 }

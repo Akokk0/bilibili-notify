@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+
 import type { HealthResponse } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import type { ModuleLogLevels } from "../../types/globals";
 import { SystemHealthCard } from "../Overview";
@@ -51,13 +52,12 @@ function renderCard(
 		if (path === "/api/problems") return { problems: [] };
 		return null;
 	});
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter>
-				<SystemHealthCard health={SHORT} reachable={over.reachable ?? true} />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	renderWithQueryClient(
+		<MemoryRouter>
+			<SystemHealthCard health={SHORT} reachable={over.reachable ?? true} />
+		</MemoryRouter>,
+		qc,
 	);
 	return qc;
 }

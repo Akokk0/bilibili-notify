@@ -6,10 +6,10 @@
  * PATCH tagIds、就地新建标签先 PUT 整张标签表、复制 UID 走剪贴板);批量删除也统一走确认框。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import { makeSource } from "../rules/__tests__/fixtures";
 import Subscriptions from "../Subscriptions";
@@ -51,13 +51,10 @@ const SUB_A = makeSub("111", "UP甲");
 const SUB_B = makeSub("222", "UP乙");
 
 function renderSubs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/subs"]}>
-				<Subscriptions />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Subscriptions />
+		</MemoryRouter>,
 	);
 }
 

@@ -18,14 +18,17 @@ import {
 	makeEmptySubscription,
 	type NotificationPayload,
 	type PushTarget,
-	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it } from "vite-plus/test";
 import { PushRouter } from "../push-router";
-import { type FakeDispatcher, pushBase, pushMain, setExtraDefault, silentLogger } from "./helpers";
+import {
+	type FakeDispatcher,
+	makeStore,
+	pushBase,
+	pushMain,
+	setExtraDefault,
+	silentLogger,
+} from "./helpers";
 
 function makeDispatcher(): { dispatcher: FakeDispatcher; calls: string[] } {
 	const calls: string[] = [];
@@ -40,20 +43,6 @@ function makeDispatcher(): { dispatcher: FakeDispatcher; calls: string[] } {
 		resolve: (id) => ({ id, name: id, connectionId: "a" }) as unknown as PushTarget,
 	};
 	return { dispatcher, calls };
-}
-
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
 }
 
 const MASTER = {

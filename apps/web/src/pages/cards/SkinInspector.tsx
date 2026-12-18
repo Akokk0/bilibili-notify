@@ -32,12 +32,11 @@ import { type RefObject, useRef, useState } from "react";
 import { TArea, TColor, TInput, TNum, TSelect } from "../../components/forms";
 import { i18n, useT } from "../../i18n";
 import type { CardSkinAiDone, CardSkinAiHandlers } from "../../services/cardSkinAi";
+import type { CardSkinAiReadiness } from "./card-skin-ai";
 import { CardSourceEditor } from "./CardSourceEditor";
+import { INSERT_CHIP } from "./css-value-shapes";
 import { type CssAiBinding, CssAiSlot } from "./CssAiSlot";
 import { CssEditor } from "./CssEditor";
-import type { CardSkinAiReadiness } from "./card-skin-ai";
-import { INSERT_CHIP } from "./css-value-shapes";
-import type { SkinSelection } from "./SkinBlocks";
 import {
 	blockOf,
 	cardOf,
@@ -47,6 +46,7 @@ import {
 	type SkinMetaPatch,
 	skinMetaError,
 } from "./skin-draft-ops";
+import type { SkinSelection } from "./SkinBlocks";
 
 type Card = NonNullable<CardSkinManifest["cards"][CardKind]>;
 /** 外框那几个数。`gap` 在清单里是个对象,控件上是两个独立的框,所以拍平成两项。 */
@@ -904,7 +904,7 @@ function KnobExtras({ knob, onKnobs }: { knob: CardSkinKnob; onKnobs?: KnobHandl
 			{knob.options.map((option, i) => (
 				// 候选没有稳定 id,值又是边敲边变的 —— 用下标当 key。这一串只增删末尾与中间,
 				// 不重排,下标做 key 不会错位。
-				// biome-ignore lint/suspicious/noArrayIndexKey: 见上
+				// oxlint-disable-next-line react/no-array-index-key -- 见上
 				<div key={i} className="flex min-w-0 items-center gap-1.5">
 					{/* 起手位置就是「选中哪一个候选」—— 走库里那件「一排里选一个」的胶囊,
 					    而不是裸 `<input type="radio">`:原生单选圈没有输入面可挂皮肤挂点,
@@ -1102,7 +1102,7 @@ function AssetSection({
 
 					{fonts.map((font, i) => (
 						// 字体行没有稳定 id(family 边敲边变),只增删末尾不重排,下标做 key 不会错位。
-						// biome-ignore lint/suspicious/noArrayIndexKey: 见上
+						// oxlint-disable-next-line react/no-array-index-key -- 见上
 						<div key={i} className="flex min-w-0 items-center gap-1.5">
 							<TInput
 								value={font.family}

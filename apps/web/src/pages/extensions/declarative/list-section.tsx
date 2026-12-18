@@ -612,7 +612,7 @@ function ListCard({
 					<div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
 						{(itemView?.buttons ?? []).map((button, i) => (
 							<Btn
-								// biome-ignore lint/suspicious/noArrayIndexKey: 按钮是视图整份交来的一排,没有别的身份
+								// oxlint-disable-next-line react/no-array-index-key -- 按钮是视图整份交来的一排,没有别的身份
 								key={i}
 								variant="outline"
 								size="sm"

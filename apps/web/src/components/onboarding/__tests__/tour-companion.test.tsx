@@ -10,10 +10,11 @@
  */
 
 import type { AccountView } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { ACCOUNTS_QUERY_KEY } from "../../../hooks/useAccounts";
 import { i18n } from "../../../i18n";
 import { useNavStore } from "../../../store/nav";
@@ -97,14 +98,13 @@ async function mount(s: Scenario) {
 		return null;
 	});
 	const { TourCompanion } = await import("../tour-companion");
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	mountedQc = qc;
-	const utils = render(
-		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={[s.route ?? "/"]}>
-				<TourCompanion />
-			</MemoryRouter>
-		</QueryClientProvider>,
+	const utils = renderWithQueryClient(
+		<MemoryRouter initialEntries={[s.route ?? "/"]}>
+			<TourCompanion />
+		</MemoryRouter>,
+		qc,
 	);
 	// qc 带出去:测试中途改 Scenario 后手动 invalidate,不用干等 3s 判据轮询
 	return { ...utils, qc };

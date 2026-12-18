@@ -1,11 +1,9 @@
-import { i18n, useT } from "../../i18n";
-/** 卡片页只保留选用、旋钮与回落告警；资源库复用原有皮肤包管理与编辑器。 */
-
 import type {
 	CardSkinDuplicateResponse,
 	CardSkinSummary,
 	ResourceImportPreviewResponse,
 } from "@bilibili-notify/contract";
+/** 卡片页只保留选用、旋钮与回落告警；资源库复用原有皮肤包管理与编辑器。 */
 import { CARD_KIND_SHORT_NAMES } from "@bilibili-notify/internal/card-skin";
 import {
 	AddFileButton,
@@ -28,11 +26,12 @@ import { ManageResourcesButton } from "../../components/library/manage-resources
 import { ResourceImportDialog } from "../../components/library/resource-import-dialog";
 import { useResourceImport } from "../../components/library/use-resource-import";
 import { SETTINGS_KEY } from "../../hooks/useSettings";
+import { i18n, useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
 import { downloadResource } from "../../services/resource-download";
-import { CardWorkshopButton } from "./CardWorkshopButton";
 import { CARD_SKINS_KEY, useActivateCardSkin, useCardSkinList } from "./card-skins-query";
+import { CardWorkshopButton } from "./CardWorkshopButton";
 
 /** 七种卡在回落告警里怎么称呼:短名(名字只住在 internal 的 card-skin.ts,见 `CARD_KIND_SHORT_NAMES`)。 */
 const KIND_LABEL = CARD_KIND_SHORT_NAMES;

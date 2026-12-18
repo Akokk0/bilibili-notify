@@ -8,7 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { instanceIdOfEntry, parseCoreSettings, withRawSettings } from "../core-settings.js";
 import { ConfigValidationError } from "../validation-error.js";
 
-// biome-ignore lint/suspicious/noExplicitAny: 夹具按路径随手改盘上 JSON,不值得为它逐层写类型
+// oxlint-disable-next-line typescript/no-explicit-any -- 夹具按路径随手改盘上 JSON,不值得为它逐层写类型
 type Json = Record<string, any>;
 
 /** 一份盘上长相的核心设置(JSON 值),好几格故意取非默认值,断言「别的格是入参里的值」才有分量。 */

@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
-
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 /**
  * ArrayEditor / QuietHoursEditor 的刻画测试。
  *
@@ -9,9 +7,9 @@ import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
  * 免扰时段那两个下拉各 24 个整点。类名不在这里断言 —— 那是 theme-components
  * 的活,也正是重构会动的部分。
  */
-
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect, selectOptionsOf } from "../../__tests__/select-controls";
 import { i18n } from "../../i18n";
 import { ArrayEditor, QuietHoursEditor } from "../forms";
 

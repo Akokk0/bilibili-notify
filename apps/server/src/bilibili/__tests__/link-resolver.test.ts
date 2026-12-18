@@ -6,7 +6,6 @@ import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
  * 后半把真解析器登进登记表、挂在真的门上,钉「B 站视频链接贴进群里」从入站帧到发出去的整条路
  * (短链、冷却、小程序卡里的链接不回……这些行为拆分之前住在门的测试里)。
  */
-
 import type { CardColorOptions, RenderPriority } from "@bilibili-notify/image";
 import type {
 	ConnectionCapabilities,

@@ -16,9 +16,9 @@ import type {
 	ExtensionSettingsResponse,
 	SettingsScalarField,
 } from "@bilibili-notify/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../../__tests__/test-query";
 import { i18n } from "../../../../i18n";
 import { ApiError, api } from "../../../../services/api";
 import { SettingsForm } from "../settings-form";
@@ -132,12 +132,8 @@ let rendered: readonly SettingsScalarField[] = FIELDS;
 
 function renderForm(fields: SettingsScalarField[] = FIELDS) {
 	rendered = fields;
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<SettingsForm extensionId="douyin" fields={fields} />
-		</QueryClientProvider>,
-	);
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(<SettingsForm extensionId="douyin" fields={fields} />, qc);
 	return Object.assign(view, { qc });
 }
 

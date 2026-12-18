@@ -11,7 +11,6 @@
  */
 
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StatsRoastResponse } from "@bilibili-notify/contract";
@@ -19,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { CONFIG_DIR, CORE_SETTINGS_FILE } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
@@ -47,22 +47,6 @@ vi.mock("@bilibili-notify/ai", async (importOriginal) => {
 const FAKE = "fake-source";
 const A = "f7000000-0000-4000-8000-000000000001";
 const B = "f7000000-0000-4000-8000-000000000002";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("拓展订阅的锐评 e2e:两条拓展订阅进同一张榜,平台列写清单里的平台名", () => {
 	let dataDir: string;

@@ -1,4 +1,4 @@
-import { i18n } from "../../i18n";
+import type { HealthResponse } from "@bilibili-notify/contract";
 /**
  * 「立即重启并应用」按下去之后的那段路。
  *
@@ -13,9 +13,8 @@ import { i18n } from "../../i18n";
  * - 新进程起来了,版本却不是目标 → 载荷起不来、`boot.mjs` 已回落到镜像那版。明说。
  * - 等到截止时间都没回来 → 多半是容器没开 `restart:` 策略,进程退了没人拉。
  */
-
-import type { HealthResponse } from "@bilibili-notify/contract";
 import { create } from "zustand";
+import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import type { NoticeView } from "../../store/notifications";
 

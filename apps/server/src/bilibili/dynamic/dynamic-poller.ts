@@ -4,7 +4,6 @@ import type {
 	Logger,
 	Post,
 	PostReport,
-	Result,
 	ServiceContext,
 	SourceAuth,
 	SourceSubscriptionView,
@@ -17,8 +16,10 @@ import { fetchPostImages, type ImagesDeps, runLimited } from "../images";
 import { watchLoginEdges } from "../login-edges.js";
 import type { ProblemLayers } from "../problem-layers";
 import { PROBLEM_TEXTS } from "../problem-texts";
+import { type DynamicFeedEntry, readDynamicFeed } from "./dynamic-feed";
+import { DynamicCursor, DynamicProgress } from "./dynamic-progress";
 import { emojiUrlsOf, postFromDynamic, repostAvatarUrlOf } from "./post-from-dynamic";
-import type { AllDynamicResponse, Dynamic, DynamicAnchors } from "./types";
+import type { Dynamic } from "./types";
 
 /**
  * 风控/瞬时错误停 cron 后的退避重启间隔。原实现:任何非鉴权错误(限流 -509 等
@@ -42,75 +43,17 @@ const POST_PRODUCE_CONCURRENCY = 4;
 /** B 站的开播伪动态:开播由直播引擎推,动态这边不交作品。 */
 const DYNAMIC_TYPE_LIVE_RCMD = "DYNAMIC_TYPE_LIVE_RCMD";
 
+interface CreatorBatch {
+	uid: string;
+	progress: DynamicProgress;
+	entries: Array<{ item: Dynamic; postTime: number }>;
+}
+
 function parseUid(raw: unknown): string | undefined {
 	if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.trunc(raw));
 	if (typeof raw !== "string") return undefined;
 	const trimmed = raw.trim();
 	return /^\d+$/.test(trimmed) ? trimmed : undefined;
-}
-
-function normalizeUnixSeconds(raw: unknown): number | undefined {
-	if (typeof raw !== "number" && typeof raw !== "string") return undefined;
-	if (typeof raw === "string" && !/^\d+(?:\.\d+)?$/.test(raw.trim())) return undefined;
-	const n = Number(raw);
-	if (!Number.isFinite(n) || n <= 0) return undefined;
-	if (n > 10_000_000_000) {
-		const seconds = Math.floor(n / 1000);
-		return seconds <= 10_000_000_000 ? seconds : undefined;
-	}
-	return Math.floor(n);
-}
-
-/**
- * B 站给的不带时区的发布时间文字(`pub_time`)是北京时间;按进程本地时区读会在海外机器上错位。这里的 `UTC+8` 是 B 站数据格式,不跟全局时区设置。
- */
-function parsePubTimeFallback(
-	raw: unknown,
-	now = DateTime.now().setZone("UTC+8"),
-): number | undefined {
-	if (typeof raw !== "string") return undefined;
-	const text = raw.trim();
-	if (!text) return undefined;
-	if (text === "刚刚") return Math.floor(now.toSeconds());
-
-	const relative = text.match(/^(\d+)(秒|分钟|小时)前$/);
-	if (relative) {
-		const amount = Number(relative[1]);
-		if (!Number.isFinite(amount)) return undefined;
-		const unit = relative[2] === "秒" ? "seconds" : relative[2] === "分钟" ? "minutes" : "hours";
-		return Math.floor(now.minus({ [unit]: amount }).toSeconds());
-	}
-
-	const normalized = text
-		.replace(/[年月]/g, "-")
-		.replace(/日/g, "")
-		.replace(/\//g, "-")
-		.replace(/\s+/g, " ");
-	const formats = ["yyyy-M-d H:mm:ss", "yyyy-M-d H:mm", "yyyy-M-d", "M-d H:mm:ss", "M-d H:mm"];
-	for (const fmt of formats) {
-		let dt = DateTime.fromFormat(normalized, fmt, { zone: "UTC+8" });
-		if (!dt.isValid) continue;
-		if (!fmt.startsWith("yyyy")) {
-			dt = dt.set({ year: now.year });
-			if (dt > now.plus({ days: 1 })) dt = dt.minus({ years: 1 });
-		}
-		return Math.floor(dt.toSeconds());
-	}
-
-	const yesterday = normalized.match(/^昨天\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-	if (yesterday) {
-		const hour = Number(yesterday[1]);
-		const minute = Number(yesterday[2]);
-		const second = Number(yesterday[3] ?? 0);
-		const dt = now.minus({ days: 1 }).set({ hour, minute, second, millisecond: 0 });
-		return dt.isValid ? Math.floor(dt.toSeconds()) : undefined;
-	}
-
-	return undefined;
-}
-
-function getDynamicPostTime(author: Dynamic["modules"]["module_author"]): number | undefined {
-	return normalizeUnixSeconds(author.pub_ts) ?? parsePubTimeFallback(author.pub_time);
 }
 
 /**
@@ -119,7 +62,7 @@ function getDynamicPostTime(author: Dynamic["modules"]["module_author"]): number
  * sets logger level externally via {@link ServiceContext}.
  *
  * 动态轮询只管生产:轮询节奏与视频链接怎么写是它自己的两样;模板 / 图集 / 出图 / AI / 过滤那些都是核心装配的事
- * (`posts/deliver-post.ts` 的 `PostSettings`,每条作品现折),不再经动态轮询。
+ * (`posts/post-settings.ts` 的 `PostSettings`,每条作品现折),不再经动态轮询。
  */
 export interface DynamicPollerSettings {
 	timezone: string;
@@ -169,7 +112,7 @@ export function dynamicLink(item: Dynamic, isVideo: boolean, videoUrlToBV: boole
 }
 
 /**
- * 平台中立的动态轮询与生产核心。
+ * B 站关注流轮询与作品生产。
  *
  * - 不依赖任何宿主框架;宿主(B 站来源,`bilibili/source.ts`)提供 logger / setTimeout / 登录口 / 分层上报器 /
  *   reportPost / 名单(`subscriptions`)。名单是动态轮询唯一的订阅输入:启停与「名单可能变了」都由来源调进来。
@@ -200,29 +143,13 @@ export class DynamicPoller {
 	 * 再记;成功拉取时靠它判断「此前真的坏过」,记一行 info。
 	 */
 	private transientErrorCode: string | null = null;
-	/**
-	 * 登录已失效,等登录恢复。**不许重启 cron** —— 与 `detectorRestartTimer` 并列成为 `reconcileJob` 的门。
-	 * 少了它,登录失效停掉 cron 之后随便一次订阅增删就会把它重新建起来,再去撞一次 -101。
-	 * (要不要告诉主人登录失效由宿主看登录状态报,不看这个标记。)
-	 */
-	private authLost = false;
-	/**
-	 * 检测器的代:每次拆掉检测器(`stop()` / `suspendDetector()` / `restartDetector()`)就 +1。
-	 * 在途的那一轮开跑时记下当时的代,每个 await 之后再比一次 —— 变了说明这一轮的结果已经不算数:
-	 * 不处理错误、不排退避重启、不交作品。拆锁(`releaseDetectLock`)只能让下一轮进来,管不住在途那一轮。
-	 */
+	/** 只有 ready 且未在退避、名单非空时才能排 cron。 */
+	private status: "stopped" | "ready" | "waiting-login" = "stopped";
+	/** 换代后，旧轮次和排队的手动检测不能再提交结果。 */
 	private detectorGeneration = 0;
-	/** 这一路还在跑(生命周期内)。`start` 置位、`stop` 复位;起 cron 前必须过这道门。 */
-	private running = false;
-	/**
-	 * 推送名单兼锚点表:作品开关开着的 uid → 「看到哪一刻为止」(秒)。**只有这一张表**:在表里才为它翻译、抓图、交作品;
-	 * 进表那一刻锚点 = 现在,离开(退订、停用、关作品开关、全局作品开关关掉)就删。
-	 *
-	 * 为什么不再另留一张「覆盖每个订阅」的锚点表(主人定,已定 18):那样关着作品开关的人锚点照常前移还是冻结,取决于
-	 * cron 停没停 —— 名单里没别人开着作品时 cron 停、锚点冻结,再打开会把关着期间的动态全补推;有别人开着时 cron 不停、
-	 * 锚点前移,再打开就不补。同一个操作两种结果,看不出规律。现在一律:关了再开不补推关着期间的动态。
-	 */
-	private postAnchors: DynamicAnchors = new Map();
+	private detectInFlight: Promise<void> | null = null;
+	/** 唯一的订阅进度表。关闭作品开关即删除，再开启从现在起算，不补推。 */
+	private readonly postAnchors = new Map<string, DynamicProgress>();
 	/**
 	 * 上次**成功**拉到动态列表的时刻。`undefined` = 起来以后一次都没成功过。
 	 *
@@ -231,7 +158,7 @@ export class DynamicPoller {
 	 * 问状态的场合。
 	 */
 	private lastSuccessfulFetchAt?: number;
-	private feedThrough?: { time: number; ids: Set<string> };
+	private feedThrough?: DynamicCursor;
 	private authWatch?: Disposable;
 
 	constructor(opts: DynamicPollerOptions) {
@@ -246,91 +173,54 @@ export class DynamicPoller {
 		this.subscriptions = opts.subscriptions;
 	}
 
-	/** 启动钩子。由来源的 `start` 调;名单现读,启动时就能开跑。 */
 	start(): void {
-		this.postAnchors = new Map();
+		if (this.status !== "stopped") return;
+		this.postAnchors.clear();
 		this.feedThrough = undefined;
-		this.running = true;
-
+		this.status = "ready";
 		this.logger.info(logText("log.bilibili.poller.started"));
 		this.restartDetector();
-
-		// 名单变动由来源经 `syncSubscriptions()` 通知;动态轮询自己只在登录恢复时重建检测器。
 		this.authWatch = watchLoginEdges(this.auth, {
 			onRestored: () => {
-				this.authLost = false;
-				// 前缀与登录失效那条、以及直播引擎的同一对日志统一成 [auth]:
-				// 这是登录生命周期事件,不是检测器自己的事。
+				this.status = "ready";
 				this.logger.info(logText("log.bilibili.poller.authRestored"));
 				this.restartDetector();
 			},
-
-			// 与直播引擎的掉线 → `teardown()` 对称。此前动态这边没接,cron 照跑到
-			// 下一轮自己撞上 -101 —— 主人于是先收到一条「账号登录已失效」,过一会儿又收到
-			// 一条听着像新故障的「账号未登录」,而那一轮请求本来就注定失败。
 			onLost: () => {
-				this.authLost = true;
 				this.suspendDetector();
 				this.logger.warn(logText("log.bilibili.poller.authLost"));
 			},
 		});
 	}
 
-	/** 停止钩子。停止 cron、释放事件订阅。 */
 	stop(): void {
-		// 在途那一轮就此作废:它的错误与作品都不再算数(见 detectorGeneration)。
-		this.running = false;
-		this.detectorGeneration++;
-		this.feedThrough = undefined;
-		// 全停 = lifecycle 结束;下次 start 是全新 episode,风控边沿复位重新武装。
-		// (不在 restartDetector 复位 —— -352 自身退避重启也走那里,复位会
-		// 破坏边沿、每退避周期重刷 error,正是 Q7 要消除的。)
-		this.riskControlled = false;
-		// 同理:登录失效的抑制标记也只在一个 lifecycle 内有效。
-		this.authLost = false;
-		// 瞬时错误边沿同理 —— 留着的话下次 start 后第一次成功拉取会报一句
-		// 上个 lifecycle 的「已恢复」。
-		this.transientErrorCode = null;
-		// 这一路不再跑了:问题表里属于它的风控与请求失败不再适用。
-		this.dropProblems();
-		this.detectorRestartTimer?.dispose();
-		this.detectorRestartTimer = undefined;
-		if (this.dynamicJob) {
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-			this.logger.info(logText("log.bilibili.poller.stopped"));
-		}
-		this.releaseDetectLock();
-		// 表清空:关停那一刻还在抓图的那条动态过不了交出前的重校,不会在停下之后再上报。
-		this.postAnchors = new Map();
+		this.status = "stopped";
 		this.authWatch?.dispose();
 		this.authWatch = undefined;
+		if (this.dynamicJob) this.logger.info(logText("log.bilibili.poller.stopped"));
+		this.invalidateDetector();
+		this.postAnchors.clear();
+		this.feedThrough = undefined;
+		this.riskControlled = false;
+		this.transientErrorCode = null;
+		this.dropProblems();
 	}
 
-	/**
-	 * 替换运行时配置(宿主在 dashboard 编辑后调用)。
-	 * `dynamicCron` 变化时会自动停掉旧 CronJob 并按新表达式重新 schedule —— 否则
-	 * 配置已经写进 this.settings,但 node-cron 句柄还在跑旧节奏,纯粹的字段更新
-	 * 是看不见的 bug。
-	 */
+	/** 只换节奏，不取消正在处理的动态。修正错误表达式后也从同一个入口尝试启动。 */
 	updateSettings(settings: DynamicPollerSettings): void {
 		const cronChanged =
 			this.settings.dynamicCron !== settings.dynamicCron ||
 			this.settings.timezone !== settings.timezone;
 		this.settings = settings;
-		if (cronChanged && this.dynamicJob) {
+		if (!cronChanged) return;
+		if (this.dynamicJob) {
 			this.logger.info(logText("log.bilibili.poller.scheduleChanged"), {
 				cron: settings.dynamicCron,
 				timezone: settings.timezone,
 			});
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-			if (this.postAnchors.size > 0) this.startJob();
-		} else if (cronChanged) {
-			// 没有 job:要么没名单,要么上一个 cron 写坏了起不来。走 reconcileJob 补一次,
-			// 它自带「退避窗口内不提前起」「登录失效不起」两道门。
-			this.reconcileJob();
+			this.stopJob();
 		}
+		this.reconcileJob();
 	}
 
 	/**
@@ -345,44 +235,40 @@ export class DynamicPoller {
 		return this.dynamicJob?.isActive ?? false;
 	}
 
-	/**
-	 * 重启动态检测:作废退避计时、停旧 job、按名单对一遍锚点表、表非空才起新 job。
-	 * 只留给 `start`、登录恢复、退避到点三处 —— 名单一动走 {@link syncSubscriptions},别重启 cron(会打乱相位)。
-	 */
-	private restartDetector(): void {
-		// 旧检测器在途的那一轮就此作废:新检测器会重新拉一遍,旧结果再交就算重复。
-		this.detectorGeneration++;
-		// 同一登录会话的退避重试仍从上次成功读取的位置继续。
-		// 一次显式启动取代任何待执行的退避重启,避免双重启动。
-		this.detectorRestartTimer?.dispose();
-		this.detectorRestartTimer = undefined;
-		// Stop existing job first
-		if (this.dynamicJob) {
-			this.logger.info(logText("log.bilibili.poller.replacingJob"));
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-		}
-
-		this.applyRoster();
-
-		if (this.postAnchors.size === 0) {
-			this.logger.info(logText("log.bilibili.poller.emptyRoster"));
-			// 这一路不再跑了,不会再有「下一次结果」:它报的风控与拉取失败不再适用,不清的话永远挂着
-			this.dropProblems();
-			return;
-		}
-		this.logger.debug(logText("log.bilibili.poller.roster"), {
-			externalIds: [...this.postAnchors.keys()],
-		});
-		this.startJob();
+	private stopJob(): void {
+		this.dynamicJob?.stop();
+		this.dynamicJob = undefined;
 	}
 
-	/**
-	 * 把锚点表照名单对一遍(名单现读):名单里作品开关开着的人进表(锚点 = 此刻),不在了的(退订、停用、关作品开关、
-	 * 全局作品开关关掉)删掉。已在表里的人锚点不动。离开就删,是为了再进来时从「现在」起算 —— 留着旧锚点,
-	 * 关着期间发的动态会在重新打开时被补推出来。
-	 * 回这次进、出表的人数。
-	 */
+	/** 丢掉旧轮次的锁，新一代不必等待旧请求完成。 */
+	private retireRound(): void {
+		this.detectorGeneration++;
+		this.detectInFlight = null;
+		this.stopJob();
+	}
+
+	private invalidateDetector(): void {
+		this.retireRound();
+		this.detectorRestartTimer?.dispose();
+		this.detectorRestartTimer = undefined;
+	}
+
+	/** 掉线时保留订阅进度，登录恢复后从新会话的首页重新读。 */
+	private suspendDetector(): void {
+		this.status = "waiting-login";
+		this.invalidateDetector();
+		this.feedThrough = undefined;
+	}
+
+	/** 启动、恢复登录和退避到期才重新读取完整名单，平时增删订阅不改变定时节奏。 */
+	private restartDetector(): void {
+		if (this.dynamicJob) this.logger.info(logText("log.bilibili.poller.replacingJob"));
+		this.invalidateDetector();
+		this.applyRoster();
+		if (!this.watching()) this.logger.info(logText("log.bilibili.poller.emptyRoster"));
+		this.reconcileJob();
+	}
+
 	private applyRoster(): { opened: number; removed: number } {
 		const next = new Set<string>();
 		for (const sub of this.subscriptions()) {
@@ -398,7 +284,7 @@ export class DynamicPoller {
 		}
 		for (const uid of next) {
 			if (this.postAnchors.has(uid)) continue;
-			this.postAnchors.set(uid, Math.floor(DateTime.now().toSeconds()));
+			this.postAnchors.set(uid, new DynamicProgress(Math.floor(DateTime.now().toSeconds())));
 			opened++;
 			this.logger.debug(logText("log.bilibili.poller.anchorCreated"), { externalId: uid });
 		}
@@ -407,7 +293,7 @@ export class DynamicPoller {
 
 	/**
 	 * 名单可能变了(来源收到「名单可能变了」就叫它):重新对一遍,有人进出推送名单才记汇总并校一次 cron,
-	 * 没有进出什么都不做。**不重启 cron** —— 只走 `reconcileJob`(认退避窗口与 `authLost` 两道门)。
+	 * 没有进出什么都不做。**不重启 cron** —— 只走 `reconcileJob`(尊重退避窗口与登录状态)。
 	 */
 	syncSubscriptions(): void {
 		const { opened, removed } = this.applyRoster();
@@ -421,97 +307,42 @@ export class DynamicPoller {
 		this.reconcileJob();
 	}
 
-	/**
-	 * `dynamicCron` 是 dashboard 里的自由文本框,没有格式校验;`new CronJob` 对无法
-	 * 解析的表达式同步抛错(如 "Field (minute) cannot be parsed"),此前未捕获会
-	 * 让整个独立端进程在启动期崩溃退出,且不写 pino 日志(catch 在更外层的
-	 * `console.error` 才第一次留痕)——用户报告的"升级后后端起不来,清空数据才恢复"
-	 * 即此:坏值持久化进 globals.json 后,后续每次启动都复现同一次崩溃。捕获后
-	 * 仅跳过本次建 job(动态检测保持关闭态),不放倒整个动态轮询/进程。
-	 */
-	private startJob(): void {
-		// 起 cron 的唯一一道门:这一路已经停了,或者登录失效等着恢复,都不起。
-		// reconcileJob / 退避到点 / updateSettings 三条路都从这里过。
-		if (!this.running || this.authLost) return;
-		let job: CronJob;
+	/** 所有自动调度都经过这里，改配置、改名单不能绕过登录失效或退避。 */
+	private reconcileJob(): void {
+		if (!this.watching()) {
+			if (this.dynamicJob) this.logger.info(logText("log.bilibili.poller.rosterEmptied"));
+			// 新名单不能被旧请求卡住，但清空再添加也不能绕过账号退避。
+			this.retireRound();
+			this.feedThrough = undefined;
+			this.dropProblems();
+			return;
+		}
+		if (this.status !== "ready" || this.detectorRestartTimer || this.dynamicJob) return;
+		this.logger.debug(logText("log.bilibili.poller.roster"), {
+			externalIds: [...this.postAnchors.keys()],
+		});
 		try {
-			job = new CronJob(
+			const job = new CronJob(
 				this.settings.dynamicCron,
-				() => void this.runDetectLocked(),
+				() => {
+					if (this.dynamicJob === job) void this.runDetectLocked();
+				},
 				null,
 				false,
 				this.settings.timezone,
 			);
-		} catch (err) {
+			this.dynamicJob = job;
+			job.start();
+		} catch (error) {
+			this.stopJob();
 			this.logger.error(logText("log.bilibili.poller.scheduleInvalid"), {
 				cron: this.settings.dynamicCron,
-				error: err,
+				error,
 			});
-			// 起不来也是「这一路不再跑了」:之前报的风控 / 拉取失败不会再有下一次结果去清它
 			this.dropProblems();
 			return;
 		}
-		this.dynamicJob = job;
-		this.dynamicJob.start();
 		this.logger.info(logText("log.bilibili.poller.jobStarted"));
-	}
-
-	/**
-	 * 登录失效时停掉检测循环,但**保留事件订阅** —— 与 `stop()` 的区别就在这:
-	 * 这里还等着登录恢复把它拉起来。
-	 *
-	 * 挂着的退避重启必须一并作废:`scheduleDetectorRestart` 到点是直接调
-	 * `restartDetector`,绕过 `reconcileJob` —— 上一轮 -352 排下的计时会在五分钟后
-	 * 把 cron 重新建起来,拿一个已经死掉的会话再去撞一次。这里连同在途那一轮一起
-	 * 作废(代 +1),它落定之后也排不出新的退避;起 cron 那一道门在 `startJob`。
-	 *
-	 * 面向运维的那条日志由调用方打(登录失效是 warn,-101 是 error),这里不重复。
-	 */
-	private suspendDetector(): void {
-		// 挂着的退避重启与在途那一轮一起作废:它们到点 / 落定时都不许再把 cron 拉起来。
-		this.detectorGeneration++;
-		this.feedThrough = undefined;
-		this.detectorRestartTimer?.dispose();
-		this.detectorRestartTimer = undefined;
-		if (this.dynamicJob) {
-			this.dynamicJob.stop();
-			this.dynamicJob = undefined;
-		}
-		this.releaseDetectLock();
-	}
-
-	private reconcileJob(): void {
-		if (this.postAnchors.size === 0) {
-			if (this.dynamicJob?.isActive) {
-				this.dynamicJob.stop();
-				this.dynamicJob = undefined;
-				this.logger.info(logText("log.bilibili.poller.rosterEmptied"));
-			}
-			// 名单空了,这一路不再跑:撞过风控 / 拉取失败而 job 已停着的(退避中)也要清,见 restartDetector
-			this.dropProblems();
-		} else if (!this.dynamicJob?.isActive && !this.detectorRestartTimer) {
-			// detectorRestartTimer 非空 = 正处于 -352/瞬时错误的退避窗口。提前 startJob
-			// 会去戳仍在风控的端点,击穿退避(退避的全部意义就是不放大风控)。到点后
-			// scheduleDetectorRestart 的回调会用最新快照重启,订阅变更不会丢。
-			// 「登录失效别起」「已经停了别起」两道门收在 startJob 自己身上,所有起 cron 的路共用。
-			this.logger.debug(logText("log.bilibili.poller.roster"), {
-				externalIds: [...this.postAnchors.keys()],
-			});
-			this.startJob();
-		}
-	}
-
-	/** 正在跑的那一轮;cron tick 撞上就跳过,`detectNow` 撞上就排在后面。 */
-	private detectInFlight: Promise<void> | null = null;
-
-	/**
-	 * 拆掉检测器时松开锁。这把锁挂在实例上,活得比 cron job 长 —— 一轮要是永远不落定
-	 * (渲染闸堆住之类),它会把之后所有 tick 静默丢掉,而且**重启也救不回来**:登录恢复、
-	 * 改 cron 都只是重建 job,锁还是那一把。此前锁是随 job 一起新建的闭包,重建即重新武装;
-	 * 这里补回那个性质 —— 拆检测器 = 这一轮不再算数。
-	 */
-	private releaseDetectLock(): void {
-		this.detectInFlight = null;
 	}
 
 	/** 这一轮的代已经变了(拆过检测器):结果不算数,记一行 debug 丢掉。 */
@@ -545,79 +376,29 @@ export class DynamicPoller {
 	 * 调用方多半是刚往 feed 里塞了东西才来的,而在跑的那轮拉 feed 在塞之前,跳过等于白塞。
 	 * 回的 promise 在属于这次调用的那一轮结束时落定。
 	 */
-	detectNow(): Promise<void> {
-		const current = this.detectInFlight;
-		return current ? current.then(() => this.runDetectLocked()) : this.runDetectLocked();
-	}
-
-	/** Read through the last successful feed boundary before advancing any creator. */
-	private async fetchFeed(generation: number) {
-		const first = await this.api.fetchAllDynamic();
-		if (!first.ok || generation !== this.detectorGeneration) return first;
-		const previous = this.feedThrough;
-		const since = Math.max(previous?.time ?? 0, Math.min(...this.postAnchors.values()));
-		const postTime = (item: Dynamic) => {
-			const author = item?.modules?.module_author;
-			return author && getDynamicPostTime(author);
-		};
-		const unread = (item: Dynamic) => {
-			const time = postTime(item);
-			if (time === since && previous?.time === since) return !previous.ids.has(item.id_str);
-			return (time ?? Infinity) > since;
-		};
-		let page = first.data;
-		const items = [...page.items];
-		const ids = new Set(items.map((item) => item?.id_str));
-		const offsets = new Set<string>();
-		while (page.has_more && page.items.every(unread)) {
-			if (!page.offset || offsets.has(page.offset))
-				throw new Error("Dynamic feed cursor did not advance");
-			offsets.add(page.offset);
-			const next = await this.api.fetchAllDynamic(page.offset);
-			if (!next.ok || generation !== this.detectorGeneration) return next;
-			page = next.data;
-			for (const item of page.items) {
-				if (!item || ids.has(item.id_str)) continue;
-				ids.add(item.id_str);
-				items.push(item);
-			}
-		}
-		// B 站时间戳只精确到秒。同一秒的新作品仍可能在下一页，只有已读 ID 才能截断。
-		const head = first.data.items.reduce(
-			(latest, item) => Math.max(latest, postTime(item) ?? 0),
-			previous?.time ?? 0,
-		);
-		if (head > 0) {
-			const boundary = previous?.time === head ? previous : { time: head, ids: new Set<string>() };
-			for (const item of items) {
-				if (postTime(item) === head) boundary.ids.add(item.id_str);
-			}
-			this.feedThrough = boundary;
-		}
-		return { ...first, data: { ...first.data, items } };
+	async detectNow(): Promise<void> {
+		const generation = this.detectorGeneration;
+		if (this.detectInFlight) await this.detectInFlight;
+		if (generation === this.detectorGeneration) await this.runDetectLocked();
 	}
 
 	private async detectDynamics(): Promise<void> {
 		const generation = this.detectorGeneration;
 		this.logger.debug(logText("log.bilibili.poller.fetching"));
 
-		let content: Result<{ data: AllDynamicResponse["data"] }>;
+		const isCurrent = () => generation === this.detectorGeneration;
+		let content;
 		try {
-			content = await this.fetchFeed(generation);
+			const since = DynamicProgress.feedStart(this.feedThrough, this.postAnchors.values());
+			content = await readDynamicFeed(this.api, since, isCurrent);
 		} catch (e) {
-			if (this.detectorGeneration !== generation) {
-				this.discardStaleRound();
-				return;
-			}
+			if (!isCurrent()) return this.discardStaleRound();
 			// Q3:per-tick 拉取失败,cron 下一 tick 自重试、系统继续 → warn 不冒充事故。
 			this.logger.warn(logText("log.bilibili.poller.feedFailed"), { error: e });
 			return;
 		}
 
-		if (this.detectorGeneration !== generation) {
-			this.discardStaleRound();
-			return;
-		}
+		if (!content || !isCurrent()) return this.discardStaleRound();
 
 		if (!content.ok) {
 			this.handleApiError(content);
@@ -629,20 +410,33 @@ export class DynamicPoller {
 		this.lastSuccessfulFetchAt = Date.now();
 		this.logger.debug(logText("log.bilibili.poller.fetched"));
 
-		// per-uid 记账:每条越过时间线闸的动态**恰好前移一次** —— 交出去的、翻译失败的、抓图/入口出错的、
-		// 开播伪动态、名单外的,一律记它的 pub_ts。作品交出去就算(核心不替来源重放,留着不前移只会下一轮重交一遍)。
-		// 回写时每个 uid 取 max(现值, 本轮记下的最大 pub_ts),绝不回退。
-		const advanced = new Map<string, number>();
-		const markAdvance = (u: string, ts: number) => {
-			advanced.set(u, Math.max(advanced.get(u) ?? 0, ts));
-		};
+		const batches = this.groupByCreator(content.entries);
+		await runLimited(
+			batches.map((batch) => () => this.produceBatch(batch, isCurrent)),
+			POST_PRODUCE_CONCURRENCY,
+		);
 
-		// 过了闸、等着生产的动态,按创作者分组(Map 保持各位第一次出现的次序,组内保持动态流的次序)。
-		const pending = new Map<string, Array<{ item: Dynamic; postTime: number }>>();
+		if (!isCurrent()) return this.discardStaleRound();
+		// 一轮失效时，只保留实际处理的 ID，绝不让关注流的分页位置跳过未交的作品。
+		this.feedThrough ??= new DynamicCursor(0);
+		for (const { item, postTime } of content.entries) {
+			if (postTime !== undefined) this.feedThrough.advance(postTime, item.id_str);
+		}
+		let creators = 0;
+		for (const [uid, progress] of this.postAnchors) {
+			if (!progress.commit()) continue;
+			creators++;
+			this.logger.debug(logText("log.bilibili.poller.anchorAdvanced"), {
+				externalId: uid,
+				publishedAt: DateTime.fromSeconds(progress.time).toFormat("yyyy-MM-dd HH:mm:ss"),
+			});
+		}
+		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators });
+	}
 
-		for (const item of content.data.items) {
-			if (!item) continue;
-
+	private groupByCreator(entries: readonly DynamicFeedEntry[]): CreatorBatch[] {
+		const pending = new Map<string, CreatorBatch>();
+		for (const { item, postTime } of entries) {
 			const author = item.modules?.module_author;
 			const uid = parseUid(author?.mid);
 			if (!uid) {
@@ -652,9 +446,9 @@ export class DynamicPoller {
 				continue;
 			}
 
-			if (!this.postAnchors.has(uid)) continue; // 不在要推的人里(没订阅 / 停用 / 作品开关关着)
+			const progress = this.postAnchors.get(uid);
+			if (!progress) continue;
 
-			const postTime = getDynamicPostTime(author);
 			if (postTime === undefined) {
 				const rawPubTs = (author as { pub_ts?: unknown }).pub_ts;
 				this.logger.warn(logText("log.bilibili.poller.invalidTime"), {
@@ -676,80 +470,68 @@ export class DynamicPoller {
 				publishedAt: DateTime.fromSeconds(postTime).toFormat("yyyy-MM-dd HH:mm:ss"),
 			});
 
-			if (!this.isDue(uid, postTime)) continue; // already pushed
+			if (!progress.isDue(postTime, item.id_str)) continue;
 
 			// 开播伪动态:开播由直播引擎推,动态这边不交作品(推进锚点就算处理完)。按类型认、放在翻译之前 ——
 			// 翻译对它会抛。
 			if (item.type === DYNAMIC_TYPE_LIVE_RCMD) {
-				markAdvance(uid, postTime);
+				progress.record(postTime, item.id_str);
 				continue;
 			}
 
 			const group = pending.get(uid);
-			if (group) group.push({ item, postTime });
-			else pending.set(uid, [{ item, postTime }]);
+			if (group) group.entries.push({ item, postTime });
+			else pending.set(uid, { uid, progress, entries: [{ item, postTime }] });
 		}
 
-		// 一位创作者的图抓得慢,不该堵住别人:组内照旧一条接一条(交出的先后与动态流一致),组与组之间同时跑(有上限)。
-		// 一轮仍是所有链都跑完才算结束、锚点在这之后才回写。`produce` 自己不抛;这里再兜一层,
-		// 免得意外的拒绝把整轮拖垮 —— 出错那条照样前移(恰好一次)。
-		await runLimited(
-			[...pending].map(([uid, entries]) => async () => {
-				for (const { item, postTime } of entries) {
-					try {
-						await this.produce(item, uid, postTime, generation);
-					} catch (e) {
-						this.logger.error(logText("log.bilibili.poller.produceFailed"), {
-							externalId: uid,
-							postId: item.id_str ?? "?",
-							error: e,
-						});
-					}
-					markAdvance(uid, postTime);
-				}
-			}),
-			POST_PRODUCE_CONCURRENCY,
-		);
+		return [...pending.values()];
+	}
 
-		// per-uid 锚点单调推进:取 max(现值, 本轮记下的最大 pub_ts),绝不回退。
-		for (const [uid, latest] of advanced) {
-			// 本轮抓图途中名单对过、已经不在表里的 UID(退订、停用、关作品开关):锚点已被清掉,这里再 set 等于
-			// 复活孤儿锚点,跳过(A7)。
-			if (!this.postAnchors.has(uid)) {
-				this.logger.debug(logText("log.bilibili.poller.anchorWriteSkipped"), { externalId: uid });
-				continue;
+	/** 名单重算保留原进度，退订再订则创建新进度，旧任务不得上报或替新订阅记账。 */
+	private async produceBatch(
+		{ uid, progress, entries }: CreatorBatch,
+		isCurrent: () => boolean,
+	): Promise<void> {
+		const active = () => isCurrent() && this.postAnchors.get(uid) === progress;
+		for (const { item, postTime } of entries) {
+			if (!active()) return;
+			let report: PostReport | undefined;
+			try {
+				report = await this.produce(item, uid, postTime);
+			} catch (error) {
+				this.logger.error(logText("log.bilibili.poller.produceFailed"), {
+					externalId: uid,
+					postId: item.id_str ?? "?",
+					error,
+				});
 			}
-			const existing = this.postAnchors.get(uid) ?? 0;
-			if (latest <= existing) continue;
-			this.postAnchors.set(uid, latest);
-			this.logger.debug(logText("log.bilibili.poller.anchorAdvanced"), {
-				externalId: uid,
-				publishedAt: DateTime.fromSeconds(latest).toFormat("yyyy-MM-dd HH:mm:ss"),
-			});
+			if (!active()) {
+				const message = isCurrent()
+					? logText("log.bilibili.poller.replacedPost")
+					: logText("log.bilibili.poller.stalePost");
+				this.logger.debug(message, { externalId: uid });
+				return;
+			}
+			// 翻译失败、同步入口抛错也不重试。只有失效的任务不记为已处理。
+			progress.record(postTime, item.id_str);
+			if (!report) continue;
+			try {
+				this.reportPost(uid, report);
+			} catch (error) {
+				this.logger.warn(logText("log.bilibili.poller.reportFailed"), {
+					externalId: uid,
+					postId: item.id_str,
+					error,
+				});
+			}
 		}
-
-		this.logger.debug(logText("log.bilibili.poller.roundCompleted"), { creators: advanced.size });
 	}
 
-	/**
-	 * 这条动态还轮得到处理吗:这个人在表里(锚点在),而且锚点仍早于它的发布时间。循环开头(越过时间线闸)与抓图之后的重校共用这一个判据。
-	 * 退订、停用、关作品开关:锚点没了;删了 / 停用 / 关了开关后又加回来:锚点被重置成「现在」(晚于旧动态)—— 都不再是 true。
-	 */
-	private isDue(uid: string, postTime: number): boolean {
-		const timeline = this.postAnchors.get(uid);
-		return timeline !== undefined && timeline < postTime;
-	}
-
-	/**
-	 * 生产一条动态:翻成中立作品 → 覆写发布时间 → 抓图 → 重校还轮不轮得到它 → 交给核心入口。
-	 * 任何一步出错只记 warn(翻译失败的动态重试也是同一个结果;入口抛了核心不替来源重放),调用方照常前移锚点。
-	 */
 	private async produce(
 		item: Dynamic,
 		uid: string,
 		postTime: number,
-		generation: number,
-	): Promise<void> {
+	): Promise<PostReport | undefined> {
 		// 翻译只做一次(ADR-0021 决策 43)。翻译是宽容的、不该抛;真抛了(接口出了没见过的残条)是这条动态本身没法判,
 		// 重试也是同一个结果 —— 记一笔 warn 跳过,别让它卡住这位 UP、也别每一轮把同批更新的动态再处理一遍。
 		let post: Post;
@@ -774,23 +556,11 @@ export class DynamicPoller {
 				{ images: { fetchImage: this.fetchImage }, logger: this.logger },
 				{ repostAvatarUrl: repostAvatarUrlOf(item), emojiUrls: emojiUrlsOf(item) },
 			);
-			// 抓图的 await 期间名单可能已去掉该 UID(退订、停用、关作品开关、停下),或「删了再加」成另一条订阅:动态轮询只交 uid,
-			// 接线按身份现查订阅 —— 不重校的话旧动态会被推给新订阅。把进门时的闸再过一遍(锚点还在且仍早于这条动态),
-			// 不交,锚点由调用方照常前移。不用对象身份:update / 重建名单也会换对象,那样会把同一条订阅的动态丢掉。
-			// 抓图那几个 await 期间检测器可能已经被拆掉(停下 / 登录失效 / 重启):旧一轮的结果不再算数。
-			if (this.detectorGeneration !== generation) {
-				this.logger.debug(logText("log.bilibili.poller.stalePost"), { externalId: uid });
-				return;
-			}
-			if (!this.isDue(uid, postTime)) {
-				this.logger.debug(logText("log.bilibili.poller.replacedPost"), { externalId: uid });
-				return;
-			}
-			this.reportPost(uid, {
+			return {
 				postId: item.id_str,
 				url: dynamicLink(item, item.type === "DYNAMIC_TYPE_AV", this.settings.dynamicVideoUrlToBV),
 				post: withImages,
-			});
+			};
 		} catch (e) {
 			this.logger.warn(logText("log.bilibili.poller.reportFailed"), {
 				externalId: uid,
@@ -809,9 +579,7 @@ export class DynamicPoller {
 		const { code, message } = failure;
 		// 日志与问题句里给人看的错误码:B 站的数字码;回应形状不对这类没有数字码的,退回标准码。
 		const errorCode = failure.upstreamCode ?? code;
-		// Stop dynamic detector first
-		this.dynamicJob?.stop();
-		this.dynamicJob = undefined;
+		this.stopJob();
 		switch (code) {
 			case "unauthorized": {
 				// 真鉴权失效:停 cron,靠登录恢复重启(不退避盲重试 ——
@@ -823,7 +591,6 @@ export class DynamicPoller {
 					upstreamCode: failure.upstreamCode,
 					message,
 				});
-				this.authLost = true;
 				// -101 既不是风控拦截、也换了一种性质的失败:这一路之前报过的风控与请求失败不再适用
 				// (不是风控解除,不对主人说「风控已解除」)。通常登录一失效未登录层就已经把它们抹了,
 				// 这里兜住「-101 到了而登录状态没跟着变」。
@@ -951,10 +718,12 @@ export class DynamicPoller {
 			message: failure.message,
 			delayMs: DETECTOR_RESTART_BACKOFF_MS,
 		});
-		this.detectorRestartTimer = this.setTimeout(() => {
+		const timer = this.setTimeout(() => {
+			if (this.detectorRestartTimer !== timer) return;
 			this.detectorRestartTimer = undefined;
 			this.logger.info(logText("log.bilibili.poller.backoffEnded"));
 			this.restartDetector();
 		}, DETECTOR_RESTART_BACKOFF_MS);
+		this.detectorRestartTimer = timer;
 	}
 }

@@ -4,8 +4,10 @@ import { watchLoginProblems } from "./login-problems.js";
 import type { SourceRegistry } from "./registry.js";
 import { type CreateSourceContextOptions, createSourceContext } from "./source-context.js";
 
-export interface RegisterBuiltinSourceOptions
-	extends Omit<CreateSourceContextOptions, "descriptor" | "problems"> {
+export interface RegisterBuiltinSourceOptions extends Omit<
+	CreateSourceContextOptions,
+	"descriptor" | "problems"
+> {
 	/** 问题表:来源的上下文往里写;来源停下(撤登记、登记失败)时它报的整批清掉,不补「已恢复」。 */
 	problems: Pick<ProblemTable, "report" | "resolve" | "clearReporter">;
 	/** 内置来源缺省保留启动失败;拓展由装载器持有失败生命周期。 */

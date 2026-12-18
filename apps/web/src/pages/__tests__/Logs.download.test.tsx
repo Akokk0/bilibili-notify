@@ -5,9 +5,9 @@
  * `not found`),提示要读 `message` —— 从前是 `res.text()`,改成 JSON 之后会把整段 JSON 原样印给主人。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import Logs from "../Logs";
 
@@ -20,12 +20,7 @@ vi.mock("../../services/api", async (importActual) => ({
 }));
 
 function renderLogs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Logs />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Logs />);
 }
 
 describe("日志下载失败", () => {

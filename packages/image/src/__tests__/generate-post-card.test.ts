@@ -12,56 +12,18 @@
  *    `ref` 与 `url` 都有时认 `ref`,只有 `url` 的、解析不到(或解析口抛错)的都画占位、不抛。
  */
 
-import type { CardSkinManifest, ImageRef, Post, ServiceContext } from "@bilibili-notify/internal";
+import type { CardSkinManifest, ImageRef, Post } from "@bilibili-notify/internal";
 import { BLOCK_CARD_SKIN } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vite-plus/test";
-import { ImageRenderer } from "../image-renderer";
-import type { PuppeteerLike } from "../puppeteer";
 import { BLOCKED_IMG_PLACEHOLDER } from "../skin/render-skin";
-
-const SERVICE_CTX: ServiceContext = {
-	logger: { debug() {}, info() {}, warn() {}, error() {} },
-	setInterval: () => ({ dispose() {} }),
-	setTimeout: () => ({ dispose() {} }),
-	onDispose: () => {},
-	signal: new AbortController().signal,
-	track: () => {},
-};
+import { makeBlockRenderer } from "./card-renderer";
 
 interface HarnessOptions {
 	resolveCardSkin?: (id: string) => CardSkinManifest | undefined;
 	resolveImageRef?: (ref: ImageRef) => Promise<string | undefined>;
 	/** 全局时区(现取);不给 = 出厂值。 */
 	timezone?: () => string;
-}
-
-/** 截图那一步的替身:把灌进去的 HTML 留下来。 */
-function makeRenderer(options: HarnessOptions = {}) {
-	const captured: string[] = [];
-	const page = {
-		setContent: async (html: string) => {
-			captured.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-jpeg"),
-		close: async () => {},
-	};
-	const renderer = new ImageRenderer({
-		serviceCtx: SERVICE_CTX,
-		puppeteer: { page: async () => page } as unknown as PuppeteerLike,
-		config: { font: "sans-serif" },
-		resolveAsset: async () => "",
-		resolveFontFace: async () => "",
-		timezone: options.timezone ?? (() => "Asia/Shanghai"),
-		resolveCardSkin: () => BLOCK_CARD_SKIN,
-		...options,
-	});
-	return { renderer, captured };
 }
 
 /** 图一律 data URL —— 测试不许联网。 */
@@ -108,7 +70,7 @@ const PROBE: CardSkinManifest = {
 const probeImage = async (r: ImageRef) => img(`R${Number.parseInt(r.slice(0, 64), 16)}`);
 
 async function probe(p: Post): Promise<string[]> {
-	const { renderer, captured } = makeRenderer({
+	const { renderer, captured } = makeBlockRenderer({
 		resolveCardSkin: (id) => (id === "probe" ? PROBE : undefined),
 		resolveImageRef: probeImage,
 	});
@@ -117,7 +79,7 @@ async function probe(p: Post): Promise<string[]> {
 }
 
 async function htmlOf(p: Post, options: HarnessOptions = {}): Promise<string> {
-	const { renderer, captured } = makeRenderer(options);
+	const { renderer, captured } = makeBlockRenderer(options);
 	await renderer.generatePostCard(p);
 	return captured[0] ?? "";
 }
@@ -264,7 +226,7 @@ describe("generatePostCard — 作品卡的入口(吃中立的 Post)", () => {
 	/** 出卡那一刻现取全局时区:设置改了,下一张卡跟着变,不用重建渲染器。 */
 	it("发布时间按出卡那一刻现取的时区排:改了设置,下一张卡跟着变", async () => {
 		let timezone = "Asia/Shanghai";
-		const { renderer, captured } = makeRenderer({ timezone: () => timezone });
+		const { renderer, captured } = makeBlockRenderer({ timezone: () => timezone });
 		await renderer.generatePostCard(POST);
 		expect(captured[0] ?? "").toContain("2023/11/15 06:13:20 · 投稿了视频");
 		timezone = "America/New_York";
@@ -274,7 +236,7 @@ describe("generatePostCard — 作品卡的入口(吃中立的 Post)", () => {
 	});
 
 	it("配色 / 皮肤选项一路递到出卡(换皮肤 id 用的是同一条路)", async () => {
-		const { renderer, captured } = makeRenderer({
+		const { renderer, captured } = makeBlockRenderer({
 			resolveCardSkin: (id) => (id === "probe" ? PROBE : undefined),
 		});
 		await renderer.generatePostCard(POST, { cardSkin: "probe" });
@@ -459,7 +421,7 @@ describe("generatePostCard — 图库引用由注入的解析口事先解析", (
 describe("generatePostCard — postMaxLines 正文行数控制", () => {
 	it("传 0 时外层与转发内层长正文都全文展示；传正整数按该行数截断", async () => {
 		const longBody = Array.from({ length: 12 }, (_, i) => `第${i + 1}行`).join("\n");
-		const { renderer, captured } = makeRenderer();
+		const { renderer, captured } = makeBlockRenderer();
 		await renderer.generatePostCard(
 			post({
 				text: longBody,

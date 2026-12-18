@@ -15,7 +15,7 @@
  *    还引用着的同一张图不删。
  */
 
-// biome-ignore-all lint/suspicious/noExplicitAny: 断言 JSON 响应体,不为测试再造一遍 wire 类型
+/* oxlint-disable typescript/no-explicit-any -- 断言 JSON 响应体,不为测试再造一遍 wire 类型 */
 
 import { mkdtemp, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";

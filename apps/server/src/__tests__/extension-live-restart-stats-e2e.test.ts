@@ -19,7 +19,6 @@
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StatsOverviewResponse, UpStatsRow } from "@bilibili-notify/contract";
@@ -27,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { CONFIG_DIR, CORE_SETTINGS_FILE } from "../config/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { subscriptionsFileText } from "./support/subscriptions-file.js";
 
@@ -104,22 +104,6 @@ export function activate(ctx) {
 	ctx.onAction("report.flickerEnd", () => source.reportLive(flicker, { kind: "end", endedAt: new Date().toISOString(), details: { url: URL } }));
 }
 `;
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("拓展直播跨重启 e2e:BN 重启、拓展重启、断流接续之后都按开播时刻认成同一场,峰值留大的", () => {
 	let dataDir: string;

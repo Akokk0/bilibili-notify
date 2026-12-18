@@ -23,7 +23,7 @@ import {
 import { i18n } from "../../i18n/index.js";
 
 /** 测试替身的统一收口 —— 只填被测路径真正读到的字段,其余不为测试再造一遍类型。 */
-// biome-ignore lint/suspicious/noExplicitAny: 见上
+// oxlint-disable-next-line typescript/no-explicit-any -- 见上
 type Any = any;
 
 const cronMock = vi.hoisted(() => {

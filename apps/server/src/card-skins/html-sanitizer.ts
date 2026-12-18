@@ -1,4 +1,17 @@
-import { t as serverText } from "../i18n/index.js";
+import {
+	CARD_SKIN_FIELDS,
+	CARD_SKIN_LIMITS,
+	CARD_TEMPLATE_HOOK_RE,
+	CARD_TEMPLATE_PROPERTIES,
+	CARD_TEMPLATE_STATES,
+	type CardKind,
+	type CardSkinFieldType,
+	cardTemplateFields,
+	cardTemplateLists,
+	fail,
+	ok,
+	type Result,
+} from "@bilibili-notify/internal";
 /**
  * **自定义块的 HTML 清洗层**(ADR-0014 决策 11 / 12,2026-09-13「开放重写」那一版:
  * 标签白名单放宽到排版语义标签全集,见 {@link ALLOWED_TAGS};`style=""` 照旧走
@@ -21,21 +34,6 @@ import { t as serverText } from "../i18n/index.js";
  * 转义不用自己写:序列化走 parse5 的 serializer,文本位置的 `<` `&`、属性位置的 `"`
  * 都由它按 spec 转义 —— 我们只负责决定**哪些节点能活下来**。
  */
-
-import {
-	CARD_SKIN_FIELDS,
-	CARD_SKIN_LIMITS,
-	CARD_TEMPLATE_HOOK_RE,
-	CARD_TEMPLATE_PROPERTIES,
-	CARD_TEMPLATE_STATES,
-	type CardKind,
-	type CardSkinFieldType,
-	cardTemplateFields,
-	cardTemplateLists,
-	fail,
-	ok,
-	type Result,
-} from "@bilibili-notify/internal";
 import {
 	type DefaultTreeAdapterTypes,
 	defaultTreeAdapter,
@@ -44,6 +42,7 @@ import {
 	serialize,
 	type Token,
 } from "parse5";
+import { t as serverText } from "../i18n/index.js";
 import { sanitizeDeclarationList } from "../skins/scoped-css.js";
 import { CARD_DECL_OPTIONS } from "./css-sanitizer.js";
 

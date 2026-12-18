@@ -16,7 +16,6 @@
  */
 
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -30,6 +29,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { FOLLOWERS_DIR } from "../followers/store.js";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import { installRepoExtensionInto } from "./support/install-repo-extension.js";
 
@@ -37,22 +37,6 @@ const FAKE = "fake-source";
 /** 解析门前两个候选各建一条:甲开着,乙停用。 */
 const ON = "f6000000-0000-4000-8000-000000000001";
 const OFF = "f6000000-0000-4000-8000-000000000002";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("拓展订阅的统计 e2e:假源报上来的,关机之后都在盘上、按订阅 id 命名", () => {
 	let dataDir: string;

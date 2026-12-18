@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 import { builtinPresetsFor, templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n/index";
 import { useDraftStore } from "../../../store/draft";
 import { type AiOverrides, makeEmptySubscription, type Subscription } from "../../../types/domain";
@@ -27,18 +27,17 @@ function makeSub(ai: AiOverrides | undefined): Subscription {
 function mount(ai: AiOverrides | undefined, globalMemoryEnabled = false) {
 	const sub = makeSub(ai);
 	vi.mocked(api.patch).mockResolvedValueOnce({ subscription: sub });
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const view = render(
-		<QueryClientProvider client={qc}>
-			<SubscriptionRulesEditor
-				sub={sub}
-				defaults={makeDefaults()}
-				factory={templateDefaultsFor("zh-CN")}
-				presets={BUILTINS}
-				section="ai"
-				globalMemoryEnabled={globalMemoryEnabled}
-			/>
-		</QueryClientProvider>,
+	const qc = createTestQueryClient();
+	const view = renderWithQueryClient(
+		<SubscriptionRulesEditor
+			sub={sub}
+			defaults={makeDefaults()}
+			factory={templateDefaultsFor("zh-CN")}
+			presets={BUILTINS}
+			section="ai"
+			globalMemoryEnabled={globalMemoryEnabled}
+		/>,
+		qc,
 	);
 	return { qc, sub, ...view };
 }
@@ -84,7 +83,7 @@ describe("SubscriptionRulesEditor — creator prompt and memory switch", () => {
 		});
 		await useDraftStore.getState().current?.onSave();
 		expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${sub.id}`, {
-			overrides: { ai: { preset: null, prompt: "记住称呼", memoryEnabled: true } },
+			overrides: { ai: { preset: null } },
 		});
 	});
 

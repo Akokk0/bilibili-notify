@@ -1,6 +1,6 @@
-import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
-import { fixedTimezone } from "../../../../../__tests__/support/integration-io.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../../../../compose.js";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 /**
  * 三个真机脚本(probe-login / capture-frames / smoke-live)共用的启动样板:数据目录、
  * ServiceContext、只读打开服务端落盘的登录态。以前各抄一份,2026-08-27 那次写死路径的
@@ -12,17 +12,17 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../../../../compose.js";
  * 没有令牌 `Api` 就不会触发 cookie 刷新舞步(RSA 轮换:旧 cookie 被 B 站作废而新 cookie 只在本进程内存里,
  * 脚本一退出登录态就死;2026-08-27 就这样弄丢过一次主人的扫码登录)。从前靠「记得别传 refreshToken」,现在传不进去。
  */
-
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
 import type { Json, Logger, ServiceContext } from "@bilibili-notify/internal";
-
 import { type KeyProvider, readKeyMaterial } from "@bilibili-notify/storage";
 import { ignoredProblems } from "../../../../../__tests__/support/ignored-problems.js";
 import { inertSettingsOf } from "../../../../../__tests__/support/inert-settings.js";
-import { inertTransitImages } from "../../../../../__tests__/support/integration-io.js";
+import {
+	fixedTimezone,
+	inertTransitImages,
+} from "../../../../../__tests__/support/integration-io.js";
 import { memoryStoreHandle } from "../../../../../__tests__/support/memory-key-value-store.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../../../../compose.js";
 import {
 	integrationStateFile,
 	readIntegrationSecretsFile,

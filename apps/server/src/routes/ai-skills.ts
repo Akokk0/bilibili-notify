@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { coreToolLabelOf } from "@bilibili-notify/ai";
 /**
  * 女仆技能 API。校验、名字白名单、路径穿越防御全在 `maid-skills/parse.ts` 与
  * `maid-skills/store.ts`,这里只做 wire。
@@ -7,8 +7,6 @@ import { t as serverText } from "../i18n/index.js";
  * 要是得重启才认得,主人放完刷新一下看不见,只会以为自己放错了地方。代价是一次
  * readdir + 几份小文件,量级可以忽略。
  */
-
-import { coreToolLabelOf } from "@bilibili-notify/ai";
 import {
 	isValidSkillName,
 	MAID_SKILL_LIMITS,
@@ -19,6 +17,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
+import { t as serverText } from "../i18n/index.js";
 import { formatSkillFile, parseSkillFile } from "../maid-skills/parse.js";
 import { type MaidSkillReader, skillToolNames } from "../maid-skills/reader.js";
 import type { MaidSkillStore } from "../maid-skills/store.js";

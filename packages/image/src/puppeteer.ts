@@ -60,7 +60,7 @@ export interface PageLike {
 	waitForFunction(
 		pageFunction:
 			| string
-			// biome-ignore lint/suspicious/noExplicitAny: mirrors puppeteer's waitForFunction overload — args type is opaque to the caller
+			// oxlint-disable-next-line typescript/no-explicit-any -- mirrors puppeteer's waitForFunction overload — args type is opaque to the caller
 			| ((...args: any[]) => unknown),
 		options?: WaitForFunctionOptions,
 	): Promise<unknown>;

@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { connect, createServer, type Socket } from "node:net";
+import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,24 +9,9 @@ import { WebSocket } from "ws";
 import { CORE_SETTINGS_FILE } from "../config/store.js";
 import { i18n } from "../i18n/index.js";
 import { type ServerHandle, startServer } from "../index.js";
+import { findFreePort } from "./support/free-port.js";
 import { activeGeneration, openTestGeneration } from "./support/generation.js";
 import { installBridgeInto } from "./support/install-bridge.js";
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const server = createServer();
-		server.on("error", reject);
-		server.listen(0, "127.0.0.1", () => {
-			const address = server.address();
-			if (!address || typeof address === "string") {
-				server.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			server.close(() => resolve(port));
-		});
-	});
-}
 
 function makeEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
 	return { BN_CONFIG_DISABLED: "1", BN_ALLOW_NO_AUTH: "1", ...extra };

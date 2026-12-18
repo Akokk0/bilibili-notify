@@ -1,4 +1,4 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 /**
  * 「拓展有更新」—— 让一张已装卡片上出现「有新版 vX · 更新」,而且按得下去。
  *
@@ -10,13 +10,12 @@ import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
  *   不走;装成之后注入自己撤掉 —— 现实里更新完那张卡就不再提示了;
  * ③ 别的 id 原样过真市场;收摊之后列表回到真的。
  */
-
-import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MarketplaceEntryView, MarketplaceResponse } from "@bilibili-notify/contract";
 import type { Logger } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { createMarketplace, type Marketplace } from "../../extensions/marketplace.js";
 import { type InstalledExtension, injectableMarketplace } from "../marketplace-injection.js";
 import { marketplaceUpdateScenario } from "../scenarios/marketplace.js";
@@ -46,14 +45,12 @@ function fakeMarket(entries: MarketplaceEntryView[]) {
 		version: "9.9.9",
 		docs: { readme: true, changelog: true },
 	}));
-	const list = vi.fn<Marketplace["list"]>(
-		async (): Promise<MarketplaceResponse> => ({
-			available: true,
-			sources: [{ id: "official", name: "官方源", official: true, ok: true }],
-			extensions: entries.map((one) => ({ ...one })),
-			fetchedAt: "2026-10-27T00:00:00.000Z",
-		}),
-	);
+	const list = vi.fn<Marketplace["list"]>(async (): Promise<MarketplaceResponse> => ({
+		available: true,
+		sources: [{ id: "official", name: "官方源", official: true, ok: true }],
+		extensions: entries.map((one) => ({ ...one })),
+		fetchedAt: "2026-10-27T00:00:00.000Z",
+	}));
 	return { list, install };
 }
 

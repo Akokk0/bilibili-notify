@@ -9,16 +9,17 @@
  * 「没有装名叫 X 的拓展」,像是出了错。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { api } from "../../services/api";
 import ExtensionDetail from "../ExtensionDetail";
 
-// class 表达式塞在对象字面量里 biome 的解析器过不去,搬进 vi.hoisted 的函数体。
+// 在 vi.hoisted 中创建测试替身，供模块 mock 使用。
 const { FakeApiError } = vi.hoisted(() => {
 	class FakeApiError extends Error {}
 	return { FakeApiError };
@@ -71,7 +72,7 @@ vi.mock("../../services/api", () => ({
 }));
 
 function renderDetail() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const qc = createTestQueryClient();
 	const invalidate = vi.spyOn(qc, "invalidateQueries");
 	render(
 		<MemoryRouter initialEntries={["/extensions/bridge"]}>

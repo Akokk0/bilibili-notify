@@ -11,13 +11,13 @@
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionEntryView, ExtensionsResponse } from "@bilibili-notify/contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ServerHandle, startServer } from "../index.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { findFreePort } from "./support/free-port.js";
 
 /** bus 上旁听到的:「上报出入变了」与「拓展的视图变了」(都是拓展 id)。 */
 const heard = vi.hoisted(() => ({ discrepancies: [] as string[], status: [] as string[] }));
@@ -78,22 +78,6 @@ export function activate(ctx) {
 	});
 }
 `;
-
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
 
 describe("上报出入 e2e:丢格与整条拒进了拓展列表那一口", () => {
 	let dataDir: string;

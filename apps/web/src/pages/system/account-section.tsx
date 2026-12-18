@@ -131,7 +131,7 @@ export function AccountSection({
 		useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
 		useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
 	);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: Repeat navigation and data arrival must scroll the newly mounted row.
+	// Repeat navigation and data arrival must scroll the newly mounted row.
 	useEffect(() => {
 		if (!active) return;
 		const key = new URLSearchParams(location.search).get("account");

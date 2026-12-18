@@ -1,8 +1,12 @@
-import { logText, t as serverText } from "../i18n/index.js";
 import {
-	builtinCommandAliases,
-	displayedBuiltinCommandAliases,
-} from "./builtin-command-aliases.js";
+	type FailureCode,
+	fail,
+	type Logger,
+	ok,
+	ROAST_MAX_DAYS,
+	ROAST_MIN_DAYS,
+} from "@bilibili-notify/internal";
+import { logText, t as serverText, t } from "../i18n/index.js";
 /**
  * `/report` —— 手动催一份周报。
  *
@@ -17,17 +21,11 @@ import {
  *
  * 面板上的「试一次」是另一条路,不共用这道闸 —— 那边点下去有自己的按钮态反馈。
  */
-
-import {
-	type FailureCode,
-	fail,
-	type Logger,
-	ok,
-	ROAST_MAX_DAYS,
-	ROAST_MIN_DAYS,
-} from "@bilibili-notify/internal";
-import { t } from "../i18n/index.js";
 import { errorMessageOf } from "../util/error-message.js";
+import {
+	builtinCommandAliases,
+	displayedBuiltinCommandAliases,
+} from "./builtin-command-aliases.js";
 import { type CommandDef, command } from "./command-dispatcher.js";
 
 /** 与 `RoastRunResult` 同形。这里重述一遍是为了不把指令层绑死在调度器的类型上。 */

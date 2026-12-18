@@ -11,9 +11,9 @@
  * 样式、阴影、字重),不是这几个语义色。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import Logs from "../Logs";
 
@@ -26,12 +26,7 @@ vi.mock("../../hooks/useLogChannel", () => ({ useLogChannel: () => undefined }))
 import { api } from "../../services/api";
 
 function renderLogs() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={qc}>
-			<Logs />
-		</QueryClientProvider>,
-	);
+	return renderWithQueryClient(<Logs />);
 }
 
 beforeEach(() => {

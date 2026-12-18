@@ -1,14 +1,11 @@
-import { fixedTimezone } from "../../__tests__/support/integration-io.js";
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 /**
  * 拓展页要的两个只读口:装了什么,以及某个拓展自己交上来的那份面板数据。
  *
  * 🔴 状态那条走 `/api/*` 而不是 `/ext/<id>/*` —— 后者**刻意**在会话鉴权外
  * (ADR-0012 决策 36),把面板数据挂那儿等于公开出去。
  */
-
-import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
 	ErrorResponse,
@@ -31,13 +28,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { noExtensionI18n } from "../../__tests__/support/extension-locales.js";
 import { fixedLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
-import { inertTransitImages, integrationIo } from "../../__tests__/support/integration-io.js";
+import {
+	fixedTimezone,
+	inertTransitImages,
+	integrationIo,
+} from "../../__tests__/support/integration-io.js";
 import {
 	memoryIntegrationStore,
 	memoryStores,
 } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { createAiToolProviderRegistry } from "../../ai/tool-provider-registry.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { type ConfigStore, createConfigStore, extensionSettingsFile } from "../../config/store.js";
 import type { ActionResult } from "../../extensions/context.js";
 import { createExtensionContext } from "../../extensions/context.js";
@@ -1711,15 +1713,13 @@ describe("GET /marketplace + POST /marketplace/install", () => {
 				extensions: [],
 				fetchedAt: "2026-10-27T00:00:00.000Z",
 			})),
-			install: vi.fn(
-				async (): Promise<MarketplaceInstallResult> => ({
-					ok: true,
-					id: "bridge",
-					name: "桥",
-					version: "0.0.2",
-					docs: { readme: true, changelog: false },
-				}),
-			),
+			install: vi.fn(async (): Promise<MarketplaceInstallResult> => ({
+				ok: true,
+				id: "bridge",
+				name: "桥",
+				version: "0.0.2",
+				docs: { readme: true, changelog: false },
+			})),
 		};
 	}
 

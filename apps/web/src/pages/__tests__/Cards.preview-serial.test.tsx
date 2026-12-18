@@ -15,14 +15,11 @@
  * 卡的渲染时间。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { useDraftStore } from "../../store/draft";
+import { waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
+import { previewBodies, renderCards, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), upload: vi.fn() },
@@ -31,6 +28,8 @@ vi.mock("../../services/api", () => ({
 }));
 
 import { api } from "../../services/api";
+
+setupCards();
 
 const GLOBALS = {
 	logging: {},
@@ -47,32 +46,7 @@ function gate() {
 	return { opened, open };
 }
 
-function previewCalls(): unknown[] {
-	return vi.mocked(api.post).mock.calls.filter(([url]) => url === "/api/cards/preview");
-}
-
-// 皮肤库那节的「编辑」钮要跳编辑器路由,所以这一页现在吃 router context。
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<MemoryRouter>
-			<QueryClientProvider client={qc}>
-				<Cards />
-			</QueryClientProvider>
-		</MemoryRouter>,
-	);
-}
-
-const held = gate();
-
 beforeEach(() => {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		if (url.includes("/api/subscriptions")) return Promise.resolve([]);
 		if (url.includes("/api/targets")) return Promise.resolve([]);
@@ -81,33 +55,28 @@ beforeEach(() => {
 	});
 });
 
-afterEach(() => {
-	// 放闸,别把没 settle 的任务留在模块级队列里拖累后面的测试。
-	held.open();
-	cleanup();
-	vi.clearAllMocks();
-});
-
 describe("全家福预览的请求节奏", () => {
-	it("同一时刻只有一个预览请求在飞 —— 第一个没回来,第二个不发", async () => {
+	it("同一时刻只有一个预览请求在飞 —— 第一个没回来,第二个不发", async ({ onTestFinished }) => {
+		const held = gate();
+		onTestFinished(held.open);
+		let active = 0;
+		let peak = 0;
 		vi.mocked(api.post).mockImplementation(async (url: string) => {
 			if (url !== "/api/cards/preview") return {};
+			active++;
+			peak = Math.max(peak, active);
 			await held.opened;
+			active--;
 			return { ok: true, dataUrl: "data:image/png;base64,xx" };
 		});
 
 		renderCards();
 
-		// 防抖 500ms 之后第一个请求出发(四张卡各自防抖,但队列只放行一个)。
-		await waitFor(() => expect(previewCalls()).toHaveLength(1), { timeout: 3000 });
-
-		// 再宽限一会儿:若没有排队,另外三个早该一起打出去了。
-		await new Promise((r) => setTimeout(r, 400));
-		expect(previewCalls()).toHaveLength(1);
-
-		// 放行第一个 → 后面的才依次跟上。
+		// 第一张未返回时只能有一个请求。继续记录到整组都已发出，防止后面三张并发。
+		await waitFor(() => expect(previewBodies()).toHaveLength(1), { timeout: 3000 });
 		held.open();
-		await waitFor(() => expect(previewCalls().length).toBeGreaterThan(1), { timeout: 3000 });
+		await waitFor(() => expect(previewBodies()).toHaveLength(4), { timeout: 3000 });
+		expect(peak).toBe(1);
 	});
 
 	it("全部放行后四种卡片一个不落", async () => {
@@ -117,9 +86,7 @@ describe("全家福预览的请求节奏", () => {
 
 		await waitFor(
 			() => {
-				const kinds = new Set(
-					previewCalls().map((c) => (c as [string, { kind?: string }])[1]?.kind),
-				);
+				const kinds = new Set(previewBodies().map(({ kind }) => kind));
 				expect(kinds).toEqual(new Set(["live", "post", "superchat", "membership"]));
 			},
 			{ timeout: 5000 },

@@ -1,7 +1,6 @@
 import { markBackupOnly, markSecret } from "@bilibili-notify/internal";
 import { z } from "zod";
 import { t as tr } from "../i18n/index.js";
-import { WEBHOOK_PLATFORMS } from "./platform-descriptors.js";
 import { fieldText } from "./settings-field-text.js";
 
 /** webhook 支持的模板平台。 */
@@ -9,7 +8,7 @@ import { fieldText } from "./settings-field-text.js";
 /**
  * 出站 webhook 的连接设置。
  *
- * **这里没有 `provider`** —— 它升格成了 `platform`(见 {@link WEBHOOK_PLATFORMS})。
+ * **这里没有 `provider`** —— 它升格成了 `platform`(见 `WEBHOOK_PLATFORMS`)。
  * 老配置里那个字段由 `schema/migration.ts` 提上去并从 settings 里摘掉;这一层是非 strict
  * 的 z.object,所以万一漏了一条,strip 掉也不会让主人开不了机。
  */

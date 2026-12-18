@@ -17,10 +17,8 @@ import { useSourceAuth } from "../../hooks/use-source-auth";
 import { useT } from "../../i18n";
 import { errorTextOf } from "../../services/error-text";
 import { DragHandle } from "../drag-handle";
-
 import { SourceIcon } from "../platform-meta";
 import { AccountFace, accountRowId } from "./account-face";
-
 import { BrowserLoginDialog } from "./browser-login-dialog";
 import { SmsVerification } from "./sms-verification";
 

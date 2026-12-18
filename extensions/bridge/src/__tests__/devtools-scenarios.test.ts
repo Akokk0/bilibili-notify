@@ -13,6 +13,7 @@ import type { DevScenarioDef } from "@bilibili-notify/extension";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { devtools } from "../devtools/index.js";
 import { activate } from "../index.js";
+import { eventually } from "./bridge-peer.js";
 import {
 	botRows,
 	CONNECTION,
@@ -54,19 +55,6 @@ function from(id: string): DevScenarioDef {
 	const def = group.find((s) => s.id === id);
 	if (!def) throw new Error(`没有场景 ${id}`);
 	return def;
-}
-
-async function eventually(assertion: () => void, timeoutMs = 1000): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	for (;;) {
-		try {
-			assertion();
-			return;
-		} catch (err) {
-			if (Date.now() > deadline) throw err;
-			await new Promise((resolve) => setTimeout(resolve, 5));
-		}
-	}
 }
 
 function open(ctxMountUrl: () => string | undefined = () => mountUrl): DevScenarioDef[] {

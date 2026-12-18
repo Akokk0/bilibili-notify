@@ -18,8 +18,8 @@ import {
 	type Subscription,
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
-import { SubscriptionDialog } from "../SubscriptionDialog";
 import { subscriptionPlatformOf } from "../subscription-source";
+import { SubscriptionDialog } from "../SubscriptionDialog";
 
 const UNSUPPORTED_REASON = "测试连接不支持 @全体";
 const UNSUPPORTED_NOTE = `${UNSUPPORTED_REASON}，发送时会自动跳过`;

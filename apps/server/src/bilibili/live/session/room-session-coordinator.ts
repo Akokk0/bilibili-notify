@@ -1,13 +1,17 @@
-import type { Disposable, SourceSubscriptionView } from "@bilibili-notify/internal";
+import type { Disposable, BuiltinSourceSubscriptionView } from "@bilibili-notify/internal";
 import { riskBackoffStepMs } from "../../api/index.js";
 import { logText } from "../../i18n.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
-import { LIVE_ROOM_NOT_FOUND_CODE, liveRiskPath, type RoomContext } from "./room-context.js";
+import { type RoomAccessCheck, RoomAccessChecks } from "./room-access.js";
+import {
+	LIVE_ROOM_NOT_FOUND_CODE,
+	liveRiskPath,
+	type RoomContext,
+	type RoomIdentity,
+} from "./room-context.js";
 import { RoomSession } from "./room-session.js";
 
-interface ActiveRoom {
-	externalId: string;
-	roomId: string;
+interface ActiveRoom extends RoomIdentity {
 	session: RoomSession;
 }
 
@@ -23,15 +27,27 @@ export class RoomSessionCoordinator {
 	private readonly starting = new Set<string>();
 	private readonly notFoundRooms = new Set<string>();
 	private wanted = new Set<string>();
+	private readonly access: RoomAccessChecks;
 	private syncTail = Promise.resolve();
 	private disposed = false;
 
-	constructor(private readonly ctx: RoomContext) {}
+	constructor(private readonly ctx: RoomContext) {
+		this.access = new RoomAccessChecks(ctx.liveContext, ctx.api);
+	}
 
-	sync(subscriptions: readonly SourceSubscriptionView[]): Promise<void> {
-		const wanted = new Set(
-			subscriptions.filter((subscription) => subscription.monitorsLive).map((s) => s.externalId),
-		);
+	sync(subscriptions: readonly BuiltinSourceSubscriptionView[]): Promise<void> {
+		if (this.disposed) return Promise.resolve();
+		const wanted = new Set<string>();
+		const checks = new Set<string>();
+		for (const sub of subscriptions) {
+			if (!sub.monitorsLive) continue;
+			wanted.add(sub.externalId);
+			if (sub.needsLiveAccessCheck) checks.add(sub.externalId);
+		}
+		this.access.sync(checks);
+		for (const [id, { session }] of this.active) {
+			if (wanted.has(id)) session.updateAccessCheck(this.access.forCreator(id));
+		}
 		const made = this.syncTail.then(
 			() => this.applySubscriptions(wanted),
 			() => this.applySubscriptions(wanted),
@@ -113,7 +129,11 @@ export class RoomSessionCoordinator {
 			if (retry.riskReported) this.ctx.problems.resolveRisk(liveRiskPath(externalId));
 		}
 		const roomId = result.roomId;
-		const session = new RoomSession(this.ctx, { externalId, roomId });
+		const session = new RoomSession(
+			this.ctx,
+			{ externalId, roomId },
+			this.access.forCreator(externalId),
+		);
 		this.active.set(externalId, { externalId, roomId, session });
 		session
 			.bootstrap()
@@ -175,6 +195,10 @@ export class RoomSessionCoordinator {
 		}, delay);
 	}
 
+	accessFor(externalId: string): RoomAccessCheck | undefined {
+		return this.access.forCreator(externalId);
+	}
+
 	/** 正在监听该主播的会话，供房间核对与卡片预览读取本场观测。 */
 	sessionFor(externalId: string): RoomSession | undefined {
 		return this.active.get(externalId)?.session;
@@ -214,16 +238,11 @@ export class RoomSessionCoordinator {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
-		for (const externalId of new Set([
-			...this.active.keys(),
-			...this.retries.keys(),
-			...this.notFoundRooms,
-		])) {
-			this.stop(externalId);
-		}
+		this.teardown();
 	}
 
 	teardown(): void {
+		this.access.clear();
 		for (const externalId of new Set([
 			...this.active.keys(),
 			...this.retries.keys(),

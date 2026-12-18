@@ -1,4 +1,9 @@
-import { CHINESE } from "./bridge-texts.js";
+import type {
+	Connection,
+	NotificationPayload,
+	PlatformAdapterContext,
+	PushTarget,
+} from "@bilibili-notify/extension";
 /**
  * 刻画测试 — 桥适配器发给对端的**线上帧内容**(`NotificationPayload` → `message`)。
  *
@@ -13,17 +18,11 @@ import { CHINESE } from "./bridge-texts.js";
  * 帧里的 `type: "send"` 与 `id` 是传输层(`server.ts`)补的,不在适配器的产出里,这里钉的是
  * 适配器交给传输层的那份请求(botId / platform / target / message)。
  */
-
-import type {
-	Connection,
-	NotificationPayload,
-	PlatformAdapterContext,
-	PushTarget,
-} from "@bilibili-notify/extension";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createBridgeAdapter } from "../adapter.js";
 import type { BridgeSendRequest, BridgeServer, BridgeSession } from "../server.js";
 import type { BridgeLink } from "../settings.js";
+import { CHINESE } from "./bridge-texts.js";
 
 const LINK_ID = "link-home";
 const CONNECTION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

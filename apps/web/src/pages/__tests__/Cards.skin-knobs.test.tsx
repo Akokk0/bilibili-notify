@@ -14,22 +14,21 @@
  *   栽过一次见 System.module-log-levels)。
  */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useDraftStore } from "../../store/draft";
 import type { GlobalSettings } from "../../types/globals";
-import Cards from "../Cards";
 import { makeDefaults } from "../rules/__tests__/fixtures";
+import { renderCards, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), upload: vi.fn() },
 	ApiError: class extends Error {},
 }));
 
-import { i18n } from "../../i18n";
 import { api } from "../../services/api";
+
+setupCards();
 
 const SKIN_LIST = {
 	skins: [
@@ -68,22 +67,6 @@ function mockApi(knobs: Record<string, Record<string, unknown>>): void {
 	});
 }
 
-// 皮肤库那节的「编辑」钮要跳编辑器路由,所以这一页现在吃 router context。
-function renderCards() {
-	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const invalidate = vi.spyOn(qc, "invalidateQueries");
-	return {
-		invalidate,
-		...render(
-			<MemoryRouter>
-				<QueryClientProvider client={qc}>
-					<Cards />
-				</QueryClientProvider>
-			</MemoryRouter>,
-		),
-	};
-}
-
 type InvalidateSpy = { mock: { calls: unknown[][] } };
 
 /** 这一轮作废过预览缓存没有(prefix 匹配,把四张全家福一起带上)。 */
@@ -91,15 +74,6 @@ function previewInvalidated(invalidate: InvalidateSpy): boolean {
 	return invalidate.mock.calls.some(
 		(c) => (c[0] as { queryKey?: unknown[] } | undefined)?.queryKey?.[0] === "card-preview",
 	);
-}
-
-function resetStore(): void {
-	useDraftStore.setState({
-		current: null,
-		uiState: "idle",
-		errorMessage: null,
-		panelLocked: false,
-	});
 }
 
 /** 保存并取回最后那一份 PATCH body。 */
@@ -115,23 +89,15 @@ async function saveAndRead(): Promise<{ defaults: { cardSkinKnobs: Record<string
 }
 
 beforeEach(() => {
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-	resetStore();
-	Element.prototype.scrollIntoView = vi.fn();
 	vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
 	vi.mocked(api.patch).mockResolvedValue({});
-});
-
-afterEach(() => {
-	cleanup();
-	resetStore();
-	vi.clearAllMocks();
 });
 
 describe("皮肤旋钮接进卡片页的保存路径", () => {
 	it("拧一枚 → PATCH 的 defaults.cardSkinKnobs 里带着它,并且作废预览缓存", async () => {
 		mockApi({});
-		const { invalidate } = renderCards();
+		const { qc } = renderCards();
+		const invalidate = vi.spyOn(qc, "invalidateQueries");
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 
 		const row = await waitFor(() => {
@@ -152,7 +118,8 @@ describe("皮肤旋钮接进卡片页的保存路径", () => {
 
 	it("这一轮没动过旋钮 → 不白白作废预览缓存(那是一轮凭空多出来的 puppeteer)", async () => {
 		mockApi({});
-		const { invalidate } = renderCards();
+		const { qc } = renderCards();
+		const invalidate = vi.spyOn(qc, "invalidateQueries");
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 
 		// 旋钮一枚没碰就保存 —— 作废与否只该由旋钮那一片说了算,别的什么都不算。

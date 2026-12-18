@@ -1,4 +1,4 @@
-import { logMessage } from "../../__tests__/support/log-message.js";
+import { EventEmitter } from "node:events";
 /**
  * ctx 上那几格「与核心打交道」的口(ADR-0012 决策 29 / 30 / 31 / 36)。
  *
@@ -7,8 +7,6 @@ import { logMessage } from "../../__tests__/support/log-message.js";
  * - 喂入站时 `connectionId` 宿主**校验归属** —— 冒充别人的连接就等于绕开主人身份比对
  * - 读连接给的是**全部**(带 `enabled`),config **已经过拓展自己那份 zod**
  */
-
-import { EventEmitter } from "node:events";
 import type { Server as HttpServer } from "node:http";
 import type { ExtensionPanelView } from "@bilibili-notify/contract";
 import type {
@@ -33,6 +31,7 @@ import { z } from "zod";
 import { noExtensionI18n } from "../../__tests__/support/extension-locales.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { integrationIo } from "../../__tests__/support/integration-io.js";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryStores } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { i18n } from "../../i18n/index.js";

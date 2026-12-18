@@ -187,6 +187,7 @@ export const GENERATED_KEYS = [
 	"pub_action",
 	"pub_time",
 	"pub_ts",
+	"pwd_verified",
 	"qrcode_key",
 	"refresh_token",
 	"require_text",

@@ -1,32 +1,7 @@
-import type { IntegrationContext } from "@bilibili-notify/internal";
-import type {
-	ExtensionSourceContext,
-	PlatformAdapterHandle,
-	SourceHandle,
-} from "@bilibili-notify/internal/extension";
-import { vi } from "vite-plus/test";
-import { createAiToolProviderRegistry } from "../ai/tool-provider-registry.js";
-import { BUILTIN_INTEGRATION_KEYS, BUILTIN_INTEGRATION_SETTINGS } from "../compose.js";
-import { createConfigStore } from "../config/store.js";
-import { timezoneReaderOf } from "../integrations/timezone-reader.js";
-import { createLinkResolverRegistry } from "../link-preview/registry.js";
-import { createNodeMessageBus } from "../runtime/message-bus.js";
-import { makeWorld } from "../subscriptions/__tests__/fixtures.js";
-import { registerBuiltinSource } from "../subscriptions/builtin-sources.js";
-import { createSourceRegistry } from "../subscriptions/registry.js";
-import { fixedTimezone } from "./support/integration-io.js";
-import { logMessage } from "./support/log-message.js";
-/**
- * 「真能用,不是空壳」(ADR-0025 决策 9、10):内置适配器、拓展的适配器上下文、拓展的 `activate` 上下文,
- * 三处写进去的东西**盘上真有、重开读得到**,卸载拓展之后两个目录都没了。
- *
- * 🔴 全程看**盘上的文件**,不看 `set` 的返回值:装配处要是漏接、落回某个什么都回成功的默认桩,`set` 照样回
- * `{ ok: true }`,只有盘上空空如也。用的是真的存储宿主、真的 `registerBuiltinAdapters`、真的装载器与卸载路由。
- */
-
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { IntegrationContext } from "@bilibili-notify/internal";
 import {
 	type Connection,
 	type Disposable,
@@ -36,26 +11,48 @@ import {
 	type PlatformAdapterContext,
 	type ServiceContext,
 } from "@bilibili-notify/internal";
-import type { ExtensionContext } from "@bilibili-notify/internal/extension";
+import type {
+	ExtensionContext,
+	ExtensionSourceContext,
+	PlatformAdapterHandle,
+	SourceHandle,
+} from "@bilibili-notify/internal/extension";
 import { createKeyProvider, gcmDecrypt } from "@bilibili-notify/storage";
 import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
+import { createAiToolProviderRegistry } from "../ai/tool-provider-registry.js";
+import { BUILTIN_INTEGRATION_KEYS, BUILTIN_INTEGRATION_SETTINGS } from "../compose.js";
+import { createConfigStore } from "../config/store.js";
 import type { ConfigStore } from "../config/store.js";
+/**
+ * 「真能用,不是空壳」(ADR-0025 决策 9、10):内置适配器、拓展的适配器上下文、拓展的 `activate` 上下文,
+ * 三处写进去的东西**盘上真有、重开读得到**,卸载拓展之后两个目录都没了。
+ *
+ * 🔴 全程看**盘上的文件**,不看 `set` 的返回值:装配处要是漏接、落回某个什么都回成功的默认桩,`set` 照样回
+ * `{ ok: true }`,只有盘上空空如也。用的是真的存储宿主、真的 `registerBuiltinAdapters`、真的装载器与卸载路由。
+ */
 import { loadExtensions } from "../extensions/loader.js";
 import { createExtensionMounts } from "../extensions/mount.js";
 import { createExtensionUpgrades } from "../extensions/upgrade.js";
 import { createIntegrationStore, type IntegrationStore } from "../integration-store/store.js";
+import { timezoneReaderOf } from "../integrations/timezone-reader.js";
+import { createLinkResolverRegistry } from "../link-preview/registry.js";
 import { createValueRedactor } from "../logs/value-redactor.js";
 import { registerBuiltinAdapters } from "../push/builtin-adapters.js";
 import { createPlatformAdapterRegistry } from "../push/registry.js";
 import { createExtensionsRoute } from "../routes/extensions.js";
 import { createAppRuntime } from "../runtime/bootstrap.js";
+import { createNodeMessageBus } from "../runtime/message-bus.js";
 import { dataPath } from "../runtime/roots.js";
+import { makeWorld } from "../subscriptions/__tests__/fixtures.js";
+import { registerBuiltinSource } from "../subscriptions/builtin-sources.js";
+import { createSourceRegistry } from "../subscriptions/registry.js";
 import { fixedLocale } from "./support/fixed-locale.js";
 import { ignoredProblems } from "./support/ignored-problems.js";
 import { inertSettingsOf } from "./support/inert-settings.js";
-import { inertTransitImages, realTimeout } from "./support/integration-io.js";
+import { fixedTimezone, inertTransitImages, realTimeout } from "./support/integration-io.js";
+import { logMessage } from "./support/log-message.js";
 import { silentLogger } from "./support/silent-logger.js";
 
 const EXT_ID = "wiring-ext";

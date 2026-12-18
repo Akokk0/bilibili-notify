@@ -1,8 +1,8 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
-import { createI18n, type Locale, type LocaleDicts } from "../../i18n";
 import { PACKAGE_DICTS, withPackageDicts } from "..";
+import { createI18n, type Locale, type LocaleDicts } from "../../i18n";
 
 /** 一端自己的字典:简中带女仆层,英文只有平实版,繁体与日文空着。 */
 const END = {

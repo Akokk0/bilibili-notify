@@ -16,7 +16,6 @@
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -67,6 +66,7 @@ import { type ServerHandle, startServer } from "../index.js";
 import type { NodeServiceContext } from "../runtime/service-context.js";
 import type { LogEntry } from "../ws/types.js";
 import { makeExtensionSubscription } from "./support/extension-subscription.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 import { activeGeneration } from "./support/generation.js";
 import {
 	createInProcessAiToolProvider,
@@ -109,38 +109,9 @@ function hasKey(value: unknown, keys: readonly string[]): boolean {
 /** 假浏览器:截图恒交这串字节,灌进去的每一份 HTML 留下来。 */
 const renderedHtml = vi.hoisted(() => [] as string[]);
 
-vi.mock("../runtime/puppeteer.js", async (importOriginal) => {
-	const real = await importOriginal<typeof import("../runtime/puppeteer.js")>();
-	const page = () => ({
-		setContent: async (html: string) => {
-			renderedHtml.push(html);
-		},
-		waitForFunction: async () => undefined,
-		$: async () => ({
-			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
-			dispose: async () => {},
-		}),
-		screenshot: async () => Buffer.from("fake-card-jpeg"),
-		close: async () => {},
-		// 适配层给每一页开请求闸(只放行 data:);替身页不发请求,两样都是空操作。
-		on: () => {},
-		setRequestInterception: async () => {},
-	});
-	const browser = () => ({
-		connected: true,
-		newPage: async () => page(),
-		close: async () => {},
-		disconnect: () => {},
-		process: () => null,
-	});
-	return {
-		...real,
-		createPuppeteerAdapter: (opts: Parameters<typeof real.createPuppeteerAdapter>[0]) =>
-			real.createPuppeteerAdapter({
-				...opts,
-				launcher: { launch: async () => browser(), connect: async () => browser() },
-			}),
-	};
+vi.mock(import("../runtime/puppeteer.js"), async (importOriginal) => {
+	const { captureCards } = await import("./support/card-browser.js");
+	return captureCards(await importOriginal(), renderedHtml);
 });
 
 // 照内置那条路登记:真 compose 照跑(真 B 站来源并排在册),包装层再对假来源调同一个 `pipeline.registerSource`。
@@ -374,8 +345,7 @@ const PANEL_COVERAGE = [
 		tests: [
 			{
 				file: "apps/web/src/pages/__tests__/Rules.extension-subs.test.tsx",
-				title:
-					"只报作品:过滤 / 作品消息 / 版式 / 推送时段 / AI 人格;图集、直播那几节、B 站独有的都不露",
+				title: "只报作品:作品相关规则、消息版式、推送时段与 AI 人格",
 			},
 			{
 				file: "apps/web/src/pages/subscriptions/__tests__/SubscriptionDialog.extension.test.tsx",
@@ -490,22 +460,6 @@ const drove = (id: string): void => {
 // 共用的小件
 // ---------------------------------------------------------------------------
 
-async function findFreePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.on("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			if (!address || typeof address === "string") {
-				probe.close(() => reject(new Error("failed to allocate test port")));
-				return;
-			}
-			const { port } = address;
-			probe.close(() => resolve(port));
-		});
-	});
-}
-
 /** 一条订阅的 id(`a1…-NN`)。 */
 const subId = (n: number): string =>
 	`a1000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
@@ -570,7 +524,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 	let generation: string;
 	let handle: ServerHandle | undefined;
 	let port: number;
-	let aiServer: Server;
+	let aiServer: Server | undefined;
 	let aiBaseUrl: string;
 	/** 假模型服务收到的每一问(用户那句)。 */
 	const aiAsked: string[] = [];
@@ -596,7 +550,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		body: JSON.stringify(body),
 	});
 	async function okRes(res: Response): Promise<Response> {
-		expect(res.status, await res.clone().text()).toBeLessThan(300);
+		expect(res.status, res.ok ? undefined : await res.clone().text()).toBeLessThan(300);
 		return res;
 	}
 	const patchSettings = async (body: unknown) =>
@@ -611,11 +565,20 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 	async function clearCaptures(): Promise<void> {
 		await okRes(await api("/api/dev/captures/clear", { method: "POST" }));
 	}
-	/** 等截流记录到至少 `n` 条,再多等一会儿(要是重复发了,多出来的会在这段时间里到),最后回全部。 */
+	/** 只检查内容时，拿到第 n 条就用这次读到的记录。 */
+	function waitForCaptures(n: number) {
+		return vi.waitFor(
+			async () => {
+				const entries = await captures();
+				expect(entries.length).toBeGreaterThanOrEqual(n);
+				return entries;
+			},
+			{ timeout: 10_000 },
+		);
+	}
+	/** 检查投递次数时额外留出观察时间，让迟到的重复推送也能被发现。 */
 	async function settledCaptures(n: number): Promise<DevCapturedDelivery[]> {
-		await vi.waitFor(async () => expect((await captures()).length).toBeGreaterThanOrEqual(n), {
-			timeout: 10_000,
-		});
+		await waitForCaptures(n);
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		return captures();
 	}
@@ -830,10 +793,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				);
 			});
 		});
-		await new Promise<void>((resolve) => aiServer.listen(0, "127.0.0.1", resolve));
-		const aiAddress = aiServer.address();
-		if (!aiAddress || typeof aiAddress === "string") throw new Error("假模型服务没起来");
-		aiBaseUrl = `http://127.0.0.1:${aiAddress.port}/v1`;
+		aiBaseUrl = `http://127.0.0.1:${await listenLoopback(aiServer)}/v1`;
 
 		dataDir = await mkdtemp(join(tmpdir(), "bn-in-process-parity-e2e-"));
 
@@ -999,8 +959,8 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 	afterAll(async () => {
 		await handle?.close("test cleanup").catch(() => {});
-		await new Promise<void>((resolve) => aiServer.close(() => resolve()));
-		await rm(dataDir, { recursive: true, force: true });
+		await closeTestServer(aiServer);
+		if (dataDir) await rm(dataDir, { recursive: true, force: true });
 	});
 
 	it("P01 登记即启动:start 恰好一次;假来源的登录口在册;B 站并排在册", async () => {
@@ -1312,7 +1272,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		const pushedText = async (tag: string) => {
 			await clearCaptures();
 			currentProbe().ctx?.reportPost(EXT.alice, textReport(tag, "小爱", "今天天气不错"));
-			const [hit] = await settledCaptures(1);
+			const [hit] = await waitForCaptures(1);
 			return hit?.text ?? "";
 		};
 		const factoryText = "小爱发布了一条作品"; // P04 钉过的出厂那句
@@ -1412,7 +1372,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				stats: { likes: 7, comments: 3 },
 			}),
 		);
-		const [hit] = await settledCaptures(1);
+		const [hit] = await waitForCaptures(1);
 		// 推出去的是「卡 + 文案 + 链接」:截流记录里带一张图。
 		expect(hit).toMatchObject({ kind: "composite", images: 1 });
 		const html = renderedHtml.slice(before).find((page) => page.includes("旅行第一天"));
@@ -1628,7 +1588,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		drove("P09");
 	});
 
-	// 验红:`source-context.ts` 里不抄 `postNoun`,AI 请求里没有「帖子」,第一段红;`deliver-post.ts` 的缺省改回「动态」,第二段红。
+	// 验红:`source-context.ts` 里不抄 `postNoun`,AI 请求里没有「帖子」,第一段红;`post-comment.ts` 的缺省改回「动态」,第二段红。
 	it("P10 作品叫法进 AI:描述符声明的叫法进提示词;没声明的缺省叫「作品」", async () => {
 		await patchCore({ ai: { enabled: true } });
 		try {
@@ -1637,7 +1597,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			aiAsked.length = 0;
 			await clearCaptures();
 			probe.ctx?.reportPost(EXT.alice, textReport("p10a", "小爱", "声明了叫法"));
-			const [hit] = await settledCaptures(1);
+			const [hit] = await waitForCaptures(1);
 			// AI 点评替掉了模板文案。
 			expect(hit?.text).toContain(AI_REPLY);
 			expect(
@@ -1652,7 +1612,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			aiAsked.length = 0;
 			await clearCaptures();
 			probe.ctx?.reportPost(EXT.alice, textReport("p10b", "小爱", "没声明叫法"));
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			expect(
 				aiAsked.some(
 					(asked) => asked.includes("【当前创作者】小爱") && asked.includes("【作品类型】作品"),
@@ -1665,14 +1625,14 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		drove("P10");
 	});
 
-	// 验红:`runtime/pipeline.ts` 不给生成器接叫法,或 `deliver-post.ts` 不递这条订阅,这句系统提示词里没有「博主」。
+	// 验红:`runtime/pipeline.ts` 不给生成器接叫法,或 `post-comment.ts` 不递这条订阅,这句系统提示词里没有「博主」。
 	it("P44 提示词里的叫法:推送点评按这条订阅取创作者叫法,不混平台词", async () => {
 		await patchCore({ ai: { enabled: true } });
 		try {
 			aiSystems.length = 0;
 			await clearCaptures();
 			currentProbe().ctx?.reportPost(EXT.alice, textReport("p44", "小爱", "看叫法"));
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			await vi.waitFor(() => expect(aiSystems.length).toBeGreaterThan(0));
 			const system = aiSystems.at(-1) ?? "";
 			expect(system).toContain(IN_PROCESS_LABEL);
@@ -1756,8 +1716,9 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			notify: true,
 			recoveryMessage: "已经好了",
 		});
-		const [asked] = await settledCaptures(1);
-		expect(await captures()).toHaveLength(1);
+		const questions = await settledCaptures(1);
+		expect(questions).toHaveLength(1);
+		const [asked] = questions;
 		expect(asked).toMatchObject({
 			targetId: ID.master,
 			private: true,
@@ -1767,8 +1728,9 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 		await clearCaptures();
 		probe.ctx?.resolveProblem({ code: "needs_attention" });
-		const [recovered] = await settledCaptures(1);
-		expect(await captures()).toHaveLength(1);
+		const replies = await settledCaptures(1);
+		expect(replies).toHaveLength(1);
+		const [recovered] = replies;
 		expect(recovered).toMatchObject({
 			targetId: ID.master,
 			private: true,
@@ -1816,7 +1778,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		await okRes(
 			await api("/api/dev/run/core.inbound.command", json({ params: { text: "/status" } })),
 		);
-		const [reply] = await settledCaptures(1);
+		const [reply] = await waitForCaptures(1);
 		expect(reply).toMatchObject({ private: true, kind: "text", targetName: `私聊 ${MASTER_USER}` });
 		return (reply?.text ?? "").split("\n");
 	}
@@ -2205,7 +2167,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				images: [{ ref: storedPicture.ref }],
 			}),
 		);
-		const [hit] = await settledCaptures(1);
+		const [hit] = await waitForCaptures(1);
 		expect(hit).toMatchObject({ kind: "composite", images: 1 });
 		const html = renderedHtml.slice(before).find((page) => page.includes("带图的作品正文P27"));
 		expect(html, "这条作品没画成卡").toBeDefined();
@@ -2215,7 +2177,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		drove("P27");
 	});
 
-	// 验红:`deliver-post.ts` 的 `commentImagesOf` 跳过只有引用的图,AI 那一问里没有 data URL,这条红;
+	// 验红:`post-comment.ts` 的 `commentImagesOf` 跳过只有引用的图,AI 那一问里没有 data URL,这条红;
 	// 把断言里的 data URL 换成另一张图的,这条也红(比的是这张图的字节,不只是有没有图)。
 	it("P28 看图从图库引用:只有图库引用、没有地址的配图,喂给 AI 的是这张图的 data URL", async () => {
 		const probe = currentProbe();
@@ -2235,7 +2197,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				EXT.alice,
 				textReport("p28", "小爱", "只有图库引用的配图P28", { images: [{ ref: stored.ref }] }),
 			);
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			const asked = aiAsked.join("\n");
 			expect(asked).toContain(`data:image/png;base64,${picture.toString("base64")}`);
 		} finally {
@@ -2279,7 +2241,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			await clearCaptures();
 			const before = renderedHtml.length;
 			currentProbe().ctx?.reportPost(EXT.alice, textReport("p48", "小爱", "按订阅的皮肤P48"));
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			const html = renderedHtml.slice(before).find((page) => page.includes("按订阅的皮肤P48"));
 			expect(html, "这条作品没画成卡").toBeDefined();
 			expect(html).toContain(SUB_COLOR);
@@ -2301,7 +2263,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 	});
 
 	// 验红:`post-filter.ts` 只拿正文过滤(不调 `postText`),标题 / 视频标题 / 转发原文命中的屏蔽词放行,第一段红;
-	// `deliver-post.ts` 的 AI 输入换成只给正文,第二段红。
+	// `post-comment.ts` 的 AI 输入换成只给正文,第二段红。
 	it("P49 过滤与点评共用 postText:假来源作品的正文 / 标题 / 视频标题 / 转发原文,过滤吃得到非正文段,AI 输入带齐同一组字段", async () => {
 		const BODY = "正文标记P49";
 		const TITLE = "标题标记P49";
@@ -2354,7 +2316,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				aiAsked.length = 0;
 				await clearCaptures();
 				currentProbe().ctx?.reportPost(EXT.alice, textReport("p49-ai", "小爱", BODY, fields()));
-				await settledCaptures(1);
+				await waitForCaptures(1);
 				const asked = aiAsked.join("\n");
 				for (const part of [
 					BODY,
@@ -2671,8 +2633,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 			// 人民币过门槛:出卡,档 3 取默认配色表第 3 色;观众头像经来源的懒取口取一次并画进卡。
 			superchat();
-			await settledCaptures(1);
-			const first = await captures();
+			const first = await waitForCaptures(1);
 			expect(first[0]).toMatchObject({ kind: "image", images: 1 });
 			const firstHtml = htmlOf("加油P32");
 			expect(firstHtml, "醒目留言没画成卡").toBeDefined();
@@ -2682,7 +2643,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 			// 非人民币:拿美元的 5 去比人民币的 30 没有意义,放行;换一档(1)就换一套配色。
 			superchat({ amount: 5, currency: "USD", tier: { rank: 1 }, text: "美元P32" });
-			await settledCaptures(2);
+			await waitForCaptures(2);
 			const secondHtml = htmlOf("美元P32");
 			expect(secondHtml, "非人民币的醒目留言没出卡").toBeDefined();
 			expect(secondHtml).toContain("#a8e6cf");
@@ -2691,11 +2652,12 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			// 出不了卡(出图关着):退成一句。来源给了就用来源那句;没给就用核心字典里那句中性的。
 			await patchCore({ defaults: { cards: { enabled: false } } });
 			superchat({ text: "来源兜底P32", fallbackText: "来源给的兜底P32" });
-			await settledCaptures(3);
-			expect((await captures())[2]).toMatchObject({ kind: "text", text: "来源给的兜底P32" });
+			expect((await waitForCaptures(3))[2]).toMatchObject({
+				kind: "text",
+				text: "来源给的兜底P32",
+			});
 			superchat({ text: "默认兜底P32" });
-			await settledCaptures(4);
-			const fallback = (await captures())[3];
+			const fallback = (await settledCaptures(4))[3];
 			expect(fallback?.text).toContain("观众小明P32");
 			expect(fallback?.text).toContain("默认兜底P32");
 			expect(fallback?.text).toContain("醒目留言");
@@ -2747,8 +2709,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 			// 过门槛:出卡,档名 / 档色 / 徽章都取声明的那一档;徽章在描述符里,不问懒取口。
 			membership();
-			await settledCaptures(1);
-			expect((await captures())[0]).toMatchObject({ kind: "image", images: 1 });
+			expect((await waitForCaptures(1))[0]).toMatchObject({ kind: "image", images: 1 });
 			const cardHtml = renderedHtml
 				.slice(htmlBefore)
 				.find((html) => html.includes(IN_PROCESS_TIER_ICON_BASE64));
@@ -2789,8 +2750,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			await settle();
 			expect(await captures()).toHaveLength(1);
 			custom(3);
-			await settledCaptures(2);
-			expect((await captures())[1]).toMatchObject({
+			expect((await settledCaptures(2))[1]).toMatchObject({
 				kind: "text",
 				text: "观众P33 成为了 自定义贵族",
 			});
@@ -3038,9 +2998,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				res.writeHead(200, { "content-type": "application/json" }).end("{}");
 			});
 		});
-		await new Promise<void>((resolve) => hook.listen(0, "127.0.0.1", resolve));
-		const address = hook.address();
-		if (!address || typeof address === "string") throw new Error("local webhook did not start");
+		const hookPort = await listenLoopback(hook);
 		let connectionCreated = false;
 		try {
 			await okRes(
@@ -3052,7 +3010,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 						enabled: true,
 						adapterKey: "webhook",
 						platform: "generic",
-						settings: { url: `http://127.0.0.1:${address.port}/locale`, headers: {} },
+						settings: { url: `http://127.0.0.1:${hookPort}/locale`, headers: {} },
 					}),
 				),
 			);
@@ -3542,7 +3500,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				if (connectionCreated)
 					await okRes(await api(`/api/connections/${connectionId}`, { method: "DELETE" }));
 			} finally {
-				await new Promise<void>((resolve) => hook.close(() => resolve()));
+				await closeTestServer(hook);
 			}
 		}
 	}, 60_000);
@@ -3698,7 +3656,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				startedAt: new Date().toISOString(),
 				details: { title: "开播标题P38" },
 			});
-			const sent = await settledCaptures(1);
+			const sent = await waitForCaptures(1);
 			probe.reportLive(EXT.carol, { kind: "end", endedAt: new Date().toISOString() });
 			await vi.waitFor(async () => expect(await livePushCount(SUB.carol, "liveEnd")).toBe(round), {
 				timeout: 15_000,
@@ -3814,7 +3772,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				startedAt: new Date().toISOString(),
 				details: { title: "开播标题P39" },
 			});
-			const sent = await settledCaptures(1);
+			const sent = await waitForCaptures(1);
 			expect(sent.map((entry) => entry.text ?? "").join("\n")).toMatch(
 				/(^|\n)卡罗资料名P39 开播啦/,
 			);
@@ -3968,7 +3926,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					publishedAt: "2026-10-22T08:00:00.000Z",
 				}),
 			);
-			await settledCaptures(1);
+			await waitForCaptures(1);
 			await vi.waitFor(async () =>
 				expect((await statsPostRows(SUB.alice)).some((row) => row.id === "p41")).toBe(true),
 			);

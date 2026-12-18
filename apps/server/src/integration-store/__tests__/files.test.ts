@@ -1,16 +1,15 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 /**
  * 两种文件的路径与读写:`state.json`(明文)与 `secrets.enc`(GCM)各自的三态 ——
  * 文件不在 / 读得出但内容不认 / 在但读不了。落盘只经原子写,密钥文件 0o600。
  */
-
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Json, Logger } from "@bilibili-notify/internal";
 import { createKeyProvider, gcmDecrypt, gcmEncrypt } from "@bilibili-notify/storage";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { logMessage } from "../../__tests__/support/log-message.js";
+import { BUILTIN_INTEGRATION_KEYS } from "../../compose.js";
 import { i18n } from "../../i18n/index.js";
 import { dataPath } from "../../runtime/roots.js";
 import {

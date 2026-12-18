@@ -1,4 +1,4 @@
-import { CHINESE } from "./bridge-texts.js";
+import type { NotificationPayload } from "@bilibili-notify/extension";
 /**
  * 桥接协议的解析层 —— 帧从**不受信的外部插件**进来,所以这一层是边界。
  *
@@ -11,8 +11,6 @@ import { CHINESE } from "./bridge-texts.js";
  *    再被 `?? true` 之类的兜底悄悄当成「支持」。
  * 3. **版本按 major 判**。minor 不同要能连上,不然协议加一个可选字段就得两边同时发版。
  */
-
-import type { NotificationPayload } from "@bilibili-notify/extension";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	BRIDGE_CAPABILITIES,
@@ -29,6 +27,7 @@ import {
 	parseBridgeFrame,
 	sendResultFromReceipt,
 } from "../protocol.js";
+import { CHINESE } from "./bridge-texts.js";
 
 function helloFrame(over: Record<string, unknown> = {}) {
 	return {

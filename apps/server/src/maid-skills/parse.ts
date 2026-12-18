@@ -1,4 +1,4 @@
-import { t as serverText } from "../i18n/index.js";
+import { complainAboutSkill, isValidSkillName } from "@bilibili-notify/contract";
 /**
  * `SKILL.md` 的解析与回写 —— 一条女仆技能在盘上的全部形状。
  *
@@ -10,10 +10,9 @@ import { t as serverText } from "../i18n/index.js";
  * 东西。纪律只有一条:**读不懂就说清楚哪儿读不懂**,别默默吞掉半份 —— 一条
  * 静默残缺的 skill,表现是女仆莫名其妙地少干一半活,而主人无从查起。
  */
-
-import { complainAboutSkill, isValidSkillName } from "@bilibili-notify/contract";
 import { fail, type MaidSkill, ok, type Result } from "@bilibili-notify/internal";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { t as serverText } from "../i18n/index.js";
 
 /** frontmatter 整块的字节上限 —— 手放的文件可能是任意东西,别让 YAML 解析器啃一整个视频。 */
 const MAX_FRONTMATTER_CHARS = 4_000;

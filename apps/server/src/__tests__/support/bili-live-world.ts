@@ -1,4 +1,4 @@
-import { fixedTimezone } from "./integration-io.js";
+import { tmpdir } from "node:os";
 /**
  * B 站直播端到端测试的世界:**真的** `createPipelineRuntime`(真直播引擎、真监听管理、真房间会话、真推送层、真派发器、
  * 真事件总线、真分层上报器、真服务上下文),假件只有四样 —— 假的 B 站接口对象、假的弹幕连接(帧由真的编解码器
@@ -10,8 +10,6 @@ import { fixedTimezone } from "./integration-io.js";
  *
  * **先 `vi.useFakeTimers()` 再建世界**:弹幕客户端的心跳与建连限时用的是全局定时器,晚了就假不到。
  */
-
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImageRenderer } from "@bilibili-notify/image";
 import {
@@ -57,6 +55,7 @@ import { memoryKeyValueStores, memoryStoreHandle } from "../support/memory-key-v
 import { registryOf } from "./adapter-ctx.js";
 import { placeholderDescriptor } from "./adapter-descriptor.js";
 import { snapshotFor } from "./connection-snapshot.js";
+import { fixedTimezone } from "./integration-io.js";
 
 /** 这个世界里唯一的那位 UP、他的房间、他的订阅与推送目标。 */
 export const BILI_LIVE_UID = "10001";
@@ -134,6 +133,7 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes?: number;
 		/** 周期「正在直播」的间隔(小时)。 */
 		streamingIntervalHours?: number;
+		isRestrictedLiveFilterEnabled?: boolean;
 		/** 醒目留言的金额门槛(元)。 */
 		minSuperchatAmount?: number;
 		/** 上舰用自定义文案(全局那份开着)。 */
@@ -158,6 +158,8 @@ export async function bootBiliLiveWorld(
 		liveEndGraceMinutes: opts.liveEndGraceMinutes ?? 2,
 	};
 	globals.defaults.liveStart.catchUpOnBoot = false;
+	globals.defaults.liveStart.isRestrictedLiveFilterEnabled =
+		opts.isRestrictedLiveFilterEnabled ?? false;
 	globals.defaults.liveStreaming.streamingIntervalHours = opts.streamingIntervalHours ?? 1;
 	globals.defaults.superchat = {
 		...(opts.minSuperchatAmount === undefined ? {} : { minAmount: opts.minSuperchatAmount }),
@@ -188,18 +190,21 @@ export async function bootBiliLiveWorld(
 		subscription.routing[key] = opts.secondTarget ? [TARGET_ID, SECOND_TARGET_ID] : [TARGET_ID];
 	}
 	subscription.specialViewers = opts.specialViewers ?? [];
-	const subscriptions = [subscription];
+	const subscriptions: [typeof subscription] = [subscription];
 
 	// ---- 假的 B 站:房间与主播此刻的样子由用例拨 ----
 	const bili = {
 		/** 0 没播 / 1 在播 / 2 轮播。 */
 		liveStatus: 0,
+		fetchEncrypted: async (): Promise<boolean> => false,
 		/** 北京时间,「yyyy-MM-dd HH:mm:ss」。 */
 		liveTime: "0000-00-00 00:00:00",
 		followers: 1000,
 		online: 321,
 		/** 取房间信息:正常 / 抛错 / 回一个空壳(没有 uid)。 */
 		roomInfo: "ok" as "ok" | "throws" | "empty",
+		/** 已经采到房态，但暂时不把这份快照返回给调用方。 */
+		roomInfoDelay: undefined as Promise<void> | undefined,
 		/** 取主播信息:正常 / 抛错。 */
 		masterInfo: "ok" as "ok" | "throws",
 		/** 上舰观众的头像地址(空串 = 接口没给)。 */
@@ -247,10 +252,11 @@ export async function bootBiliLiveWorld(
 		fetchCachedMyself: async () => ({ code: 0, data: { mid: 1, uname: "bot", face: "" } }),
 		fetchCachedBuvid3: async () => "test-buvid",
 		openDanmakuSocket,
+		fetchLiveRoomInit: async () => ok({ data: { encrypted: await bili.fetchEncrypted() } }),
 		fetchLiveRoomInfo: async () => {
 			if (bili.roomInfo === "throws") throw new Error("取房间信息炸了");
 			if (bili.roomInfo === "empty") return { code: 0, data: {} };
-			return {
+			const snapshot = {
 				code: 0,
 				data: {
 					uid: Number(BILI_LIVE_UID),
@@ -268,6 +274,8 @@ export async function bootBiliLiveWorld(
 					online: bili.online,
 				},
 			};
+			if (bili.roomInfoDelay) await bili.roomInfoDelay;
+			return snapshot;
 		},
 		fetchUpDetails: async () => {
 			if (bili.masterInfo === "throws") throw new Error("取主播信息炸了");
@@ -350,6 +358,13 @@ export async function bootBiliLiveWorld(
 	const targets = opts.secondTarget ? [target, secondTarget] : [target];
 
 	const bus = createNodeMessageBus();
+	// 真实订阅仓按对象替换，直播设置缓存也以订阅对象为键。
+	function updateOverrides(patch: typeof subscription.overrides): void {
+		const [current] = subscriptions;
+		const sub = { ...current, overrides: { ...current.overrides, ...patch } };
+		subscriptions[0] = sub;
+		bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+	}
 	const events: Array<[string, unknown]> = [];
 	for (const name of ["live-session-changed", "live-viewers-changed", "pipeline-error"] as const) {
 		bus.on(name, (payload) => void events.push([name, payload]));
@@ -549,6 +564,21 @@ export async function bootBiliLiveWorld(
 			sockets.at(-1)?.fire("message", encodePacket(WsOp.Message, command));
 			await settle();
 		},
+		/** 模拟远端突然断开，等待重连到新套接字。 */
+		async reconnect(): Promise<void> {
+			sockets.at(-1)?.fire("close", 1006);
+			await vi.advanceTimersByTimeAsync(1_000);
+			await settle();
+		},
+		async setAccessFilter(scope: "globals" | "subscription", enabled: boolean): Promise<void> {
+			if (scope === "globals") {
+				globals.defaults.liveStart.isRestrictedLiveFilterEnabled = enabled;
+				bus.emit("config-changed", { scope: "globals" });
+			} else {
+				updateOverrides({ liveStart: { isRestrictedLiveFilterEnabled: enabled } });
+			}
+			await settle();
+		},
 		/** 改全局默认里的一把特性开关,并像配置仓那样发 `config-changed`(globals)。 */
 		async setGlobalFeature(key: FeatureKey, on: boolean): Promise<void> {
 			globals.defaults.features[key] = on;
@@ -557,11 +587,7 @@ export async function bootBiliLiveWorld(
 		},
 		/** 改这条订阅自己覆盖的一把特性开关,并像订阅仓那样发 `subscription-changed`(update)。 */
 		async setSubscriptionFeature(key: FeatureKey, on: boolean): Promise<void> {
-			subscription.overrides = {
-				...subscription.overrides,
-				features: { ...subscription.overrides.features, [key]: on },
-			};
-			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+			updateOverrides({ features: { ...subscriptions[0].overrides.features, [key]: on } });
 			await settle();
 		},
 		/** 时间往前走。 */

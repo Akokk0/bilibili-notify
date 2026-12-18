@@ -1,15 +1,14 @@
-import { BUILTIN_INTEGRATION_KEYS } from "../../../../compose.js";
+import { join } from "node:path";
 /**
  * 登录系统测试共用的「真存储世界」:临时目录里的真集成存储宿主(真 FileKeyProvider),`seed` 往盘上预放登录、
  * `disk` 读解开后的 `secrets`;`stallRenewalAtConfirm` 把一轮续期停在确认 POST 上。
  * `auth-system-lifecycle.test.ts` 与 `__tests__/compose.test.ts`(整条关停次序)共用。
  */
-
-import { join } from "node:path";
 import type { CookieJar } from "@bilibili-notify/http";
 import type { Json, Logger } from "@bilibili-notify/internal";
 import { FileKeyProvider, type KeyProvider } from "@bilibili-notify/storage";
 import { vi } from "vite-plus/test";
+import { BUILTIN_INTEGRATION_KEYS } from "../../../../compose.js";
 import { readIntegrationSecretsFile } from "../../../../integration-store/files.js";
 import { createIntegrationStore } from "../../../../integration-store/store.js";
 import { createValueRedactor } from "../../../../logs/value-redactor.js";

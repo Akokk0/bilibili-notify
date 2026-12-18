@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import { chooseSelect } from "../../../__tests__/select-controls";
-
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 /**
  * 结构化 CSS 编辑器(ADR-0014 决策 21 的 2026-09-19 🔗)。
  *
@@ -8,9 +6,9 @@ import { chooseSelect } from "../../../__tests__/select-controls";
  * 这里钉的是那条线两头 —— 读得对(规则 / 声明 / 注释各在其位、控件按值的形状给)、写回去
  * 只动一条(断言整段逐字相等)、认不出的值不许被悄悄改写、以及源码切换那一跳。
  */
-
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+// @vitest-environment jsdom
+import { chooseSelect } from "../../../__tests__/select-controls";
 import { i18n } from "../../../i18n";
 import { CssEditor } from "../CssEditor";
 
@@ -272,7 +270,17 @@ describe("结构视图 —— 写(整段只动那一截)", () => {
 		],
 	] as const)(
 		"%s rule and declaration controls preserve selectors, comments and original values",
-		(locale, selector, prop, value, add, suggestions, removeDeclLabel, removeRuleLabel, addRuleLabel) => {
+		(
+			locale,
+			selector,
+			prop,
+			value,
+			add,
+			suggestions,
+			removeDeclLabel,
+			removeRuleLabel,
+			addRuleLabel,
+		) => {
 			const original = '/* Original 原文 */\n[data-bn="self"] {\n\t--raw: var(--original);\n}';
 			const { onChange } = mount(original);
 			act(() => i18n.set({ locale, voice: "plain" }));

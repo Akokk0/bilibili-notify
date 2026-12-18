@@ -1,4 +1,11 @@
-import { logMessage } from "../../__tests__/support/log-message.js";
+import type {
+	Disposable,
+	ExtensionManifest,
+	Logger,
+	PostReport,
+	ServiceContext,
+	SourceContext,
+} from "@bilibili-notify/internal";
 /**
  * `ctx.registerSource(def)`(第 3 版订阅源的注册口):宿主这一侧的规矩。
  *
@@ -11,21 +18,13 @@ import { logMessage } from "../../__tests__/support/log-message.js";
  * - 来源键是拓展 id、被拒的问题上报记 warn —— 归属与等级是宿主的判断,拓展说了不算;
  * - 收摊:撤登记(拓展的 `stop` 先于 `ctx.signal` 中止),登记途中收摊的当场撤。
  */
-
-import type {
-	Disposable,
-	ExtensionManifest,
-	Logger,
-	PostReport,
-	ServiceContext,
-	SourceContext,
-} from "@bilibili-notify/internal";
 import type { ExtensionSourceContext, SourceDef } from "@bilibili-notify/internal/extension";
 import { describe, expect, it } from "vite-plus/test";
 import { noExtensionI18n } from "../../__tests__/support/extension-locales.js";
 import { switchableLocale } from "../../__tests__/support/fixed-locale.js";
 import { ignoredProblems } from "../../__tests__/support/ignored-problems.js";
 import { integrationIo } from "../../__tests__/support/integration-io.js";
+import { logMessage } from "../../__tests__/support/log-message.js";
 import { memoryStores } from "../../__tests__/support/memory-key-value-store.js";
 import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { createPlatformAdapterRegistry } from "../../push/registry.js";

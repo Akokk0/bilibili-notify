@@ -12,65 +12,30 @@
  *   - 无 secretStore(legacy)→ apiKey 仍留在 settings/core.json(未破坏旧路径)
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BusEvents, Disposable, MessageBus, ServiceContext } from "@bilibili-notify/internal";
 import { createKeyProvider } from "@bilibili-notify/storage";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BootstrapConfig } from "../schema.js";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { createTestConfigStore, makeServiceCtx } from "../../__tests__/support/config-store.js";
+import { testDataDir } from "../../__tests__/support/test-data-dir.js";
 import { createSecretStore, type SecretStore } from "../secret-store.js";
-import { CORE_SETTINGS_FILE, type ConfigStore, createConfigStore } from "../store.js";
-
-function makeBus(): MessageBus {
-	const listeners = new Map<keyof BusEvents, Set<(...a: unknown[]) => void>>();
-	return {
-		emit(event, ...args) {
-			for (const h of [...(listeners.get(event) ?? [])]) (h as (...a: unknown[]) => void)(...args);
-		},
-		on(event, handler): Disposable {
-			let s = listeners.get(event);
-			if (!s) {
-				s = new Set();
-				listeners.set(event, s);
-			}
-			const w = (...a: unknown[]) => (handler as (...x: unknown[]) => void)(...a);
-			s.add(w);
-			return { dispose: () => listeners.get(event)?.delete(w) };
-		},
-	};
-}
-
-function makeCtx(): ServiceContext {
-	return {
-		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-		setInterval: () => ({ dispose: vi.fn() }),
-		setTimeout: () => ({ dispose: vi.fn() }),
-		onDispose: vi.fn(),
-		signal: new AbortController().signal,
-		track: vi.fn(),
-	};
-}
-
-function bootstrap(dataDir: string): BootstrapConfig {
-	return { server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "info" };
-}
+import { CORE_SETTINGS_FILE, type ConfigStore } from "../store.js";
 
 let dataDir: string;
 beforeEach(async () => {
-	dataDir = await mkdtemp(join(tmpdir(), "bn-secret-"));
+	dataDir = await testDataDir("bn-secret-");
 });
 
 function mkSecretStore(): SecretStore {
 	const keyProvider = createKeyProvider({
 		keyPath: join(dataDir, "secrets", "master.key"),
 		saltPath: join(dataDir, "secrets", "kdf.salt"),
-		logger: makeCtx().logger,
+		logger: makeServiceCtx().logger,
 	});
 	return createSecretStore({
 		filePath: join(dataDir, "secrets", "config-secrets.enc"),
 		keyProvider,
-		logger: makeCtx().logger,
+		logger: makeServiceCtx().logger,
 	});
 }
 
@@ -126,7 +91,7 @@ describe("createSecretStore", () => {
 	it("换 key → load 退化为 {} 且 warn", async () => {
 		const s1 = mkSecretStore();
 		await s1.save({ aiApiKeys: { deepseek: "sk-1" } });
-		const logger = makeCtx().logger;
+		const logger = makeServiceCtx().logger;
 		const wrong = createSecretStore({
 			filePath: join(dataDir, "secrets", "config-secrets.enc"),
 			keyProvider: createKeyProvider({
@@ -155,13 +120,7 @@ describe("ConfigStore + secretStore — apiKey 拆分", () => {
 	const diskKey = async (id: string) => (await diskGlobals())?.ai?.providers?.[id]?.apiKey;
 
 	function mkStore(secretStore?: SecretStore): ConfigStore {
-		return createConfigStore({
-			bootstrap: bootstrap(dataDir),
-			dataRoot: dataDir,
-			bus: makeBus(),
-			serviceCtx: makeCtx(),
-			secretStore,
-		});
+		return createTestConfigStore(dataDir, { secretStore });
 	}
 	/** 当前生效那家的主 key(测试里一律用 deepseek 桶)。 */
 	const memKey = (store: ConfigStore, id = "deepseek") =>
