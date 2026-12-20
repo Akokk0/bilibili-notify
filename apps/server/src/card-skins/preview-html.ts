@@ -9,11 +9,9 @@ import {
 	CardKindSchema,
 	type Failure,
 	fail,
-	isLoggedIn,
 	type MembershipTier,
 	ok,
 	type Result,
-	resolvePreviewScene,
 	SourceKeySchema,
 } from "@bilibili-notify/internal";
 /**
@@ -28,10 +26,7 @@ import {
  * `warnings` 一起回,作者边编边看得见。
  */
 import { z } from "zod";
-import { accountViews } from "../accounts/accounts.js";
 import { t as serverText } from "../i18n/index.js";
-import { imageRefDataUrl } from "../images/image-data-url.js";
-import type { RouteDeps } from "../routes/types.js";
 import { prefetchCardSkinAssets } from "./asset-url.js";
 import { checkCardSkinPackage } from "./package.js";
 import type { CardSkinStore } from "./store.js";
@@ -57,30 +52,6 @@ export const SkinPreviewBodySchema = z.object({
 	sourceKey: SourceKeySchema.optional(),
 	sample: z.enum(["standard", "full", "sparse", "long", "locked"]).optional(),
 });
-
-export function previewAccount(deps: RouteDeps, key: string | undefined) {
-	const accounts = accountViews(
-		deps.runtime.sourceRegistry.list(),
-		deps.store.getGlobals().accounts?.order,
-	);
-	const entry = key ? accounts.find((a) => a.sourceKey === key) : accounts[0];
-	return entry && isLoggedIn(entry.state) ? entry.account : undefined;
-}
-
-/** 只读取选定来源的缓存资料，绝不拿另一来源的用户占位。 */
-export async function skinPreviewCreator(deps: RouteDeps, key: string) {
-	const source = deps.runtime.sourceRegistry.get(key);
-	if (!source) return undefined;
-	const account = previewAccount(deps, key);
-	const avatar =
-		account?.avatar && (await imageRefDataUrl(deps.runtime.imageStore)(account.avatar));
-	return {
-		creatorName:
-			account?.name ||
-			serverText("cards.sample.sourceCreator", { source: source.descriptor.label }),
-		...(avatar ? { creatorAvatarUrl: avatar } : {}),
-	};
-}
 
 export type SkinPreviewHtmlResult = Result<{
 	html: string;
@@ -126,17 +97,16 @@ export async function renderSkinPreviewHtml(args: {
 	const card = cardOfManifest(manifest, kind);
 	const assets = await prefetchCardSkinAssets(store, skinId, manifest, kind);
 
-	const picked = resolvePreviewScene(kind, args.scene);
 	// 刻意**不掺用户自己的配置**(全局字体 / 旋钮):编辑器看的是**这套皮肤**长什么样,
 	// 掺进去就成了「同一套皮肤在不同人眼里不一样」,作者照着调反而调歪。
 	// 契约里视频 / 图廊那两组字段与动态类型跟着 `node` 走(ADR-0019 决策 68),示例的 props
 	// 就是全部 —— 不再另递原始动态。
-	const sample = await sampleCard(kind, picked.id, {
+	const sample = await sampleCard(kind, args.scene, {
 		membershipTier: args.membershipTier,
 		creator: args.creator,
 		sample: args.sample,
 	});
-	const html = await renderCardWithSkin(kind, sample.props as never, manifest, {
+	const html = await renderCardWithSkin(kind, sample.props, manifest, {
 		skinId,
 		get title() {
 			return serverText("service.card-skins.preview-html.text.2", { value0: kind });
@@ -152,7 +122,7 @@ export async function renderSkinPreviewHtml(args: {
 		/** 这张卡的出血 px(每边)。调用方判「超高」时要把上下两道减掉。 */
 		bleed: card.bleed?.size ?? 0,
 		warnings: checked.warnings,
-		scene: picked.id,
+		scene: sample.scene,
 	});
 }
 

@@ -23,7 +23,7 @@ import {
 	type Subscription,
 } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { PushRouter, type PushSendResult } from "../push-router";
+import { PushRouter, type PushRouterOptions, type PushSendResult } from "../push-router";
 import {
 	type FakeDispatcher,
 	makeStore,
@@ -386,7 +386,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 const QUIET = new Date(2026, 8, 6, 3, 0, 0); // 03:00,落在 2-4 点的免扰里
 const AWAKE = new Date(2026, 8, 6, 15, 0, 0);
 
-function setupPush(sub: Subscription = subWith([T1, T2])) {
+function setupPush(sub: Subscription = subWith([T1, T2]), speech?: PushRouterOptions["speech"]) {
 	const store = makeStore([sub]);
 	const { dispatcher, calls } = makeDispatcher();
 	const seen: PushSendResult[] = [];
@@ -401,6 +401,7 @@ function setupPush(sub: Subscription = subWith([T1, T2])) {
 	};
 	const router = new PushRouter({
 		...base,
+		speech,
 		dispatcher,
 		store,
 		logger: { ...silentLogger, warn: (...args: unknown[]) => void warns.push(args) },
@@ -609,6 +610,34 @@ describe("一次推送只判一次", () => {
 		expect(s.seen).toHaveLength(before.seen);
 	});
 
+	it("第一条已经交给渠道时停用，保留实际回执，取消剩余消息与目标", async () => {
+		const sub = subWith([T1, T2]);
+		const store = makeStore([sub]);
+		const { dispatcher, calls } = makeDispatcher({
+			failOn: () => {
+				store.upsert({ ...sub, enabled: false });
+				return false;
+			},
+		});
+		const seen: PushSendResult[] = [];
+		const router = new PushRouter({
+			...pushBase(),
+			store,
+			dispatcher,
+			logger: silentLogger,
+			onSend: (info) => seen.push(info),
+		});
+		router.start();
+		await router.push({
+			subscriptionId: sub.id,
+			feature: "post",
+			anchors: [{ role: "main", messages: [M1, M2] }],
+		});
+		expect(calls).toEqual([{ targetId: T1, payload: M1 }]);
+		expect(seen.map(flat)).toEqual([[T1, [["m1", "main", true]]]]);
+		router.stop();
+	});
+
 	it("交进来之后目标被移出路由 → 后面的锚点不再发给它", async () => {
 		const s = setupPush();
 		const later = deferred<NotificationPayload[]>();
@@ -675,6 +704,94 @@ describe("一次推送按锚点发", () => {
 		setExtraDefault(sub, "liveSummary", true);
 		return sub;
 	}
+
+	it.each(["停用", "停用后重新启用", "路由器重启"])(
+		"等待 AI 总结时%s，旧总结不发送也不记历史",
+		async (action) => {
+			const s = setupPush(liveEndSub());
+			const ai = deferred<NotificationPayload[]>();
+			await s.router.push({
+				subscriptionId: s.sub.id,
+				feature: "liveEnd",
+				anchors: [
+					{ role: "main", messages: [M1] },
+					{ role: "extra", extra: "liveSummary", messages: [SUMMARY], aiMessages: ai.promise },
+				],
+			});
+			await tick();
+			if (action === "路由器重启") {
+				s.router.stop();
+				s.router.start();
+			} else {
+				s.store.replaceAll([{ ...s.sub, enabled: false }]);
+				if (action === "停用后重新启用") s.store.replaceAll([s.sub]);
+			}
+			ai.resolve([M2]);
+			await s.settled();
+			expect(s.sent()).toEqual([[T1, "m1"]]);
+			expect(s.seen).toHaveLength(1);
+		},
+	);
+
+	it.each([
+		{ mode: "voice", atAll: false, sent: [], receipts: [] },
+		{ mode: "both", atAll: false, sent: [[T1, "m2"]], receipts: [[T1, [["m2", "main", true]]]] },
+		{
+			mode: "voice",
+			atAll: true,
+			sent: [[T1, "@全体"]],
+			receipts: [[T1, [["@全体", "extra", true]]]],
+		},
+	] as const)(
+		"语音合成期间停用只保留已发回执 ($mode, @全体 $atAll)",
+		async ({ mode, atAll, sent, receipts }) => {
+			const speech = deferred<never>();
+			const synthesize = vi.fn(() => speech.promise);
+			const s = setupPush(subWith([T1, T2], atAll), () => ({
+				mode: () => mode,
+				support: () => ({ ok: true }),
+				synthesize,
+			}));
+			const pending = s.router.push({
+				subscriptionId: s.sub.id,
+				feature: "post",
+				anchors: [
+					{
+						role: "main",
+						messages: [M1],
+						aiMessages: [M2],
+						narration: { text: "m2", withoutText: [] },
+					},
+				],
+			});
+			await tick();
+			expect(synthesize).toHaveBeenCalledTimes(1);
+			s.store.upsert({ ...s.sub, enabled: false });
+			s.store.upsert(s.sub);
+			expect(await Promise.race([pending, tick()])).toHaveLength(mode === "both" ? 1 : 0);
+			speech.reject(new Error("late synthesis error"));
+			await s.settled();
+			expect(s.sent()).toEqual(sent);
+			expect(s.seen.map(flat)).toEqual(receipts);
+		},
+	);
+
+	it("取消时不再等待未返回的内容，正常修改订阅不会提前取消", async () => {
+		const s = setupPush(liveEndSub());
+		const pending = deferred<NotificationPayload[]>();
+		await s.router.push({
+			subscriptionId: s.sub.id,
+			feature: "liveEnd",
+			anchors: [{ role: "extra", extra: "liveSummary", messages: pending.promise }],
+		});
+		const done = s.settled().then(() => true);
+		s.store.upsert({ ...s.sub, routing: { ...s.sub.routing, liveEnd: [T2] } });
+		expect(await Promise.race([done, tick()])).toBeUndefined();
+		s.store.removeById(s.sub.id);
+		expect(await Promise.race([done, tick()])).toBe(true);
+		pending.reject(new Error("late failure"));
+		expect(s.seen).toEqual([]);
+	});
 
 	it("后面的锚点先做好也得等:总结先兑现、词云后兑现 → 发出的次序仍是 本体、词云、总结", async () => {
 		const s = setupPush(liveEndSub());
@@ -1005,6 +1122,38 @@ describe("被静音 / 免扰挡下的推送照记", () => {
 		setExtraDefault(sub, "liveSummary", true);
 		return sub;
 	}
+
+	it.each(["globalMute", "globalQuietHours", "subscriptionQuietHours"] as const)(
+		"静音原因 %s 在本体与延迟附加项间保持一致",
+		async (reason) => {
+			const sub = liveEndSub([T1]);
+			if (reason !== "globalQuietHours") {
+				sub.overrides.schedule = { quietHours: [{ start: 2, end: 4 }] };
+			}
+			const s = setupPush(sub);
+			s.clock.now = QUIET;
+			s.clock.muted = reason === "globalMute";
+			const summary = deferred<NotificationPayload[]>();
+			await s.router.push({
+				subscriptionId: "s1",
+				feature: "liveEnd",
+				anchors: [
+					{ role: "main", messages: [M1] },
+					{ role: "extra", extra: "liveSummary", messages: summary.promise },
+				],
+			});
+			s.clock.now = AWAKE;
+			s.clock.muted = false;
+			s.store.upsert({ ...sub, overrides: {} });
+			summary.resolve([SUMMARY]);
+			await s.settled();
+			expect(s.calls).toHaveLength(0);
+			expect(s.seen.flatMap((info) => info.messages)).toMatchObject([
+				{ role: "main", isSilenced: true, silenceReason: reason },
+				{ role: "extra", isSilenced: true, silenceReason: reason },
+			]);
+		},
+	);
 
 	const blocked: Array<[string, (s: PushSetup) => void]> = [
 		[

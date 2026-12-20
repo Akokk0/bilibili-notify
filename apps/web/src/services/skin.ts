@@ -13,13 +13,57 @@ import {
 	SKIN_FONT_FAMILY,
 	SKIN_FONT_FORMATS,
 	type SkinControlKey,
+	type SkinCursorKey,
 	type SkinManifest,
 	type SkinMode,
 	type SkinWallpaper,
+	isSkinCursorImage,
 } from "@bilibili-notify/contract";
 import type { ResolvedTheme } from "../store/theme";
 
 export type SkinVars = Record<string, string>;
+
+// Equal specificity keeps a busy, disabled or draggable button from showing the generic hand.
+const CURSOR_STATES = [
+	["default", "body, .cursor-default", "default"],
+	[
+		"pointer",
+		'a[href], button, summary, select, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="option"], [role="menuitem"], .cursor-pointer, input:is([type="checkbox"], [type="radio"], [type="range"], [type="submit"], [type="button"], [type="file"], [type="color"])',
+		"pointer",
+	],
+	[
+		"text",
+		'textarea, input:not([type]), input:is([type="text"], [type="search"], [type="password"], [type="number"], [type="email"], [type="url"], [type="tel"]), [contenteditable="true"], .cursor-text',
+		"text",
+	],
+	["grab", '.cursor-grab, [draggable="true"]:not(img, a)', "grab"],
+	[
+		"grab",
+		'.cursor-grabbing, .cursor-grab:active, [draggable="true"]:not(img, a):active',
+		"grabbing",
+	],
+	["disabled", ':disabled, [aria-disabled="true"], .cursor-not-allowed', "not-allowed"],
+	["wait", '[aria-busy="true"], .cursor-wait, .cursor-progress', "wait"],
+] as const satisfies readonly [SkinCursorKey, string, string][];
+
+export function composeCursorCss(mode: SkinMode, assetUrl: (name: string) => string): string {
+	const { cursors } = mode;
+	if (!cursors) return "";
+	// Leave unrelated controls alone. Higher-priority states still need native fallbacks
+	// so a custom hand on a button cannot leak into its disabled or loading state.
+	const first = CURSOR_STATES.findIndex(([key]) => cursors[key]);
+	if (first < 0) return "";
+	return CURSOR_STATES.slice(first)
+		.map(([key, selector, fallback]) => {
+			const item = cursors[key];
+			const image =
+				item && isSkinCursorImage(item.image)
+					? `url("${assetUrl(item.image)}") ${item.x ?? 0} ${item.y ?? 0}, `
+					: "";
+			return `html:root :where(${selector}){cursor:${image}${fallback}}`;
+		})
+		.join("\n");
+}
 
 /** 需要引号的字体名:含空格或任何非 ASCII 字符。 */
 function quoteFontName(name: string): string {

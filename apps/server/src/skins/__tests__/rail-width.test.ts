@@ -106,6 +106,7 @@ describe("每个模式字段都在三处露面", () => {
 		railWidth: "railWidth",
 		statValueFirst: "statValueFirst",
 		controls: "controls",
+		cursors: "cursors",
 		shadows: "shadows",
 		css: "css",
 		effects: "effects",

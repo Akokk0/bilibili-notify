@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Logger, Subscription } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { PNG_BYTES } from "../../__tests__/support/avatar-fixtures.js";
+import { deferred } from "../../__tests__/support/track-context.js";
 import type { FollowersStore } from "../../followers/store.js";
 import { createImageStore, type ImageStore, type ImageWriter } from "../../images/image-store.js";
 import { statsFileKey } from "../../stats/file-key.js";
@@ -24,6 +25,7 @@ import {
 } from "../subscription-state-store.js";
 
 const A = "d0000000-0000-4000-8000-000000000001";
+const B = "d0000000-0000-4000-8000-000000000002";
 const GONE = "d0000000-0000-4000-8000-000000000003";
 
 function makeLogger(): Logger {
@@ -191,8 +193,31 @@ describe("createProfileReportHandler", () => {
 		expect(activeCalls.filter((call) => call.kind === "followers")).toHaveLength(2);
 	});
 
+	it("慢头像只阻塞同一批订阅，其他创作者的资料先刷新，重叠订阅不被旧上报覆盖", async () => {
+		const C = "d0000000-0000-4000-8000-000000000004";
+		for (const id of [B, C]) subs.set(id, { id, enabled: true } as Subscription);
+		const slow = deferred();
+		const avatar = `${"a".repeat(64)}.png`;
+		await subscriptionState.patch(A, {
+			cachedProfile: { name: "甲", avatar, refreshedAt: "t" },
+		});
+		hold = { ref: avatar, gate: slow.promise };
+		try {
+			handler.report([A, B], { name: "第一份", bio: "沿用" });
+			handler.report([B], { name: "第二份" });
+			handler.report([C], { name: "其他创作者" });
+			await vi.waitFor(() => expect(refreshed).toEqual([[C]]));
+			expect(subscriptionState.get(C)?.cachedProfile?.name).toBe("其他创作者");
+			expect(subscriptionState.get(B)).toBeUndefined();
+		} finally {
+			slow.resolve();
+			await handler.idle();
+		}
+		expect(subscriptionState.get(B)?.cachedProfile).toMatchObject({ name: "第二份", bio: "沿用" });
+		expect(refreshed).toEqual([[C], [A, B], [B]]);
+	});
+
 	it("上报展开成两条、一条写到一半时另一条被删:放闸后不再给它记样本与「在记」", async () => {
-		const B = "d0000000-0000-4000-8000-000000000002";
 		const A_AVATAR = `${"a".repeat(64)}.png`;
 		const B_AVATAR = `${"b".repeat(64)}.png`;
 		subs.set(B, { id: B, enabled: true } as Subscription);

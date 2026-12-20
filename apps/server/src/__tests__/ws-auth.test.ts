@@ -160,6 +160,8 @@ describe("WS upgrade gate", () => {
 			// The bound number is a send control, not a new login. A ping after
 			// the control must still get a pong over the original connection.
 			owner.ws.send(JSON.stringify({ type: "send", view: 1, phone: "13000000000" }));
+			owner.ws.send(JSON.stringify({ type: "key", view: 1, key: "0" }));
+			owner.ws.send(JSON.stringify({ type: "key", view: 1, key: "Backspace" }));
 			await new Promise<void>((resolve, reject) => {
 				owner.ws.once("pong", () => resolve());
 				owner.ws.once("close", () => reject(new Error("owner disconnected")));
@@ -179,14 +181,20 @@ describe("WS upgrade gate", () => {
 			owner.ws.close();
 		}
 		await vi.waitFor(() => expect(cancelled).toBe(true));
-		cancelled = false;
-		const invalid = await open();
-		try {
-			await invalid.frames.waitFor((msg) => msg.type === "waiting");
-			invalid.ws.send(JSON.stringify({ type: "send", view: 1, phone: "not-a-number" }));
-			await vi.waitFor(() => expect(cancelled).toBe(true));
-		} finally {
-			invalid.ws.close();
+		for (const input of [
+			{ type: "send", view: 1, phone: "not-a-number" },
+			{ type: "key", view: 1, key: "Enter" },
+			{ type: "key", view: 1, key: "123456" },
+		]) {
+			cancelled = false;
+			const invalid = await open();
+			try {
+				await invalid.frames.waitFor((msg) => msg.type === "waiting");
+				invalid.ws.send(JSON.stringify(input));
+				await vi.waitFor(() => expect(cancelled).toBe(true));
+			} finally {
+				invalid.ws.close();
+			}
 		}
 		rejectLogin = true;
 		const rejected = await open();

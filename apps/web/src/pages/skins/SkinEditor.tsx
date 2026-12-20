@@ -3,11 +3,15 @@ import {
 	SKIN_CONTROL_RANGES,
 	SKIN_CSS_HOOK_NOTES,
 	SKIN_CSS_HOOKS,
+	SKIN_CURSOR_KEYS,
 	SKIN_EASINGS,
 	SKIN_LIMITS,
 	SKIN_MOTION,
 	type SkinAiEditResponse,
+	type SkinAssetUploadResponse,
 	type SkinControlKey,
+	type SkinCursor,
+	type SkinCursorKey,
 	type SkinDefaultResponse,
 	type SkinEffects,
 	type SkinManifest,
@@ -15,6 +19,7 @@ import {
 	type SkinMode,
 	type SkinMotionKey,
 	type SkinMotionSpec,
+	isSkinCursorImage,
 	skinAssetKind,
 	splitSkinAssets,
 } from "@bilibili-notify/contract";
@@ -27,12 +32,13 @@ import {
 	Toggle,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Picker, TSelect } from "../../components/forms";
 import { useSkinMotion } from "../../components/skin-motion";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
+import { skinAssetUrl } from "../../services/skin-render";
 import { useSkinStore } from "../../store/skin";
 import { useThemeStore } from "../../store/theme";
 import {
@@ -150,6 +156,8 @@ export function SkinEditor(props: {
 	/** 同上,原名表。传完当场记上,不用等重开抽屉才认得出刚传的那个。 */
 	const [nameMap, setNameMap] = useState<Record<string, string>>(assetNames);
 	const [uploading, setUploading] = useState(false);
+	const [cursorKey, setCursorKey] = useState<SkinCursorKey>("default");
+	const cursorsEnabled = useSkinStore((s) => s.cursorsEnabled);
 	/**
 	 * 光斑颜色框里主人正在敲的原文;null = 没在敲,显示值从 draft 派生。
 	 *
@@ -278,7 +286,7 @@ export function SkinEditor(props: {
 	}
 
 	/**
-	 * 传一份资产(壁纸图或自带字体)进这套皮肤。**立刻落盘**(POST /assets),不等
+	 * 传一份资产(壁纸图、指针或自带字体)进这套皮肤。**立刻落盘**(POST /assets),不等
 	 * 主人点保存 —— 资产与 manifest 是两套东西:manifest 能整份丢弃回滚,盘上的文件
 	 * 不能。让传图跟着「保存」走,取消一次就得把图重传一次。
 	 *
@@ -288,18 +296,29 @@ export function SkinEditor(props: {
 	 * 还是字体」的权威(它按 mime / 后缀各判各的)。照本地猜的话,两边一旦不同意,
 	 * 症状就是一张图被写进 fonts.asset,保存时才被拒收。
 	 */
-	async function uploadAsset(file: File): Promise<void> {
+	async function uploadAsset(file: File, cursor?: SkinCursorKey): Promise<void> {
 		setUploading(true);
 		setFeedback(null);
 		try {
 			const form = new FormData();
 			form.set("file", file);
-			const res = await api.upload<{ name: string }>(`/api/dashboard/skins/${id}/assets`, form);
+			if (cursor) form.set("purpose", "cursor");
+			const res = await api.upload<SkinAssetUploadResponse>(
+				`/api/dashboard/skins/${id}/assets`,
+				form,
+			);
 			setAssetList((prev) => (prev.includes(res.name) ? prev : [...prev, res.name]));
 			// 服务端也记了一份(过了清洗),下次打开抽屉以那份为准;这里是乐观回填。
 			setNameMap((prev) => ({ ...prev, [res.name]: file.name }));
 			const isFont = skinAssetKind(res.name) === "font";
-			if (isFont) {
+			if (cursor) {
+				if (!isSkinCursorImage(res.name))
+					throw new Error(t("skins.cursors.invalid", { size: SKIN_LIMITS.cursorSize }));
+				updateSection("cursors", (prev) => ({
+					...prev,
+					[cursor]: { image: res.name, ...res.hotspot },
+				}));
+			} else if (isFont) {
 				// 字体栈原样留着:自带字体排在它前面,拉不下来时还有家族名兜底。
 				updateSection("fonts", (prev) => ({ ...(prev ?? {}), asset: res.name }));
 			} else {
@@ -366,6 +385,15 @@ export function SkinEditor(props: {
 	const radius = mode.radius ?? {};
 	const shadows = mode.shadows ?? {};
 	const effects = mode.effects ?? {};
+	const cursor = mode.cursors?.[cursorKey];
+	const cursorLabels: Record<SkinCursorKey, string> = {
+		default: t("skins.cursors.default"),
+		pointer: t("skins.cursors.pointer"),
+		text: t("skins.cursors.text"),
+		disabled: t("skins.cursors.disabled"),
+		wait: t("skins.cursors.wait"),
+		grab: t("skins.cursors.grab"),
+	};
 	const missing = missingModeOf(draft);
 
 	/**
@@ -786,6 +814,53 @@ export function SkinEditor(props: {
 						placeholder={t("skinUi.SkinEditor.52")}
 						onChange={(v) => patchSection("shadows", { elev: v })}
 					/>
+				</Fold>
+
+				<Fold title={t("skins.cursors.title")}>
+					<p className="text-bn-xs leading-4 text-bn-text-secondary">
+						{t("skins.cursors.hint", { size: SKIN_LIMITS.cursorSize })}
+					</p>
+					{!cursorsEnabled && (
+						<p className="text-bn-xs text-bn-text-secondary">{t("skins.cursors.off")}</p>
+					)}
+					<Picker<SkinCursorKey>
+						value={cursorKey}
+						onChange={setCursorKey}
+						options={SKIN_CURSOR_KEYS.map((key) => ({
+							value: key,
+							label: cursorLabels[key],
+						}))}
+					/>
+					<SelectField
+						label={t("skins.cursors.image")}
+						value={cursor?.image ?? ""}
+						isDefault={isDef(cursor?.image, dm.cursors?.[cursorKey]?.image)}
+						options={[
+							{ value: "", label: t("skins.cursors.system") },
+							...imageAssets
+								.filter(isSkinCursorImage)
+								.map((image) => ({ value: image, label: assetLabel(image) })),
+						]}
+						onChange={(image) => {
+							if (image !== cursor?.image)
+								patchSection("cursors", { [cursorKey]: image ? { image } : undefined });
+						}}
+					/>
+					<UploadRow
+						label={t("skins.cursors.upload")}
+						accept="image/png,.cur,.ani"
+						uploading={uploading}
+						onFile={(file) => uploadAsset(file, cursorKey)}
+					/>
+					<p className="text-bn-xs leading-4 text-bn-text-secondary">{t("skins.cursors.export")}</p>
+					{cursor && (
+						<CursorHotspot
+							key={cursor.image}
+							src={skinAssetUrl(id, cursor.image)}
+							cursor={cursor}
+							onChange={(next) => patchSection("cursors", { [cursorKey]: next })}
+						/>
+					)}
 				</Fold>
 
 				<Fold title={t("skinUi.SkinEditor.53")}>
@@ -1262,6 +1337,89 @@ function MotionFields({
 			})}
 			<p className="text-bn-xs leading-4 text-bn-text-tertiary">{t("skins.motion.hint")}</p>
 		</>
+	);
+}
+
+function CursorHotspot({
+	src,
+	cursor,
+	onChange,
+}: {
+	src: string;
+	cursor: SkinCursor;
+	onChange: (next: SkinCursor) => void;
+}) {
+	const t = useT();
+	const [size, setSize] = useState<{ x: number; y: number } | null>();
+	const sliders = useRef<HTMLDivElement>(null);
+	if (size === null)
+		return <ErrorNote>{t("skins.cursors.invalid", { size: SKIN_LIMITS.cursorSize })}</ErrorNote>;
+	return (
+		<div className="flex flex-wrap items-center gap-3">
+			<button
+				type="button"
+				className="relative mx-auto rounded-bn-sm bg-bn-surface-muted outline-1 outline-bn-border"
+				style={{ cursor: "crosshair" }}
+				onClick={(event) => {
+					if (!size) return;
+					if (event.detail === 0) {
+						sliders.current?.querySelector("input")?.focus();
+						return;
+					}
+					const rect = event.currentTarget.getBoundingClientRect();
+					if (!rect.width || !rect.height) return;
+					const pixel = (fraction: number, length: number) =>
+						Math.max(0, Math.min(length - 1, Math.floor(fraction * length)));
+					onChange({
+						image: cursor.image,
+						x: pixel((event.clientX - rect.left) / rect.width, size.x),
+						y: pixel((event.clientY - rect.top) / rect.height, size.y),
+					});
+				}}
+			>
+				<img
+					src={src}
+					alt={t("skins.cursors.preview")}
+					draggable={false}
+					className="block max-h-24 max-w-24"
+					style={{
+						width: size ? (96 * size.x) / Math.max(size.x, size.y) : undefined,
+						imageRendering: "pixelated",
+					}}
+					onLoad={({ currentTarget: image }) => {
+						const { naturalWidth: x, naturalHeight: y } = image;
+						setSize(x && y && Math.max(x, y) <= SKIN_LIMITS.cursorSize ? { x, y } : null);
+					}}
+					onError={() => setSize(null)}
+				/>
+				{size && (
+					<span
+						aria-hidden
+						className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bn-pink outline-1 outline-bn-on-solid"
+						style={{
+							left: `${(((cursor.x ?? 0) + 0.5) / size.x) * 100}%`,
+							top: `${(((cursor.y ?? 0) + 0.5) / size.y) * 100}%`,
+						}}
+					/>
+				)}
+			</button>
+			{size && (
+				<div ref={sliders} className="min-w-52 flex-1 space-y-2">
+					{(["x", "y"] as const).map((axis) => (
+						<RangeField
+							key={axis}
+							label={axis === "x" ? t("skins.cursors.x") : t("skins.cursors.y")}
+							min={0}
+							max={size[axis] - 1}
+							step={1}
+							fallback={0}
+							value={cursor[axis]}
+							onChange={(v) => onChange({ ...cursor, [axis]: v })}
+						/>
+					))}
+				</div>
+			)}
+		</div>
 	);
 }
 

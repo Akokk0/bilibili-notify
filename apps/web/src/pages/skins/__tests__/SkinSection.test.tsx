@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderWithQueryClient } from "../../../__tests__/test-query";
+import { SkinRoot } from "../../../components/skin-root";
 import { i18n } from "../../../i18n";
 import { api } from "../../../services/api";
 import { EMPTY_SLOTS, useSkinStore } from "../../../store/skin";
@@ -114,6 +115,50 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SkinSection", () => {
+	it("turns off skin cursors locally, including previews, without changing the active skin", async () => {
+		const previous = H.manifest.modes.light;
+		H.manifest.modes.light = {
+			colors: { accent: "#abc" },
+			cursors: { default: { image: "assets/a.png" } },
+		};
+		H.list.active.light = "s1";
+		const cursor = () => getComputedStyle(document.body).cursor;
+		try {
+			renderWithQueryClient(
+				<MemoryRouter>
+					<SkinRoot>
+						<SkinSection />
+					</SkinRoot>
+				</MemoryRouter>,
+			);
+			await waitFor(() => expect(cursor()).toContain("a.png"));
+			const toggle = screen.getByRole("button", { name: "使用皮肤鼠标指针" });
+			fireEvent.click(toggle);
+			expect(cursor()).not.toContain("url(");
+			expect(localStorage.getItem("bn.skinCursors")).toBe("off");
+			expect(document.documentElement.style.getPropertyValue("--color-bn-pink")).toBe("#abc");
+			act(() =>
+				useSkinStore.getState().setPreview({
+					id: "other",
+					manifest: {
+						schemaVersion: 1,
+						name: "New",
+						modes: { light: { cursors: { default: { image: "assets/b.png" } } } },
+					},
+				}),
+			);
+			expect(cursor()).not.toContain("url(");
+			fireEvent.click(toggle);
+			expect(cursor()).toContain("b.png");
+			act(() => useSkinStore.getState().setPreview(null));
+			expect(cursor()).toContain("a.png");
+			expect(H.putCalls).toEqual([]);
+		} finally {
+			H.manifest.modes.light = previous;
+			localStorage.removeItem("bn.skinCursors");
+		}
+	});
+
 	it("loading and preview failures translate while raw diagnostics and inactive slots remain intact", async () => {
 		let release = () => {};
 		H.listGate = new Promise<void>((resolve) => {

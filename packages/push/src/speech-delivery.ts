@@ -5,6 +5,7 @@ import type {
 	Result,
 } from "@bilibili-notify/internal";
 import { fail } from "@bilibili-notify/internal";
+import { waitForContent } from "./wait-for-content";
 
 export interface Narration<T = NotificationPayload> {
 	text: string;
@@ -52,14 +53,16 @@ export function createSpeechDelivery(part: Narration, policy: SpeechPolicy) {
 		id: string,
 		original: NotificationPayload[],
 		send: Send,
+		signal?: AbortSignal,
 	): Promise<MessageOutcome[]> => {
 		const mode = policy.mode(id);
 		if (mode === "text") return sendPayloads(original, send);
 		const outcomes = mode === "both" ? await sendPayloads(original, send) : [];
-		if (outcomes.some((row) => !row.result?.ok)) return outcomes;
+		if (signal?.aborted || outcomes.some((row) => !row.result?.ok)) return outcomes;
 		const support = policy.support(id);
 
-		const speech = support.ok ? await synthesize() : support;
+		const speech = support.ok ? await waitForContent(synthesize(), signal) : support;
+		if (!speech || signal?.aborted) return outcomes;
 		if (!speech.ok) {
 			if (mode === "voice") outcomes.push(...(await sendPayloads(original, send)));
 			if (outcomes[0]) outcomes[0].speechNote = speech.message;
@@ -75,7 +78,7 @@ export function createSpeechDelivery(part: Narration, policy: SpeechPolicy) {
 			!attempt.ok && attempt.code === "timeout" ? fail("indeterminate", attempt.message) : attempt;
 		outcomes.push({ payload: speech.payload, result, speechText: part.text });
 		// A recipient may already have received audio when the acknowledgement was lost.
-		if (!result.ok && mode === "voice" && result.code !== "indeterminate") {
+		if (!signal?.aborted && !result.ok && mode === "voice" && result.code !== "indeterminate") {
 			const fallback: NotificationPayload = { kind: "text", text: part.text };
 			outcomes.push({
 				payload: fallback,

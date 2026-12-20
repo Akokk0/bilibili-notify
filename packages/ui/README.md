@@ -34,6 +34,8 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
 - `radius.button`、`radius.input`、`radius.popup` 分别控制按钮和段选项、输入框和弹层的圆角，单位为 px，范围为 0 到 24。图标按钮保留自身形状。
 - `controls.titleWeight`、`titleSpacing`、`descriptionLineHeight` 分别控制标题字重、字距（em）和说明行高。`pressScale` 控制按下时的缩放，`pressMs`、`popupMs` 控制按压和弹层入场时长（毫秒）。数值范围见 `SKIN_CONTROL_RANGES`，缓动曲线 `easing` 见 `SKIN_EASINGS`。减少动态效果时跳过这些动效覆盖。
 - `colors.sliderTrack`、`colors.sliderThumb` 让宿主绘制滑杆。强制颜色模式保留原生控件。遮罩不透明度存入 `colors.overlay` 的 alpha 通道。
+- `cursors` 可按 `default`、`pointer`、`text`、`disabled`、`wait`、`grab` 分别指定指针。例如把 `modes.light.cursors.pointer` 设为 `{ "image": "assets/hand.png", "x": 6, "y": 2 }`。仅支持包内 PNG，宽高各不超过 128 像素。热点从原图左上角的 (0, 0) 算起，必须在图内。多个状态和明暗模式可复用同一张图。「只套版式」保留目标模式的指针。用户可在本机关闭皮肤指针。
+- 编辑器的「上传指针」也接受 Windows CUR 和 ANI。导入时优先选接近 32 × 32 的尺寸并读取对应热点，ANI 只取播放首帧。转换后的 PNG 会随皮肤导出，即使取消选用也会保留，分享前请确认素材授权。皮肤 ZIP 里仍只用 PNG 作指针。
 - 宿主先应用控件参数，再应用包内 CSS。皮肤 CSS 仍按公开挂点和属性白名单校验。
 
 ### atoms

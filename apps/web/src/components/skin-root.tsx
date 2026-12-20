@@ -74,6 +74,7 @@ export function SkinRoot({ children }: { children: ReactNode }) {
 	const active = useSkinStore((s) => s.active);
 	const preview = useSkinStore((s) => s.preview);
 	const killSwitch = useSkinStore((s) => s.killSwitch);
+	const cursorsEnabled = useSkinStore((s) => s.cursorsEnabled);
 	const resolved = useThemeStore((s) => s.resolved);
 
 	// /api/dashboard/skins/* 在登录门之内 —— 冷启动未登录时拉必 401,得等 authed 翻 true 再拉,
@@ -118,8 +119,8 @@ export function SkinRoot({ children }: { children: ReactNode }) {
 	}, [authed, authRequired, play]);
 
 	const skin = useMemo(
-		() => composeDashboardSkin({ active, preview, killSwitch }, resolved),
-		[active, preview, killSwitch, resolved],
+		() => composeDashboardSkin({ active, preview, killSwitch, cursorsEnabled }, resolved),
+		[active, preview, killSwitch, cursorsEnabled, resolved],
 	);
 	useLayoutEffect(() => {
 		applyDashboardSkin(skin);

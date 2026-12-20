@@ -26,7 +26,19 @@ export interface ActiveSkinSlots {
 
 export const EMPTY_SLOTS: ActiveSkinSlots = { light: null, dark: null };
 
+const CURSOR_PREF = "bn.skinCursors";
+function readCursorPreference(): boolean {
+	try {
+		return localStorage.getItem(CURSOR_PREF) !== "off";
+	} catch {
+		return true;
+	}
+}
+
 export interface SkinState {
+	/** 跟随本机用户，不写回服务器或皮肤包。 */
+	cursorsEnabled: boolean;
+	setCursorsEnabled: (enabled: boolean) => void;
 	/** 服务端已启用的双槽皮肤(GET /api/dashboard/skins/active)。 */
 	active: ActiveSkinSlots;
 	/** 试穿中的皮肤(不落盘,刷新即失);优先于 active,也无视 killSwitch —— 逃生舱下还得能挑新皮肤。 */
@@ -45,6 +57,15 @@ export interface SkinState {
 }
 
 export const useSkinStore = create<SkinState>((set) => ({
+	cursorsEnabled: readCursorPreference(),
+	setCursorsEnabled: (cursorsEnabled) => {
+		set({ cursorsEnabled });
+		try {
+			localStorage.setItem(CURSOR_PREF, cursorsEnabled ? "on" : "off");
+		} catch {
+			// Storage may be unavailable in an embedded view. Keep the session preference.
+		}
+	},
 	active: EMPTY_SLOTS,
 	preview: null,
 	killSwitch: false,

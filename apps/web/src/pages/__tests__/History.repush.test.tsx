@@ -485,6 +485,23 @@ function dimOf(li: HTMLElement): boolean {
  * 展开后每条被挡的消息也写「已静音」;按钮只有一颗「补发」。
  */
 describe("被静音 / 免扰挡下的行", () => {
+	it.each([
+		["globalMute", "全局静音"],
+		["globalQuietHours", "全局免扰时段"],
+		["subscriptionQuietHours", "订阅免扰时段"],
+	] as const)("静音原因 %s 在行上和逐条详情可见，仍可补发", async (silenceReason, label) => {
+		const entry = silencedRow();
+		mockApi([
+			{ ...entry, messages: entry.messages.map((message) => ({ ...message, silenceReason })) },
+		]);
+		renderHistory();
+		const details = await screen.findByRole("button", { name: /3 条/ });
+		expect(screen.getByText(label)).toBeDefined();
+		expect(repushButton().hasAttribute("disabled")).toBe(false);
+		await userEvent.click(details);
+		expect(screen.getAllByText(label)).toHaveLength(4);
+	});
+
 	it("行的状态写「已静音」,用未激活的灰,不是警示色", async () => {
 		mockApi([silencedRow()]);
 		renderHistory();

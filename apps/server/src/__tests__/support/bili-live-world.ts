@@ -18,7 +18,6 @@ import {
 	type ExtraKey,
 	FEATURE_KEYS,
 	type FeatureKey,
-	type Identity,
 	makeDefaultGlobalSettings,
 	makeEmptySubscription,
 	type NotificationPayload,
@@ -28,9 +27,9 @@ import {
 	type PushTarget,
 	type SourceAuth,
 	type SpecialViewer,
-	sameIdentity,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
+import { createSubscriptionStore } from "@bilibili-notify/subscription";
 import { vi } from "vite-plus/test";
 import { z } from "zod";
 import { createAiToolProviderRegistry } from "../../ai/tool-provider-registry.js";
@@ -190,7 +189,6 @@ export async function bootBiliLiveWorld(
 		subscription.routing[key] = opts.secondTarget ? [TARGET_ID, SECOND_TARGET_ID] : [TARGET_ID];
 	}
 	subscription.specialViewers = opts.specialViewers ?? [];
-	const subscriptions: [typeof subscription] = [subscription];
 
 	// ---- 假的 B 站:房间与主播此刻的样子由用例拨 ----
 	const bili = {
@@ -358,12 +356,16 @@ export async function bootBiliLiveWorld(
 	const targets = opts.secondTarget ? [target, secondTarget] : [target];
 
 	const bus = createNodeMessageBus();
-	// 真实订阅仓按对象替换，直播设置缓存也以订阅对象为键。
+	const subscriptionStore = createSubscriptionStore(bus);
+	subscriptionStore.upsert(subscription);
+	function currentSubscription() {
+		const current = subscriptionStore.findById(subscription.id);
+		if (!current) throw new Error("Missing test subscription");
+		return current;
+	}
 	function updateOverrides(patch: typeof subscription.overrides): void {
-		const [current] = subscriptions;
-		const sub = { ...current, overrides: { ...current.overrides, ...patch } };
-		subscriptions[0] = sub;
-		bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+		const current = currentSubscription();
+		subscriptionStore.upsert({ ...current, overrides: { ...current.overrides, ...patch } });
 	}
 	const events: Array<[string, unknown]> = [];
 	for (const name of ["live-session-changed", "live-viewers-changed", "pipeline-error"] as const) {
@@ -425,14 +427,7 @@ export async function bootBiliLiveWorld(
 			recordConnectionProbeState: async () => {},
 		} as unknown as ConfigStore,
 		historyStore: { record: async () => {} } as never,
-		subscriptionStore: {
-			list: () => subscriptions,
-			findById: (id: string) => subscriptions.find((s) => s.id === id),
-			findByIdentity: (identity: Identity) =>
-				subscriptions.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-			listByIdentity: (identity: Identity) =>
-				subscriptions.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		} as never,
+		subscriptionStore,
 		subscriptionStateStore: subscriptionState as never,
 		sources,
 		linkResolvers: createLinkResolverRegistry(),
@@ -546,9 +541,7 @@ export async function bootBiliLiveWorld(
 						problem.about && "subscriptionId" in problem.about
 							? problem.about.subscriptionId
 							: undefined;
-					const sub = subscriptionId
-						? subscriptions.find((candidate) => candidate.id === subscriptionId)
-						: undefined;
+					const sub = subscriptionId ? subscriptionStore.findById(subscriptionId) : undefined;
 					return sub ? `${subscriptionIdentityOf(sub).externalId}:${problem.code}` : problem.code;
 				})
 				.sort(),
@@ -585,9 +578,9 @@ export async function bootBiliLiveWorld(
 			bus.emit("config-changed", { scope: "globals" });
 			await settle();
 		},
-		/** 改这条订阅自己覆盖的一把特性开关,并像订阅仓那样发 `subscription-changed`(update)。 */
+		/** 通过订阅仓更新这条订阅覆盖的特性开关。 */
 		async setSubscriptionFeature(key: FeatureKey, on: boolean): Promise<void> {
-			updateOverrides({ features: { ...subscriptions[0].overrides.features, [key]: on } });
+			updateOverrides({ features: { ...currentSubscription().overrides.features, [key]: on } });
 			await settle();
 		},
 		/** 时间往前走。 */

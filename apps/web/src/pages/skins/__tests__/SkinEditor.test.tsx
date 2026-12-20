@@ -67,6 +67,8 @@ vi.mock("../../../services/api", () => ({
 			if (H.uploadFails) throw new Error("图片过大(上限 5MB)");
 			// 落盘名由服务端按类型生成(img- / font- 前缀),这里照着仿。
 			const name = (form.get("file") as File | null)?.name ?? "";
+			if (form.get("purpose") === "cursor" && /\.(cur|ani)$/.test(name))
+				return { ok: true, name: "assets/img-cursor.png", hotspot: { x: 0, y: 7 } };
 			return name.endsWith(".woff2")
 				? { ok: true, name: "assets/font-99887766.woff2" }
 				: { ok: true, name: "assets/img-abcd1234.png" };
@@ -140,6 +142,67 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SkinEditor", () => {
+	it("imports CUR and ANI as PNGs and saves the original hotspot in the selected slot", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("鼠标指针"));
+		const input = screen.getByLabelText("上传指针") as HTMLInputElement;
+		expect(input.accept.split(",")).toEqual(expect.arrayContaining(["image/png", ".cur", ".ani"]));
+		expect(screen.getByText(/ANI.*首帧/)).toBeTruthy();
+		expect(screen.getByText(/随皮肤.*导出/)).toBeTruthy();
+		for (const [slot, name] of [
+			["默认", "arrow.cur"],
+			["等待", "busy.ani"],
+		]) {
+			fireEvent.click(screen.getByRole("button", { name: slot }));
+			fireEvent.change(input, { target: { files: [new File(["cursor"], name)] } });
+			await waitFor(() => expect(input.disabled).toBe(false));
+		}
+		fireEvent.click(screen.getByText("保存"));
+		const cursor = { image: "assets/img-cursor.png", x: 0, y: 7 };
+		await waitFor(() =>
+			expect(H.putCalls[0]?.body).toMatchObject({
+				modes: { light: { cursors: { default: cursor, wait: cursor } } },
+			}),
+		);
+	});
+
+	it("edits the selected cursor's hotspot and uploads a second cursor without replacing the wallpaper", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("鼠标指针"));
+		const select = screen.getByRole("combobox", { name: "指针图片" });
+		expect(selectOptionsOf(select).map((o) => o.textContent)).toEqual([
+			"系统指针",
+			"assets/bg.png",
+		]);
+		chooseSelect(select, "assets/bg.png");
+		const preview = screen.getByRole("img", { name: "指针预览" });
+		Object.defineProperties(preview, { naturalWidth: { value: 32 }, naturalHeight: { value: 16 } });
+		fireEvent.load(preview);
+		expect(screen.getByLabelText("热点 Y").getAttribute("max")).toBe("15");
+		const pointButton = screen.getByRole("button", { name: "指针预览" });
+		vi.spyOn(pointButton, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 96, 48));
+		fireEvent.click(pointButton, { clientX: 58, clientY: 34, detail: 1 });
+		expect((screen.getByLabelText("热点 X") as HTMLInputElement).value).toBe("16");
+		fireEvent.click(pointButton);
+		expect(document.activeElement).toBe(screen.getByLabelText("热点 X"));
+		expect((screen.getByLabelText("热点 Y") as HTMLInputElement).value).toBe("8");
+		fireEvent.change(screen.getByLabelText("热点 X"), { target: { value: "6" } });
+		fireEvent.click(screen.getByText("可点击"));
+		const file = new File([new Uint8Array([1])], "hand.png", { type: "image/png" });
+		fireEvent.change(screen.getByLabelText("上传指针"), { target: { files: [file] } });
+		const mode = () => useSkinStore.getState().preview?.manifest.modes.light;
+		await waitFor(() =>
+			expect(mode()?.cursors).toEqual({
+				default: { image: "assets/bg.png", x: 6, y: 8 },
+				pointer: { image: "assets/img-abcd1234.png" },
+			}),
+		);
+		expect(mode()?.wallpaper).toEqual({ image: "assets/bg.png", overlay: 0.2 });
+		chooseSelect(select, "系统指针");
+		expect(mode()?.cursors).toEqual({ default: { image: "assets/bg.png", x: 6, y: 8 } });
+		expect(H.putCalls).toEqual([]);
+	});
+
 	it("edits motion per mode, replays the actual draft and saves only enabled presets", async () => {
 		const manifest = makeManifest();
 		manifest.modes.dark = { effects: { click: { kind: "ripple" } } };

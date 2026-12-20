@@ -4,6 +4,7 @@ import {
 	SKIN_CONTROL_RANGES,
 	SKIN_CSS_MODEL_HOOK_NOTES,
 	SKIN_CSS_PROP_NOTES,
+	SKIN_CURSOR_KEYS,
 	SKIN_EASINGS,
 	SKIN_LIMITS,
 	SKIN_MOTION,
@@ -77,7 +78,7 @@ export function buildSkinAiSystemPrompt(
 ): string {
 	// 措辞是有代价的:这里原本写「包内可用图片」,真机上设计师就把它当成可选,
 	// 主人点名要的壁纸下下来了却没进 manifest(2026-08-18「樱落 · 樱泽墨」)。
-	// 包里有图 = 主人指定的,不是备选。
+	// 从零创建时，图片是指定壁纸。编辑已有包时，图片也可能是鼠标指针。
 	// 图与字体**必须分开讲**:listAssets 给的是一份全集,混在同一句「必须用上、
 	// 写进 wallpaper.image」里,设计师就会拿 woff2 去当壁纸 —— 产物必被拒收。
 	const { images, fonts } = splitSkinAssets(assets);
@@ -91,9 +92,11 @@ export function buildSkinAiSystemPrompt(
 	/** 同理:没原名可看时,「原文件名点明了它是什么图」这句话本身就是废话。 */
 	const nameHint = hasNames ? " —— 原文件名往往就点明了它是什么图" : "";
 	const imageNote =
-		images.length > 0
-			? `包内图片(主人指定要用的,**必须用上**,别当可选):\n${listOf(images)}\n每一套 mode 都要写 wallpaper.image 引用它(${copyRule}),并配 fit / overlay / blur;整套配色要跟这张图搭${nameHint}。wallpaper.image / chat.wallpaper.image 只准引用上面这些,别的图一律不存在。`
-			: "包里没有任何图片资产:不要写 wallpaper 字段,引用不存在的图会被拒收。";
+		mode === "edit" && images.length
+			? `包内图片(按原用途保留，指针图片不要用作壁纸)：\n${listOf(images)}\nwallpaper.image、chat.wallpaper.image 和指针图片只准引用上面的文件(${copyRule})。`
+			: images.length > 0
+				? `包内图片(主人指定要用的,**必须用上**,别当可选):\n${listOf(images)}\n每一套 mode 都要写 wallpaper.image 引用它(${copyRule}),并配 fit / overlay / blur;整套配色要跟这张图搭${nameHint}。wallpaper.image / chat.wallpaper.image 只准引用上面这些,别的图一律不存在。`
+				: "包里没有任何图片资产:不要写 wallpaper 字段,引用不存在的图会被拒收。";
 	// 字体不像壁纸那样「主人点名要的」—— 传一款字体多半只为备着,所以这里是可选,
 	// 不用壁纸那句「必须用上」的措辞。
 	const fontNote =
@@ -128,6 +131,7 @@ ${Object.entries(SKIN_MOTION)
 	)
 	.join("\n")}
 - 顶层可给 texts: { headerTitle, chatPlaceholder }(≤${SKIN_LIMITS.maxTextChars} 字)与 css(明暗共用)
+- 每套模式的 cursors 可选，状态键为 ${SKIN_CURSOR_KEYS.join(" / ")}，每项为 { image, x?, y? }。只用主人指定的包内 PNG 指针，每边最多 ${SKIN_LIMITS.cursorSize} 像素，热点 x、y 为图片内从左上角算起的非负整数，默认 0。不要把壁纸当成指针。未要求调整时原样保留，缺少指针素材时省略。
 - ${assetNote}
 
 ## 库内最佳实践(官方皮肤库的统一手感;用户没提相反要求时照此执行)

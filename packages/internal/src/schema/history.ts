@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PUSH_STATUSES } from "../history";
+import { PUSH_STATUSES, SILENCE_REASONS } from "../history";
 import { IMAGE_REF_PATTERN } from "../image-ref";
 import { PostFilterReason } from "../post";
 import { FAILURE_CODES, type FailureCode } from "../result";
@@ -70,12 +70,14 @@ export const HistoryMessageSchema = z.object({
 	result: HistoryMessageResultSchema.optional(),
 	/**
 	 * 这条被全局静音或免扰时段挡下了:本来会发给这个目标,没发,所以没有 `result`(两格互斥)。
-	 * 只在被挡时出现、只有 `true` 一个取值;不区分是静音还是免扰。行的状态照旧只从消息推 ——
+	 * 只在被挡时出现、只有 `true` 一个取值。行的状态照旧只从消息推 ——
 	 * 有了这一格才分得清「被挡的」和「因为前一条失败而没发出去的」(后者同样没有 `result`)。
 	 *
 	 * 老行没有这一格,读进来就是缺省,不用迁移。
 	 */
 	isSilenced: z.literal(true).optional(),
+	/** 旧记录仅标记被挡，无法确定当时命中的规则。 */
+	silenceReason: z.enum(SILENCE_REASONS).optional(),
 	/**
 	 * 这条是**哪一条的重投**(ADR-0017 决策 15):值是被补的那条消息在本行 `messages`
 	 * 里的下标。人工重推追加进原行而不新开行,所以一行里会有同一条消息的好几次尝试;

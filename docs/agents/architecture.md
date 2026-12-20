@@ -74,10 +74,11 @@ Api        (apps/server/src/bilibili/api)
 SubscriptionStore  (@bilibili-notify/subscription;Subscription[] 的内存权威,B 站与拓展同一份)
 PushRouter       (@bilibili-notify/push;dispatcher = TargetDispatcher → 各平台 adapter,注入 defaults / muted / serviceCtx)
 
-apps/server/src/runtime/pipeline.ts 按顺序构造(image → commentary → postQueue → live),后面的直接拿前面的引用;作品来源(B 站)不在这里造,`createPipelineRuntime` 返回之后由 `compose.ts` 的 `registerSources` 调 `pipeline.registerSource` 登记并启动:
+apps/server/src/runtime/pipeline.ts 依次接好来源读取、投递、常驻 AI、出图、作品队列和直播。队列和直播就绪后，内置来源与拓展来源才通过 pipeline.registerSource 登记并启动。
 
-image  (cards.enabled 才造)  → ImageRenderer({ puppeteer, resolveAsset, resolveFontFace, ... })
-commentary (ai.enabled 才造)     → ai/commentary.ts 的 createCommentary(...),三态热重载走 reloadCommentary(...)
+delivery                         → pipeline-delivery.ts 的 createPipelineDelivery(...)，共用派发器、推送路由、历史和通知器
+commentary                       → ai/commentary.ts 的 createCommentary(...)，热重载走 reloadCommentary(...)
+cards                            → pipeline-cards.ts 的 createPipelineCards(...)，有 puppeteer 才创建出图器，可在启动后启用或更换
 postQueue(恒造)                  → createPostQueue({ deps: { ...makePostSettingsReader(...), image: () => 外层的渲染器, ai: () => 外层的 AI,
                                    cardFailures, avatar, readImage, push: boundPostPush(push, 订阅 id), recordFiltered, ... } })
 live   (有 liveTable 才造)        → live/live-runtime.ts 的 createLiveRuntime(...):LiveSessionEngine / LiveTable / bindLivePush / liveInteractions / recap
@@ -104,7 +105,7 @@ B 站来源(createPipelineRuntime 之后) → compose.ts: createBiliContext(...)
 
 ```
 src/
-  index.ts              CLI / bootstrap 入口
+  index.ts              CLI 与 startServer，串起启动各阶段，启动失败与正常退出共用关停流程
   app.ts                Hono app 组装 + 鉴权 + 路由挂载
   compose.ts            组装根(3a-28 提前建,原定 3a-40):整个核心只有它登记内置集成。今天做三件事 —— `registerAdapters` 登记并启动 OneBot / QQ 官方机器人 / webhook 三个内置适配器(一次性:调第二次就抛,登记途中抛了也不复位;适配器在 `composeBuiltinIntegrations` 被调时就造好,3a-40 第一块;入口在 pipeline 之前调它;核心里只有这个文件能 import `platforms/`,`scripts/__tests__/import-boundaries.test.mjs` 钉着)、`registerSources` 开 B 站上下文、造 B 站来源并登记(pipeline 建好之后调;来源自带登录口,不再由入口递 `sourceAuth`)、`provideDevtools` 认领 B 站那组开发场景(过了开发版两道门才会调);另有模块级常量 `BUILTIN_INTEGRATION_SETTINGS`(各内置集成的设置段,入口建运行时时交给 `createAppRuntime`,3a-40)。日志器也在这里开:三个适配器各用按适配器键开的,来源登记项带 `dynamic` 标签、跟 B 站那一格的日志器(见下面 `runtime/log-levels.ts` 一行)。交回入口的 `BuiltinIntegrations` 只有这三个方法,没有给入口用的 B 站句柄。B 站分层上报器改在来源 `start` 里造、`stop` 里收(入口读不到 B 站来源的任何句柄:`status` 读登记表里各来源自己说的那一行,`Source.health()`,3a-40)。登录装配(`createAuthSystem`)已进 `createBiliSource`,登录随来源 `start` / `stop`(3b-47)。只许放登记与开发场景的过渡接线:出口由入口咽喉守卫(`scripts/__tests__/entry-throat.test.mjs`,3a-40)钉着,里面长没长登记以外的逻辑仍靠审查;进程内对拍(守卫 21b,3a-42)在测试里 `vi.mock("../compose.js")` 包一层真的 `compose.ts`(`apps/server/src/__tests__/support/in-process-source.ts` 的 `wrapCompose`):设置段后面追加假来源的一段,`registerSources` 里真的登记完之后对假来源调同一个 `pipeline.registerSource`,不改 `compose.ts` 本身;进 B 站替身守卫的白名单
   subscriptions/        来源这一侧的核心宿主(类型 `Source` / `SourceContext` / `SourceDescriptor` 住 packages/internal/src/source.ts):registry.ts(来源登记表 `SourceRegistry`:认领键 → `start(ctx)` → 回撤销把手;`get` / `list`;对外的视图除 `descriptor` 外带 `searchCreators`、必备的 `fetchProfile` 与来源的 `auth`、`health`、`fetchLiveStatus`、`liveInteractions`(可选项来源交了才有这一格;放进视图时绑着 `this`;`status` 指令读 `health`)、source-context.ts(`createSourceContext`:公共五格逐格列出 + `subscriptions()` / `onSubscriptionsChanged` / `reportPost` / `reportLive` / `reportLiveInteraction` / `reportProblem` / `resolveProblem` / `registerLinkResolver` / `registerAiToolProvider`;上报在这里校形状、按身份展开成每条订阅,3a-30;两个登记口分别把链接解析器与只读 AI 工具提供方按来源键交给对应登记表)、source-subscriptions.ts(名单的唯一算法 `sourceSubscriptionViews`,条目带 `monitorsLive`)、builtin-sources.ts(`registerBuiltinSource`:建上下文 + 登记 + 订阅来源的 `auth.onChange` 并发 `subscription-auth-changed` + 合成撤销把手;撤登记与登记失败时 `clearReporter`,3a-30)、login-problems.ts(`watchLoginProblems`:宿主看有登录口的来源的 `auth.onChange`,在来源键名下报与清 `auth_lost` —— `expired` 进表并私聊、`logged-out` 只进表、`logged-in` 清,中间态保持;整句由宿主写、交取字函数,表在换语言或口吻时重跑;不盖写者名)、source-status.ts(`SourceStatusReader.running` 保留在册业务闸、`status` 给宿主启动结论与拓展八档；登记表另有 `getRunView` / `listRunViews`，内置启动失败释放键后仍保留视图，拓展失败生命周期归装载器)、membership-tiers.ts(`MembershipTierReader`:卡片路由与皮肤预览按来源描述符里的会员体系找档)
@@ -112,13 +113,21 @@ src/
   config/               loader(bootstrap 配置加载)+ ConfigStore(原子写 <数据根>/config/*.json,emit config-changed)+ schema;3a-39 起读设置逐格:core-settings.ts(核心设置逐格解析 `parseCoreSettings`、落盘前把仍被隔离的格盖回盘上原文 `withRawSettings`,纯函数)、integration-settings.ts(集成段设置逐格解析 `parseIntegrationCells`,复用上一个的 `parseCell` 与 `withRawSettings`)、settings-problems.ts(核心坏格表 → 问题表里报的人 `core`、码 `settings_invalid` 的那一条,几格合成一条、不私聊;由 `runtime/bootstrap.ts` 把仓的 `onInvalidSettingsChanged` 接过来);ai-secrets.ts 多一个 `isSearchSecretKey`(密钥袋的键属于搜索域还是实例域,袋里被隔离的 `ai` 子格名下的旧键重算时留着);核心设置文件只有 `persistGlobals` 一个落盘口(`scripts/__tests__/core-settings-single-writer.test.mjs` 钉着);坏格表住仓里,读口 `getInvalidSettings()` / `readIntegrationSettings(key)` 带盘上原文、不许接到路由、日志或备份上
   migration/            0.x → 数据代的一次性迁移:第 0 代(宿主根上 0.x 的文件)只读,先按代布局搬进 <序号>.partial,再逐族把 0.x 各版本的形状改写成 0.x 最新的形状(connections.ts 连接与目标、settings.ts 设置、subscriptions.ts 订阅,history.ts 推送历史,stats.ts 统计的文件名与行,roast-drafts.ts 锐评草稿,skins.ts 界面皮肤,conversations.ts 女仆对话,secrets.ts 加密袋,bili-login.ts B 站登录(0.x 的 secrets/cookies.json → secrets/bilibili/secrets.enc),features.ts / ai.ts / link-parsing.ts / templates.ts 是各组老形状的变换,files.ts 共用的读写);旧格式的知识只住这里,各个 store 只认最新形状(ADR-0022)
   runtime/
+    http-host.ts          先监听端口并提供迁移进度，应用就绪后接管 HTTP 与 WebSocket 请求，关停时限时排空连接
+    load-settings.ts      选定数据代后加载设置，绑定日志等级与敏感字段脱敏
+    start-integrations.ts 启动内置适配器与推送链路，接入内置来源和拓展，交回拓展路由与升级处理器
+    inbound.ts            注册内置指令，分发私聊与群消息，管理定时锐评
+    background-services.ts 资源监控、资料刷新与播放量刷新等后台任务
     bootstrap.ts          AppRuntime 容器(api/storage/push/store/pipeline/profileRefresh/profileCache/...,另有 `adapterRegistry`、`sourceRegistry`、`linkResolvers` 与 `aiToolProviders` 等登记表;`createAppRuntime` 的第三个参数 `integrationSettings` 必填 —— 各内置集成的设置段由入口从 `compose.ts` 的 `BUILTIN_INTEGRATION_SETTINGS` 递进来,这里不 import `bilibili/settings`;图库「来源声明的图」名单现读在册来源描述符里的 `membershipPrograms[].tiers[].icon.ref`);宿主根取配置的 dataDir,数据根由开机选代交进来(构造期不碰盘)
     roots.ts              宿主根(versions/ logs/ generations/)与数据根(一代)的目录表 + hostPath / dataPath;本文写的 <数据根>/… 就是选中的那一代 <dataDir>/generations/<序号>/
     generations.ts        数据代:选代(格式版本 ≤ 我里序号最大的)、在 <序号>.partial 里开代再原子改名;迁移修订号对不上就重开(ADR-0022)
     service-context.ts    NodeServiceContext(pino + setInterval/setTimeout + 分段的 onDispose / track / signal,见下「关停」;`forSubsystem(标签, 等级键)` 开子上下文,同一对(标签, 键)交回同一个实例,`applyLogLevels` 把整张等级表推下去,见下「日志等级」)
     log-levels.ts         `bindLogLevels`(3a-40):把核心设置里 `logging.level` 与 `logging.levels` 接到 `NodeServiceContext.applyLogLevels` 上 —— 绑上当场推一次,之后这两格变了再推,别的核心设置变了不推;入口在配置读完之后立刻调、挂在 `stop` 段摘掉
     message-bus.ts        NodeMessageBus(mitt 风格,事件表 BusEvents)
-    pipeline.ts           推送链路的装配枢纽;消费 config-changed 做总热更;建派发器、推送层、两个通知器、出图器与常驻 AI,建作品入口 `PostQueue` 并接上它的依赖(作品设置由 `posts/post-settings.ts` 现折,「来源还在跑吗」问来源登记表);对外有 `registerSource`(给来源建上下文并登记即启动,关停时先停登记过的来源再关作品入口);连接探测与链接卡开关也在这里接线
+    pipeline.ts           装配作品队列、直播与连接探测，协调配置热更新及关停顺序
+    pipeline-sources.ts   搜索、资料和直播核对共用来源调用闸。撤销来源时停止接收旧作品，关停时等来源收尾后再关作品队列
+    pipeline-delivery.ts  目标派发、推送路由、静音、推送历史、主人通知与问题通知
+    pipeline-cards.ts     出图器热切换与直播封面轮换游标的持久化
     reported-profiles.ts   `ctx.reportProfile` 的资料写口:来源上下文只交启用中的订阅 id,这里按刷新间隔稀释粉丝样本,再交资料缓存;间隔由 `stats/followers-sample-gap.ts` 的 `followersSampleGapMs` 算
     subscription-state-store.ts  资料缓存 <数据根>/runtime/subscription-state.json;拉来的与拓展报的资料共用 profile-cache.ts 落进来,给了哪格改哪格、头像存进图库后这里只放引用(资料缓存是图库的一家引用方,`listImageRefs()` 交名单);锐评卡的头像由 `images/profile-avatar.ts` 的 `readProfileAvatar` 读回
     profile-refresh.ts    ProfileRefresh —— 按 `profileRefreshCron` 经来源 `fetchProfile` 刷新启用中的订阅、记 <数据根>/stats/followers/<订阅 id>.jsonl,emit followers-refreshed;同来源串行、不同来源并行,新建订阅单条刷新,not_found 记 creator_not_found
@@ -207,6 +216,10 @@ src/
 4-48：系统外观区的语言/口吻/时区沿用共用设置草稿。`locale`候选取共享LOCALES；`useTextOptions`订阅当前语言和女仆层语言名单，只交元数据，页面不得直取DICTS。无女仆层时收起口吻但保留存值，跟随默认由共享DEFAULT_VOICE显示、恢复默认发null。保存成功由既有useTextSettings更新面板字典与浏览器偏好，草稿或保存失败不改应用状态。时区由原IANA规则校验，卡片与服务端墙钟用核心timezone；浏览器统计图表的本地切天口径不变。
 
 4-49：系统账号区的面板凭据入口只在已加载、要求登录且已登录的非桌面会话显示；通过既有`PUT /api/session/credentials`独立保存，不走设置草稿或查询mutation缓存。有设置草稿时禁开、提交前复核；当前密码/新账号/新密码/确认只在弹窗本地持有。提交中禁用输入和关闭，失败显示原因且不误登出；成功清字段并`markLoggedOut`，由既有AuthGate要求重新登录。`/api/session*`的401不触发全局过期登出。种子凭据日志现指向系统页，后端原子落盘与会话轮换沿4-07。
+
+卡片预览的数据准备集中在 `apps/server/src/card-skins/preview-data.ts`。设置页和测试推送共用 `prepareCardPreview`。选中订阅后，作品和直播优先从对应来源取真实内容。来源未提供预览能力时直接使用示例，取数失败时回退到示例并附上 `sampleReason`。编辑器与最终截图共用 `skinPreviewInput` 和 `renderSkinPreviewHtml`，按同一份草稿和场景渲染。
+
+指定来源时只读取该来源的登录资料。未指定来源和订阅时，设置页的作品和直播样卡默认取首个来源，醒目留言和会员按顶栏顺序取首个登录入口，编辑器保留场景中的示例人物。设置页和编辑器共用 `packages/image/src/preview/sample-cards.ts` 生成作品和直播样卡，新增示例字段时只需修改对应卡种的生成函数。占位图放在 `sample-images.ts`，预览文案按请求从包字典读取。
 
 4-57：醒目留言的卡片示例直接构造中立出卡输入，不调用来源翻译器。预览/测试推送的content可独立带amount（正整数CNY）、rank（1–6整数）、durationSec（非负整数，0隐藏），缺省分别30/1/60；金额不决定另两格。示例表单复用Picker/TNum，真实来源的档位和时长仍由来源提供。卡片路由的集成import与uid历史欠账已清零。
 

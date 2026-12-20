@@ -16,8 +16,8 @@ export class SerialQueueClosedError extends Error {
 }
 
 export interface SerialQueue {
-	/** 排在这个键已有任务之后执行;返回任务自己的结果或错误。 */
-	run<T>(key: string, task: () => T | Promise<T>): Promise<T>;
+	/** 同步在所有涉及的键上排队，等各自的前序任务结束后只执行一次。 */
+	run<T>(key: string | readonly [string, ...string[]], task: () => T | Promise<T>): Promise<T>;
 	/** 等到交进来的任务全部落定(成功或失败都算),等待期间新交进来的也等。从不 reject。 */
 	flush(): Promise<void>;
 	/** 关门:此后的 run 直接以 {@link SerialQueueClosedError} 拒绝;等进行中与已排队的做完才返回。 */
@@ -36,15 +36,19 @@ export function createSerialQueue(): SerialQueue {
 
 		run(key, task) {
 			if (closed) return Promise.reject(new SerialQueueClosedError());
-			const prev = tails.get(key) ?? Promise.resolve();
+			const keys = typeof key === "string" ? [key] : key;
+			const prev =
+				typeof key === "string"
+					? (tails.get(key) ?? Promise.resolve())
+					: Promise.all(keys.map((k) => tails.get(k)));
 			const result = prev.then(() => task());
 			const tail = result.then(
 				() => undefined,
 				() => undefined,
 			);
-			tails.set(key, tail);
+			for (const k of keys) tails.set(k, tail);
 			void tail.then(() => {
-				if (tails.get(key) === tail) tails.delete(key);
+				for (const k of keys) if (tails.get(k) === tail) tails.delete(k);
 			});
 			return result;
 		},

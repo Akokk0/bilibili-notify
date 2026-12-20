@@ -625,6 +625,39 @@ describe("cards route — /preview 示例数据", () => {
 		expect(loggedOut).not.toMatch(/站内样卡账号|图文样卡账号/);
 	});
 
+	it.each(["live", "superchat"] as const)(
+		"无关来源的账号读取失败，不影响 %s 已选来源或顶栏默认账号",
+		async (kind) => {
+			const sources = bilibiliLikeSources({ accountName: "当前预览账号" });
+			const source = sources.get(BILIBILI_SOURCE_KEY);
+			if (!source?.auth) throw new Error("Missing fixture account");
+			await sources.register(
+				"other",
+				{
+					...source,
+					descriptor: { label: "其他来源", supportedFeatures: ["post"] },
+					auth: {
+						...source.auth,
+						account: () => {
+							throw new Error("unrelated account unavailable");
+						},
+					},
+					start: async () => {},
+					stop: async () => {},
+				},
+				{} as SourceContext,
+			);
+			const app = createCardsRoute({ deps: makeDeps(sources), puppeteer: makeFakePuppeteer() });
+			const res = await postPreview(app, {
+				kind,
+				style: STYLE,
+				content: kind === "live" ? { sourceKey: BILIBILI_SOURCE_KEY } : {},
+			});
+			expect(await res.json()).toMatchObject({ ok: true });
+			expect(capturedHtml.at(-1)).toContain("当前预览账号");
+		},
+	);
+
 	it("作品样卡用原帖和预约展示嵌套层级，预约标签在原帖之后", async () => {
 		const app = createCardsRoute({ deps: makeDeps(), puppeteer: makeFakePuppeteer() });
 		const res = await postPreview(app, {
@@ -634,9 +667,57 @@ describe("cards route — /preview 示例数据", () => {
 		});
 		expect(await res.json()).toMatchObject({ ok: true });
 		const html = capturedHtml.at(-1) ?? "";
+		expect(html).toContain("2026-05-09 18:24:00");
+		expect(html).toContain("2026-05-08 10:30:00");
+		expect(html).toContain("被转发的创作者");
+		expect(html).toContain("5,891");
 		expect(html).toMatch(
 			/bn-hook="quote"[\s\S]*bn-hook="attachment"[\s\S]*bn-hook="attachment-button"[^>]*>预约</,
 		);
+	});
+
+	it("设置页默认取首个来源的账号，编辑器只在指定来源时套用该账号，场景独立选择", async () => {
+		const deps = makeDeps(
+			bilibiliLikeSources({ accountName: "预览测试作者", accountAvatar: SUBSCRIBED_AVATAR }),
+		);
+		Object.assign(deps.runtime, {
+			imageStore: { read: async () => ({ mime: "image/png", bytes: PNG }) },
+		});
+		const app = createCardsRoute({
+			deps,
+			puppeteer: makeFakePuppeteer(),
+			cardSkins: new CardSkinStore({ dir: join(deps.runtime.dataRoot, "card-skins") }),
+		});
+		const settings = await postPreview(app, { kind: "post", style: STYLE });
+		expect(await settings.json()).toMatchObject({ ok: true });
+		const overview = capturedHtml.at(-1);
+		expect(overview).toContain("预览测试作者");
+		expect(overview).toContain('bn-hook="quote"');
+		const shot = async (sourceKey?: string) => {
+			const res = await app.request("/skins/default/screenshot", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					kind: "post",
+					scene: "pics",
+					sample: "full",
+					sourceKey,
+					manifest: DEFAULT_CARD_SKIN,
+				}),
+			});
+			expect(await res.json()).toMatchObject({ ok: true, scene: "pics" });
+			return capturedHtml.at(-1);
+		};
+		const selected = await shot(BILIBILI_SOURCE_KEY);
+		expect(selected).toContain("预览测试作者");
+		expect(selected).toContain("data:image/png;base64,iVBORw0KGgo=");
+		expect(selected).toContain('bn-hook="photo"');
+		expect(selected).not.toContain('bn-hook="quote"');
+		for (const key of [undefined, "missing"]) {
+			const fallback = await shot(key);
+			expect(fallback).toContain("示例作者");
+			expect(fallback).not.toContain("预览测试作者");
+		}
 	});
 
 	it("选抖音时渲染图文和收藏数，切回 B 站示例没有收藏数", async () => {
@@ -2358,7 +2439,8 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 
 	function setup(sourceRegistry: SourceRegistry) {
 		const sendToTarget = vi.fn(async () => ({ ok: true, latencyMs: 3 }));
-		const deps = makeDeps(sourceRegistry) as unknown as {
+		const routeDeps = makeDeps(sourceRegistry);
+		const deps = routeDeps as unknown as {
 			runtime: { pipeline?: unknown };
 			store: { getTargets?: () => unknown };
 		};
@@ -2378,7 +2460,13 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 			},
 		});
 		const page = puppeteer.page as unknown as ReturnType<typeof vi.fn>;
-		return { app, sendToTarget, page, shoot: () => shoot };
+		return {
+			app,
+			sendToTarget,
+			page,
+			shoot: () => shoot,
+			warn: routeDeps.runtime.serviceCtx.logger.warn,
+		};
 	}
 	const post = (app: ReturnType<typeof createCardsRoute>, path: string, body: unknown) =>
 		app.request(path, { method: "POST", headers: json, body: JSON.stringify(body) });
@@ -2391,11 +2479,13 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 			.mockResolvedValue(Buffer.from("x"));
 		try {
 			const body = { kind: "membership", style: STYLE, content: {} };
-			const bad = await post(setup(empty()).app, "/preview", body);
+			const none = setup(empty());
+			const bad = await post(none.app, "/preview", body);
 			expect(bad.status).toBe(200);
 			const badJson = (await bad.json()) as { ok: boolean; code: string; message: string };
 			expect(badJson).toMatchObject({ ok: false, code: "unavailable" });
-			expect(badJson.message).toContain(NO_TIER);
+			expect(badJson.message).toBe(NO_TIER);
+			expect(none.warn).not.toHaveBeenCalled();
 			expect(spy).not.toHaveBeenCalled();
 			const good = await post(setup(bilibiliLikeSources()).app, "/preview", body);
 			expect(await good.json()).toMatchObject({ ok: true });
@@ -2421,7 +2511,8 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 			expect(bad.status).toBe(200);
 			const badJson = (await bad.json()) as { ok: boolean; code: string; message: string };
 			expect(badJson).toMatchObject({ ok: false, code: "unavailable" });
-			expect(badJson.message).toContain(NO_TIER);
+			expect(badJson.message).toBe(NO_TIER);
+			expect(none.warn).not.toHaveBeenCalled();
 			expect(spy).not.toHaveBeenCalled();
 			expect(none.sendToTarget).not.toHaveBeenCalled();
 			const some = setup(bilibiliLikeSources());

@@ -15,6 +15,7 @@
 import { Buffer } from "node:buffer";
 import {
 	type DeliveryResult,
+	fail,
 	makeEmptySubscription,
 	type NotificationPayload,
 	type PushTarget,
@@ -560,7 +561,11 @@ describe("PushRouter.push — routing decision", () => {
 
 	// 关停(切片 ③):@全体 即发不等,它落地后追加的那次 onSend 会把这条落进历史。不登记进 track 的话,
 	// 关停返回、历史写道关门之后这次回调才到 —— 那条 @全体 的历史就丢了。
-	it("@全体 落地后追加的那次 onSend 登记进 track:回调交出去它才落定", async () => {
+	it.each([
+		{ stop: "不关停", receipt: { ok: true, latencyMs: 2 } as DeliveryResult },
+		{ stop: "本体回执后关停", receipt: fail("indeterminate", "发送结果不明") },
+		{ stop: "本体发送中关停", receipt: fail("indeterminate", "发送结果不明") },
+	])("@全体 的回执在 track 落定前追加到原推送（$stop）", async ({ stop, receipt }) => {
 		const sub = makeEmptySubscription({
 			id: "s1",
 			identity: { sourceKey: "bilibili", externalId: "u1" },
@@ -577,10 +582,11 @@ describe("PushRouter.push — routing decision", () => {
 			isAvailable: () => true,
 			supportsAtAll: () => true,
 			isEnabled: () => true,
-			send: (_targetId, payload) =>
-				isAtAll(payload)
-					? atAllLanded
-					: Promise.resolve({ ok: true, latencyMs: 1 } as DeliveryResult),
+			send: async (_targetId, payload) => {
+				if (isAtAll(payload)) return atAllLanded;
+				if (stop === "本体发送中关停") push.stop();
+				return { ok: true, latencyMs: 1 } as DeliveryResult;
+			},
 			resolve: (id) =>
 				({
 					id,
@@ -615,10 +621,12 @@ describe("PushRouter.push — routing decision", () => {
 		await new Promise((r) => setTimeout(r, 20));
 		expect(settled).toBe(false);
 
-		landAtAll({ ok: true, latencyMs: 2 });
+		if (stop === "本体回执后关停") push.stop();
+		landAtAll(receipt);
 		await Promise.all(tracked);
 		expect(sent).toHaveLength(2);
-		expect(sent[1]?.messages[0]).toMatchObject({ role: "extra", result: { ok: true } });
+		expect(sent[1]?.pushId).toBe(sent[0]?.pushId);
+		expect(sent[1]?.messages[0]).toMatchObject({ role: "extra", result: receipt });
 	});
 
 	it("onSend 每个 target 触发一次,target 字段填", async () => {

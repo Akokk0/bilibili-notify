@@ -4,6 +4,7 @@ import {
 	SKIN_COLOR_TOKEN_MAP,
 	SKIN_CONTROL_KEYS,
 	SKIN_CONTROL_RANGES,
+	SKIN_CURSOR_KEYS,
 	SKIN_EASINGS,
 	SKIN_MOTION,
 	SKIN_SCHEMA_VERSION,
@@ -12,6 +13,7 @@ import {
 	type SkinEffects,
 	type SkinManifest,
 	type SkinMode,
+	isSkinCursorImage,
 	skinAssetKind,
 } from "@bilibili-notify/contract";
 import { fail, ok, type Result } from "@bilibili-notify/internal";
@@ -241,6 +243,41 @@ type ModeReaders = {
 };
 
 const MODE_READERS: ModeReaders = {
+	cursors(raw, path, errors, warnings) {
+		const values = takeRecord(raw, "cursors", path, errors);
+		if (!values) return;
+		const base = `${path}.cursors`;
+		const out: NonNullable<SkinMode["cursors"]> = {};
+		for (const key of SKIN_CURSOR_KEYS) {
+			const item = takeRecord(values, key, base, errors);
+			if (!item) continue;
+			const { image, x, y } = item;
+			if (
+				!isSkinCursorImage(image) ||
+				![x, y].every(
+					(n) => n === undefined || (numberIn(n, 0, L.cursorSize - 1) && Number.isInteger(n)),
+				)
+			) {
+				errors.push(
+					serverText("service.skins.schema.cursor", {
+						field: `${base}.${key}`,
+						size: L.cursorSize,
+					}),
+				);
+				continue;
+			}
+			out[key] = {
+				image,
+				...(typeof x === "number" && { x }),
+				...(typeof y === "number" && { y }),
+			};
+		}
+		for (const key of Object.keys(values)) {
+			if (!SKIN_CURSOR_KEYS.some((k) => k === key))
+				warnings.push(serverText("service.skins.schema.text.21", { value0: base, value1: key }));
+		}
+		return Object.keys(out).length ? out : undefined;
+	},
 	colors(raw, path, errors, warnings) {
 		const rawColors = takeRecord(raw, "colors", path, errors);
 		if (!rawColors) return;

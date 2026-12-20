@@ -62,6 +62,23 @@ export interface BrowserLoginOptions {
 	readonly errorCodeParam?: string;
 }
 
+/** API 1/12。仅宿主与发起扫码的面板之间传递官网画面和操作。 */
+export interface InteractiveLoginOptions extends Pick<
+	BrowserLoginOptions,
+	| "url"
+	| "resourceDomains"
+	| "openSelector"
+	| "verificationSelector"
+	| "verificationOrigins"
+	| "errorPaths"
+	| "errorCodeParam"
+> {
+	/** 优先展示验证区域，其次是登录框。匹配不到时显示本站视口。 */
+	readonly dialogSelector?: string;
+	/** 首帧前建立基线，登录标记变化后立即停止交互并交由来源核验。 */
+	readonly sessionCookieNames: readonly string[];
+}
+
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /**
@@ -378,6 +395,12 @@ export interface ExtensionI18n {
  * 更难 debug(面板写着「已停用」,定时器还在跑)。
  */
 export interface ExtensionContext extends IntegrationContext {
+	/** API 1/12。首帧就绪后返回，不向拓展提供画面、按键或浏览器句柄。 */
+	beginInteractiveLogin(
+		options: InteractiveLoginOptions,
+		signal: AbortSignal,
+		request: import("../source").BrowserLoginRequest,
+	): Promise<Result<{ completion: Promise<Result<{ cookieSnapshot: string }>> }>>;
 	/** API 1/10。带 request 时宿主独占展示二维码与验证区。completion 的会话由来源核验后存入 secrets。 */
 	beginBrowserLogin(
 		options: BrowserLoginOptions,

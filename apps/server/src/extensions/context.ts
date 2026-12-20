@@ -841,12 +841,17 @@ export function createExtensionContext(opts: CreateExtensionContextOptions): Ext
 		},
 	};
 
-	const beginLogin = createBrowserLogin(opts.launchLoginBrowser, integration.ctx);
+	const login = createBrowserLogin(opts.launchLoginBrowser, integration.ctx);
 	const ctx: ExtensionContext = {
+		async beginInteractiveLogin(options, signal, request) {
+			if (!opts.manifest.contributes.subscription || (opts.manifest.apiRevision ?? 0) < 12)
+				return fail("unsupported", t("sources.auth.unsupported"));
+			return login.beginInteractiveLogin(options, signal, request);
+		},
 		async beginBrowserLogin(options, signal, request) {
 			if (!opts.manifest.contributes.subscription)
 				return fail("unsupported", t("sources.auth.unsupported"));
-			return beginLogin(options, signal, request);
+			return login.beginBrowserLogin(options, signal, request);
 		},
 		createCookieSession(snapshot) {
 			integration.ctx.signal.throwIfAborted();

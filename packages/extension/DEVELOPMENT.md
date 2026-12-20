@@ -19,6 +19,7 @@
 | 9 | 观众进入直播间 |
 | 10 | 作品独立标题 `post.title` |
 | 11 | 直播上报与 `fetchLiveStatus` 的观看限制 `details.isRestricted` |
+| 12 | 官网实时交互登录 `ctx.beginInteractiveLogin` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -67,6 +68,15 @@ vp dlx @bilibili-notify/bn@alpha dev
 - 图形验证使用 `{ kind: "external", url }`。仅接受平台提供的官方 HTTPS 地址，拓展校验来源和跳转，等待用户在官方页面完成后继续向上游确认。
 
 登录凭据按拓展隔离保存在 `ctx.secrets`。启动时读取并重新确认，退出时清除。验证码、上游票据与待扫会话只留内存；只把可公开的字段放进状态、账号、错误和日志。账号切换时中止旧账号的业务请求，使先发出的响应无法覆盖新状态。
+
+### 官网实时交互登录（API 1 修订 12）
+
+需要用户直接在官网完成扫码、点击或短信验证时，声明 `apiRevision: 12` 和 `SourceAuth.browserLogin`。只在 `beginLogin(request)` 收到面板发起的请求对象时调用 `ctx.beginInteractiveLogin(options, signal, request)`。普通扫码仍由来源单独处理。
+
+- `url` 使用与 `browserLogin.origin` 同源的固定 HTTPS 网址。沿用下文的资源域名、验证子页面和安全检查限制。不要接受用户提供的网址、域名或选择器。
+- `openSelector` 可用于打开登录框。用户接手后宿主停止代点。优先显示 `verificationSelector` 指定的验证区，其次是 `dialogSelector` 指定的登录框，找不到时展示本站视口。无需定位二维码、短信按钮和提交按钮。
+- 宿主只向发起连接发送画面。用户可点击、拖动，向已聚焦的官网输入框发送数字和退格。画面及输入不交给拓展。首帧成功后返回的结果只含 `completion`，不要向共享账号状态发布画面。
+- 必须提供非空的 `sessionCookieNames`，仅列登录成功后才签发的本站标记。标记更新后宿主停止投屏。等待 `completion`，用 `ctx.createCookieSession(result.cookieSnapshot)` 恢复会话，经来源账号接口核验通过后再保存。取消、断线或停用时丢弃未完成结果。
 
 ### 用官网二维码登录（API 1 修订 10）
 

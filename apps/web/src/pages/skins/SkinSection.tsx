@@ -16,6 +16,7 @@ import {
 	LoadingBlock,
 	ModalShell,
 	Pill,
+	Toggle,
 	WarnNote,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -316,6 +317,8 @@ function SkinManagement() {
 }
 
 function SkinSelection() {
+	const cursorsEnabled = useSkinStore((s) => s.cursorsEnabled);
+	const setCursorsEnabled = useSkinStore((s) => s.setCursorsEnabled);
 	const play = useSkinMotion();
 	const tx = useT(),
 		qc = useQueryClient();
@@ -391,6 +394,19 @@ function SkinSelection() {
 					</div>
 				</fieldset>
 			)}
+			<div className="flex items-center justify-between gap-3 border-t border-bn-border-subtle pt-3">
+				<div>
+					<div className="text-bn-base font-semibold text-bn-text-primary">
+						{tx("skins.cursors.use")}
+					</div>
+					<p className="text-bn-xs text-bn-text-tertiary">{tx("skins.cursors.local")}</p>
+				</div>
+				<Toggle
+					ariaLabel={tx("skins.cursors.use")}
+					value={cursorsEnabled}
+					onChange={setCursorsEnabled}
+				/>
+			</div>
 		</GlassBox>
 	);
 }

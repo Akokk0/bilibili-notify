@@ -44,6 +44,52 @@ function makeControlledServiceCtx(): { ctx: ServiceContext; pending: Array<() =>
 }
 
 describe("PushRouter — 退避重试期间的路由复检", () => {
+	it("停用订阅立即结束退避，重新启用后只发新的推送", async () => {
+		const { ctx, pending } = makeControlledServiceCtx();
+		const sub = makeEmptySubscription({
+			id: "s",
+			identity: { sourceKey: "test", externalId: "u" },
+		});
+		sub.routing.post = ["t"];
+		const store = makeStore([sub]);
+		let available = false;
+		const send = vi.fn(async (): Promise<DeliveryResult> => ({ ok: true, latencyMs: 1 }));
+		const onSend = vi.fn();
+		const router = new PushRouter({
+			...pushBase(),
+			store,
+			logger: silentLogger,
+			onSend,
+			serviceCtx: ctx,
+			dispatcher: {
+				isAvailable: () => available,
+				isEnabled: () => true,
+				supportsAtAll: () => false,
+				resolve: (id) => ({ id }) as PushTarget,
+				send,
+			},
+		});
+		router.start();
+		const deliver = (text: string) =>
+			router.push({
+				subscriptionId: sub.id,
+				feature: "post",
+				anchors: [{ role: "main", messages: [{ kind: "text", text }] }],
+			});
+		const first = deliver("旧");
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(pending).toHaveLength(1);
+		store.upsert({ ...sub, enabled: false });
+		store.upsert(sub);
+		expect(pending).toHaveLength(0);
+		available = true;
+		expect(await first).toEqual([]);
+		await deliver("新");
+		expect(send).toHaveBeenCalledExactlyOnceWith("t", { kind: "text", text: "新" });
+		expect(onSend).toHaveBeenCalledTimes(1);
+		router.stop();
+	});
+
 	it("重试等待期间 target 被移出 routing → 恢复可达后不再发送(dispatcher.send 从未被调)", async () => {
 		const { ctx, pending } = makeControlledServiceCtx();
 

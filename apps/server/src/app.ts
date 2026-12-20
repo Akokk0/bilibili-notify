@@ -16,7 +16,7 @@ import { createIpRateLimiter } from "./auth/ip-rate-limit.js";
 import type { SessionCodec } from "./auth/session.js";
 import type { WsTicketStore } from "./auth/ws-ticket.js";
 import type { BackupService } from "./backup/service.js";
-import { skinPreviewCreator } from "./card-skins/preview-html.js";
+import { skinPreviewCreator } from "./card-skins/preview-data.js";
 import { CARD_SKINS_DIR, CardSkinStore } from "./card-skins/store.js";
 import type { ChromeSource } from "./config/persist.js";
 import type { ActionResult } from "./extensions/context.js";

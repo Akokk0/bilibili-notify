@@ -154,7 +154,7 @@ export interface SourceAccount {
 	avatar?: ImageRef;
 }
 
-/** 仅由发起官网扫码的面板连接创建，原样传给 ctx.beginBrowserLogin。 */
+/** 仅由发起官网扫码的面板连接创建，原样传给 ctx.beginBrowserLogin 或 ctx.beginInteractiveLogin。 */
 export interface BrowserLoginRequest {
 	readonly signal: AbortSignal;
 }

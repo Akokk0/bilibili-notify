@@ -1,18 +1,15 @@
 import {
 	type CardSkinShotResponse,
-	displayNameOf,
 	type PreviewResponse,
 	type TestPushResponse,
 } from "@bilibili-notify/contract";
 import {
 	type CardSkinChoice,
 	ImageRenderer,
-	type LiveCardView,
-	nodeFromPost,
-	type PostCardView,
+	SAMPLE_AVATAR_REF,
+	OVERVIEW_AVATAR_URL,
 	renderCardWithSkin,
 	resolveKnobAssets,
-	sampleCard,
 	shrinkImageForCssVar,
 } from "@bilibili-notify/image";
 import {
@@ -23,23 +20,14 @@ import {
 	type CardSkinKnobOverrides,
 	CardSkinKnobOverridesSchema,
 	type CardSkinManifest,
-	type Creator,
 	DEFAULT_CARD_SKIN,
 	effectiveCardSkinKnobs,
 	fail,
-	type ImageRef,
 	issuesFromZod,
 	type NotificationPayload,
 	ok,
-	type Post,
-	PostMaxLinesSchema,
-	type PreviewOptions,
-	type PreviewReport,
 	type Result,
-	type SourceAccount,
-	SourceKeySchema,
 	type Subscription,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 /**
  * `POST /api/cards/preview` —— 卡片页右侧的预览:用 puppeteer-core 画一张卡,回 data URL。
@@ -54,7 +42,7 @@ import {
  *   醒目留言 / 上舰                   → 示例消息;挑了订阅就把收的人写成那条订阅的名字,付款人 / 新会员取
  *                                    那个来源登录着的账号资料;没挑订阅时沿用顶栏当前账号,未登录就用示例。
  *
- * 真数据经来源登记表读取，平台示例在本路由装配(4-14,ADR-0021 决策 59)。
+ * 真数据经来源登记表读取。示例与皮肤编辑器共用图片包的 sampleCard。
  *
  * not_configured path (409) — when the operator hasn't set BN_CHROME_PATH (or
  * chromePath in yaml) we don't try to launch puppeteer. The route reports the
@@ -72,17 +60,21 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { prefetchCardSkinAssets, readCardSkinAssetDataUrl } from "../card-skins/asset-url.js";
 import {
+	prepareCardPreview,
+	type PreviewData,
+	PreviewDataSchema,
+	skinPreviewCreator,
+	skinPreviewInput,
+} from "../card-skins/preview-data.js";
+import {
 	membershipTierUnavailable,
-	previewAccount,
 	renderSkinPreviewHtml,
 	SkinPreviewBodySchema,
-	skinPreviewCreator,
 } from "../card-skins/preview-html.js";
 import type { CardSkinStore } from "../card-skins/store.js";
 import type { ChromeSource } from "../config/persist.js";
 import { logText, t } from "../i18n/index.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";
-import { liveCardInputFromDetails } from "../live/live-card-input.js";
 import { logUrl } from "../logs/url.js";
 import { firstExistingCardBg, readCardBgDataUrl } from "../runtime/card-assets.js";
 import {
@@ -91,8 +83,6 @@ import {
 	resolveChromePath,
 } from "../runtime/puppeteer.js";
 import { createMembershipTierReader } from "../subscriptions/membership-tiers.js";
-import { creatorAccountLabelOf } from "../subscriptions/platform-label.js";
-import { errorMessageOf } from "../util/error-message.js";
 import { failureOfChecks } from "../util/failure-text.js";
 import { pipelineNotReadyMessage, respondFailure } from "./respond-failure.js";
 import { testResultOfDelivery } from "./test-result.js";
@@ -143,52 +133,13 @@ export interface CardsRouteOptions {
 }
 
 /**
- * 预览与测试推送请求里的卡片样式。只剩直播封面:字体与玻璃归皮肤自己的旋钮(从前这里还带 `font` / `fontAsset`,
- * 随设置里的退役字段一起没了)。
- */
-const StyleSchema = z.object({
-	/** 直播封面资产 id 列表(空 = B 站封面;>1 = 轮换,预览端取首张)。仅 live 卡。 */
-	liveCoverImageIds: z.array(z.string()).optional(),
-	/** 作品卡片正文最大行数：`0` = 不限制，`1..1000` = 自定义上限，缺省 = 出厂默认。 */
-	postMaxLines: PostMaxLinesSchema.optional(),
-});
-
-const ContentSchema = z
-	.object({
-		// 用哪条订阅的真数据(它的来源实现了 `fetchPreview` 才有);不给就是示例。醒目留言 / 上舰取它的名字。
-		subscriptionId: z.string().min(1).optional(),
-		sourceKey: SourceKeySchema.optional(),
-		// 作品卡取最近的第几条(1 = 最新那条);只对作品卡、且挑了订阅时有用。
-		nth: z.number().int().positive().optional(),
-		// sc / guard: text override (sc body / guard new captain uname).
-		text: z.string().optional(),
-		// guard: 档的 key(B 站是 `captain` / `commander` / `governor`)。档 key 只在体系内唯一:带了 `program`
-		// (体系 id,ADR-0021 决策 26)就按（体系 id, 档 key）找,不带是旧请求、按登记先后找第一个。认不出的过不了
-		// 校验(400):这里只校形,「认不认得」要读登记表,由 `createCardsRoute` 里套的那一层判。
-		// 档的徽章图、背景色、宣告语都由这一档决定,渐变样式字段对上舰不生效。
-		tierKey: z.string().optional(),
-		// guard: 会员体系 id(B 站是 `guard`);不指定 = 沿用旧请求的找法(示例卡取第一套体系的最低一档)。
-		program: z.string().optional(),
-		// sc: 示例金额(CNY)，只决定显示金额，不推导档位或时长。
-		amount: z.number().int().min(1).optional(),
-		// sc: 皮肤的六档配色与展示时长，由示例输入独立指定。0秒不显示时长。
-		rank: z.number().int().min(1).max(6).optional(),
-		durationSec: z.number().int().nonnegative().optional(),
-	})
-	.optional();
-
-/**
  * per-UP 那侧的**草稿**旋钮覆盖,按皮肤 id 分(与订阅的 `overrides.cardSkinKnobs` 同形,ADR-0014
  * 决策 17 的 🔗)。出图时与配置里的**全局那份**逐枚合并,只认这张预览实际画的那套皮肤那一格。
  * 全局作用域一个字都不传 —— 全局那份面板是存完再看的,服务端自己从配置里读。
  */
 const PreviewKnobDraftSchema = z.record(CardSkinIdSchema, CardSkinKnobOverridesSchema).optional();
 
-const PreviewRequestSchema = z.object({
-	kind: z.enum(["live", "post", "superchat", "membership"]),
-	style: StyleSchema,
-	content: ContentSchema,
-	/** 预览用哪套皮肤(ADR-0014);缺省 = 全局在用的那套。 */
+const PreviewRequestSchema = PreviewDataSchema.extend({
 	cardSkin: CardSkinIdSchema.optional(),
 	cardSkinKnobs: PreviewKnobDraftSchema,
 });
@@ -203,22 +154,8 @@ const EnableRenderingSchema = z
 		error: () => t("cards.renderer.sourceRequired"),
 	});
 
-type PreviewStyle = z.infer<typeof StyleSchema>;
-
-// PreviewResponse / TestPushResponse 在 @bilibili-notify/contract(web 同源消费)。
-
-type PreviewKind = z.infer<typeof PreviewRequestSchema>["kind"];
-type PreviewContent = z.infer<typeof ContentSchema>;
-
-const TestPushRequestSchema = z.object({
-	targetId: z.uuid(),
-	kind: z.enum(["live", "post", "superchat", "membership"]),
-	style: StyleSchema,
-	content: ContentSchema,
-	cardSkin: CardSkinIdSchema.optional(),
-	cardSkinKnobs: PreviewKnobDraftSchema,
-});
-
+type PreviewRequest = z.infer<typeof PreviewRequestSchema>;
+type PreviewKind = PreviewRequest["kind"];
 const RENDER_TIMEOUT_MS = 20_000;
 
 /**
@@ -245,7 +182,8 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	const tiers = createMembershipTierReader(opts.deps.runtime.sourceRegistry);
 	// 请求体的「认不认得这个档的 key」要读登记表,不能在模块顶层的 schema 里判:在工厂里给两个请求体各套一层。
 	// 报错的说法与形状同从前(`issues` 的路径仍是 content.tierKey)。
-	const contentSchema = ContentSchema.unwrap()
+	const contentSchema = PreviewDataSchema.shape.content
+		.unwrap()
 		.superRefine((content, ctx) => {
 			if (content?.tierKey === undefined) return;
 			if (tiers.byKey(content.program, content.tierKey) === undefined) {
@@ -258,82 +196,14 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		})
 		.optional();
 	const previewRequestSchema = PreviewRequestSchema.extend({ content: contentSchema });
-	const testPushRequestSchema = TestPushRequestSchema.extend({ content: contentSchema });
+	const testPushRequestSchema = previewRequestSchema.extend({ targetId: z.uuid() });
 
 	/** 请求里挑的那条订阅;没挑是 `undefined`。挑了却没有这条,由两个口在出卡前回 404。 */
-	function previewSubscriptionOf(content: PreviewContent): Subscription | undefined {
+	function previewSubscriptionOf(content: PreviewRequest["content"]): Subscription | undefined {
 		const id = content?.subscriptionId;
 		return id === undefined
 			? undefined
 			: opts.deps.store.getSubscriptions().find((sub) => sub.id === id);
-	}
-
-	/** 挑了订阅却没有这条:请求本身不成(404),不画示例顶替 —— 面板拿的订阅表旧了,该刷新。 */
-	function missingSubscription(content: PreviewContent): boolean {
-		return content?.subscriptionId !== undefined && previewSubscriptionOf(content) === undefined;
-	}
-
-	/** 卡上那位创作者的名字:事件名 → 资料名 → 展示账号 / 身份标签(与真推送同一条链);没挑订阅是示例名。 */
-	function creatorNameOf(sub: Subscription | undefined, eventName?: string): string | undefined {
-		if (!sub) return undefined;
-		const cached = opts.deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile;
-		return displayNameOf(
-			{
-				eventName,
-				profileName: cached?.name,
-			},
-			creatorAccountLabelOf(
-				subscriptionIdentityOf(sub),
-				{
-					sources: opts.deps.runtime.sourceRegistry,
-				},
-				cached?.displayId,
-			),
-		);
-	}
-
-	/** 订阅资料里存好的头像引用(与真推送一样出卡这一刻现读、零网络)。 */
-	function profileAvatarOf(sub: Subscription): ImageRef | undefined {
-		return opts.deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile?.avatar;
-	}
-
-	/** 与顶栏共用账号顺序;挑了订阅时只认该来源,不借其他来源的账号。 */
-	function previewAccountOf(sourceKey: string | undefined): SourceAccount | undefined {
-		return previewAccount(opts.deps, sourceKey);
-	}
-
-	/** 收取消息的创作者:缓存头像优先,缺图或没挑订阅时保留内置占位。 */
-	function previewCreatorOf(sub: Subscription | undefined): Creator {
-		return {
-			name: creatorNameOf(sub) ?? t("cards.sample.creatorName"),
-			avatar: (sub && profileAvatarOf(sub)) || PREVIEW_CREATOR_AVATAR_REF,
-		};
-	}
-
-	/**
-	 * 问那条订阅的来源要一份真数据。没挑订阅、来源不在册、来源没实现 `fetchPreview` 都是 `undefined`(用示例,
-	 * 不算失败);来源回了失败或交回的不是这一种卡,是失败那一支(原话给面板)。来源「不许抛」,真抛了也按失败收。
-	 */
-	async function realPreviewOf(
-		sub: Subscription | undefined,
-		options: PreviewOptions,
-		signal: AbortSignal,
-	): Promise<Result<PreviewReport> | undefined> {
-		if (!sub) return undefined;
-		const identity = subscriptionIdentityOf(sub);
-		const source = opts.deps.runtime.sourceRegistry.get(identity.sourceKey);
-		if (!source?.fetchPreview) return undefined;
-		try {
-			const got = await source.fetchPreview(identity, options, signal);
-			if (got.ok && got.kind !== options.kind) return fail("invalid", t("cards.preview.wrongKind"));
-			return got;
-		} catch (err) {
-			log.error(logText("log.http.previewFetchFailed"), {
-				sourceKey: identity.sourceKey,
-				error: err,
-			});
-			return fail("unavailable", errorMessageOf(err));
-		}
 	}
 
 	// 自动探测本机 Chrome —— dashboard「自动探测」按钮。未配 chromePath 时一键找到
@@ -535,8 +405,8 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 				// 图库引用 → data URL:与推送出图(runtime/pipeline.ts)同一个解析口,预览里带引用的图才不会
 				// 画成占位、与真推送分家。
 				resolveImageRef: (ref) =>
-					ref === PREVIEW_CREATOR_AVATAR_REF
-						? Promise.resolve(SVG_AVATAR_BLUE)
+					ref === SAMPLE_AVATAR_REF
+						? Promise.resolve(OVERVIEW_AVATAR_URL)
 						: imageRefDataUrl(opts.deps.runtime.imageStore)(ref),
 				// 皮肤:与推送出图问的是同一家店(app.ts 传进来的那一个实例)。
 				resolveCardSkin: (id) => opts.cardSkins?.get(id) ?? undefined,
@@ -588,205 +458,84 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	}
 	opts.onSkinShot?.(shootSavedSkin);
 
-	// 渲染一张样例卡片 → JPEG / PNG Buffer。/preview 与 /test 共用。渲染失败抛 Error
-	// (消息直接面向用户)。SC / Guard 走 ImageRenderer;作品 / 直播挑了订阅且来源实现了 `fetchPreview`
-	// 就画来源交的真数据,否则(或来源回了失败)画虚构 mock 数据,`sampleReason` 带来源的原话。
-	// 调用方须先确认 currentPuppeteer 存在、挑的订阅在。
+	type PreviewImage = { buffer: Buffer; mime: string; sampleReason?: string };
+
+	/** 预览与测试推送保留取数失败的原话，只有意外抛错才记渲染异常。 */
+	async function previewCard(
+		request: PreviewRequest,
+		subscription: Subscription | undefined,
+		signal: AbortSignal,
+		stage: "preview" | "test",
+	): Promise<Result<PreviewImage>> {
+		try {
+			const data = await prepareCardPreview(
+				{ deps: opts.deps, tiers, subscription, signal },
+				request,
+			);
+			if (!data.ok) return data;
+			return ok(await renderPreviewCard(request, data));
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			log.warn(logText("log.http.cardRenderFailed"), { kind: request.kind, stage, error: err });
+			return fail("unavailable", t("cards.preview.renderFailed", { message }));
+		}
+	}
+
+	/** 真实内容、醒目留言和会员走推送渲染器，示例 HTML 单独应用草稿旋钮。 */
 	async function renderPreviewCard(
-		kind: PreviewKind,
-		style: PreviewStyle,
-		content: PreviewContent,
-		/** 请求里指的皮肤(缺省 = 全局在用的那套)与 per-UP 草稿旋钮(全局作用域不给)。 */
-		requested: CardSkinChoice = {},
-		signal: AbortSignal = new AbortController().signal,
-	): Promise<{ buffer: Buffer; mime: string; sampleReason?: string }> {
+		request: PreviewRequest,
+		data: PreviewData,
+	): Promise<PreviewImage> {
 		const puppeteer = currentPuppeteer;
 		if (!puppeteer) throw new Error(t("cards.renderer.notReady"));
-		// 下面四条出图路子(SC / 上舰 / 真实拉取 / 虚构 mock)都吃这一个 id,走渲染器的那三条
-		// 还带着草稿旋钮(渲染器自己与 config 里的全局那份合并);mock 那条见 `previewKnobValues`。
-		const skinId = previewSkinId(requested.cardSkin);
-		const skin: CardSkinChoice = { cardSkin: skinId, cardSkinKnobs: requested.cardSkinKnobs };
-		const sub = previewSubscriptionOf(content);
-		const sourceKey = sub ? subscriptionIdentityOf(sub).sourceKey : content?.sourceKey;
-		const descriptor = sourceKey
-			? opts.deps.runtime.sourceRegistry.get(sourceKey)?.descriptor
-			: undefined;
-
-		if (kind === "superchat") {
+		const skinId = previewSkinId(request.cardSkin);
+		const skin: CardSkinChoice = { cardSkin: skinId, cardSkinKnobs: request.cardSkinKnobs };
+		const dataRoot = opts.deps.runtime.dataRoot;
+		if (data.kind !== "sample") {
 			const renderer = await getImageRenderer();
 			if (!renderer) throw new Error(t("cards.renderer.notReady"));
-			// 付款人 = 挑中那条订阅的来源登录着的账号(「我在别人直播间发条 SC 会长啥样」);收的人 = 那条订阅。
-			const payer = previewAccountOf(sourceKey);
-			const receiver = previewCreatorOf(sub);
-			const buffer = await renderer.generateSuperchatCard(
-				{
-					viewer: {
-						name: payer?.name ?? t("cards.sample.viewerName"),
-						...(payer?.avatar ? { avatar: payer.avatar } : {}),
-					},
-					creator: receiver,
-					text: content?.text?.trim() || t("cards.sample.superchatText"),
-					amount: content?.amount ?? 30,
-					currency: "CNY",
-					tier: { rank: content?.rank ?? 1, durationSec: content?.durationSec ?? 60 },
-				},
-				// 预览样式已由 getImageRenderer() 烤进渲染器 config,故只带皮肤(id + 草稿旋钮)。
-				skin,
-			);
-			return { buffer, mime: "image/jpeg" };
-		}
-		if (kind === "membership") {
-			// 读口给不出档(没有来源声明会员档位):先于任何渲染、取名、抓图说清原因;预览与测试推送都据此回
-			// `unavailable` 那一支(`/preview`、`/test` 的 catch 就是这么回的)。
-			if (content?.tierKey === undefined) {
-				const gone = membershipTierUnavailable(kind, tiers.lowest(content?.program));
-				if (gone) throw new Error(gone.message);
-			}
-			const renderer = await getImageRenderer();
-			if (!renderer) throw new Error(t("cards.renderer.notReady"));
-			// 新会员 = 挑中那条订阅的来源登录着的账号;显式 text 覆写仍优先。收的人 = 那条订阅。
-			const member = previewAccountOf(sourceKey);
-			const uname = content?.text?.trim() || member?.name || t("cards.sample.memberName");
-			const receiver = previewCreatorOf(sub);
-			// 请求里的 `program` + `tierKey` 是（体系 id, 档 key),服务端按这一对找档(没带 tierKey = 那个体系最低一档);
-			// 档的徽章、档色、宣告语都取自那份声明,与真推送同一份。认不出的 key 在请求校验那一步就是 400,走不到这里。
-			const tier =
-				content?.tierKey === undefined
-					? tiers.lowest(content?.program)
-					: tiers.byKey(content.program, content.tierKey);
-			if (!tier)
-				throw new Error(t("cards.preview.noSuchTier", { tierKey: content?.tierKey ?? "" }));
-			// 来源描述符里已有图库引用就直接用;缺了才经该来源的懒取口补抓。没有来源声明的会员档
-			// 自然也没有懒取口,预览照出、徽章块自己收起。
-			let icon = tier.icon?.ref === undefined ? undefined : { ref: tier.icon.ref };
-			if (!icon) {
-				const declared = opts.deps.runtime.sourceRegistry
-					.list()
-					.find((view) =>
-						(view.descriptor.membershipPrograms ?? []).some(
-							(program) => Array.isArray(program.tiers) && program.tiers.includes(tier),
-						),
+			const mime = "image/jpeg";
+			switch (data.kind) {
+				case "membership":
+					return { buffer: await renderer.generateMembershipCard(data.input, skin), mime };
+				case "superchat":
+					return { buffer: await renderer.generateSuperchatCard(data.input, skin), mime };
+				case "post": {
+					const { postMaxLines } = request.style;
+					return {
+						buffer: await renderer.generatePostCard(data.input, {
+							...skin,
+							...(postMaxLines === undefined ? {} : { postMaxLines }),
+						}),
+						mime,
+					};
+				}
+				case "live": {
+					const liveCoverImage = await firstExistingCardBg(
+						dataRoot,
+						request.style.liveCoverImageIds,
 					);
-				const program = declared?.descriptor.membershipPrograms?.find(
-					(candidate) => Array.isArray(candidate.tiers) && candidate.tiers.includes(tier),
-				);
-				const reader = declared?.liveInteractions;
-				if (declared && program && reader) {
-					const fetched = await reader.fetchTierIcon(
-						{ sourceKey: declared.sourceKey, externalId: "" },
-						program.id,
-						tier.key,
-						signal,
-					);
-					if (fetched.ok) icon = { ref: fetched.ref };
+					return {
+						buffer: await renderer.generateLiveCard(data.input, { ...skin, liveCoverImage }),
+						mime,
+					};
 				}
 			}
-			const buffer = await renderer.generateMembershipCard(
-				{
-					viewer: {
-						name: uname,
-						...(member?.avatar ? { avatar: member.avatar } : {}),
-					},
-					creator: receiver,
-					tier: {
-						name: tier.name,
-						rank: tier.rank,
-						...(icon ? { icon } : {}),
-						color: tier.color,
-						colorEnd: tier.colorEnd,
-						announcement: tier.announcement,
-					},
-				},
-				// 预览样式已由 getImageRenderer() 烤进渲染器 config,故只带皮肤(id + 草稿旋钮)。
-				skin,
-			);
-			return { buffer, mime: "image/jpeg" };
 		}
-		// 作品 / 直播:挑了订阅、来源实现了 `fetchPreview` 就画它交的真数据(与真推送同一个出卡入口)。
-		// 来源回了失败就落到下面的示例,原话随回应交给面板(4-14 主人定:回落示例并说原因)。
-		let sampleReason: string | undefined;
-		const real = await realPreviewOf(
-			sub,
-			kind === "post" ? { kind: "post", nth: content?.nth ?? 1 } : { kind: "live" },
-			signal,
-		);
-		if (real && !real.ok) sampleReason = real.message;
-		if (sub && real?.ok) {
-			const renderer = await getImageRenderer();
-			if (!renderer) throw new Error(t("cards.renderer.notReady"));
-			if (real.kind === "post") {
-				// 外层作者头像:作品自己没带才用订阅资料里的(与推送出卡同一条);不改来源交的那份。
-				const post = real.report.post;
-				const avatar = post.creator.avatar ?? profileAvatarOf(sub);
-				const forCard: Post =
-					avatar === undefined || avatar === post.creator.avatar
-						? post
-						: { ...post, creator: { ...post.creator, avatar } };
-				return {
-					buffer: await renderer.generatePostCard(forCard, {
-						...skin,
-						...(style.postMaxLines === undefined ? {} : { postMaxLines: style.postMaxLines }),
-					}),
-					mime: "image/jpeg",
-				};
-			}
-			// 直播:翻成中立的卡片输入(封面与头像本来就是图库引用),恒按「直播中」画 —— 没在播的房间也看得到样子。
-			const startedAt = real.startedAt === undefined ? undefined : Date.parse(real.startedAt);
-			const profileAvatar = profileAvatarOf(sub);
-			const input = liveCardInputFromDetails(real.details, {
-				status: "streaming",
-				...(startedAt === undefined ? {} : { startedAt }),
-				authorName: creatorNameOf(sub, real.details.creator?.name) ?? "",
-				...(profileAvatar === undefined ? {} : { profileAvatar }),
-			});
-			const buffer = await renderer.generateLiveCard(input, {
-				// 自定义直播封面:跳过悬空引用(文件已删的 id),取第一张盘上存在的图 —— 与 mock 预览 / 生产推送
-				// 同一条守卫,否则第一张是幽灵 id 时会静默回退来源的原始封面。
-				liveCoverImage: await firstExistingCardBg(
-					opts.deps.runtime.dataRoot,
-					style.liveCoverImageIds,
-				),
-				...skin,
-			});
-			return { buffer, mime: "image/jpeg" };
-		}
-		// Live + Dyn 无真实数据(或回退):虚构 mock 数据,走 renderCard + screenshot 流水线
-		// (不经 ImageRenderer,未登录也能调色)。直播封面在此解析成 data URL 注入;
-		// 取「第一张盘上存在的图」,跳过悬空引用。卡片背景图不在这条路上了 —— 它归皮肤的
-		// `image` 旋钮,由下面的 `resolveKnobAssets` 解析。
-		const dataRoot = opts.deps.runtime.dataRoot;
-		// 内置来源先于拓展登记，与面板来源列表的默认项一致。
-		const defaultSourceKey = opts.deps.runtime.sourceRegistry.listRunViews()[0]?.sourceKey;
-		const account = previewAccountOf(sourceKey ?? defaultSourceKey);
-		const [coverDataUrl, avatarUrl] = await Promise.all([
-			kind === "live"
-				? firstExistingCardBg(dataRoot, style.liveCoverImageIds).then((id) =>
-						readCardBgDataUrl(dataRoot, id),
-					)
-				: undefined,
-			account?.avatar && imageRefDataUrl(opts.deps.runtime.imageStore)(account.avatar),
-		]);
-		const spec = await buildPreviewSpec(kind, {
-			coverDataUrl,
-			postMaxLines: style.postMaxLines,
-			sourceKey: sourceKey === defaultSourceKey ? undefined : sourceKey,
-			sourceLabel: descriptor?.label,
-			accountName: account?.name,
-			avatarUrl,
-		});
+		const { cardKind: kind, props, sampleReason } = data;
 		// 皮肤那条路与推送出图**同一个函数**(`renderCardWithSkin`)—— 各拼一份的话必然出现
 		// 「预览是这套皮肤、推出去是另一副样子」,而两边都说不出哪儿错了。
 		const manifest = await previewManifest(skinId);
 		// 与编辑器预览那条路共用同一份预取(`card-skins/asset-url.ts`)。
 		const assets = opts.cardSkins
-			? await prefetchCardSkinAssets(opts.cardSkins, skinId, manifest, spec.kind)
+			? await prefetchCardSkinAssets(opts.cardSkins, skinId, manifest, kind)
 			: new Map<string, string>();
 		// 🔴 **`knobValues` 一个人不够。** 字体与图这两档旋钮的值是资产库里的一个 id,
 		// 要读盘才变得成 CSS,所以 `cardSkinKnobCss` 那条同步路径对它们恒回 null ——
 		// 少了这一句,主人在旋钮面板里选了「卡片背景图」,别的旋钮照常跟着变,唯独背景图
 		// 与字体**静静地什么也不做**,而推送出去的卡是对的(ImageRenderer 那条路调了它)。
 		// 「预览好看、推出去变样」的镜像版,2026-09-19 审查抓到。
-		const knobValues = previewKnobValues(skinId, requested.cardSkinKnobs);
+		const knobValues = previewKnobValues(skinId, request.cardSkinKnobs);
 		const knobAssets = await resolveKnobAssets(manifest.knobs, knobValues, {
 			image: (id) => readCardBgDataUrl(dataRoot, id),
 			fontFace: loadFontFace,
@@ -796,21 +545,14 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		});
 		for (const warning of knobAssets.warnings)
 			log.warn(packageText("image.log.knobBudgetExceeded"), warning);
-		// 自带字体优先于家族名(与 ImageRenderer#resolveFont 同一套判断);资产悬空时
-		// fontFace 是空串,静静回落家族名。
-		// 两支只差那个字面量(重载靠它收窄 props 的类型),选项一份就够 —— 分成两份写,
-		// 改一支漏一支的症状是「直播卡对、动态卡不对」,而两处代码看着都对。
 		const common = {
-			title: spec.title,
+			title: kind === "live" ? t("cards.sample.titleLive") : t("cards.sample.titlePost"),
 			font: "PingFang SC, sans-serif",
 			resolveAsset: (name: string) => assets.get(name),
 			knobValues,
 			knobAssets,
 		};
-		const html =
-			spec.kind === "live"
-				? await renderCardWithSkin("live", spec.props, manifest, common)
-				: await renderCardWithSkin("post", spec.props, manifest, common);
+		const html = await renderCardWithSkin(kind, props, manifest, common);
 		const buffer = await screenshotHtml(puppeteer, html);
 		return { buffer, mime: "image/png", ...(sampleReason === undefined ? {} : { sampleReason }) };
 	}
@@ -826,33 +568,22 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		}
 		// 没配浏览器:要主人先去配(面板据 `not_configured` 摆出「一键检测并启用 Chrome」),不是等一会儿就好。
 		if (!currentPuppeteer) return respondFailure(c, fail("not_configured", noChromeHint()));
-		const { kind, style, content, cardSkin, cardSkinKnobs } = parsed.data;
-		if (missingSubscription(content)) {
+		const { content } = parsed.data;
+		const subscription = previewSubscriptionOf(content);
+		if (content?.subscriptionId !== undefined && !subscription) {
 			return respondFailure(c, fail("not_found", t("cards.preview.noSuchSubscription")));
 		}
 		// 「画一张、回报结果」:画出来是 200 + `ok`,画不出来(渲染抛错)是 200 + 失败那一支 ——
 		// 请求本身没毛病,只是这一趟没成。原话进 `message`,主人要照着去查(Chrome 起不来、B 站取数失败……)。
-		try {
-			const { buffer, mime, sampleReason } = await renderPreviewCard(
-				kind,
-				style,
-				content,
-				{ cardSkin, cardSkinKnobs },
-				c.req.raw.signal,
-			);
-			return c.json<PreviewResponse>(
-				ok({
-					dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
-					...(sampleReason === undefined ? {} : { sampleReason }),
-				}),
-			);
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			log.warn(logText("log.http.cardRenderFailed"), { kind, stage: "preview", error: err });
-			return c.json<PreviewResponse>(
-				fail("unavailable", t("cards.preview.renderFailed", { message: msg })),
-			);
-		}
+		const card = await previewCard(parsed.data, subscription, c.req.raw.signal, "preview");
+		if (!card.ok) return c.json<PreviewResponse>(card);
+		const { buffer, mime, sampleReason } = card;
+		return c.json<PreviewResponse>(
+			ok({
+				dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
+				...(sampleReason === undefined ? {} : { sampleReason }),
+			}),
+		);
 	});
 
 	/**
@@ -883,20 +614,14 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		const renderer = await getScreenshotRenderer();
 		if (!renderer) return respondFailure(c, fail("not_configured", noChromeHint()));
 
-		const { kind, scene, manifest } = parsed.data;
+		const { kind } = parsed.data;
 		const membershipTier = tiers.lowest();
 		const gone = membershipTierUnavailable(kind, membershipTier);
 		if (gone) return respondFailure(c, gone);
 		const out = await renderSkinPreviewHtml({
 			store: opts.cardSkins,
 			skinId,
-			kind,
-			scene,
-			manifest,
-			sample: parsed.data.sample,
-			creator: parsed.data.sourceKey
-				? await skinPreviewCreator(opts.deps, parsed.data.sourceKey)
-				: undefined,
+			...(await skinPreviewInput(parsed.data, (key) => skinPreviewCreator(opts.deps, key))),
 			membershipTier,
 		});
 		// 草稿没过装包门是请求本身的毛病:400,逐条意见进 `issues`。
@@ -946,34 +671,21 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 				fail("invalid", t("cards.testPush.badRequest"), { issues: issuesFromZod(parsed.error) }),
 			);
 		}
-		const { targetId, kind, style, content, cardSkin, cardSkinKnobs } = parsed.data;
+		const { targetId, kind, content } = parsed.data;
 
 		if (!currentPuppeteer) return respondFailure(c, fail("not_configured", noChromeHint()));
 		const pipeline = opts.deps.runtime.pipeline;
 		if (!pipeline) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
 		const target = opts.deps.store.getTargets().find((each) => each.id === targetId);
 		if (!target) return respondFailure(c, fail("not_found", t("cards.testPush.noTarget")));
-		if (missingSubscription(content)) {
+		const subscription = previewSubscriptionOf(content);
+		if (content?.subscriptionId !== undefined && !subscription) {
 			return respondFailure(c, fail("not_found", t("cards.preview.noSuchSubscription")));
 		}
 
 		// 试一次、回报结果(同 `POST /api/targets/:id/test`):渲染没成、投递没成都是 200 + 失败那一支,耗时只在送达那一支。
-		let card: { buffer: Buffer; mime: string; sampleReason?: string };
-		try {
-			card = await renderPreviewCard(
-				kind,
-				style,
-				content,
-				{ cardSkin, cardSkinKnobs },
-				c.req.raw.signal,
-			);
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			log.warn(logText("log.http.cardRenderFailed"), { kind, stage: "test", error: err });
-			return c.json<TestPushResponse>(
-				fail("unavailable", t("cards.preview.renderFailed", { message: msg })),
-			);
-		}
+		const card = await previewCard(parsed.data, subscription, c.req.raw.signal, "test");
+		if (!card.ok) return c.json<TestPushResponse>(card);
 
 		const payload: NotificationPayload = {
 			kind: "image",
@@ -991,138 +703,6 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	});
 
 	return app;
-}
-
-// ── Mock pipeline (fall-through path) ────────────────────────────────────────
-
-/**
- * 虚构 mock 那条路要画的东西。**卡宽不在这儿** —— 它由皮肤(`card.width`)定,
- * `renderCardWithSkin` 自己取,这里再写一个 600 就是第二个事实源。
- */
-type PreviewSpec =
-	| { kind: "live"; props: LiveCardView; title: string }
-	| { kind: "post"; props: PostCardView; title: string };
-
-async function buildPreviewSpec(
-	kind: "live" | "post",
-	{
-		coverDataUrl,
-		postMaxLines,
-		sourceKey,
-		sourceLabel,
-		accountName,
-		avatarUrl,
-	}: {
-		coverDataUrl?: string;
-		postMaxLines?: number;
-		sourceKey?: string;
-		sourceLabel?: string;
-		accountName?: string;
-		avatarUrl?: string;
-	},
-): Promise<PreviewSpec> {
-	const sampleName = sourceLabel
-		? t("cards.sample.sourceCreator", { source: sourceLabel })
-		: t("cards.sample.creatorName");
-	const creator = {
-		creatorName: accountName || sampleName,
-		...(avatarUrl && { creatorAvatarUrl: avatarUrl }),
-	};
-	if (kind === "live") {
-		return {
-			kind: "live",
-			props: { ...buildLivePreviewProps(coverDataUrl), ...creator },
-			title: t("cards.sample.titleLive"),
-		};
-	}
-	if (sourceKey) {
-		const { props } = await sampleCard("post", "pics", { postMaxLines, creator, sample: "full" });
-		return { kind, props, title: t("cards.sample.titlePost") };
-	}
-	const props = buildDynamicPreviewProps(postMaxLines);
-	return {
-		kind,
-		props: { node: { ...props.node, ...creator } },
-		title: t("cards.sample.titlePost"),
-	};
-}
-
-const SVG_COVER =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 338'%3E%3Crect width='600' height='338' fill='%23FB7299'/%3E%3Ctext x='50%25' y='50%25' fill='white' font-size='32' text-anchor='middle' dominant-baseline='middle'%3ECover%3C/text%3E%3C/svg%3E";
-
-const SVG_AVATAR_PINK =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23FB7299'/%3E%3Ctext x='50%25' y='52%25' fill='white' font-size='28' text-anchor='middle' dominant-baseline='middle'%3EUP%3C/text%3E%3C/svg%3E";
-
-/** 只在本路由的预览出卡器中解析,不写入图库或订阅。 */
-const PREVIEW_CREATOR_AVATAR_REF = `${"0".repeat(63)}1.png`;
-
-const SVG_AVATAR_BLUE =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%2300AEEC'/%3E%3Ctext x='50%25' y='52%25' fill='white' font-size='30' text-anchor='middle' dominant-baseline='middle'%3EUP%3C/text%3E%3C/svg%3E";
-
-/**
- * 直播卡的示例:直接写块吃的那一份(`LiveCardView`),卡上那句时间写死、不读时钟 ——
- * 同一份样式连按几次预览,画出来的必须是同一张。
- *
- * @param coverDataUrl 主人设的自定义直播封面(已解析成 data URL);有就盖在示例封面上。
- */
-function buildLivePreviewProps(coverDataUrl?: string): LiveCardView {
-	return {
-		status: "streaming",
-		creatorName: t("cards.sample.creatorName"),
-		creatorAvatarUrl: SVG_AVATAR_BLUE,
-		title: t("cards.sample.live.title"),
-		category: t("cards.sample.live.category"),
-		description: t("cards.sample.live.description"),
-		cover: coverDataUrl || SVG_COVER,
-		hasCover: true,
-		time: "2026-05-09 19:00:00",
-		currentViewers: t("cards.sample.stats.currentViewers"),
-		heatScore: "",
-		vipViewers: "",
-		likes: t("cards.sample.stats.likes"),
-		totalViewers: t("cards.sample.stats.totalViewers"),
-		followers: t("cards.sample.stats.followers"),
-		followersDelta: "+128",
-	};
-}
-
-function buildDynamicPreviewProps(postMaxLines?: number): PostCardView {
-	// 模拟数据也经作品适配器，确保模板和旧块拿到同一条正文、预约与转发。
-	const node = nodeFromPost(
-		{
-			creator: {
-				name: t("cards.sample.creatorName"),
-				isPremium: true,
-				avatar: PREVIEW_CREATOR_AVATAR_REF,
-			},
-			publishedAt: "2026-05-09T18:24:00Z",
-			text: t("cards.sample.post.text"),
-			topic: t("cards.sample.post.topic"),
-			attachment: {
-				kind: "card",
-				title: t("cards.sample.post.attachmentTitle"),
-				lines: [{ text: t("cards.sample.post.attachmentLine") }],
-				button: { text: packageText("image.preview.sample-cards.17"), enabled: true },
-			},
-			repost: {
-				creator: { name: t("cards.sample.post.repostCreator"), avatar: `${"0".repeat(63)}2.png` },
-				publishedAt: "2026-05-08T10:30:00Z",
-				label: t("cards.sample.post.repostLabel"),
-				text: t("cards.sample.post.repostText"),
-			},
-		},
-		{
-			postMaxLines,
-			time: (seconds) => new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " "),
-			imageUrl: (ref) => (ref === PREVIEW_CREATOR_AVATAR_REF ? SVG_AVATAR_BLUE : SVG_AVATAR_PINK),
-		},
-	);
-	node.stats = {
-		shares: t("cards.sample.stats.shares"),
-		comments: "5,891",
-		likes: t("cards.sample.stats.likes"),
-	};
-	return { node };
 }
 
 async function screenshotHtml(pup: PuppeteerAdapter, html: string): Promise<Buffer> {

@@ -13,7 +13,7 @@ import { t as serverText } from "../i18n/index.js";
 import { parseAssetNames } from "../runtime/asset-labels.js";
 import { openZipEntries } from "../zip-junk.js";
 import { ASSET_NAMES_FILE } from "./asset-names.js";
-import { checkSkinAssets } from "./assets.js";
+import { checkSkinAssets, cursorImageErrors } from "./assets.js";
 import { stripDecorationResidue } from "./css-sanitizer.js";
 import { parseSkinManifest } from "./schema.js";
 
@@ -128,6 +128,7 @@ export function openSkinPackage(buf: Uint8Array): OpenSkinPackageResult {
 	for (const name of missing) {
 		errors.push(serverText("service.skins.package.text.8", { value0: name }));
 	}
+	if (!missing.length) errors.push(...cursorImageErrors(parsed.skin, assets));
 	if (errors.length > 0) return invalid(errors);
 
 	const warnings = [...parsed.warnings];

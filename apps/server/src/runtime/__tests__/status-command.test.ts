@@ -458,21 +458,21 @@ describe("readLogins —— 取带登录口的来源各自的登录态", () => {
 	});
 });
 
-describe("index.ts 的接线", () => {
-	// 验红:把 `index.ts` 的探针改回手写读 `lastFetchAt`(或不经登记表),这条红。
+describe("inbound.ts 的接线", () => {
+	// 验红:把 `inbound.ts` 的探针改回手写读 `lastFetchAt`(或不经登记表),这条红。
 	it("status 的探针经 readSourceHealth 读来源登记表,入口里不再伸手进 B 站引擎问「上次抓取」", () => {
 		const src = readFileSync(
-			join(dirname(fileURLToPath(import.meta.url)), "../../index.ts"),
+			join(dirname(fileURLToPath(import.meta.url)), "../inbound.ts"),
 			"utf8",
 		);
 		expect(src).toContain("readSourceHealth(runtime.sourceRegistry.list(),");
 		expect(src).not.toContain("lastFetchAt");
 	});
 
-	// 验红:把 `index.ts` 里 status / login 的来源改回直读 `authSystem`,这条红。
+	// 验红:把 `inbound.ts` 里 status / login 的来源改回直读 `authSystem`,这条红。
 	it("status 的登录行与 login 的来源都现读来源登记表,入口里不再为这两条指令伸手进 B 站登录系统", () => {
 		const src = readFileSync(
-			join(dirname(fileURLToPath(import.meta.url)), "../../index.ts"),
+			join(dirname(fileURLToPath(import.meta.url)), "../inbound.ts"),
 			"utf8",
 		);
 		expect(src).toContain("listLoginSources(runtime.sourceRegistry.list())");

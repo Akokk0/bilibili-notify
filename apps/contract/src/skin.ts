@@ -69,6 +69,8 @@ export type SkinColorKey = keyof typeof SKIN_COLOR_TOKEN_MAP;
  * 稳定产出被校验拒收的皮肤,而那是一趟两分半的调用。
  */
 export const SKIN_LIMITS = {
+	/** 指针图的最大边长，热点按原图像素从左上角起算。 */
+	cursorSize: 128,
 	/** 壁纸遮罩纱的不透明度。 */
 	wallpaperOverlay: { min: 0, max: 0.8 },
 	/** 壁纸自身的高斯模糊(px)。 */
@@ -313,8 +315,19 @@ export interface SkinWallpaper {
 	blur?: number;
 }
 
+export const SKIN_CURSOR_KEYS = ["default", "pointer", "text", "disabled", "wait", "grab"] as const;
+export type SkinCursorKey = (typeof SKIN_CURSOR_KEYS)[number];
+export interface SkinCursor {
+	/** 包内 PNG 文件。 */
+	image: string;
+	/** 热点坐标，省略时为 0。 */
+	x?: number;
+	y?: number;
+}
+
 /** 一套模式(light 或 dark)下的皮肤定义,所有字段可选 —— 没给的回默认装。 */
 export interface SkinMode {
+	cursors?: Partial<Record<SkinCursorKey, SkinCursor>>;
 	colors?: Partial<Record<SkinColorKey, string>>;
 	/** 整页背景(颜色或渐变);wallpaper.image 存在时被壁纸合成覆盖。 */
 	page?: { background?: string };
@@ -427,6 +440,13 @@ export interface ActiveSkinResponse {
 		light: { id: string; manifest: SkinManifest } | null;
 		dark: { id: string; manifest: SkinManifest } | null;
 	};
+}
+
+/** POST /api/dashboard/skins/:id/assets，导入 Windows 指针时返回 PNG 路径和原图热点。 */
+export interface SkinAssetUploadResponse {
+	ok: true;
+	name: string;
+	hotspot?: { x: number; y: number };
 }
 
 /** GET /api/dashboard/skins/:id/manifest —— assets 是包内资产清单(`assets/<名>`),编辑器图片字段的可选项。 */

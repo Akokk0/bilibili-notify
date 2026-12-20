@@ -175,6 +175,58 @@ describe("扫码方式", () => {
 		renderSystem();
 		return () => channel;
 	}
+	it("官网投屏只发送画面内的指针和数字键，保留焦点且不再显示代发短信表单", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		const ws = socket();
+		const frame = {
+			type: "frame",
+			image: "data:image/jpeg;base64,AAAA",
+			view: 3,
+			interactive: true,
+		};
+		ws.push(frame);
+		const image = screen.getByAltText("官网登录画面");
+		vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 100));
+		for (const type of ["pointerdown", "pointerup"]) {
+			const e = new MouseEvent(type, { bubbles: true, clientX: 80, clientY: 60 });
+			Object.assign(e, { pointerId: 1, pointerType: "touch" });
+			fireEvent(image, e);
+		}
+		ws.push({ ...frame, image: "data:image/jpeg;base64,BBBB" });
+		expect(document.activeElement).toBe(screen.getByRole("button", { name: "官网登录画面" }));
+		fireEvent.keyDown(image, { key: "0" });
+		fireEvent.keyDown(image, { key: "v", ctrlKey: true });
+		fireEvent.keyDown(image, { key: "Enter" });
+		fireEvent.keyDown(document, { key: "9" });
+		fireEvent.click(screen.getByRole("button", { name: "放大画面" }));
+		// 手指滑动画面找按钮，浏览器接管滚动时不能在官网产生一次点击。
+		for (const type of ["pointerdown", "pointercancel"]) {
+			const e = new MouseEvent(type, { bubbles: true, clientX: 80, clientY: 60 });
+			Object.assign(e, { pointerId: 2, pointerType: "touch" });
+			fireEvent(image, e);
+		}
+		fireEvent.click(screen.getByRole("button", { name: "适应窗口" }));
+		fireEvent.click(screen.getByRole("button", { name: "数字键盘" }));
+		fireEvent.click(screen.getByRole("button", { name: "2" }));
+		fireEvent.click(screen.getByRole("button", { name: "退格" }));
+		expect(ws.send.mock.calls.slice(1).map(([raw]) => JSON.parse(raw))).toEqual([
+			{ type: "pointer", view: 3, phase: "down", x: 0.4, y: 0.6 },
+			{ type: "pointer", view: 3, phase: "up", x: 0.4, y: 0.6 },
+			{ type: "key", view: 3, key: "0" },
+			{ type: "key", view: 3, key: "2" },
+			{ type: "key", view: 3, key: "Backspace" },
+		]);
+		expect(screen.queryByRole("button", { name: "发送验证码" })).toBeNull();
+		expect(screen.queryByLabelText("短信验证码")).toBeNull();
+		ws.push({ type: "complete" });
+		await waitFor(() => expect(ws.close).toHaveBeenCalled());
+		expect(modal()).toBeNull();
+	});
 	it.each(["mouse", "touch"])("官网验证用 %s 在画面内操作，收起后断开", async (pointerType) => {
 		const socket = website();
 		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
@@ -269,6 +321,12 @@ describe("扫码方式", () => {
 		fireEvent.change(screen.getByLabelText("短信验证码"), { target: { value: "012345" } });
 		fireEvent.click(screen.getByRole("button", { name: "验证" }));
 		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "code", view: 3, code: "012345" }));
+		ws.push({ type: "sms", view: 3, canSend: false, submitMissed: true });
+		expect(screen.queryByText(/未能点击官网的验证按钮/)).toBeTruthy();
+		expect(screen.queryByDisplayValue("012345")).toBeNull();
+		ws.push({ type: "sms", view: 3, canSend: false, error: true });
+		expect(screen.queryByText(/未能点击官网的验证按钮/)).toBeNull();
+		expect(screen.getByText(/验证未通过/)).toBeTruthy();
 		expect(
 			JSON.stringify(
 				qc
@@ -296,6 +354,39 @@ describe("扫码方式", () => {
 		expect(modal()).toBeNull();
 		fireEvent.click(startButton());
 		expect(screen.getByRole("button", { name: "官网扫码" })).toBeTruthy();
+	});
+	it("官网按钮没点到时保持明确提示，仅在恢复后允许手动重试", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		const ws = socket();
+		const send = () => screen.getByRole("button", { name: "发送验证码" }) as HTMLButtonElement;
+		ws.push({ type: "sms", view: 2, canSend: true });
+		vi.useFakeTimers();
+		try {
+			fireEvent.click(send());
+			const missed = { type: "sms", view: 2, canSend: false, sendState: "not-clicked" };
+			ws.push(missed);
+			await act(async () => vi.advanceTimersByTimeAsync(10000));
+			expect(screen.queryByText(/未能点击官网的发码按钮/)).toBeTruthy();
+			expect(send().disabled).toBe(true);
+			ws.push({ ...missed, canSend: true });
+			expect(send().disabled).toBe(false);
+			expect(ws.send).toHaveBeenCalledTimes(2);
+			fireEvent.click(send());
+			expect(screen.queryByText(/未能点击官网的发码按钮/)).toBeNull();
+			expect(ws.send).toHaveBeenCalledTimes(3);
+			ws.push({ type: "waiting", sendState: "unconfirmed" });
+			expect(screen.queryByText(/官网尚未确认发码/)).toBeTruthy();
+			ws.push({ type: "frame", view: 3, image: "data:image/jpeg;base64,AAAA" });
+			expect(screen.getByAltText("官网安全验证")).toBeTruthy();
+			expect(screen.queryByText(/官网尚未确认发码/)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	const sending = { type: "sms", view: 2, canSend: false, sendState: "waiting" };
 	const waiting = { type: "waiting" };

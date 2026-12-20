@@ -83,7 +83,7 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 | 头像存的是 | `avatar`：抓进图库的引用；头像来源地址与引用记在 B 站自己的 `ctx.state` 的 `profile:<uid>`（`bilibili/profile.ts` 的 `syncProfileAvatar`：480 宽、第一帧、webp 的缩放版，缩放版抓不到不回退原图）。只给订阅名单里的人抓头像、写状态；地址与引用没变就不重抓。核心资料缓存不存 `avatarUrl` | `avatar`：图库引用 `ImageRef`，面板从 `/api/images/<ref>` 取；没有头像就**缺着 `avatar`**，不写空串。**卡片也读它**：动态与直播出卡时按订阅 id 读 `cachedProfile.avatar`（缺键就是没有），动态外层作者、开播 / 直播中 / 下播、会员、醒目留言卡的主播头像都读这一格，出卡时零网络 |
 | `followers` | 资料刷新来的粉丝数 | 可缺 —— 缺了写 0 就是在面板上印一句「0 粉丝」的假话 |
 
-**资料的落盘**：拉来的资料与 `ctx.reportProfile` 报来的资料共用 `runtime/profile-cache.ts`：给了哪格改哪格（简介 `bio` 给的是空串就缺这一格），头像没给就沿用并 `keep` 续期，`refreshedAt` 每次更新。报来的资料由 `runtime/reported-profiles.ts` 接；宿主在来源上下文按身份只交给启用中的订阅，订阅刚删时报上来的不再种，写入排一条队；新建时种资料也排这条队（`seed`）。面板看得见的名字 / 头像 / 粉丝**真变了**才发 `subscription-profiles-changed`（250ms 窗口合并）。
+**资料的落盘**：拉来的资料与 `ctx.reportProfile` 报来的资料共用 `runtime/profile-cache.ts`：给了哪格改哪格（简介 `bio` 给的是空串就缺这一格），头像没给就沿用并 `keep` 续期，`refreshedAt` 每次更新。报来的资料由 `runtime/reported-profiles.ts` 接；宿主在来源上下文按身份只交给启用中的订阅，订阅刚删时报上来的不再种，涉及同一订阅的上报按到达顺序写入，不相交的上报并行。新建时种资料（`seed`）与写入共用按订阅 id 排队的缓存。面板看得见的名字 / 头像 / 粉丝**真变了**才发 `subscription-profiles-changed`（250ms 窗口合并）。
 
 **拓展订阅的头像在图库里**（决策 49；进图库见 ADR-0022 决策 9 下 10-04「⑳ 开片」的 🔗）：资料缓存里 `avatar` 是 `ImageRef`（`<sha256>.<ext>`），面板走图库的同源读口 `GET /api/images/<ref>`（`apps/web/src/utils/creator-display.ts` 的 `profileAvatarUrl` 是唯一的取址处：有 `avatar` 走读口，没有退首字）。
 
@@ -132,13 +132,18 @@ schema 在 `packages/internal/src/schema/extension-manifest.ts`，接受 1.0 契
 
 ### 拓展停了之后（决策 10 / 61）
 
-订阅**保留**，只有主人手删才删：面板置灰、写「××拓展没在跑」（`pages/subscriptions/SubscriptionCard.tsx`；没装时拿不到名字就写拓展 id），卸载确认框写「有 N 条订阅会保留（暂停）」（`pages/ExtensionDetail.tsx`）。不轮询不推送（轮询本来就是拓展做的）；ctx 收摊那一刻发 `extension-stopped`，之后它的上报一概拒，在播表清掉它名下的；`createExtensionSource` 的串行队里还没交给核心的作品也丢并记 debug，已经进 `PostQueue` 的作品由来源登记表判没在跑后丢弃，出卡、点评之后发送之前仍会回问（决策 61）。等待中的断流接续与下播卡同样作废。开回来自动恢复，在播靠直播状态上报或 `fetchLiveStatus` 接上。
+订阅**保留**，只有主人手删才删：面板置灰、写「××拓展没在跑」（`pages/subscriptions/SubscriptionCard.tsx`；没装时拿不到名字就写拓展 id），卸载确认框写「有 N 条订阅会保留（暂停）」（`pages/ExtensionDetail.tsx`）。不轮询不推送（轮询本来就是拓展做的）；ctx 收摊那一刻发 `extension-stopped`，之后它的上报一概拒，在播表清掉它名下的；仍在排队或读图、还没交给核心的作品也丢并记 debug，已经进 `PostQueue` 的作品由来源登记表判没在跑后丢弃，出卡、点评之后发送之前仍会回问（决策 61）。等待中的断流接续与下播卡同样作废。开回来自动恢复，在播靠直播状态上报或 `fetchLiveStatus` 接上。
 
 ## 上报（决策 4 / 7 / 53–62）
 
 三个方法：`reportPost`、`reportLive`（`start` / `status` / `end` 三种信号）、`reportProfile`。前两者可触发推送，资料只更新缓存。字段表是 `packages/internal/src/schema/extension-report.ts`。
 
-一条上报在 `extensions/extension-source.ts` 的 `createExtensionSource` 里走：核外部 id → 核清单声明的种类（作品要 `post`；直播开播 / 下播要对应事件，状态要声明开播或下播之一；资料总收）→ `checkExtensionReport` 核形状并丢坏的可选格 → 带时区的 ISO 时刻统一成 UTC ISO、图库引用补作品图的宽高与动图标记、作者缺名补资料名或身份标签、下播缺 `endedAt` 取到达时刻 → 交核心 `SourceContext`。三种上报按每个来源一条串行队处理，被拒与丢格走「上报出入」，**不上总线**；交到核心后，作品按身份展开进 `PostQueue`，直播进 `LiveSessionEngine`，资料进 `runtime/reported-profiles.ts`。
+一条上报在 `extensions/extension-source.ts` 的 `createExtensionSource` 里走：核外部 id → 核清单声明的种类（作品要 `post`；直播开播 / 下播要对应事件，状态要声明开播或下播之一；资料总收）→ `checkExtensionReport` 核形状并丢坏的可选格 → 带时区的 ISO 时刻统一成 UTC ISO、图库引用补作品图的宽高与动图标记、作者缺名补资料名或身份标签、下播缺 `endedAt` 取到达时刻 → 交核心 `SourceContext`。宿主按同一来源的到达顺序校验。被拒与丢格走「上报出入」，**不上总线**。
+
+`extensions/extension-report-queue.ts` 按创作者分开交付。每位创作者有两条互不等待的队列。
+
+- 作品按上报到 BN 的顺序读图、交给核心，再按身份展开进 `PostQueue`。每个来源的作品图片并发读取上限与单个图集的图片上限相同（`SUBSCRIPTION_POST_IMAGES_MAX`，当前为 30 张）。创作者不再有启用作品的订阅时，排队和读图中的旧作品失效，重新开启后从新上报开始。
+- 直播信号、互动和资料按到达顺序交给核心。直播查询返回前等该创作者已上报的直播信号交付，不等作品读图。直播进 `LiveSessionEngine`，资料交 `runtime/reported-profiles.ts` 异步写入。
 
 | 情况 | 结果 |
 |---|---|

@@ -136,6 +136,9 @@ export function hostFor(
 	});
 
 	const ctx: ExtensionContext = {
+		async beginInteractiveLogin() {
+			throw new Error("bridge does not use interactive login");
+		},
 		async beginBrowserLogin() {
 			throw new Error("bridge does not use browser login");
 		},

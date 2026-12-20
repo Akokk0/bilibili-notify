@@ -1890,6 +1890,7 @@ describe("读自己的设置", () => {
 });
 
 const EXTENSION_CONTEXT_MEMBERS = {
+	beginInteractiveLogin: "function",
 	beginBrowserLogin: "function",
 	createCookieSession: "function",
 	timezone: "function",

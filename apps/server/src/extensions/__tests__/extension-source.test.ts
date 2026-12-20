@@ -2,7 +2,7 @@
  * 拓展订阅源的宿主适配(`createExtensionSource`):拓展交回的一切都当外来数据,只在这一处收。
  *
  * 钉在公开口上:造出来的核心 `Source` 的 `start` / `searchCreators` / `fetchProfile` / `fetchLiveStatus` / `stop`,
- * 以及 `start` 时递给拓展的那面 ctx 上的三种上报。核心那一份上下文换成一个只记「收到了什么」的替身 ——
+ * 以及 `start` 时递给拓展的那面 ctx 上的各类上报。核心那一份上下文换成一个只记「收到了什么」的替身 ——
  * 这里要看的是递过去的东西长什么样(ISO → 统一成 UTC、图库引用 → `PostImage`、名字补链),不是核心怎么展开订阅。
  *
  * 期望值都是手写的字面量(时刻的 ISO 串、拒收原因里点名的格),不拿实现的换算式去算。
@@ -31,6 +31,7 @@ import type {
 	SourceDef,
 } from "@bilibili-notify/internal/extension";
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
+import { deferred } from "../../__tests__/support/track-context.js";
 import { i18n } from "../../i18n/index.js";
 import { createLinkPreviewer } from "../../link-preview/link-previewer.js";
 import { createLinkResolverRegistry } from "../../link-preview/registry.js";
@@ -92,7 +93,7 @@ function recordingLogger() {
 	return { logger, lines };
 }
 
-/** 核心那一份上下文的替身:只记三种上报收到了什么。其余成员用不到,不装。 */
+/** 核心那一份上下文的替身:只记各类上报收到了什么。其余成员用不到,不装。 */
 function coreContext() {
 	const posts: Array<[string, PostReport]> = [];
 	const lives: Array<[string, LiveSignalReport]> = [];
@@ -113,7 +114,12 @@ function coreContext() {
 		http: {},
 		fetchImage: async () => ({ ok: false }),
 		storeImage: async () => ({ ok: false }),
-		subscriptions: () => [],
+		subscriptions: () =>
+			["u1", "u2", "u3", "original-id"].map((externalId) => ({
+				externalId,
+				monitorsLive: true,
+				features: new Set(["post", "liveStart"]),
+			})),
 		onSubscriptionsChanged: () => ({ dispose() {} }),
 		reportPost: (externalId: string, report: PostReport) => posts.push([externalId, report]),
 		reportLive: (externalId: string, report: LiveSignalReport) => lives.push([externalId, report]),
@@ -137,7 +143,7 @@ interface Made {
 	lines: string[];
 	/** `start` 时递给拓展的那面 ctx。 */
 	ext(): ExtensionSourceContext;
-	/** 等这个来源自己那条串行队里已收下的上报处理完(翻作品要读图库,是异步的)。 */
+	/** 让当前轮已就绪的上报处理完，不等测试刻意挂起的读图。 */
 	idle(): Promise<void>;
 }
 
@@ -1101,7 +1107,60 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 		expect(reads).toBe(0);
 	});
 
-	it("同一拓展的上报按到达顺序交给核心:前一条读图慢,后一条也排在它后面", async () => {
+	it("一个创作者读图慢时，其他创作者的作品、直播和资料仍能交给核心", async () => {
+		const slow = deferred<Stored>();
+		const made = await make({}, { images: (ref) => (ref === REF ? slow.promise : undefined) });
+		const ctx = made.ext();
+		ctx.reportPost("u1", post([REF]));
+		ctx.reportPost("u2", post([REF_B]));
+		ctx.reportLive("u2", { kind: "start", details: {} });
+		ctx.reportProfile("u2", { name: "小明" });
+		try {
+			await made.idle();
+			expect(made.core.posts.map(([id]) => id)).toEqual(["u2"]);
+			expect(made.core.lives).toEqual([["u2", { kind: "start", details: {} }]]);
+			expect(made.core.profiles).toEqual([["u2", { name: "小明" }]]);
+		} finally {
+			slow.resolve(undefined);
+		}
+		await made.idle();
+		expect(made.core.posts.map(([id]) => id)).toEqual(["u2", "u1"]);
+	});
+
+	it("多个创作者同时上报图集，图库并发不超过原先单份图集的上限，直播照常交付", async () => {
+		const slow = deferred<Stored>();
+		let reading = 0;
+		let peak = 0;
+		const made = await make(
+			{},
+			{
+				async images() {
+					reading++;
+					peak = Math.max(peak, reading);
+					try {
+						return await slow.promise;
+					} finally {
+						reading--;
+					}
+				},
+			},
+		);
+		for (const id of ["u1", "u2", "u3"]) {
+			made.ext().reportPost(id, post(Array.from({ length: 16 }, () => REF)));
+		}
+		made.ext().reportLive("u1", { kind: "start", details: {} });
+		try {
+			await made.idle();
+			expect(made.core.lives).toHaveLength(1);
+			expect(peak).toBeLessThanOrEqual(30);
+		} finally {
+			slow.resolve(undefined);
+		}
+		await made.idle();
+		expect(made.core.posts.map(([, value]) => value.post.images?.length)).toEqual([16, 16, 16]);
+	});
+
+	it("同一创作者的作品按到达顺序交给核心，前一条读图慢也不能颠倒", async () => {
 		let release!: () => void;
 		const slow = new Promise<void>((resolve) => {
 			release = resolve;
@@ -1123,6 +1182,106 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 		await made.idle();
 		await made.idle();
 		expect(made.core.posts.map(([, report]) => report.postId)).toEqual(["first", "second"]);
+	});
+
+	async function switchablePosts(images: (ref: string) => Promise<Stored> | Stored) {
+		const made = await make({}, { start: false, images });
+		const { core, source } = made;
+		let enabled = true;
+		const listeners = new Set<() => void>();
+		core.ctx.onSubscriptionsChanged = (fn) => {
+			listeners.add(fn);
+			return {
+				dispose: () => {
+					listeners.delete(fn);
+				},
+			};
+		};
+		core.ctx.subscriptions = () => [
+			{ externalId: "u2", monitorsLive: false, features: new Set(["post"] as const) },
+			{
+				externalId: "u1",
+				monitorsLive: true,
+				features: new Set(enabled ? (["post", "liveStart"] as const) : (["liveStart"] as const)),
+			},
+		];
+		await source.start(core.ctx);
+		function toggle(next: boolean) {
+			enabled = next;
+			for (const notify of listeners) notify();
+		}
+		return { ...made, toggle };
+	}
+
+	it("停用期间才到达的作品，立即重新启用也不能补发或拖住新作品", async () => {
+		const slow = deferred<Stored>();
+		const { core, ext, idle, toggle, source } = await switchablePosts((ref) =>
+			ref === REF ? slow.promise : undefined,
+		);
+		try {
+			toggle(false);
+			ext().reportPost("u1", { ...post([REF]), postId: "while-off" });
+			toggle(true);
+			ext().reportPost("u1", { ...post([REF_B]), postId: "new" });
+			await idle();
+			expect(core.posts.map(([, value]) => value.postId)).toEqual(["new"]);
+		} finally {
+			slow.resolve(undefined);
+		}
+		await idle();
+		expect(core.posts.map(([, value]) => value.postId)).toEqual(["new"]);
+		await source.stop();
+	});
+
+	it("旧图集排队时停用，空出的读图名额全部留给新作品", async () => {
+		const slow = deferred<Stored>();
+		const reads: string[] = [];
+		const fresh = `${"c".repeat(64)}.png`;
+		const { core, ext, idle, toggle, source } = await switchablePosts((ref) => {
+			reads.push(ref);
+			return ref === REF ? slow.promise : undefined;
+		});
+		const album = (ref: string) => post(Array.from({ length: 30 }, () => ref));
+		try {
+			ext().reportPost("u2", album(REF));
+			ext().reportPost("u1", album(REF_B));
+			await idle();
+			expect(reads).toHaveLength(30);
+			toggle(false);
+			toggle(true);
+			ext().reportPost("u1", { ...album(fresh), postId: "new" });
+			await idle();
+		} finally {
+			slow.resolve(undefined);
+		}
+		await idle();
+		expect(reads.filter((ref) => ref === REF_B)).toHaveLength(0);
+		expect(reads.filter((ref) => ref === fresh)).toHaveLength(30);
+		expect(core.posts.map(([, value]) => value.postId).sort()).toEqual(["new", "p1"]);
+		await source.stop();
+	});
+
+	it("读图期间关闭再开启作品，旧作品作废且不阻塞重新开启后的作品", async () => {
+		const slow = deferred<Stored>();
+		const { core, ext, idle, toggle, source } = await switchablePosts((ref) =>
+			ref === REF ? slow.promise : undefined,
+		);
+		const delivered = () => core.posts.map(([, value]) => value.postId);
+		try {
+			ext().reportPost("u1", { ...post([REF]), postId: "reading" });
+			ext().reportPost("u1", { ...post([REF_B]), postId: "queued" });
+			await idle();
+			toggle(false);
+			toggle(true);
+			ext().reportPost("u1", { ...post([REF_B]), postId: "new" });
+			await idle();
+			expect(delivered()).toEqual(["new"]);
+		} finally {
+			slow.resolve(undefined);
+		}
+		await idle();
+		expect(delivered()).toEqual(["new"]);
+		await source.stop();
 	});
 
 	it("置停时队里还没交出去的上报不交给核心、记 debug;置停之前已经交出去的照常到了核心;stop 之后新来的不收", async () => {
@@ -1158,6 +1317,40 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 });
 
 describe("createExtensionSource:直播上报", () => {
+	it("同一创作者的直播状态、资料、互动与换场按到达顺序交给核心", async () => {
+		const made = await make(
+			{},
+			{
+				supportedFeatures: ["post", "liveStart", "liveEnd", "viewerChat"],
+				apiRevision: 7,
+			},
+		);
+		const received: string[] = [];
+		made.core.ctx.reportLive = (_, report) => {
+			received.push(report.kind);
+		};
+		made.core.ctx.reportProfile = () => {
+			received.push("profile");
+		};
+		made.core.ctx.reportLiveInteraction = (_, report) => {
+			received.push(report.kind);
+		};
+		const ctx = made.ext();
+		ctx.reportLive("u1", { kind: "start", details: {} });
+		ctx.reportLive("u1", { kind: "status", isLive: true, details: {} });
+		ctx.reportProfile("u1", { name: "小明" });
+		ctx.reportLiveInteraction?.("u1", {
+			kind: "viewerChat",
+			viewer: { id: "fan", name: "鱼" },
+			text: "你好",
+		});
+		ctx.reportLiveInteraction?.("u1", { kind: "gift", count: 2 });
+		ctx.reportLive("u1", { kind: "end" });
+		ctx.reportLive("u1", { kind: "start", details: {} });
+		await made.idle();
+		expect(received).toEqual(["start", "status", "profile", "viewerChat", "gift", "end", "start"]);
+	});
+
 	it("同场受限开播，拉取确认公开后，宿主能区分解锁与未上报", async () => {
 		const made = await make(
 			{
@@ -1616,7 +1809,7 @@ describe("createExtensionSource:拉取式直播状态", () => {
 		});
 	});
 
-	it("换场上报排在慢速作品读图后时，先交下播与开播，再返回新场状态", async () => {
+	it("同一个人的作品读图未完成，换场上报和直播查询也能按顺序完成", async () => {
 		let finishReading!: () => void;
 		const slowImage = new Promise<void>((resolve) => {
 			finishReading = resolve;
@@ -1653,12 +1846,48 @@ describe("createExtensionSource:拉取式直播状态", () => {
 				result,
 				reports: made.core.lives.map(([, report]) => report.kind),
 			}));
+		try {
+			// 在下个事件循环前观察结果，避免错误地等到作品读图放行才验证。
+			const result = await Promise.race([query, made.idle()]);
+			expect(made.core.posts).toEqual([]);
+			expect(result).toEqual({
+				result: { ok: true, kind: "live", startedAt: ARRIVED_ISO, details: { title: "新场" } },
+				reports: ["end", "start"],
+			});
+		} finally {
+			finishReading();
+		}
 		await made.idle();
-		finishReading();
-		expect(await query).toEqual({
-			result: { ok: true, kind: "live", startedAt: ARRIVED_ISO, details: { title: "新场" } },
-			reports: ["end", "start"],
-		});
+		expect(made.core.posts).toHaveLength(1);
+	});
+
+	it("末条状态被拒收，直播查询仍等前面的下播和开播交付", async () => {
+		const made = await make(
+			{
+				async fetchLiveStatus() {
+					const ctx = made.ext();
+					for (let i = 0; i < 10; i++)
+						ctx.reportLiveInteraction?.("u1", { kind: "gift", count: 1 });
+					ctx.reportLive("u1", { kind: "end", startedAt: T_ISO });
+					ctx.reportLive("u1", { kind: "start", startedAt: ARRIVED_ISO, details: {} });
+					ctx.reportLive("u1", {
+						kind: "status",
+						isLive: "yes",
+					} as unknown as ExtensionLiveSignalReport);
+					return ok({ kind: "live" as const, startedAt: ARRIVED_ISO, details: {} });
+				},
+			},
+			{ apiRevision: 7 },
+		);
+		const result = await made.source.fetchLiveStatus?.(
+			{ sourceKey: "douyin", externalId: "u1" },
+			new AbortController().signal,
+		);
+		expect(result).toMatchObject({ ok: true, kind: "live" });
+		expect(made.discrepancies).toContainEqual(
+			expect.objectContaining({ kind: "live", outcome: "rejected" }),
+		);
+		expect(made.core.lives.map(([, report]) => report.kind)).toEqual(["end", "start"]);
 	});
 
 	it("没在播与拓展自己回的失败:原样", async () => {

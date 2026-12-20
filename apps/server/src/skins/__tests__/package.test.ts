@@ -31,6 +31,34 @@ function manifestJson(extra?: Record<string, unknown>): Uint8Array {
 }
 
 describe("openSkinPackage", () => {
+	it.each([
+		["assets/a.png", 2, 0],
+		["assets/a.png", 0, 1],
+		["assets/a.png", -1, 0],
+		["assets/a.png", 0, 0.5],
+		["assets/a.png", null, 0],
+		["assets/missing.png", 0, 0],
+		["assets/large.png", 0, 0],
+		["assets/fake.png", 0, 0],
+		["assets/a.jpg", 0, 0],
+		["https://example.org/a.png", 0, 0],
+		["assets/../a.png", 0, 0],
+	])("rejects invalid cursor images and hotspots (%s %s %s)", (image, x, y) => {
+		const modes = { dark: { cursors: { text: { image, x, y } } } };
+		const header = (width: number) =>
+			new Uint8Array([...PNG, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, width, 0, 0, 0, 1]);
+		const result = openSkinPackage(
+			makeZip({
+				"skin.json": manifestJson({ modes }),
+				"assets/a.png": header(2),
+				"assets/large.png": header(129),
+				"assets/fake.png": WOFF2,
+				"assets/a.jpg": header(2),
+			}),
+		);
+		expect(result).toMatchObject({ ok: false, code: "invalid" });
+	});
+
 	it("keeps independent click, startup, chat and success presets in a version 1 package", () => {
 		const modes = {
 			light: {

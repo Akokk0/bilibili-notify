@@ -161,6 +161,8 @@ async function defaultHost(entry: RegisterEntry, record: HostRecord): Promise<Di
 		logger: entry.logger,
 		signal: entry.integration.signal,
 		onDispose() {},
+		subscriptions: () => [{ externalId: "u1", monitorsLive: false, features: new Set(["post"]) }],
+		onSubscriptionsChanged: () => ({ dispose() {} }),
 		reportPost: (externalId: string, report: PostReport) => record.posts.push([externalId, report]),
 		reportLive() {},
 		reportProfile() {},
@@ -395,7 +397,7 @@ describe("ctx.registerSource:登记", () => {
 			url: "https://douyin.invalid/p1",
 			post: { publishedAt: "2026-09-23T12:00:00.000Z", text: "x" },
 		});
-		// 上报排在来源自己的串行队里(翻作品要读图库),等一拍。
+		// 等作品完成异步读图和交付。
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(h.record.posts).toHaveLength(1);
 		// 作者名缺了:宿主注入的补名字口(资料名 → 身份标签),身份是 (拓展 id, 外部 id)。

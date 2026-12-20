@@ -10,43 +10,119 @@ import { SmsVerification } from "./sms-verification";
 type Frame = Extract<LoginPanelEvent, { type: "frame" }>;
 type Phase = Extract<LoginPanelInput, { type: "pointer" }>["phase"];
 type Send = (input: LoginPanelInput) => void;
+const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
 
 function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 	const tx = useT();
-	const active = useRef<number | null>(null);
+	const active = useRef<{ id: number; pan: boolean; x: number; y: number } | null>(null);
+	const surface = useRef<HTMLButtonElement>(null);
+	const [keypad, setKeypad] = useState(false);
+	const [zoom, setZoom] = useState(false);
+	function press(key: Extract<LoginPanelInput, { type: "key" }>["key"]) {
+		send({ type: "key", view: frame.view, key });
+	}
 	function handle(e: PointerEvent<HTMLImageElement>, phase: Phase) {
 		if (phase === "down") {
 			if (active.current !== null || e.button !== 0) return;
-			active.current = e.pointerId;
+			if (frame.interactive) surface.current?.focus({ preventScroll: true });
+			active.current = {
+				id: e.pointerId,
+				pan: zoom && e.pointerType === "touch",
+				x: e.clientX,
+				y: e.clientY,
+			};
 			e.currentTarget.setPointerCapture?.(e.pointerId);
 		}
-		if (e.pointerId !== active.current) return;
+		const start = active.current;
+		if (!start || e.pointerId !== start.id) return;
 		if (phase === "up" || phase === "cancel") active.current = null;
+		// 放大后由触屏负责滚动。直到确认是轻点才将整次点击送到官网。
+		if (start.pan && (phase !== "up" || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8))
+			return;
 		const box = e.currentTarget.getBoundingClientRect();
 		if (!box.width || !box.height) return;
 		const unit = (n: number) => Math.min(1, Math.max(0, n));
-		send({
-			type: "pointer",
-			view: frame.view,
-			phase,
+		const point = {
 			x: unit((e.clientX - box.left) / box.width),
 			y: unit((e.clientY - box.top) / box.height),
-		});
+		};
+		if (start.pan) send({ type: "pointer", view: frame.view, phase: "down", ...point });
+		send({ type: "pointer", view: frame.view, phase, ...point });
 	}
 	return (
-		<div className="grid gap-3">
-			<p className="text-bn-sm text-bn-text-secondary">{tx("accounts.websiteGesture")}</p>
-			<img
-				alt={tx("accounts.websiteCheck")}
-				src={frame.image}
-				draggable={false}
-				className="mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
-				onPointerDown={(e) => handle(e, "down")}
-				onPointerMove={(e) => handle(e, "move")}
-				onPointerUp={(e) => handle(e, "up")}
-				onPointerCancel={(e) => handle(e, "cancel")}
-				onLostPointerCapture={(e) => handle(e, "cancel")}
-			/>
+		<div className="grid min-w-0 gap-3">
+			<p className="text-bn-sm text-bn-text-secondary">
+				{frame.interactive ? tx("accounts.websiteControl") : tx("accounts.websiteGesture")}
+			</p>
+			<div className="min-w-0 max-h-[55dvh] overflow-auto">
+				<button
+					ref={surface}
+					type="button"
+					className="block w-full cursor-pointer border-0 bg-transparent p-0"
+					tabIndex={frame.interactive ? 0 : -1}
+					onKeyDown={(e) => {
+						if (
+							!frame.interactive ||
+							e.ctrlKey ||
+							e.metaKey ||
+							e.altKey ||
+							e.nativeEvent.isComposing
+						)
+							return;
+						const key = e.key === "Backspace" ? "Backspace" : digits.find((d) => d === e.key);
+						if (!key) return;
+						e.preventDefault();
+						if (!e.repeat) press(key);
+					}}
+				>
+					<img
+						alt={frame.interactive ? tx("accounts.websiteScreen") : tx("accounts.websiteCheck")}
+						src={frame.image}
+						draggable={false}
+						className={
+							zoom
+								? "mx-auto h-auto w-[200%] max-w-none touch-pan-x touch-pan-y select-none rounded-md"
+								: "mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
+						}
+						onPointerDown={(e) => handle(e, "down")}
+						onPointerMove={(e) => handle(e, "move")}
+						onPointerUp={(e) => handle(e, "up")}
+						onPointerCancel={(e) => handle(e, "cancel")}
+						onLostPointerCapture={(e) => handle(e, "cancel")}
+					/>
+				</button>
+			</div>
+			{frame.interactive && (
+				<>
+					<div className="flex flex-wrap justify-end gap-2">
+						<Btn variant="outline" size="sm" onClick={() => setZoom(!zoom)}>
+							{zoom ? tx("accounts.websiteFit") : tx("accounts.websiteZoom")}
+						</Btn>
+						<Btn
+							variant="outline"
+							size="sm"
+							aria-expanded={keypad}
+							onClick={() => setKeypad(!keypad)}
+						>
+							{tx("accounts.websiteKeypad")}
+						</Btn>
+					</div>
+					{keypad && (
+						<div className="grid grid-cols-6 gap-1">
+							{digits.map((key) => (
+								<Btn key={key} variant="outline" onClick={() => press(key)}>
+									{key}
+								</Btn>
+							))}
+							<div className="col-span-2">
+								<Btn full variant="outline" onClick={() => press("Backspace")}>
+									{tx("accounts.websiteErase")}
+								</Btn>
+							</div>
+						</div>
+					)}
+				</>
+			)}
 		</div>
 	);
 }
@@ -83,7 +159,9 @@ function WebsiteSession({
 	label,
 	finish,
 	tour,
+	onInteractive,
 }: {
+	onInteractive: (active: boolean) => void;
 	sourceKey: string;
 	label: string;
 	finish: () => void;
@@ -92,13 +170,19 @@ function WebsiteSession({
 	const qc = useQueryClient();
 	const tx = useT();
 	const [step, setStep] = useState<LoginPanelEvent>({ type: "waiting" });
-	// 发送后官网可能换页，或者宿主读取新控件时挂起。只提示，不重发，也不中止验证。
-	const [sendStatus, setSendStatus] = useState<"pending" | "delayed">();
+	const sendState = step.type === "sms" || step.type === "waiting" ? step.sendState : undefined;
+	// 宿主负责报告点击结果。连接无回包或旧宿主切页时兜底，不重发。
 	useEffect(() => {
-		if (sendStatus !== "pending") return;
-		const timer = setTimeout(() => setSendStatus("delayed"), 8000);
+		if (sendState !== "waiting") return;
+		const timer = setTimeout(() => {
+			setStep((current) =>
+				(current.type === "sms" || current.type === "waiting") && current.sendState === "waiting"
+					? { ...current, sendState: "unconfirmed" }
+					: current,
+			);
+		}, 8000);
 		return () => clearTimeout(timer);
-	}, [sendStatus]);
+	}, [sendState]);
 	const channel = useRef<WebSocket | null>(null);
 	useEffect(() => {
 		let done = false;
@@ -149,6 +233,7 @@ function WebsiteSession({
 								break;
 							case "frame":
 								if (!next.image.startsWith("data:image/jpeg;base64,")) return disconnect();
+								if (next.interactive) onInteractive(true);
 								break;
 							case "sms":
 							case "waiting":
@@ -156,14 +241,17 @@ function WebsiteSession({
 							default:
 								return disconnect();
 						}
-						// 官网切页时会再次发来 waiting，保留已经收到的未确认提示。
-						if (next.type === "sms" && next.sendState === "unconfirmed") setSendStatus("delayed");
-						else if (
-							next.type !== "waiting" &&
-							!(next.type === "sms" && next.sendState === "waiting")
-						)
-							setSendStatus(undefined);
-						setStep(next);
+						setStep((current) => {
+							// 旧宿主只通知页面切换，保留仍在等待官网反馈的请求。
+							if (
+								next.type === "waiting" &&
+								!next.sendState &&
+								(current.type === "sms" || current.type === "waiting") &&
+								(current.sendState === "waiting" || current.sendState === "unconfirmed")
+							)
+								return { ...next, sendState: current.sendState };
+							return next;
+						});
 					} catch {
 						disconnect();
 					}
@@ -171,17 +259,21 @@ function WebsiteSession({
 			})
 			.catch(disconnect);
 		return end;
-	}, [sourceKey, finish, qc]);
+	}, [sourceKey, finish, qc, onInteractive]);
 	const send: Send = (input) => {
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
 		if (input.type === "pointer" && input.phase === "move" && ws.bufferedAmount > 8192) return;
-		if (input.type === "send") setSendStatus("pending");
-		if (input.type === "code") setSendStatus(undefined);
+		if (input.type !== "pointer" && step.type === "sms" && input.view === step.view)
+			setStep({
+				...step,
+				submitMissed: undefined,
+				sendState: input.type === "send" ? "waiting" : undefined,
+			});
 		ws.send(JSON.stringify(input));
 	};
 	const waitingText =
-		sendStatus === "delayed"
+		sendState === "unconfirmed"
 			? tx("accounts.websiteSendUnconfirmed")
 			: tx("accounts.websiteWaiting");
 	switch (step.type) {
@@ -194,35 +286,36 @@ function WebsiteSession({
 				<div className="grid gap-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<p role="status" className="min-w-0 flex-1 text-bn-sm text-bn-text-secondary">
-							{step.sendState === "waiting" || sendStatus ? waitingText : tx("accounts.websiteSms")}
+							{sendState === "not-clicked"
+								? tx("accounts.websiteSendMissed")
+								: sendState || (!step.canSend && step.canVerify === false)
+									? waitingText
+									: tx("accounts.websiteSms")}
 						</p>
 						{(step.canSend || step.sendState) && !step.phoneRequired && (
 							<Btn
 								variant="outline"
 								size="sm"
-								disabled={!step.canSend || sendStatus === "pending"}
+								disabled={!step.canSend || sendState === "waiting"}
 								onClick={() => send({ type: "send", view: step.view })}
 							>
 								{tx("accounts.sendCode")}
 							</Btn>
 						)}
 					</div>
-					{step.phoneRequired && step.canSend && (
+					{step.phoneRequired && step.canSend && sendState !== "waiting" && (
 						<BoundPhone key={step.view} view={step.view} send={send} />
 					)}
-					{step.error && <ErrorNote size="sm">{tx("accounts.websiteRetry")}</ErrorNote>}
-					{step.canVerify !== false ? (
+					{(step.submitMissed || step.error) && (
+						<ErrorNote size="sm">
+							{step.submitMissed ? tx("accounts.websiteSubmitMissed") : tx("accounts.websiteRetry")}
+						</ErrorNote>
+					)}
+					{step.canVerify !== false && (
 						<SmsVerification
 							key={`code-${step.view}`}
 							submit={async (code) => send({ type: "code", view: step.view, code })}
 						/>
-					) : (
-						!step.canSend &&
-						!step.sendState && (
-							<p role="status" className="text-bn-sm text-bn-text-secondary">
-								{waitingText}
-							</p>
-						)
 					)}
 				</div>
 			);
@@ -266,8 +359,13 @@ export function BrowserLoginDialog({
 	const tx = useT();
 	const [web, select] = useState(website.preferred || retry);
 	const [started, setStarted] = useState(false);
+	const [interactive, setInteractive] = useState(false);
 	return (
-		<ModalShell title={tx("accounts.scanTitle", { source: label })} width={500} onCancel={onCancel}>
+		<ModalShell
+			title={tx("accounts.scanTitle", { source: label })}
+			width={interactive ? 880 : 500}
+			onCancel={onCancel}
+		>
 			<div className="grid gap-4">
 				{!started && (
 					<div>
@@ -287,7 +385,13 @@ export function BrowserLoginDialog({
 					</p>
 				)}
 				{started ? (
-					<WebsiteSession sourceKey={sourceKey} label={label} finish={onCancel} tour={tour} />
+					<WebsiteSession
+						sourceKey={sourceKey}
+						label={label}
+						finish={onCancel}
+						tour={tour}
+						onInteractive={setInteractive}
+					/>
 				) : (
 					<p className="text-bn-sm text-bn-text-secondary">
 						{web ? tx("accounts.websiteHelp") : tx("accounts.standardHelp")}

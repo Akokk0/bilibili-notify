@@ -19,6 +19,14 @@ export const PUSH_STATUSES = [
 	"filtered",
 ] as const;
 
+/** 只记录推送发生时命中的规则。旧历史缺少原因，不能用当前配置反推。 */
+export const SILENCE_REASONS = [
+	"globalMute",
+	"globalQuietHours",
+	"subscriptionQuietHours",
+] as const;
+export type SilenceReason = (typeof SILENCE_REASONS)[number];
+
 /**
  * 算不算「推到了某个地方」—— 进不进「今日推送」与趋势图。无目标行没推到任何地方;被静音 / 免扰
  * 挡下的行一条都没发,也不算(补发成功后它变成 `delivered`,那时才算);被过滤的作品压根不是推送,

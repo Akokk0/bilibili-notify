@@ -5,7 +5,6 @@ import {
 	type CreatorProfileReport,
 	checkExtensionLiveStatus,
 	checkExtensionReport,
-	createSerialQueue,
 	EXTENSION_LINK_PREPARE_CARD_REVISION,
 	EXTENSION_LIVE_INTERACTIONS_REVISION,
 	EXTENSION_VIEWER_ENTER_REVISION,
@@ -55,6 +54,7 @@ import { pickBoundMembers } from "../util/bound-members.js";
 import { errorMessageOf } from "../util/error-message.js";
 import { catchThenableRejection } from "../util/is-thenable.js";
 import { textPreview } from "../util/text-preview.js";
+import { createExtensionReportQueue } from "./extension-report-queue.js";
 import { extensionSourceAuth } from "./extension-source-auth.js";
 
 /**
@@ -91,9 +91,6 @@ export interface ExtensionSourceDiscrepancy {
 
 /** 图库的读口(`ImageStore.read`):补作品图的宽高与动图标记。 */
 type ImageReader = Pick<ImageStore, "read">;
-
-/** 串行队的键:一个来源就这一条。 */
-const REPORT_QUEUE_KEY = "reports";
 
 /**
  * 清单里订阅源那一口作来源的描述符(ADR-0027 决策 6):登记拓展的来源用它,`/api/sources` 列拓展也用它。
@@ -334,15 +331,17 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 	const def = pickBoundMembers(opts.def, OPEN_MEMBER_NAMES) as unknown as OpenMembers;
 
 	/** 拓展的 `stop` 叫过了:之后的上报一概丢(契约:`stop()` 之后不许再上报)。 */
-	let stopped = false;
 	const lifetime = new AbortController();
 	const auth =
 		apiRevision >= 1 && opts.def.auth
-			? extensionSourceAuth(opts.def.auth, () => stopped, apiRevision)
+			? extensionSourceAuth(opts.def.auth, () => lifetime.signal.aborted, apiRevision)
 			: undefined;
-	/** 这个来源自己的一条串行队:上报按到达顺序一条条处理。 */
-	const queue = createSerialQueue();
-	const pendingLiveReports = new Map<string, { tail: Promise<void> }>();
+	const reports = createExtensionReportQueue({
+		logger,
+		signal: lifetime.signal,
+		admit,
+		readImage: postImageFromRef,
+	});
 	/** 上一次 `health()` 的毛病;同一句连读只记一遍,好了再坏会重新记。 */
 	let lastHealthProblem: string | undefined;
 
@@ -505,6 +504,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 	async function postReportFromExtension(
 		creator: Creator,
 		value: ExtensionReportValue<"post">,
+		readImage = postImageFromRef,
 	): Promise<PostReport> {
 		const reported = value.post;
 		// 换行统一成 `\n`,正文与片段的 `text` 一起做;只有空白的正文是空串,卡上正文块收起。
@@ -519,7 +519,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 		if (reported.topic !== undefined) post.topic = reported.topic;
 		if (reported.attachment) {
 			const { cover, ...card } = reported.attachment;
-			post.attachment = { ...card, ...(cover && { cover: await postImageFromRef(cover) }) };
+			post.attachment = { ...card, ...(cover && { cover: await readImage(cover) }) };
 		}
 		if (post.text !== "" && reported.richText !== undefined) {
 			const segmentTexts = normalizeNewlines(reported.richText.map((segment) => segment.text));
@@ -529,12 +529,12 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 			})) as RichText;
 		}
 		if (reported.images !== undefined) {
-			post.images = await Promise.all(reported.images.map(postImageFromRef));
+			post.images = await Promise.all(reported.images.map(readImage));
 		}
 		if (reported.video !== undefined) {
 			const video = reported.video;
 			post.video = {
-				cover: video.cover === undefined ? {} : await postImageFromRef(video.cover),
+				cover: video.cover === undefined ? {} : await readImage(video.cover),
 				title: video.title ?? "",
 				description: video.description ?? "",
 				...(video.durationSec === undefined ? {} : { durationSec: video.durationSec }),
@@ -603,50 +603,6 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 		}
 	}
 
-	/**
-	 * 拓展的上报都排进这个来源自己的一条串行队(翻作品要读图库、是异步的,不排队的话同一拓展先后两条
-	 * 上报交给核心的次序会乱)。到这里一律不抛(抛了会砸在拓展自己的调用栈上);`stop()` 之后的不收。
-	 */
-	/**
-	 * 交给核心之前再看一眼置停标记:队里排着(或正在读图)时来源停了,核心那一份 ctx 在登记表撤登记后紧接着就收,
-	 * 交过去只会冒一条 error,所以丢、记 debug。
-	 */
-	function stillOpen(kind: ExtensionReportKind): boolean {
-		if (!stopped) return true;
-		logger.debug(logText("log.extension.queuedReportDropped"), { kind });
-		return false;
-	}
-
-	function enqueue(kind: ExtensionReportKind, job: () => void | Promise<void>) {
-		if (stopped) {
-			logger.warn(logText("log.extension.stoppedReportDropped"), { kind });
-			return;
-		}
-		return queue.run(REPORT_QUEUE_KEY, job).catch((err: unknown) => {
-			logger.error(logText("log.extension.reportFailed"), { kind, error: err });
-		});
-	}
-
-	async function settleLiveReports(pending: { tail: Promise<void> }, signal: AbortSignal) {
-		const initial = pending.tail;
-		let cancel!: () => void;
-		const aborted = new Promise<void>((resolve) => {
-			cancel = resolve;
-		});
-		signal.addEventListener("abort", cancel, { once: true });
-		try {
-			let tail = initial;
-			while (!signal.aborted) {
-				await Promise.race([tail, aborted]);
-				if (tail === pending.tail) return tail === initial;
-				tail = pending.tail;
-			}
-			return false;
-		} finally {
-			signal.removeEventListener("abort", cancel);
-		}
-	}
-
 	const rules = opts.manifest().contributes.linkResolver;
 	function matchedLink(input: string): URL | undefined {
 		const url = URL.parse(/^https?:\/\//i.test(input) ? input : `https://${input}`);
@@ -703,7 +659,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 				return onInvalid([describeIssue({ path: ["url"], code: "invalid" })]);
 			}
 			const report = await postReportFromExtension(parsed.data.post.creator, parsed.data);
-			if (stopped || activeSignal.aborted) {
+			if (lifetime.signal.aborted || activeSignal.aborted) {
 				return fail("unavailable", reasonOf(activeSignal.reason));
 			}
 			return ok({ report, prepareHook });
@@ -713,7 +669,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 			get label() {
 				return descriptor.label;
 			},
-			matches: (input) => !stopped && matchedLink(input) !== undefined,
+			matches: (input) => !lifetime.signal.aborted && matchedLink(input) !== undefined,
 			async resolve(input, shutdown) {
 				const url = matchedLink(input);
 				const signal = AbortSignal.any([lifetime.signal, shutdown]);
@@ -739,7 +695,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 					cardShutdown: AbortSignal,
 				): Promise<Result<{ post: Post }>> => {
 					const cardSignal = AbortSignal.any([lifetime.signal, cardShutdown]);
-					if (stopped || cardSignal.aborted) {
+					if (lifetime.signal.aborted || cardSignal.aborted) {
 						return fail("unavailable", reasonOf(cardSignal.reason));
 					}
 					const invalidPrepared = (reasons: readonly string[]): Failure => {
@@ -777,6 +733,7 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 		...(auth ? { auth } : {}),
 		...(def.health ? { health: readHealth } : {}),
 		async start(ctx: SourceContext) {
+			reports.watchSubscriptions(ctx);
 			// 逐格列出开放的成员。链接解析与 AI 工具登记归宿主管。
 			const extensionCtx: ExtensionSourceContext = {
 				timezone: ctx.timezone,
@@ -801,63 +758,41 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 					})),
 				onSubscriptionsChanged: ctx.onSubscriptionsChanged,
 				reportPost(externalId, report) {
-					enqueue("post", async () => {
-						const admitted = admit("post", externalId, report);
-						if (admitted) {
-							const creator = creatorFromExtension(
-								admitted.externalId,
-								admitted.value.post.creator,
-							);
-							const translated = await postReportFromExtension(creator, admitted.value);
-							if (stillOpen("post")) ctx.reportPost(admitted.externalId, translated);
-						}
+					reports.enqueue("post", externalId, report, async (value, current) => {
+						const creator = creatorFromExtension(externalId, value.post.creator);
+						const translated = await postReportFromExtension(creator, value, (ref) =>
+							reports.readImage(ref, current),
+						);
+						if (current()) ctx.reportPost(externalId, translated);
 					});
 				},
 				reportLive(externalId, report) {
 					// 下播的时刻取上报到达的那一刻,在核对之前就定下。
 					const arrivedAt = now();
-					const task = enqueue("live", () => {
-						const admitted = admit("live", externalId, report);
-						if (admitted && stillOpen("live")) {
-							ctx.reportLive(
-								admitted.externalId,
-								liveSignalFromExtension(admitted.externalId, admitted.value, arrivedAt),
-							);
-						}
-					});
-					if (!task) return;
-					const pending = pendingLiveReports.get(externalId) ?? { tail: task };
-					pending.tail = task;
-					pendingLiveReports.set(externalId, pending);
-					void task.then(() => {
-						if (pending.tail === task) pendingLiveReports.delete(externalId);
+					reports.enqueue("live", externalId, report, (value) => {
+						ctx.reportLive(externalId, liveSignalFromExtension(externalId, value, arrivedAt));
 					});
 				},
 				...(apiRevision >= EXTENSION_LIVE_INTERACTIONS_REVISION &&
 					declared.has("liveEnd") && {
 						reportLiveInteraction(externalId, report) {
-							enqueue("interaction", () => {
-								const admitted = admit("interaction", externalId, report);
-								if (admitted && stillOpen("interaction"))
-									ctx.reportLiveInteraction(admitted.externalId, admitted.value);
+							reports.enqueue("interaction", externalId, report, (value) => {
+								ctx.reportLiveInteraction(externalId, value);
 							});
 						},
 					}),
 				reportProfile(externalId, report) {
-					enqueue("profile", () => {
-						const admitted = admit("profile", externalId, report);
-						if (admitted && stillOpen("profile"))
-							ctx.reportProfile(admitted.externalId, admitted.value);
+					reports.enqueue("profile", externalId, report, (value) => {
+						ctx.reportProfile(externalId, value);
 					});
 				},
 			};
 			await def.start(extensionCtx);
-			if (!stopped && rules && def.resolveLink)
+			if (!lifetime.signal.aborted && rules && def.resolveLink)
 				ctx.registerLinkResolver(linkResolver(def.resolveLink));
 		},
 		async stop() {
-			// 先置停(拒新的上报,队里还没交出去的也不再交),再叫拓展的 `stop`;登记表不等 `stop()` 返回。
-			stopped = true;
+			// 先让尚未交付的上报失效，再等待拓展收尾。
 			lifetime.abort();
 			await def.stop();
 		},
@@ -957,8 +892,8 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 						const result = checked.value;
 						if (!result.ok) return fail(result.code, result.message);
 						// 换场查询可能同时上报旧场下播和新场开播。先交付这两条事件，再让宿主看到新场状态。
-						const pending = pendingLiveReports.get(identity.externalId);
-						const current = !pending || (await settleLiveReports(pending, signal));
+						const pending = reports.pendingLive(identity.externalId, signal);
+						const current = !pending || (await pending);
 						if (signal.aborted) return fail("unavailable", reasonOf(signal.reason));
 						if (!current) return fail("conflict", "a newer live report superseded this query");
 						if (result.kind === "offline") return ok({ kind: "offline" as const });

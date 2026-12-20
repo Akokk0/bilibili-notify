@@ -1,5 +1,68 @@
-import { readFileSync } from "node:fs";
 import type { CommentaryGenerator } from "@bilibili-notify/ai";
+import type { ModuleState } from "@bilibili-notify/contract";
+import type { ImageRenderer, PuppeteerLike } from "@bilibili-notify/image";
+import {
+	type AddressCandidate,
+	type CardKind,
+	type CardSkinManifest,
+	type ConnectionCapabilities,
+	type CreatorCandidate,
+	type CreatorProfileReport,
+	type DeliveryResult,
+	type Disposable,
+	type GlobalSettings,
+	type Identity,
+	type ImageRef,
+	type LinkPreviewPolicy,
+	type LinkPreviewSettings,
+	type LiveSession,
+	type NotificationPayload,
+	type ProbeResult,
+	type PushTargetScope,
+	type Result,
+	type SessionRef,
+	needsLiveMonitor,
+	ok,
+	resolve,
+	resolveJevService,
+	subscriptionIdentityOf,
+} from "@bilibili-notify/internal";
+import { textSettingsOf } from "@bilibili-notify/internal/i18n";
+import type { PushRouter } from "@bilibili-notify/push";
+import type { SubscriptionStore } from "@bilibili-notify/subscription";
+import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/commentary.js";
+import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
+import type { CreatorStatsReader } from "../ai/creator-stats.js";
+import { evaluateJevRules } from "../ai/jev.js";
+import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
+import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
+import type { AiUsageStore } from "../ai/usage-store.js";
+import type { ConfigStore } from "../config/store.js";
+import type { HistoryStore } from "../history/store.js";
+import type { ImageFetcher } from "../images/image-fetcher.js";
+import { resolveLinkPreviewPolicies } from "../link-preview/link-scope.js";
+import type { LinkResolverRegistry } from "../link-preview/registry.js";
+import { createLiveRuntime } from "../live/live-runtime.js";
+import type { LiveTable } from "../live/live-table.js";
+import { createCardFailureTracker } from "../posts/post-card.js";
+import { createPostQueue } from "../posts/post-queue.js";
+import { makePostSettingsReader } from "../posts/post-settings.js";
+import type { ProblemTable } from "../problems/problem-table.js";
+import { boundLivePush, boundPostPush } from "../push/bound-push.js";
+import { createConnectionProbeEngine } from "../push/connection-probe-engine.js";
+import type { PlatformAdapterRegistry } from "../push/registry.js";
+import type { HostTargetDispatcher, SendInterceptHandler } from "../push/target-dispatcher.js";
+import type { createTargetTester } from "../push/target-tester.js";
+import type { RegisterBuiltinSourceOptions } from "../subscriptions/builtin-sources.js";
+import type { SourceRegistry } from "../subscriptions/registry.js";
+import type { MuteState } from "./mute-state.js";
+import { createPipelineCards } from "./pipeline-cards.js";
+import { createPipelineDelivery } from "./pipeline-delivery.js";
+import { createSourceAccess, createSourceRegistrations } from "./pipeline-sources.js";
+import type { ProfileReportHandler } from "./reported-profiles.js";
+import type { NodeServiceContext } from "./service-context.js";
+import type { SubscriptionStateStore } from "./subscription-state-store.js";
+
 /**
  * Server-side push-pipeline wiring: target dispatch, push routing, post delivery,
  * live runtime, connection probing and their lifecycle, from source registration
@@ -11,105 +74,6 @@ import type { CommentaryGenerator } from "@bilibili-notify/ai";
  * their source contexts. Shutdown is registered with `serviceCtx.onDispose`, and
  * `dispose()` drains in-flight work.
  */
-import { displayNameOf, type ModuleState } from "@bilibili-notify/contract";
-import { ImageRenderer, type PuppeteerLike } from "@bilibili-notify/image";
-import type {
-	AddressCandidate,
-	CardKind,
-	CardSkinManifest,
-	ConnectionCapabilities,
-	CreatorCandidate,
-	CreatorProfileReport,
-	DeliveryResult,
-	Disposable,
-	GlobalSettings,
-	Identity,
-	ImageRef,
-	LinkPreviewPolicy,
-	LinkPreviewSettings,
-	LiveSession,
-	NotificationPayload,
-	ProbeResult,
-	PushTarget,
-	PushTargetScope,
-	Result,
-	SessionRef,
-	TargetReachability,
-} from "@bilibili-notify/internal";
-import {
-	isReachabilityEvidence,
-	needsLiveMonitor,
-	ok,
-	resolve,
-	resolveAIProfile,
-	resolveJevService,
-	resolveSpeechService,
-	subscriptionIdentityOf,
-} from "@bilibili-notify/internal";
-import { textSettingsOf } from "@bilibili-notify/internal/i18n";
-import { PushRouter } from "@bilibili-notify/push";
-import { atomicWriteJsonSync } from "@bilibili-notify/storage";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
-import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/commentary.js";
-import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
-import type { CreatorStatsReader } from "../ai/creator-stats.js";
-import { evaluateJevRules } from "../ai/jev.js";
-import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
-import { speechPayload } from "../ai/speech.js";
-import type { AiToolProviderRegistry } from "../ai/tool-provider-registry.js";
-import type { AiUsageStore } from "../ai/usage-store.js";
-import type { ConfigStore } from "../config/store.js";
-import type { HistoryStore } from "../history/store.js";
-import { logText } from "../i18n/index.js";
-import type { ImageFetcher } from "../images/image-fetcher.js";
-import { resolveLinkPreviewPolicies } from "../link-preview/link-scope.js";
-import type { LinkResolverRegistry } from "../link-preview/registry.js";
-import { createLiveRuntime } from "../live/live-runtime.js";
-import type { LiveTable } from "../live/live-table.js";
-import { createCardFailureTracker } from "../posts/post-card.js";
-import { createPostQueue } from "../posts/post-queue.js";
-import { makePostSettingsReader } from "../posts/post-settings.js";
-import { createProblemNotifier } from "../problems/problem-notifier.js";
-import type { ProblemTable } from "../problems/problem-table.js";
-import { boundLivePush, boundPostPush } from "../push/bound-push.js";
-import { createConnectionProbeEngine } from "../push/connection-probe-engine.js";
-import type { PlatformAdapterRegistry } from "../push/registry.js";
-import {
-	createTargetDispatcher,
-	type HostTargetDispatcher,
-	type SendInterceptHandler,
-} from "../push/target-dispatcher.js";
-import { createTargetTester } from "../push/target-tester.js";
-import {
-	type RegisterBuiltinSourceOptions,
-	registerBuiltinSource,
-} from "../subscriptions/builtin-sources.js";
-import {
-	createSourceGates,
-	fetchSourceProfile,
-	fetchSourceVideoViews,
-} from "../subscriptions/call-source.js";
-import { subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
-import type { SourceRegistry } from "../subscriptions/registry.js";
-import { searchSourceCreators } from "../subscriptions/search-source-creators.js";
-import { createSourceStatusReader } from "../subscriptions/source-status.js";
-import {
-	CARD_BG_CURSORS_FILE,
-	makeExistingCardBgPicker,
-	readCardBgDataUrl,
-} from "./card-assets.js";
-import { type CardBgRotator, createCardBgRotator } from "./card-bg-rotation.js";
-import { MasterNotifier } from "./master-notifier.js";
-import { createMuteState, type MuteState } from "./mute-state.js";
-import {
-	historyRecordFromFilteredPost,
-	historyRecordFromSend,
-	type PushHistoryReader,
-} from "./push-history.js";
-import type { ProfileReportHandler } from "./reported-profiles.js";
-import { dataPath } from "./roots.js";
-import type { NodeServiceContext } from "./service-context.js";
-import type { SubscriptionStateStore } from "./subscription-state-store.js";
 
 export interface PipelineRuntime extends Disposable {
 	/**
@@ -349,201 +313,22 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	const initialGlobals = opts.configStore.getGlobals();
 	const postsCtx = opts.serviceCtx.forSubsystem("posts", "core");
 	const coreLiveCtx = opts.serviceCtx.forSubsystem("live", "core");
-	/** 宿主调来源的串行闸:搜人与查直播状态共用,同一个来源一次只有一个调用在途。 */
-	const sourceGates = createSourceGates();
-	const fetchVideoViews = (identity: Identity, signal?: AbortSignal) =>
-		fetchSourceVideoViews(
-			{ sources: opts.sources, logger: log, gates: sourceGates },
-			identity,
-			signal,
-		);
-	const fetchProfile = (identity: Identity, signal?: AbortSignal) =>
-		fetchSourceProfile(
-			{ sources: opts.sources, logger: log, gates: sourceGates },
-			identity,
-			signal,
-		);
-	const searchCreators = (sourceKey: string, query: string) =>
-		searchSourceCreators(
-			{ sources: opts.sources, logger: log, gates: sourceGates },
-			sourceKey,
-			query,
-		);
-	/**
-	 * 这个来源实现了 `fetchLiveStatus`(核心据此给它的每一场挂周期核对)。模块状态里「这个来源实现了直播吗」也问它:
-	 * 声明了周期直播的拓展现在必须实现拉取式(登记订阅源时核,不合就加载失败),所以两问口径一致。
-	 */
-	const hasLiveStatus = (sourceKey: string): boolean =>
-		opts.sources.get(sourceKey)?.fetchLiveStatus !== undefined;
+	const {
+		sourceGates,
+		fetchVideoViews,
+		fetchProfile,
+		searchCreators,
+		hasLiveStatus,
+		sourceStatus,
+		labelDeps,
+		fallbackCreatorName,
+	} = createSourceAccess(opts);
 	const aiCtx = opts.serviceCtx.forSubsystem("ai", "ai");
-	const imageCtx = opts.serviceCtx.forSubsystem("image", "image");
 	const globals = (): GlobalSettings => opts.configStore.getGlobals();
 	/** 现存推送目标的 id(含停用的),每次现取:作品与直播总结的 AI 生成门共用,悬空的例外 id 不算数。 */
 	const targetIds = (): string[] => opts.configStore.getTargets().map((t) => t.id);
-	const sourceStatus = createSourceStatusReader({
-		sources: opts.sources,
-	});
-
-	// ---------- Dispatcher + push ----------
-	// onDelivery 只负责 target.reachability 同步 —— dispatcher 拿不到订阅 + feature,
-	// 没法填 history 的订阅 / uid 字段。history 写入挂到 PushRouter.onSend
-	// (见下方),那里能拿到完整的发起上下文。
-	const dispatcher = createTargetDispatcher({
-		store: opts.configStore,
-		adapters: opts.adapters,
-		logger: log,
-		interceptSend: opts.interceptSend,
-		injectedCapabilities: opts.injectedCapabilities,
-		onDelivery: (target, _payload, result) => {
-			// 没真出网的投递(devtools 截流)不是可达性证据 —— 写回去会把一个发不出去的目标
-			// 标成绿的,而且落盘、活得比截流本身还久。
-			if (!isReachabilityEvidence(result)) return;
-			const prev = target.reachability;
-			// 只在通断翻转时写(没记过的也算一次)。
-			if (!prev || (prev.status === "reachable") !== result.ok) {
-				// 失败的原话填进 `message`,码不落盘。
-				const next: TargetReachability = result.ok
-					? {
-							status: "reachable",
-							changedAt: new Date().toISOString(),
-							latencyMs: result.latencyMs,
-						}
-					: {
-							status: "unreachable",
-							changedAt: new Date().toISOString(),
-							message: result.message,
-						};
-				// 发出去不等,但登记进 track:关停得等这笔写交进 config 写道,写道才能关门。
-				opts.serviceCtx.track(
-					opts.configStore
-						.recordTargetReachability(target.id, next)
-						.catch((e) =>
-							log.warn(
-								logText("log.pipeline.reachabilityWriteFailed"),
-								{ event: "pipeline.target_reachability_write_failed", targetId: target.id },
-								e,
-							),
-						),
-				);
-			}
-		},
-	});
-	const targetTests = createTargetTester({ store: opts.configStore, dispatcher });
-	const testAdapterChanges = opts.adapters.onChange(() => targetTests.prune());
-	opts.serviceCtx.onDispose(() => testAdapterChanges.dispose(), "stop");
-	opts.serviceCtx.onDispose(() => targetTests.dispose(), "stop");
-
-	const masterTarget = (): PushTarget | undefined => {
-		const id = globals().master.targetId;
-		if (!id) return undefined;
-		return opts.configStore.getTargets().find((t) => t.id === id);
-	};
-
-	// 全局静音。到期时刻存在 globals 里 —— 重启不解除,网页上也看得见。
-	const muteState = createMuteState({
-		read: () => globals().mutedUntil,
-		write: async (until) => {
-			await opts.configStore.patchGlobals({ mutedUntil: until });
-		},
-	});
-
-	// 历史行要的「替谁、当时叫什么」:推送落行与被过滤的作品留痕共用这一份查法。
-	const historyReader: PushHistoryReader = {
-		subscriptionOf: (subscriptionId) => {
-			const subscription = opts.subscriptionStore.findById(subscriptionId);
-			if (!subscription) return undefined;
-			return {
-				subscription,
-				profile: opts.subscriptionStateStore.get(subscription.id)?.cachedProfile,
-			};
-		},
-	};
-	/** 往历史仓记一行。发出去不等,但登记进 track:关停得等这行历史(含图片落盘)交进历史写道,写道才能关门。 */
-	const recordHistory = (input: Parameters<typeof opts.historyStore.record>[0]): void => {
-		opts.serviceCtx.track(
-			opts.historyStore.record(input).catch((e) =>
-				log.warn(
-					logText("log.pipeline.historyRecordFailed"),
-					{
-						event: "pipeline.history_record_failed",
-						pushId: input.pushId,
-						subscriptionId: input.subscriptionId,
-						targetId: input.targetId,
-						feature: input.feature,
-					},
-					e,
-				),
-			),
-		);
-	};
-	/**
-	 * 一条被过滤挡下的作品 → 推送历史里的一行(ADR-0021 决策 34 的 🔗)。B 站动态与拓展作品两条路
-	 * (都经核心入口 `PostQueue` 的装配)的 `deps.recordFiltered` 都接到这儿;留痕不是推送,不经推送层、不走事件总线。
-	 */
-	const recordFilteredPost = (
-		filtered: Parameters<typeof historyRecordFromFilteredPost>[0],
-	): void => {
-		const input = historyRecordFromFilteredPost(filtered, historyReader);
-		if (input) recordHistory(input);
-	};
-
-	const push = new PushRouter({
-		speech: () => {
-			const ai = globals().ai;
-			const settings = ai.speech;
-			const service = resolveSpeechService(settings, resolveAIProfile(ai));
-			return {
-				mode: (id) => settings.byTarget[id] ?? settings.mode,
-				support: (id) => dispatcher.audioSupport(id),
-				synthesize: (text) => speechPayload(service, text),
-			};
-		},
-		timezone: () => globals().timezone,
-		dispatcher,
-		store: opts.subscriptionStore,
-		master: masterTarget() ?? null,
-		logger: log,
-		serviceCtx: opts.serviceCtx,
-		defaults: () => globals().defaults,
-		muted: () => muteState.isMuted(),
-		// 锚点带 AI 版时逐目标挑哪一份,现取:面板里改了例外,下一次推送就按新的。
-		aiWriting: () => globals().ai.writing,
-		quietHoursNow: opts.quietHoursNow,
-		onSend: (info) => {
-			// 一次推送 × 一个目标 = 历史一行;无目标那次也记(面板上才看得见)。
-			const input = historyRecordFromSend(info, historyReader);
-			if (input) recordHistory(input);
-		},
-	});
-	push.start();
-
-	// ---------- Master notifier ----------
-	// 推送链路错误(`pipeline-error`)→ 主人私聊,共用一张 per-source 60s 节流表。登录失效不在这里:
-	// 那是「主人该知道的事」,由下面的问题通知器说(带「已恢复」)。
-	// Web dashboard 上同样会通过 AlertShell 看到 pipeline-error;两路通道互不影响。
-	const masterNotifier = new MasterNotifier({
-		bus: opts.bus,
-		push,
-		logger: log,
-		serviceCtx: opts.serviceCtx,
-	});
-	masterNotifier.install();
-
-	// ---------- 问题通知器 ----------
-	// 问题表里 `notify` 为真的问题 → 主人私聊(只有真送到才算说过,没送到限次再送;清掉时补「已恢复」)。
-	// 与上面的 MasterNotifier 各有各的节流表:推送链路错误按 source,问题按 报的人 + code。
-	const problemNotifier = createProblemNotifier({
-		table: opts.problems,
-		notify: (text) => push.notifyMaster(text),
-		serviceCtx: opts.serviceCtx,
-		logger: log,
-	});
-
-	const labelDeps = {
-		sources: opts.sources,
-		extensionPlatformLabel: opts.extensionPlatformLabel,
-		extensionPostNoun: opts.extensionPostNoun,
-	};
+	const delivery = createPipelineDelivery(opts);
+	const { dispatcher, push, masterTarget, targetTests, recordFilteredPost, muteState } = delivery;
 
 	const aiDeps: CommentaryDeps = {
 		serviceCtx: aiCtx,
@@ -564,77 +349,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	};
 	let commentary: CommentaryGenerator | null = createCommentary(aiDeps);
 
-	// ---------- ImageRenderer (optional) ----------
-	// Constructed when puppeteer is wired — at boot if chromePath was set, or at
-	// runtime via enableImageRendering() when the operator auto-detects Chrome in
-	// the dashboard (no restart). `cardStyle.enabled` is enforced inside
-	// DynamicPoller via the `imageEnabled` config field; when false
-	// the pipeline bypass the renderer and emit text-only payloads, so we keep the
-	// instance alive rather than hot-swapping on the user toggling the switch.
-	let imageRenderer: ImageRenderer | null = null;
-	// 字体读取口由 runtime 建好传进来,**全进程只有那一个** —— 从前这儿自建一个、
-	// 预览路由再自建一个,同一份几十兆的 `@font-face` 就在 512MB 的堆里存了两遍。
-	// 热切换浏览器会重建渲染器,读取口跨重建复用,免得又从盘上搓一遍。
-	const loadFontFace = opts.loadFontFace;
-
-	const buildImageRenderer = (pup: PuppeteerLike): ImageRenderer => {
-		return new ImageRenderer({
-			serviceCtx: imageCtx,
-			puppeteer: pup,
-			config: {
-				// 字体与背景图 2026-09-14 退役成皮肤旋钮:值住 `cardSkinKnobs`,由渲染器自己
-				// 读盘解析(见 `skin/knob-assets.ts`)。这里不再喂那两样。
-				cardSkinKnobs: globals().defaults.cardSkinKnobs,
-			},
-			resolveAsset: (id) => readCardBgDataUrl(opts.dataRoot, id),
-			resolveFontFace: loadFontFace,
-			// 卡上的时间按全局时区排;出卡那一刻现取,主人改了设置,后续的卡立刻跟上。
-			timezone: () => globals().timezone,
-			// 作品卡里的图库引用(配图 / 封面 / 头像 / 小图标)出图前经它转成可画的地址。
-			resolveImageRef: opts.resolveImageRef,
-			// 皮肤库那三口(接线层给);没给就是「只有内置默认皮肤」。
-			resolveCardSkin: opts.cardSkins?.get,
-			resolveCardSkinAsset: opts.cardSkins?.asset,
-			onCardSkinFallback: opts.cardSkins?.onFallback,
-		});
-	};
-	if (opts.puppeteer) {
-		imageRenderer = buildImageRenderer(opts.puppeteer);
-	}
-
-	// ---------- 背景图轮换游标(每次推送轮换 + fs 持久化)----------
-	// 游标按 `uid:kind` 独立,落盘 `<dataRoot>/runtime/card-bg-cursors.json`,重启续接不归零。
-	// pick 在推送点(room-session / DynamicPoller)同步推进;脏标记驱动定时 flush,避免每
-	// 推送写盘。注入给动态轮询与直播监听。
-	const cursorFile = dataPath(opts.dataRoot, ...CARD_BG_CURSORS_FILE);
-	const loadCursors = (): Record<string, number> => {
-		try {
-			const parsed: unknown = JSON.parse(readFileSync(cursorFile, "utf8"));
-			return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
-		} catch {
-			return {}; // 首次运行 / 文件缺失 / 损坏 → 从零开始
-		}
-	};
-	const cardBgRotator: CardBgRotator = createCardBgRotator(loadCursors());
-	const flushCursors = (): void => {
-		if (!cardBgRotator.isDirty()) return;
-		try {
-			atomicWriteJsonSync(cursorFile, cardBgRotator.snapshot());
-			cardBgRotator.clearDirty();
-		} catch (e) {
-			log.warn(
-				logText("log.pipeline.cursorWriteFailed"),
-				{ event: "pipeline.background_cursors_write_failed", path: cursorFile },
-				e,
-			);
-		}
-	};
-	const cursorFlushTimer = setInterval(flushCursors, 30_000);
-	cursorFlushTimer.unref?.();
-	// 轮换前过滤盘上已不存在的资产(配置里的悬空引用):死条目不占游标位、不会渲染成
-	// 原封面;全悬空返回 undefined → 推送点静态兜底。今天只剩直播封面在轮 —— 卡片背景图
-	// 那条链 2026-09-20 删掉(背景图归皮肤的 `image` 旋钮)。
-	const pickExistingCardBg = makeExistingCardBgPicker(opts.dataRoot, cardBgRotator.pick);
+	const cards = createPipelineCards(opts);
 
 	// ---------- 作品来源 ----------
 	// 来源只管生产(B 站的是动态轮询:拉 feed、判新、翻译、抓图),作品经来源上下文交给核心入口 `postQueue`;
@@ -665,8 +380,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				postTemplates: (sub) => opts.sources.get(sub.identity.sourceKey)?.descriptor.postTemplates,
 				targetIds,
 			}),
-			// 渲染器与 AI 会被热换:**必须是读外层 let 的闭包**,按值传就是「开机时没有浏览器,之后一直没有卡片」而门禁全绿。
-			image: () => imageRenderer ?? undefined,
+			// 渲染器与 AI 均可热换，每次推送时取最新实例。
+			image: () => cards.imageRenderer ?? undefined,
 			ai: () => commentary ?? undefined,
 			cardFailures,
 			avatar: profileAvatarOf,
@@ -724,12 +439,6 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		},
 	});
 
-	// 登记过的内置来源的撤销把手(`registerSource`);关停时先于作品入口收。
-	const sourceRegistrations: Disposable[] = [];
-	// 每个把手撤登记之后的收尾(等来源 `stop()` 落定、收上下文)。拓展收摊时自己先撤、把手同步返回而收尾还在路上,
-	// 这时它已不在 `sourceRegistrations` 里,关停靠这一份才等得到它。永不拒。
-	const sourceClosings = new Set<Promise<void>>();
-
 	// ---------- Bus wiring ----------
 	const handles: Disposable[] = [postQueue];
 
@@ -753,8 +462,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				globals,
 				targetIds,
 				commentary,
-				imageRenderer: () => imageRenderer,
-				pickExistingCardBg,
+				imageRenderer: () => cards.imageRenderer,
+				pickExistingCardBg: cards.pickExistingCardBg,
 				imageFetcher: opts.imageFetcher,
 				readImage: opts.readImage,
 				sendFor: (id) => boundLivePush(push, id),
@@ -764,6 +473,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			})
 		: undefined;
 	if (live) handles.push(live);
+	const registrations = createSourceRegistrations(opts, postQueue, live, coreLiveCtx.logger);
 
 	// 订阅删了:关于它的问题跟着清(宿主在清,不补「已恢复」)。表是总线的消费者,不是转发器 ——
 	// `problems-changed` 不会再翻回 `subscription-changed`。
@@ -862,8 +572,8 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				// B 站那两格(cron / 健康检查间隔)在 B 站自己的设置里:cron 由 B 站来源自己听,健康检查间隔由登录系统(`bilibili/auth/`)自己听。
 				// ImageRenderer 热更(仅在已构造时有意义)。配色 / 字体 / 数据区显示项都已经
 				// 退役成皮肤旋钮,这里只剩旋钮那一份要送下去。
-				if ((cardStyleChanged || skinKnobsChanged) && imageRenderer) {
-					imageRenderer.updateConfig({
+				if (cardStyleChanged || skinKnobsChanged) {
+					cards.imageRenderer?.updateConfig({
 						cardSkinKnobs: g.defaults.cardSkinKnobs,
 					});
 				}
@@ -881,7 +591,6 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	// ---------- Disposal ----------
 	// 关停钩子(下方 onDispose(dispose))与测试都会调到 dispose:幂等守卫,避免对各运行时部件
 	// .stop()/.dispose() 二次调用与重复 warn 噪音,再调交回同一个 promise。
-	let disposed = false;
 	let disposing: Promise<void> | undefined;
 	const dispose = async (): Promise<void> => {
 		if (disposing) return disposing;
@@ -889,25 +598,9 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		return disposing;
 	};
 	const closeAll = async (): Promise<void> => {
-		disposed = true;
 		connectionProbe.dispose();
-		clearInterval(cursorFlushTimer);
-		flushCursors(); // 关停前把未落盘的游标推进写一次,重启续接
-
-		// 来源先停(后登记的先停),再关作品入口:停下之后不许再上报。各来源的 `stop()` 在这个同步段里全部叫到,
-		// 然后等全部在途的收尾落定(撤销后丢弃旧来源的迟到作品),才往下关作品入口。
-		for (const registration of sourceRegistrations.splice(0).reverse()) {
-			try {
-				registration.dispose();
-			} catch (e) {
-				log.warn(
-					logText("log.pipeline.sourceDisposeFailed"),
-					{ event: "pipeline.source_dispose_failed" },
-					e,
-				);
-			}
-		}
-		await Promise.all(sourceClosings);
+		cards.dispose();
+		await registrations.close();
 		for (const h of handles.splice(0)) {
 			try {
 				h.dispose();
@@ -915,124 +608,20 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				// best-effort
 			}
 		}
-		try {
-			push.stop();
-		} catch (e) {
-			log.warn(logText("log.pipeline.pushStopFailed"), { event: "pipeline.push_stop_failed" }, e);
-		}
-		try {
-			masterNotifier.dispose();
-		} catch (e) {
-			log.warn(
-				logText("log.pipeline.masterNotifierStopFailed"),
-				{ event: "pipeline.master_notifier_dispose_failed" },
-				e,
-			);
-		}
-		try {
-			problemNotifier.dispose();
-		} catch (e) {
-			log.warn(
-				logText("log.pipeline.problemNotifierStopFailed"),
-				{ event: "pipeline.problem_notifier_dispose_failed" },
-				e,
-			);
-		}
+		delivery.dispose();
 	};
 	opts.serviceCtx.onDispose(dispose, "stop");
 	return {
 		targetTests,
-		registerSource: async (entry) => {
-			// stop() 尚未落定时旧上下文仍可能交作品，来源键却已能被重新登记。
-			let revoked = false;
-			const registration = await registerBuiltinSource({
-				...entry,
-				// 来源的登录状态变了 → 总线上一条 `subscription-auth-changed`(宿主订阅、宿主发,来源拿不到总线)。
-				onAuthChanged: (state) =>
-					opts.bus.emit("subscription-auth-changed", { sourceKey: entry.sourceKey, state }),
-				registry: opts.sources,
-				linkResolvers: opts.linkResolvers,
-				aiToolProviders: opts.aiToolProviders,
-				subscriptions: opts.subscriptionStore,
-				defaults: () => globals().defaults,
-				bus: opts.bus,
-				enqueue: (event) => {
-					if (!revoked) postQueue.enqueue(event);
-				},
-				// 没接拓展订阅的直播(没有场次引擎)时来源报直播是接线漏了:丢弃并记 error,不静默吞。
-				liveSignals: (signal) => {
-					if (!live) {
-						coreLiveCtx.logger.error(logText("log.pipeline.liveSignalDropped"), {
-							event: "pipeline.live_signal_dropped",
-							identity: signal.identity,
-							kind: signal.kind,
-						});
-						return;
-					}
-					live.applySignal(signal);
-				},
-				liveInteractions: (subscriptionId, report) => {
-					if (!live) {
-						coreLiveCtx.logger.error(logText("log.pipeline.liveInteractionDropped"), {
-							event: "pipeline.live_interaction_dropped",
-							subscriptionId,
-							kind: report.kind,
-						});
-						return;
-					}
-					live.applyInteraction(subscriptionId, report);
-				},
-				profiles: (subscriptionIds, report) => opts.profileReports.report(subscriptionIds, report),
-				problems: opts.problems,
-			});
-			// 登记途中 `dispose()` 已跑完:关停那一遍没收到这个把手,来源却已起来 —— 当场收掉,别留孤儿。
-			if (disposed) {
-				revoked = true;
-				await registration.dispose();
-				throw new Error("registerSource: the pipeline is disposed; the registration is dropped");
-			}
-			// 撤登记幂等:拓展收摊时自己撤,推送链路关停再兜底收一遍,第二遍什么都不做。
-			const revocable: Disposable = {
-				dispose() {
-					if (revoked) return;
-					revoked = true;
-					postQueue.stopSource(entry.sourceKey);
-					const at = sourceRegistrations.indexOf(revocable);
-					if (at !== -1) sourceRegistrations.splice(at, 1);
-					// 收尾记进 `sourceClosings`,关停时等它;把手同步返回、不等(拓展那头发了就不管)。
-					const closing = registration.dispose().catch((e: unknown) => {
-						log.warn(
-							logText("log.pipeline.sourceDisposeFailed"),
-							{ event: "pipeline.source_dispose_failed", sourceKey: entry.sourceKey },
-							e,
-						);
-					});
-					sourceClosings.add(closing);
-					void closing.then(() => sourceClosings.delete(closing));
-				},
-			};
-			sourceRegistrations.push(revocable);
-			// 重启之后来源登记完:它名下要监听、手里没场次的订阅问一次,在播就认出一场(来源没实现拉取式则什么都不做)。
-			live?.pollUnseen(entry.sourceKey);
-			return revocable;
-		},
-		fallbackCreatorName: (identity) =>
-			displayNameOf(
-				{
-					profileName: opts.subscriptionStore
-						.listByIdentity(identity)
-						.map((sub) => opts.subscriptionStateStore.get(sub.id)?.cachedProfile?.name)
-						.find((name) => name !== undefined && name.trim() !== ""),
-				},
-				subscriptionIdentityLabelOf(identity, labelDeps),
-			),
+		registerSource: registrations.registerSource,
+		fallbackCreatorName,
 		push,
 		muteState,
 		fetchProfile,
 		fetchVideoViews,
 		searchCreators,
 		usageStore: opts.usageStore,
-		// getter,理由同下面的 `imageRenderer` —— 这也是个会被热重载重新赋值的 let。
+		// 常驻 AI 与出图器都要通过 getter 现取。
 		// 写成普通属性的话它就是**启动那一刻的值拷贝**:没配 AI 起的服务永远是 null,
 		// 主人在设置页补上 apiKey 后热重载确实把实例建起来了,可读这个字段的聊天路由还是拿到 null,
 		// 于是「保存成功却照样报『还没填齐』,重启才好」。反向亦然:撤掉密钥后它会
@@ -1044,12 +633,9 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			commentary = next;
 			live?.setCommentary(next);
 		},
-		setImageRenderer(next) {
-			imageRenderer = next;
-		},
-		// getter:`imageRenderer` 是个会被热切换重新赋值的 let,取值必须每次现读。
+		setImageRenderer: cards.setImageRenderer,
 		get imageRenderer() {
-			return imageRenderer;
+			return cards.imageRenderer;
 		},
 		viewerChatStats: () => live?.viewerChatStats() ?? { subscriptions: 0, words: 0, senders: 0 },
 		liveSession: (subscriptionId: string) => live?.session(subscriptionId),
@@ -1091,21 +677,12 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			return {
 				dynamic: true,
 				live: liveReady,
-				image: imageRenderer !== null && g.defaults.cards.enabled,
+				image: cards.imageRenderer !== null && g.defaults.cards.enabled,
 				ai: commentary !== null && g.ai.enabled,
 			};
 		},
-		enableImageRendering: (pup: PuppeteerLike): boolean => {
-			if (imageRenderer) return false; // 幂等:已启用,不重复构造浏览器
-			imageRenderer = buildImageRenderer(pup);
-			return true;
-		},
-		// 热切换浏览器来源(dashboard 改 chromePath / chromeEndpoint):无条件重建
-		// renderer 并重新注入动态轮询与直播监听。旧 adapter 的 dispose 由调用方(cards 路由)
-		// 负责 —— 推送链路各层不持有 adapter,只消费 renderer。
-		swapImageRendering: (pup: PuppeteerLike): void => {
-			imageRenderer = buildImageRenderer(pup);
-		},
+		enableImageRendering: cards.enableImageRendering,
+		swapImageRendering: cards.swapImageRendering,
 		dispose,
 	};
 }

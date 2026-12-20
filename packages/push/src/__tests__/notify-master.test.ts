@@ -14,10 +14,9 @@ import type {
 	NotificationPayload,
 	PushTarget,
 } from "@bilibili-notify/internal";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it } from "vite-plus/test";
 import { PushRouter } from "../push-router";
-import { type FakeDispatcher, pushBase } from "./helpers";
+import { type FakeDispatcher, makeStore, pushBase } from "./helpers";
 
 type LogRec = { level: "info" | "warn" | "error" | "debug"; msg: string };
 
@@ -32,15 +31,7 @@ function makeLogger(): { logger: Logger; logs: LogRec[] } {
 	};
 }
 
-const emptyStore: SubscriptionStore = {
-	list: () => [],
-	findByIdentity: () => undefined,
-	listByIdentity: () => [],
-	findById: () => undefined,
-	upsert: () => {},
-	removeById: () => undefined,
-	replaceAll: () => {},
-};
+const emptyStore = makeStore([]);
 
 const PRIVATE = {
 	id: "m1",

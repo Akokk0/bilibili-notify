@@ -552,6 +552,45 @@ describe("ConfigStore", () => {
 		expect(scopes).toEqual(["targets", "subscriptions"]);
 	});
 
+	it.each(["patch", "upsert"])(
+		"删除目标时并发保存旧订阅（%s）不能写回已删除的路由和附加项",
+		async (mode) => {
+			const connection = makeOnebotConnection();
+			await store.upsertConnection(connection);
+			const id = randomUUID();
+			await store.upsertTarget({
+				id,
+				name: "群聊",
+				connectionId: connection.id,
+				kind: "session",
+				scope: "group",
+				enabled: true,
+				address: "10001",
+			});
+			const sub = makeSampleSubscription();
+			sub.routing.post = [id];
+			sub.extraTargets.atAllPost[id] = true;
+			await store.upsertSubscription(sub);
+
+			const removal = store.deleteTarget(id);
+			const save =
+				mode === "patch"
+					? store.patchSubscription(sub.id, {
+							routing: sub.routing,
+							extraTargets: sub.extraTargets,
+						})
+					: store.upsertSubscription(sub);
+			await Promise.all([
+				expect(removal).resolves.toBe(true),
+				expect(save).rejects.toMatchObject({ scope: "subscriptions", code: "conflict" }),
+			]);
+			const fresh = createTestConfigStore(dataDir);
+			await fresh.load();
+			expect(fresh.getSubscriptions()[0]).toMatchObject({ routing: { post: [] } });
+			expect(fresh.getSubscriptions()[0]?.extraTargets.atAllPost).toEqual({});
+		},
+	);
+
 	it("upsertConnection(webhook) 自动创建系统托管 target", async () => {
 		const connection = makeWebhookConnection();
 		await store.upsertConnection(connection);
@@ -668,6 +707,32 @@ describe("ConfigStore", () => {
 		expect(store.getTargets()).toHaveLength(1);
 	});
 
+	it("删除托管连接时订阅写入失败，连接与目标一起回滚且不广播", async () => {
+		const connection = makeWebhookConnection();
+		await store.upsertConnection(connection);
+		const sub = makeSampleSubscription();
+		sub.routing.post = [managedEndpointTargetId(connection.id)];
+		await store.upsertSubscription(sub);
+		bus.events.length = 0;
+		const original = [store.getConnections(), store.getTargets(), store.getSubscriptions()];
+		const path = join(stateDir, "subscriptions.json");
+		const bytes = await readFile(path);
+		await rm(path);
+		await mkdir(path);
+		await expect(store.deleteConnection(connection.id)).rejects.toThrow();
+		expect(configScopes(bus)).toEqual([]);
+		await rm(path, { recursive: true });
+		await writeFile(path, bytes);
+		const reloaded = createTestConfigStore(dataDir);
+		await reloaded.load();
+		for (const current of [store, reloaded]) {
+			expect([current.getConnections(), current.getTargets(), current.getSubscriptions()]).toEqual(
+				original,
+			);
+		}
+		await reloaded.close();
+	});
+
 	it("deleteConnection(webhook) 级联删除托管 target 并清理订阅 routing / extraTargets", async () => {
 		const connection = makeWebhookConnection();
 		await store.upsertConnection(connection);
@@ -735,6 +800,50 @@ describe("ConfigStore", () => {
 			store.replaceSections({ targets: [{ ...target, connectionId: feishu.id } as PushTarget] }),
 		).rejects.toBeInstanceOf(ConfigValidationError);
 		expect(store.getTargets().find((t) => t.id === target.id)?.connectionId).toBe(connection.id);
+	});
+
+	it.each(["delete", "create"])(
+		"删除连接与添加群目标并发（%s 先提交），重启后仍然一致",
+		async (first) => {
+			const connection = makeOnebotConnection();
+			await store.upsertConnection(connection);
+			const add = () =>
+				store.upsertTarget({
+					id: randomUUID(),
+					name: "群聊",
+					connectionId: connection.id,
+					kind: "session",
+					scope: "group",
+					enabled: true,
+					address: "10001",
+				});
+			const remove = () => store.deleteConnection(connection.id);
+			const results = await Promise.allSettled(
+				first === "delete" ? [remove(), add()] : [add(), remove()],
+			);
+			expect(results).toMatchObject([
+				{ status: "fulfilled" },
+				{ status: "rejected", reason: { name: "ConfigValidationError" } },
+			]);
+			const reloaded = createTestConfigStore(dataDir);
+			await reloaded.load();
+			for (const current of [store, reloaded]) {
+				const expected = first === "delete" ? 0 : 1;
+				expect(current.getConnections()).toHaveLength(expected);
+				expect(current.getTargets()).toHaveLength(expected);
+			}
+			await reloaded.close();
+		},
+	);
+
+	it("新建连接后立即写回探测结果，仍按提交顺序生效", async () => {
+		const connection = makeOnebotConnection();
+		const state = { status: "reachable" as const, lastCheckedAt: "2026-06-06T00:00:00.000Z" };
+		await Promise.all([
+			store.upsertConnection(connection),
+			store.recordConnectionProbeState(connection.id, state),
+		]);
+		expect(store.getConnections()[0]?.probeState).toEqual(state);
 	});
 
 	it("deleteConnection(onebot) 仍在被 target 引用时拒绝", async () => {
@@ -1242,12 +1351,11 @@ describe("ConfigStore.close", () => {
 		});
 	});
 
-	it("close 等得到嵌套排队的写(replaceSections 排在 globals 的写后面、关门时才轮到它去拿其余分区)", async () => {
+	it("close 等待排在 globals 写入后的跨分区恢复", async () => {
 		const sub = makeSampleSubscription("33333");
 		storageWriteGate.hold();
 		const patching = store.patchGlobals({ profileRefreshCron: "*/3 * * * *" });
 		await storageWriteGate.arrived();
-		// 外层任务排在 globals 的队里干等:内层四个分区的写要等它跑起来才会一层层交进来。
 		const replacing = store.replaceSections({ subscriptions: [sub] });
 
 		const closing = store.close();

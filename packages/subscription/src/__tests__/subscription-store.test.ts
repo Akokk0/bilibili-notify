@@ -66,6 +66,18 @@ function lastOps(bus: ReturnType<typeof makeFakeBus>): SubscriptionOp[] | undefi
 }
 
 describe("SubscriptionStore — CRUD + diff", () => {
+	it("普通编辑保留发送资格，同一订阅换来源后旧信号作废", () => {
+		const store = createSubscriptionStore(makeFakeBus());
+		const subscription = makeSub("123");
+		store.upsert(subscription);
+		const initial = store.activeSignal(subscription.id);
+		store.upsert({ ...subscription, notes: "备注" });
+		expect(store.activeSignal(subscription.id)).toBe(initial);
+		store.replaceAll([makeExtSub("123", subscription.id)]);
+		expect(initial?.aborted).toBe(true);
+		expect(store.activeSignal(subscription.id)?.aborted).toBe(false);
+	});
+
 	it("upsert 新订阅 → 触发 add op", () => {
 		const bus = makeFakeBus();
 		const store = createSubscriptionStore(bus);

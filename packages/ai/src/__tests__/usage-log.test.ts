@@ -86,8 +86,9 @@ function makeGen(
 	return { gen, info };
 }
 
-/** 只要 `[usage]` 那几行 —— 别的 info(启动、改配置)不关这里的事。 */
-const usageLines = (info: string[]) => info.filter((l) => l.startsWith("[usage]"));
+/** 按模型字段筛出用量日志，排除启动和配置更新日志。 */
+const usageLines = (info: string[]) =>
+	info.filter((line) => / · (?:模型|Model|モデル)=/.test(line));
 
 /** chat completions 的一份 usage。 */
 function chatUsage(input: number, cached: number, output: number, reasoning: number) {
@@ -169,7 +170,7 @@ describe("用量日志 —— 接线", () => {
 		await gen.comment("一条动态", "post");
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 12345(缓存命中 11000)· 输出 321(思考 120)",
+			"作品点评 · 模型=gpt-test · 1 轮 · 输入 12345(缓存命中 11000)· 输出 321(思考 120)",
 		]);
 	});
 });
@@ -211,7 +212,7 @@ describe("用量日志 —— 每种逻辑调用有自己的标签", () => {
 
 		const lines = usageLines(info);
 		expect(lines).toHaveLength(1);
-		expect(lines[0].startsWith(`[usage] ${label} · 模型=gpt-test · 1 轮 · `)).toBe(true);
+		expect(lines[0].startsWith(`${label} · 模型=gpt-test · 1 轮 · `)).toBe(true);
 		expect(onUsage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scene, rounds: 1 }));
 	});
 
@@ -254,7 +255,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await gen.chat("帮我查查");
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 试推送 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 180)· 输出 30(思考 10)",
+			"试推送 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 180)· 输出 30(思考 10)",
 		]);
 		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -276,7 +277,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await gen.chat("帮我查查");
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 试推送 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 未知)· 输出 30(思考 未知)",
+			"试推送 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 未知)· 输出 30(思考 未知)",
 		]);
 	});
 
@@ -290,7 +291,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await gen.chat("帮我查查");
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 试推送 · 模型=gpt-test · 2 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
+			"试推送 · 模型=gpt-test · 2 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
 		]);
 		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -319,7 +320,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await gen.chat("Look it up");
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 试推送 · 模型=gpt-test · 4 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
+			"试推送 · 模型=gpt-test · 4 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
 		]);
 		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -341,7 +342,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await gen.comment("x", "post");
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
+			"作品点评 · 模型=gpt-test · 1 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
 		]);
 	});
 
@@ -354,7 +355,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await gen.chatStatelessStream([{ role: "user", content: "在吗" }], { onDelta() {} });
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 面板聊天 · 模型=gpt-test · 1 轮 · 输入 50(缓存命中 0)· 输出 5(思考 0)",
+			"面板聊天 · 模型=gpt-test · 1 轮 · 输入 50(缓存命中 0)· 输出 5(思考 0)",
 		]);
 	});
 
@@ -368,7 +369,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 
 		expect(oai.chatCreate).toHaveBeenCalledTimes(2);
 		expect(usageLines(info)).toEqual([
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 60(缓存命中 30)· 输出 6(思考 0)",
+			"作品点评 · 模型=gpt-test · 1 轮 · 输入 60(缓存命中 30)· 输出 6(思考 0)",
 		]);
 	});
 
@@ -384,7 +385,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 
 		expect(oai.chatCreate).toHaveBeenCalledTimes(2);
 		expect(usageLines(info)).toEqual([
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 70(缓存命中 0)· 输出 7(思考 0)",
+			"作品点评 · 模型=gpt-test · 1 轮 · 输入 70(缓存命中 0)· 输出 7(思考 0)",
 		]);
 	});
 
@@ -409,7 +410,7 @@ describe("用量日志 —— 一次逻辑调用只记一行,各轮加总", () =
 		await expect(gen.chat("帮我查查")).rejects.toThrow();
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 试推送 · 模型=gpt-test · 1 轮 · 输入 100(缓存命中 80)· 输出 10(思考 4)· 未完成",
+			"试推送 · 模型=gpt-test · 1 轮 · 输入 100(缓存命中 80)· 输出 10(思考 4)· 未完成",
 		]);
 		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -432,8 +433,7 @@ describe("用量日志 —— 流式 chat completions 的三种 usage 落点", (
 		});
 		return { text, deltas, lines: usageLines(info) };
 	}
-	const WANT =
-		"[usage] 面板聊天 · 模型=gpt-test · 1 轮 · 输入 12345(缓存命中 11000)· 输出 321(思考 120)";
+	const WANT = "面板聊天 · 模型=gpt-test · 1 轮 · 输入 12345(缓存命中 11000)· 输出 321(思考 120)";
 
 	it("OpenAI / 百炼 / 方舟:usage 单独一块、在 finish_reason 那块之后、choices 是空数组", async () => {
 		const { text, deltas, lines } = await runStream([
@@ -489,7 +489,7 @@ describe("用量日志 —— 流式 chat completions 的三种 usage 落点", (
 
 		expect(text).toBe("主人晚上好");
 		expect(lines).toEqual([
-			"[usage] 面板聊天 · 模型=gpt-test · 1 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
+			"面板聊天 · 模型=gpt-test · 1 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
 		]);
 	});
 
@@ -519,7 +519,7 @@ describe("用量日志 —— 流式 chat completions 的三种 usage 落点", (
 		await gen.chatStatelessStream([{ role: "user", content: "查查" }], { onDelta() {} });
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 面板聊天 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 180)· 输出 30(思考 10)",
+			"面板聊天 · 模型=gpt-test · 2 轮 · 输入 250(缓存命中 180)· 输出 30(思考 10)",
 		]);
 	});
 });
@@ -626,7 +626,7 @@ describe("用量日志 —— responses 风味", () => {
 		content: [{ type: "output_text", text }],
 	});
 	const fnCallItem = { type: "function_call", call_id: "k1", name: "fake_tool", arguments: "{}" };
-	const WANT = "[usage] 面板聊天 · 模型=gpt-test · 1 轮 · 输入 900(缓存命中 512)· 输出 70(思考 30)";
+	const WANT = "面板聊天 · 模型=gpt-test · 1 轮 · 输入 900(缓存命中 512)· 输出 70(思考 30)";
 
 	it("流式:从 response.completed 的 response.usage 读", async () => {
 		const { gen, info } = makeGen({ apiFlavor: "responses" });
@@ -656,7 +656,7 @@ describe("用量日志 —— responses 风味", () => {
 
 		expect(text).toBe("好");
 		expect(usageLines(info)).toEqual([
-			"[usage] 面板聊天 · 模型=gpt-test · 1 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
+			"面板聊天 · 模型=gpt-test · 1 轮 · 输入 未知(缓存命中 未知)· 输出 未知(思考 未知)",
 		]);
 	});
 
@@ -713,7 +713,7 @@ describe("用量日志 —— responses 风味", () => {
 		await gen.chatStatelessStream(history, { onDelta() {} });
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 面板聊天 · 模型=gpt-test · 2 轮 · 输入 1800(缓存命中 1024)· 输出 140(思考 60)",
+			"面板聊天 · 模型=gpt-test · 2 轮 · 输入 1800(缓存命中 1024)· 输出 140(思考 60)",
 		]);
 	});
 });
@@ -730,7 +730,7 @@ describe("用量日志 —— 不走 callAPI 的两条副路", () => {
 		]);
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 起标题 · 模型=gpt-test · 1 轮 · 输入 40(缓存命中 0)· 输出 4(思考 0)",
+			"起标题 · 模型=gpt-test · 1 轮 · 输入 40(缓存命中 0)· 输出 4(思考 0)",
 		]);
 		expect(onUsage).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -772,7 +772,7 @@ describe("用量日志 —— 不走 callAPI 的两条副路", () => {
 		await gen.comment("看我的猫狗", "post", ["https://img/cat.jpg", "https://img/dog.jpg"]);
 
 		expect(usageLines(info)).toEqual([
-			"[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 200(缓存命中 100)· 输出 10(思考 0)",
+			"作品点评 · 模型=gpt-test · 1 轮 · 输入 200(缓存命中 100)· 输出 10(思考 0)",
 		]);
 	});
 });
@@ -790,14 +790,11 @@ it("用量行和调用标签在输出时取四语，切语言不改变已发出�
 		for (const [locale, expected] of [
 			[
 				"en",
-				"[usage] Post comment · Model=gpt-test · Rounds=1 · Input 10(cache hits 0)· Output 2(reasoning 0)",
+				"Post comment · Model=gpt-test · Rounds=1 · Input 10(cache hits 0)· Output 2(reasoning 0)",
 			],
-			[
-				"ja",
-				"[usage] 作品コメント · モデル=gpt-test · 1 回 · 入力 10(キャッシュ命中 0)· 出力 2(推論 0)",
-			],
-			["zh-TW", "[usage] 作品點評 · 模型=gpt-test · 1 輪 · 輸入 10(快取命中 0)· 輸出 2(思考 0)"],
-			["zh-CN", "[usage] 作品点评 · 模型=gpt-test · 1 轮 · 输入 10(缓存命中 0)· 输出 2(思考 0)"],
+			["ja", "作品コメント · モデル=gpt-test · 1 回 · 入力 10(キャッシュ命中 0)· 出力 2(推論 0)"],
+			["zh-TW", "作品點評 · 模型=gpt-test · 1 輪 · 輸入 10(快取命中 0)· 輸出 2(思考 0)"],
+			["zh-CN", "作品点评 · 模型=gpt-test · 1 轮 · 输入 10(缓存命中 0)· 输出 2(思考 0)"],
 		] as const) {
 			texts.set({ locale: locale === "zh-CN" ? "en" : "zh-CN", voice: "maid" });
 			let finish: ((value: ReturnType<typeof msgResp>) => void) | undefined;

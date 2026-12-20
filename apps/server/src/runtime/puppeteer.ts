@@ -94,6 +94,7 @@ export function loginBrowserLauncher(explicit: string | undefined) {
 		const browser = await puppeteer.launch({
 			executablePath: virtualDisplay ? wrapper : path,
 			headless,
+			downloadBehavior: { policy: "deny" },
 			pipe: true,
 			timeout: 15000,
 			// Keep popups blocked. No portable profile, shared renderer or external debugger.

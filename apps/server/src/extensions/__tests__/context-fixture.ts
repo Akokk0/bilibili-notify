@@ -93,6 +93,7 @@ export function makeRuntime(
 	redactor = createValueRedactor(),
 	imageFactory?: CreateExtensionContextOptions["createImageFetcher"],
 	launchLoginBrowser?: CreateExtensionContextOptions["launchLoginBrowser"],
+	apiRevision = 0,
 ) {
 	const host = fakeHost();
 	const mounts = createExtensionMounts({ logger: silentLogger });
@@ -114,6 +115,7 @@ export function makeRuntime(
 			? {
 					...stubs.manifest,
 					id,
+					apiRevision,
 					contributes: {
 						subscription: {
 							label: "Sample",
