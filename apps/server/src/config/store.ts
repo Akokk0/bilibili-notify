@@ -45,7 +45,7 @@ import {
 	settingsFieldsFromSchema,
 	type TargetReachability,
 } from "@bilibili-notify/internal";
-import { atomicWriteFile, atomicWriteJson } from "@bilibili-notify/storage";
+import { atomicWriteJson } from "@bilibili-notify/storage";
 import {
 	findIdentityDuplicates,
 	findNewIdentityDuplicates,
@@ -74,6 +74,7 @@ import type { BootstrapConfig } from "./schema.js";
 import type { ConfigSecrets, SecretStore } from "./secret-store.js";
 import { brokenInstanceIdTakenMessage } from "./settings-problems.js";
 import { ConfigValidationError } from "./validation-error.js";
+import { writeConfigFiles } from "./write-config-files.js";
 
 /**
  * ConfigStore — central runtime config holder.
@@ -129,6 +130,13 @@ export interface ConfigSections {
 	subscriptionTags?: SubscriptionTag[];
 	connections?: Connection[];
 	targets?: PushTarget[];
+}
+
+interface RoutingEdit<T> {
+	value: T;
+	connections?: Connection[];
+	targets?: PushTarget[];
+	subscriptions?: Subscription[];
 }
 
 /**
@@ -394,15 +402,6 @@ function deepMerge<T>(base: T, patch: unknown): T {
 }
 
 /**
- * 整份字节拷贝(留 `.bak` / 从 `.bak` 退回用):读出来再原子写到目标,拷到一半断电不会留下
- * 半份 `.bak`。权限跟着源文件走 —— 连接里有 token,不能因为备份放宽。
- */
-async function copyFileAtomic(from: string, to: string): Promise<void> {
-	const { mode } = await stat(from);
-	await atomicWriteFile(to, await readFile(from), { mode: mode & 0o777 });
-}
-
-/**
  * 落盘前把全部 AI 密钥(每家两把,加搜索后端的)抠成空串,回一份深拷贝。`settings/core.json` **不加密**,漏掉任何
  * 一把就是明文躺在盘上。内存里的 `this.globals` 留着真值(推送链路经 getGlobals 读),只有盘上那份被抠掉。
  * 具体规则见 `./ai-secrets.ts#stripAiSecrets`。
@@ -463,29 +462,6 @@ async function readJsonOrInit<T>(
 		}
 		throw err;
 	}
-}
-
-/** 一个文件落盘前的样子(字节与权限),写失败时按它原样推回去。 */
-interface FileSnapshot {
-	bytes: Buffer;
-	mode: number;
-}
-
-/** 记下文件此刻的字节与权限;文件不在回 `undefined`(推回去 = 删掉)。其余读盘错误原样抛。 */
-async function snapshotFile(path: string): Promise<FileSnapshot | undefined> {
-	try {
-		const [bytes, info] = await Promise.all([readFile(path), stat(path)]);
-		return { bytes, mode: info.mode & 0o777 };
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw err;
-	}
-}
-
-/** 把 {@link snapshotFile} 记下的样子原样写回去;当时不存在就删掉。 */
-async function restoreFile(path: string, before: FileSnapshot | undefined): Promise<void> {
-	if (before === undefined) await rm(path, { force: true });
-	else await atomicWriteFile(path, before.bytes, { mode: before.mode });
 }
 
 /** 读一个 JSON 文件;不存在回 `undefined`,**不替它建**(与 {@link readJsonOrInit} 的区别)。 */
@@ -724,7 +700,7 @@ export const CONNECTION_NOT_FOUND = "connection not found";
  * {@link assertTargetKeepsConnection} 管。**只在写入口调**:读盘不查(连接不在了的目标
  * 照旧读进来、发送时 `not_found`,不挡开机)。
  */
-function assertTargetOwner(target: PushTarget, connections: readonly Connection[]): void {
+function assertTargetOwner(target: PushTarget, connections: readonly Connection[]): Connection {
 	const owner = connections.find((a) => a.id === target.connectionId);
 	if (!owner) {
 		throw ConfigValidationError.invalid(
@@ -733,6 +709,7 @@ function assertTargetOwner(target: PushTarget, connections: readonly Connection[
 			[{ path: ["connectionId"], message: tr("config.store.connectionMissing") }],
 		);
 	}
+	return owner;
 }
 
 /** 目标建好之后焊死在它那条连接上:换机器人改连接自己的参数就行,底下的目标不用动。 */
@@ -1053,7 +1030,7 @@ class NodeConfigStore implements ConfigStore {
 	 * 「没设过」同形,要不要停那个拓展由装载器看这张表决定。文件原样留在盘上,重存(写盘成功)才清。
 	 */
 	private readonly extensionSettingsIssues = new Map<string, Issue>();
-	/** 订阅:一份列表、一个文件(ADR-0021 决策 15)。写一律走 {@link writeSubscriptions}。 */
+	/** 订阅:一份列表、一个文件(ADR-0021 决策 15)。写入前用 {@link prepareSubscriptions} 保留隔离项。 */
 	private subscriptions: Subscription[];
 	private subscriptionEntries: SubscriptionEntry[] = [];
 	/** 订阅标签表(ADR-0034),与订阅同一个文件、同一条队。 */
@@ -1158,13 +1135,21 @@ class NodeConfigStore implements ConfigStore {
 		next: readonly Subscription[],
 		tags: readonly SubscriptionTag[] = this.subscriptionTags,
 	): Promise<void> {
-		this.assertSubscriptionsWritable(next);
-		assertKnownTags(next, tags);
-		const merged = subscriptionFile(next, tags, this.subscriptionEntries);
+		const merged = this.prepareSubscriptions(next, tags);
 		await atomicWriteJson(this.path("subscriptions"), merged.file);
 		this.subscriptions = [...next];
 		this.subscriptionEntries = merged.entries;
 		this.subscriptionTags = [...tags];
+	}
+
+	private prepareSubscriptions(
+		next: readonly Subscription[],
+		tags: readonly SubscriptionTag[],
+		validate?: () => void,
+	) {
+		this.assertSubscriptionsWritable(next, validate);
+		assertKnownTags(next, tags);
+		return subscriptionFile(next, tags, this.subscriptionEntries);
 	}
 
 	private assertSubscriptionsWritable(next: readonly Subscription[], validate?: () => void): void {
@@ -1827,19 +1812,10 @@ class NodeConfigStore implements ConfigStore {
 
 			// ---- 2) 落盘:集成的先写,核心的最后写;核心那份(连密钥袋)写失败,把写过的集成推回原样 ----
 			// 回滚按**字节**:盘上可能留着坏格原文(或整份半截 JSON),把内存值写回去会被默认值换掉。
-			const written: Array<{ path: string; before: FileSnapshot | undefined }> = [];
-			try {
-				for (const [key, next] of integrations) {
-					const path = this.integrationPath(key);
-					const before = await snapshotFile(path);
-					await atomicWriteJson(path, withRawSettings(next, retained.get(key) ?? []));
-					written.push({ path, before });
-				}
-				if (core) await this.writeGlobals(core);
-			} catch (e) {
-				for (const { path, before } of written) await restoreFile(path, before).catch(() => {});
-				throw e;
-			}
+			const writes: Array<[string, unknown]> = [];
+			for (const [key, next] of integrations)
+				writes.push([this.integrationPath(key), withRawSettings(next, retained.get(key) ?? [])]);
+			await writeConfigFiles(writes, core ? () => this.writeGlobals(core) : undefined);
 
 			// ---- 3) 都写成了才换进内存与坏格表(核心那份 writeGlobals 已经换了) ----
 			for (const [key, next] of integrations) {
@@ -2013,30 +1989,64 @@ class NodeConfigStore implements ConfigStore {
 		return deepClone(saved);
 	}
 
-	/**
-	 * 一条连接落盘之后的**连带账**:托管的端点目标跟着同步、目标换 id 时订阅里的
-	 * 引用跟着改写,最后按「这一轮到底动了哪几个分区」发事件。
-	 *
-	 * upsert 与 patch 共用这一份 —— 两处各抄一遍的话,加一个连带分区时总会漏掉一边,
-	 * 而症状是「改连接时同步了、打补丁时没同步」这种只有真机才露馅的分叉。
-	 */
-	private async syncEndpointSideEffects(connection: Connection): Promise<void> {
-		let targetAliases = new Map<string, string>();
-		const targetsChanged = hasManagedTarget(connection)
-			? await this.runScoped("targets", async () => {
-					const synced = syncManagedEndpointTarget(connection, this.targets);
-					targetAliases = synced.aliases;
-					if (!synced.changed) return false;
-					await atomicWriteJson(this.path("targets"), synced.next);
-					this.targets = synced.next;
-					this.touch("targets");
-					return true;
-				})
-			: false;
-		const subscriptionsChanged = await this.replaceSubscriptionTargetAliases(targetAliases);
-		this.bus.emit("config-changed", { scope: "connections" });
-		if (targetsChanged) this.bus.emit("config-changed", { scope: "targets" });
-		if (subscriptionsChanged) this.bus.emit("config-changed", { scope: "subscriptions" });
+	/** 持锁读取关联分区，先算完连带变更，再一次提交。通知时所有读口已是同一版。 */
+	private async editRouting<T>(prepare: () => RoutingEdit<T>): Promise<T> {
+		const { value, changed } = await this.runAllScopes(async () => {
+			const { value, connections, targets, subscriptions } = prepare();
+			const merged =
+				subscriptions && this.prepareSubscriptions(subscriptions, this.subscriptionTags);
+			const writes: Array<[string, unknown]> = [];
+			if (connections) writes.push([this.path("connections"), connections]);
+			if (targets) writes.push([this.path("targets"), targets]);
+			if (merged) writes.push([this.path("subscriptions"), merged.file]);
+			await writeConfigFiles(writes);
+
+			const changed: ConfigScope[] = [];
+			if (connections) {
+				this.connections = connections;
+				changed.push("connections");
+			}
+			if (targets) {
+				this.targets = targets;
+				changed.push("targets");
+			}
+			if (subscriptions && merged) {
+				this.subscriptions = subscriptions;
+				this.subscriptionEntries = merged.entries;
+				changed.push("subscriptions");
+			}
+			for (const scope of changed) this.touch(scope);
+			return { value, changed };
+		});
+		for (const scope of changed) this.bus.emit("config-changed", { scope });
+		return value;
+	}
+
+	private withoutTargets(ids: string[]) {
+		const removed = new Set(ids);
+		const cleaned = removeTargetIdsFromSubscriptions(this.subscriptions, ids);
+		return {
+			targets: this.targets.filter((t) => !removed.has(t.id)),
+			...(cleaned.changed && { subscriptions: cleaned.next }),
+		};
+	}
+
+	private withEndpoint(connection: Connection, targets = this.targets) {
+		if (!hasManagedTarget(connection)) return targets === this.targets ? {} : { targets };
+		const synced = syncManagedEndpointTarget(connection, targets);
+		const replaced = replaceTargetIdsInSubscriptions(this.subscriptions, synced.aliases);
+		return {
+			...(synced.changed || targets !== this.targets ? { targets: synced.next } : {}),
+			...(replaced.changed && { subscriptions: replaced.next }),
+		};
+	}
+
+	private planConnection(connection: Connection): RoutingEdit<Connection> {
+		return {
+			value: connection,
+			connections: upsertById(this.connections, connection),
+			...this.withEndpoint(connection),
+		};
 	}
 
 	async upsertConnection(connection: Connection): Promise<void> {
@@ -2066,7 +2076,7 @@ class NodeConfigStore implements ConfigStore {
 			| { mode: "upsert"; connection: Connection }
 			| { mode: "create"; input: unknown; platformSnapshot: PlatformSnapshot },
 	): Promise<void> {
-		const saved = await this.runScoped("connections", async () => {
+		await this.editRouting(() => {
 			let candidate: unknown;
 			if (job.mode === "create") {
 				// 宿主独写的两格(快照、探测状态)不在这份 schema 里,带来了也被剥掉。
@@ -2089,17 +2099,12 @@ class NodeConfigStore implements ConfigStore {
 			};
 			const existing = this.connections.find((a) => a.id === connection.id);
 			if (existing) assertConnectionIdentityStable(existing, connection);
-			const next = upsertById(this.connections, connection);
-			await atomicWriteJson(this.path("connections"), next);
-			this.connections = next;
-			this.touch("connections");
-			return connection;
+			return this.planConnection(connection);
 		});
-		await this.syncEndpointSideEffects(saved);
 	}
 
 	async patchConnection(id: string, patch: DeepPartial<Connection>): Promise<Connection> {
-		const result = await this.runScoped("connections", async () => {
+		const result = await this.editRouting(() => {
 			const idx = this.connections.findIndex((a) => a.id === id);
 			if (idx < 0) {
 				throw ConfigValidationError.notFound(
@@ -2124,14 +2129,8 @@ class NodeConfigStore implements ConfigStore {
 							...parsed.data,
 							settings: this.validatedSettings(parsed.data.adapterKey, parsed.data.settings),
 						};
-			const next = [...this.connections];
-			next[idx] = connection;
-			await atomicWriteJson(this.path("connections"), next);
-			this.connections = next;
-			this.touch("connections");
-			return connection;
+			return this.planConnection(connection);
 		});
-		await this.syncEndpointSideEffects(result);
 		return deepClone(result);
 	}
 
@@ -2183,60 +2182,26 @@ class NodeConfigStore implements ConfigStore {
 	}
 
 	async deleteConnection(id: string): Promise<boolean> {
-		const removedConnection = await this.runScoped("connections", async () => {
-			const idx = this.connections.findIndex((a) => a.id === id);
-			if (idx < 0) return undefined;
-			const connection = this.connections[idx] as Connection;
-			// 引用检查必须在任务体内(执行期)对 this.targets 求值,而非 enqueue
-			// 时 —— 在 scope 外同步检查会与并行 targets 队列竞态:check 通过后、
-			// 删除执行前一个 upsertTarget 引用该连接即产生孤儿 target。
-			// (互补:upsertTarget 侧 assertTargetOwner 也校验连接存在。)
+		return this.editRouting(() => {
+			const connection = this.connections.find((c) => c.id === id);
+			if (!connection) return { value: false };
 			const referencing = this.targets.filter((t) => t.connectionId === id).map((t) => t.id);
-			if (!hasManagedTarget(connection) && referencing.length > 0) {
+			if (referencing.length && !hasManagedTarget(connection)) {
 				throw ConfigValidationError.conflict(
 					"connections",
 					tr("config.store.connectionInUse", { value0: referencing.length }),
 				);
 			}
-			const next = this.connections.filter((_, i) => i !== idx);
-			await atomicWriteJson(this.path("connections"), next);
-			this.connections = next;
-			this.touch("connections");
-			return connection;
+			return {
+				value: true,
+				connections: this.connections.filter((c) => c.id !== id),
+				...(referencing.length > 0 && this.withoutTargets(referencing)),
+			};
 		});
-		if (!removedConnection) return false;
-
-		let targetsChanged = false;
-		let subscriptionsChanged = false;
-		if (hasManagedTarget(removedConnection)) {
-			let removedTargetIds: string[] = [];
-			targetsChanged = await this.runScoped("targets", async () => {
-				removedTargetIds = this.targets.filter((t) => t.connectionId === id).map((t) => t.id);
-				const next = this.targets.filter((t) => t.connectionId !== id);
-				if (next.length === this.targets.length) return false;
-				await atomicWriteJson(this.path("targets"), next);
-				this.targets = next;
-				this.touch("targets");
-				return true;
-			});
-			subscriptionsChanged = await this.runScoped("subscriptions", async () => {
-				const cleaned = removeTargetIdsFromSubscriptions(this.subscriptions, removedTargetIds);
-				if (!cleaned.changed) return false;
-				await this.writeSubscriptions(cleaned.next);
-				this.touch("subscriptions");
-				return true;
-			});
-		}
-
-		this.bus.emit("config-changed", { scope: "connections" });
-		if (targetsChanged) this.bus.emit("config-changed", { scope: "targets" });
-		if (subscriptionsChanged) this.bus.emit("config-changed", { scope: "subscriptions" });
-		return true;
 	}
 
 	async upsertTarget(target: PushTarget): Promise<void> {
-		let targetAliases: ReadonlyMap<string, string> = new Map();
-		await this.runScoped("targets", async () => {
+		await this.editRouting(() => {
 			const parsed = PushTargetSchema.safeParse(target);
 			if (!parsed.success) {
 				throw ConfigValidationError.fromZod("targets", parsed.error);
@@ -2245,7 +2210,7 @@ class NodeConfigStore implements ConfigStore {
 				this.targets.find((t) => t.id === parsed.data.id),
 				parsed.data,
 			);
-			assertTargetOwner(parsed.data, this.connections);
+			const owner = assertTargetOwner(parsed.data, this.connections);
 			if (this.globals.master?.targetId === parsed.data.id && !isPrivateTarget(parsed.data)) {
 				throw ConfigValidationError.invalid("targets", masterTargetInUse());
 			}
@@ -2256,28 +2221,17 @@ class NodeConfigStore implements ConfigStore {
 			if (parsed.data.kind === "endpoint" && parsed.data.managedBy !== "connection") {
 				throw ConfigValidationError.invalid("targets", tr("config.store.endpointManaged"));
 			}
-			let next = upsertById(this.targets, parsed.data);
+			const next = upsertById(this.targets, parsed.data);
 			// 交回托管同步:恢复回来的那条可能带着**老 id**(makeManagedEndpointTarget 取的是
 			// `existing?.id ?? 确定性id`,老记录会一直保留自己的 id),与该连接名下当前那条
 			// 并存。由它决定谁留下、把另一个记进 aliases,订阅引用随后跟着改写 —— 与
 			// upsertConnection 完全同一条路径,别在这儿另写一套。
-			const owner = this.connections.find((a) => a.id === parsed.data.connectionId);
-			if (owner && hasManagedTarget(owner)) {
-				const synced = syncManagedEndpointTarget(owner, next);
-				next = synced.next;
-				targetAliases = synced.aliases;
-			}
-			await atomicWriteJson(this.path("targets"), next);
-			this.targets = next;
-			this.touch("targets");
+			return { value: undefined, ...this.withEndpoint(owner, next) };
 		});
-		const subscriptionsChanged = await this.replaceSubscriptionTargetAliases(targetAliases);
-		this.bus.emit("config-changed", { scope: "targets" });
-		if (subscriptionsChanged) this.bus.emit("config-changed", { scope: "subscriptions" });
 	}
 
 	async patchTarget(id: string, patch: DeepPartial<PushTarget>): Promise<PushTarget> {
-		const result = await this.runScoped("targets", async () => {
+		const result = await this.editRouting(() => {
 			const idx = this.targets.findIndex((t) => t.id === id);
 			if (idx < 0) {
 				throw ConfigValidationError.notFound(
@@ -2301,12 +2255,8 @@ class NodeConfigStore implements ConfigStore {
 			}
 			const next = [...this.targets];
 			next[idx] = parsed.data;
-			await atomicWriteJson(this.path("targets"), next);
-			this.targets = next;
-			this.touch("targets");
-			return parsed.data;
+			return { value: parsed.data, targets: next };
 		});
-		this.bus.emit("config-changed", { scope: "targets" });
 		return deepClone(result);
 	}
 
@@ -2334,10 +2284,9 @@ class NodeConfigStore implements ConfigStore {
 	}
 
 	async deleteTarget(id: string): Promise<boolean> {
-		const removed = await this.runScoped("targets", async () => {
-			const idx = this.targets.findIndex((t) => t.id === id);
-			if (idx < 0) return false;
-			const target = this.targets[idx] as PushTarget;
+		return this.editRouting(() => {
+			const target = this.targets.find((t) => t.id === id);
+			if (!target) return { value: false };
 			if (target.managedBy === "connection") {
 				throw ConfigValidationError.conflict("targets", tr("config.store.targetDeleteManaged"));
 			}
@@ -2347,23 +2296,8 @@ class NodeConfigStore implements ConfigStore {
 					tr("config.store.masterDeleteBlocked", { value0: masterTargetInUse() }),
 				);
 			}
-			const next = this.targets.filter((_, i) => i !== idx);
-			await atomicWriteJson(this.path("targets"), next);
-			this.targets = next;
-			this.touch("targets");
-			return true;
+			return { value: true, ...this.withoutTargets([id]) };
 		});
-		if (!removed) return false;
-		const subscriptionsChanged = await this.runScoped("subscriptions", async () => {
-			const cleaned = removeTargetIdsFromSubscriptions(this.subscriptions, [id]);
-			if (!cleaned.changed) return false;
-			await this.writeSubscriptions(cleaned.next);
-			this.touch("subscriptions");
-			return true;
-		});
-		this.bus.emit("config-changed", { scope: "targets" });
-		if (subscriptionsChanged) this.bus.emit("config-changed", { scope: "subscriptions" });
-		return removed;
 	}
 
 	/**
@@ -2376,8 +2310,7 @@ class NodeConfigStore implements ConfigStore {
 	 *    target id,而原状态已被覆盖,用户连退回去都做不到。
 	 *
 	 * 这里分两步:**先把所有分区校验完(一个字节都不写)**,再落盘。落盘顺序是三个数组
-	 * 先写(可回滚)、globals 最后写(`writeGlobals` 自带密钥袋回滚);数组写之前各留一份
-	 * `.bak`,任何一步炸了就拿它们推回去。
+	 * 先写(可回滚)、globals 最后写(`writeGlobals` 自带密钥袋回滚);前序写入保留原字节和权限，后续失败则恢复。
 	 *
 	 * 缺席的分区保持不动。返回真正改过的 scope。
 	 */
@@ -2434,54 +2367,30 @@ class NodeConfigStore implements ConfigStore {
 			assertMasterTarget((globals ?? this.globals).master, effTargets, "globals");
 			const synced = syncManagedEndpointTargets(effConnections, effTargets);
 			const replaced = replaceTargetIdsInSubscriptions(effSubs, synced.aliases);
-			this.assertSubscriptionsWritable(replaced.next, options.validate);
-			assertKnownTags(replaced.next, effTags);
+			const mergedSubscriptions = this.prepareSubscriptions(
+				replaced.next,
+				effTags,
+				options.validate,
+			);
 
 			if (options.dryRun) return [];
 
-			// ---- 3) 落盘:数组先写(留 .bak),globals 最后写 -------------------
+			// ---- 3) 落盘:数组先写,globals 最后写 -------------------
 			const writes: Array<[string, unknown]> = [];
 			for (const [key, value] of integrations ?? [])
 				writes.push([this.integrationPath(key), value]);
 			for (const { path, value } of extensionSettings) writes.push([path, value]);
 			const subsTouched = Boolean(subscriptions) || Boolean(subscriptionTags) || replaced.changed;
-			const mergedSubscriptions = subscriptionFile(
-				replaced.next,
-				effTags,
-				this.subscriptionEntries,
-			);
 			if (subsTouched) {
 				writes.push([this.path("subscriptions"), mergedSubscriptions.file]);
 			}
 			if (connections) writes.push([this.path("connections"), effConnections]);
 			if (targets || synced.changed) writes.push([this.path("targets"), synced.next]);
 
-			const backups: Array<[string, string]> = [];
-			// 写之前还不存在的:推回去 = 删掉它,否则开机时读到的是半新半旧。
-			const created: string[] = [];
-			for (const [path] of writes) {
-				if (!(await fileExists(path))) {
-					created.push(path);
-					continue;
-				}
-				// 🔴 **不能叫 `.bak`**:那个名字是 v1→v2 迁移留给主人的**救命原件**(「迁移错了
-				// 还能自己捞回去」),而这里这份是写一半用来推回去的临时件、`finally` 里无条件
-				// 删掉 —— 同名的话,恢复一次备份就把那份原件顺手抹了,没有一行日志。
-				const bak = `${path}.restore.bak`;
-				await copyFileAtomic(path, bak);
-				backups.push([path, bak]);
-			}
-			try {
-				for (const [path, value] of writes) await atomicWriteJson(path, value);
-				// 恢复是「以这一份为准」的整体替换:本机的坏格一起换掉、问题清掉,不比值、不放回。
-				if (globals) await this.writeGlobals(globals, "replace");
-			} catch (e) {
-				for (const [path, bak] of backups) await copyFileAtomic(bak, path).catch(() => {});
-				for (const path of created) await rm(path, { force: true }).catch(() => {});
-				throw e;
-			} finally {
-				for (const [, bak] of backups) await rm(bak, { force: true }).catch(() => {});
-			}
+			await writeConfigFiles(
+				writes,
+				globals ? () => this.writeGlobals(globals, "replace") : undefined,
+			);
 
 			// ---- 4) 双写都成了才更新内存 -----------------------------------
 			const touched: ConfigScope[] = [];
@@ -2530,28 +2439,9 @@ class NodeConfigStore implements ConfigStore {
 
 	// ---- internals ------------------------------------------------------
 
-	/**
-	 * 一次拿住全部四把 scope 锁。顺序固定(globals → subscriptions → connections →
-	 * targets),别的调用方一次只拿一把,所以不会死锁。
-	 */
+	/** 一次入队，避免跨分区的变更被后来提交的单分区写抢先。 */
 	private runAllScopes<T>(task: () => Promise<T>): Promise<T> {
-		return this.runScoped("globals", () =>
-			this.runScoped("subscriptions", () =>
-				this.runScoped("connections", () => this.runScoped("targets", task)),
-			),
-		);
-	}
-
-	private async replaceSubscriptionTargetAliases(
-		aliases: ReadonlyMap<string, string>,
-	): Promise<boolean> {
-		return this.runScoped("subscriptions", async () => {
-			const replaced = replaceTargetIdsInSubscriptions(this.subscriptions, aliases);
-			if (!replaced.changed) return false;
-			await this.writeSubscriptions(replaced.next);
-			this.touch("subscriptions");
-			return true;
-		});
+		return this.writes.run(["globals", "subscriptions", "connections", "targets"], task);
 	}
 
 	private touch(scope: ConfigScope): void {
@@ -2569,9 +2459,6 @@ class NodeConfigStore implements ConfigStore {
 	}
 
 	async close(): Promise<void> {
-		// 先等空再关门:`runAllScopes` 是四层嵌套的 `runScoped`,外层任务已经在跑、内层还没交进来的时候
-		// 就关门的话,内层会被拒,一次恢复备份半路夭折。先 flush 把嵌套交进来的也等完,再关。
-		await this.writes.flush();
 		await this.writes.close();
 	}
 }
