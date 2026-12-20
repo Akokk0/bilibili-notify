@@ -17,7 +17,7 @@
 | ① 来源与装配 | `apps/server/src/bilibili/dynamic` · `apps/server/src/bilibili/live/session` · `apps/server/src/posts` · `apps/server/src/live` | 来源层把平台数据翻成中立输入（作品：只生产，交给 `PostQueue`；直播交 `reportLive` / `reportLiveInteraction`）；中立装配过滤（作品）、管场次、出卡、分组、交给绑到订阅上的发送 |
 | ② 适配 | `apps/server/src/push/bound-push.ts` | 把来源与装配的枚举翻成推送的词；B 站那条边把 uid 翻成订阅（作品：来源与装配交的 uid 在这里换成订阅、入队）；把装配交来的一次推送（锚点）翻成推送层的 `Push` |
 | ③ 路由与闸 | `packages/push` · `PushRouter.push(push)` | 交进来时判一次（订阅、总开关、静音、免扰）+ 每个锚点选目标 |
-| ④ 发送 | 同上 · `sendAnchor` → `sendBatch` → `sendSequence` → `sendToTarget` | 按锚点先后、分条、重试、@全体 分流；被静音 / 免扰挡下的只记不发 |
+| ④ 发送 | 同上 · `sendAnchor` → `sendBatch` → `sendSequence` → `deliverToTarget` | 按锚点先后、分条、重试、@全体 分流；被静音 / 免扰挡下的只记不发 |
 | ⑤ 投递 | `apps/server/src/push/target-dispatcher.ts` | 按连接找 adapter，真发出去 |
 | ⑥ 历史 | `onSend` → `runtime/push-history.ts` → `history/store.ts` | 一行 = 一次推送 × 一个目标 |
 
@@ -68,7 +68,7 @@ B 站直播和动态共用宿主提供的名单。只有 `needsLiveAccessCheck` 
 | `createSerialGate` | `packages/internal/src/util/serial-gate.ts` | 串行闸（全仓**只此一把**，渲染闸也是它）：`run` 经闸跑一件异步活，送达次序 = 发起次序，防「下播卡晚于新一场开播卡」的倒序、失败不断链。作品按订阅过闸（`PostQueue`，先交的那条出卡慢也先送到）；拓展来源的上报在交给核心之前由 `createExtensionSource` 的 `createSerialQueue` 保序；直播按订阅（`bindLivePush`，决策 67） |
 | 出卡入口 | 作品卡：`ImageRenderer.generatePostCard(post)`（吃中立的 `Post`；B 站动态先经 `apps/server/src/bilibili/dynamic` 的 `postFromDynamic` 翻成 `Post`、**交给核心之前**再经 `apps/server/src/bilibili/images.ts` 的 `fetchPostImages` 把图抓进图库（同一步还处理头像：外层作者的头像不在这里填，核心出卡时读订阅资料里的引用补、零网络；转发的原作者通常不是订阅的人，按 `repostAvatarUrlOf` 从原始动态读出的地址与配图同一并发上限现抓，抓不到就不画；正文表情同理，地址由 `emojiUrlsOf` 从原始动态读出（含被转发的原动态），表情那一档缩放（128 宽）抓、填进表情片段的 `image`，抓不到的卡上画文字），链接预览直接造 `Post`）；拓展作品经 `apps/server/src/extensions/extension-source.ts` 的 `createExtensionSource` 翻成 `Post` 再走同一个 `generatePostCard`（图由拓展先用 `ctx.storeImage` 存进图库，上报只带引用）。直播卡：`ImageRenderer.generateLiveCard(input)`（**只此一个入口**，吃中立的 `LiveCardInput`；B 站房间数据先经 `apps/server/src/bilibili/live/live-card-input.ts` 的 `liveDetailsFromRoomInfo` 翻成 `LiveDetails`，拓展的上报经 `extension-source.ts` 的 `createExtensionSource` 翻成带 `LiveDetails` 的中立信号，两者再由 `apps/server/src/live/live-card-input.ts` 的 `liveCardInputFromDetails` 翻成卡输入） | 不收平台原始数据。`Post` 里的图只认图库引用（`PostImage.ref`、`Creator.avatar`、正文小图标与表情、附加块文字行图标），出图器出卡前经宿主注入的 `resolveImageRef`（`images/image-data-url.ts`：引用 → 读字节 → data URL）事先解析；没有引用只有网址的图画占位，data URL 原样进卡 —— 出图器不联网（3a-37）：渲染页的请求闸在浏览器适配层 `runtime/puppeteer.ts`，每一页都开、只放行 `data:`，别的请求掐断，出图器按卡汇总记一条警告；解析不到的引用画占位，不拖累整张卡。**直播卡同理但兜底不同**：`cover: PostImage` 有 `ref` 认解析结果、解析不到当成没有封面（画直播专属的「暂无封面」占位、`live.hasCover` 为假，不退回 `url`），只有 `url` 原样用；`creator.avatar` 解析不到或没有，头像块整块收起；主人设的自定义直播封面优先级最高。`startedAt` 是 ISO、读不懂当没有开播时刻，数字格只收精确数（缺了那一格不画） |
 
-**取消与重启**。删除或停用订阅、关闭生效的作品开关、更换订阅身份、撤销来源或关闭队列时，放弃相关的排队任务和仍在处理的作品。即使立即恢复，也不会补发旧作品。已发出的请求可自然结束，结果不再用于后续推送。已经交给推送层的消息由推送层继续处理。
+**取消与重启**。删除或停用订阅、关闭生效的作品开关、更换订阅身份、撤销来源或关闭队列时，放弃相关的排队任务和仍在处理的作品。即使立即恢复，也不会补发旧作品。已发出的请求可自然结束，结果不再用于后续推送。已交给推送层的消息由推送层按订阅的启用周期管理。
 
 拓展作品翻成作品的规矩（`extensions/extension-source.ts` 的 `createExtensionSource`，决策 55 / 68 / 69 / 71 / 72 / 77，ADR-0021 决策 22 下 10-05 的 🔗）：**交给核心之前就翻，图也先由拓展写进图库**（3a-27 起；被屏蔽的 / 关了出图 / 版式藏起卡片的作品，图也照样先存）；第一个话题进 `Post.topic`（正文上方的话题标签），富文本片段由拓展随上报交来，适配层按 schema 核下（片段拼起来对不上正文就丢 `richText` 并记进「上报出入」）并交给 `normalizePost` 整理，BN 不按 `#` 自己猜；带视频就带 `video`，宿主不再替它写 `label: "投稿了视频"`；互动数照搬成数字、排版归出图器；配图 / 视频封面 / 事件带来的作者头像都由拓展经 `ctx.storeImage` 存进图库，`PostImage` 只放引用与宽高（`createExtensionSource` 读图库文件头补宽高、gif 标动图）；每条上报最多 30 张作品图，卡上仍只画前 9 张、其余占张数给 `+N`；图库引用读不回时只放 `ref` 并记 debug，出图器画占位；链接部件是信封的 `url`；**不附图集**（图集从 `post.images` 推出来、只取带公网网址的图，拓展交的是图库引用、没有网址，所以自然没有）；AI 看作品图 + 视频封面：只有图库引用的经 `readImage` 读出字节、单张超 3 MiB 跳过、编成 data URL，最多 `POST_COMMENT_IMAGES_MAX`（4）张（B 站同一个数）。卡上作者与 `{name}` 走 contract 的 `displayNameOf`：事件里的作者名 → 资料名 → 身份标签（别名已退役，ADR-0021 决策 16；`notes` 是备注，**不当名字用**）；身份标签按来源描述符的 `externalIdNoun` 拼；头像事件带了图库引用就用它，否则用资料里引用的那一张（没有就没有头像块）。
 
@@ -95,9 +95,11 @@ B 站直播和动态共用宿主提供的名单。只有 `needsLiveAccessCheck` 
 
 ### ③ 路由与闸
 
-一次推送整个交给 `PushRouter.push(push)`：`Push = { subscriptionId, feature, allowAtAll?, anchors }`，`anchors` 是按顺序排好的锚点（`PushAnchor = { role, extra?, messages }`：本体至多一个且排第一个，其余是附加项；`messages` 是现成的一串载荷或一个约定）。3b 起（ADR-0032 决策 2）锚点上多一格可选的 AI 版 `aiMessages`（`PushAnchor`、`PostPushAnchor` 与装配侧的 `LivePushAnchor` 各一格，形状同 `messages`；直播这边只有下播总结会带），推送层用 `PushRouterOptions.aiWriting: () => AiWritingSettings`（必填，每个锚点发出时现取）自己现取 `ai.writing`，推导某个目标用哪一份正文：`sendAnchor` 在收窄出目标之后逐目标挑，本体且特性是 `post` 看 `writing.post`，带 `liveSummary` 键的附加项看 `writing.liveSummary`，别的锚点没有 AI 版这回事；例外（`byTarget`）写了听例外，没写跟默认行（`aiWritingFor`）。「谁收」（路由、闸、附加项三态表）与「用哪份字」是两个维度，互不干涉。`aiMessages` 没给、约定被拒绝、结果为空，都当没有 AI 版，所有目标收 `messages`（锚点不跳过；`messages` 自己为空或被拒绝才跳过）。被静音挡下的行、无目标那一行（记「默认那一份」，只看默认行）、@全体 分支（`sendBatch` / `sendAtAllThenCard` 按目标取载荷，先不 @ 的组、后 @ 的组的次序不变）都按各自目标的那份；历史一行一目标，存的就是它实际收到的那份，重推照它发。装配那头（`deliverPost`）模板正文恒备，AI 总开关开着且 `writing.post` 默认开或任一现存目标的例外开才去点评，点评回来是空串 / 只有空白算没写出来；这道生成门折在 `postSettingsOf` 的 `aiEnabled` 里（`makePostSettingsReader` 递进现存目标 id 的读口，悬空的例外 id 不算开着）。它全仓只有 `boundPostPush`（B 站动态、拓展作品）与 `boundLivePush`（B 站、拓展直播）两类调用点。
+一次推送整个交给 `PushRouter.push(push)`：`Push = { subscriptionId, feature, allowAtAll?, anchors }`，`anchors` 是按顺序排好的锚点（`PushAnchor = { role, extra?, messages }`：本体至多一个且排第一个，其余是附加项；`messages` 是现成的一串载荷或一个约定）。3b 起（ADR-0032 决策 2）锚点上多一格可选的 AI 版 `aiMessages`（`PushAnchor`、`PostPushAnchor` 与装配侧的 `LivePushAnchor` 各一格，形状同 `messages`；直播这边只有下播总结会带），推送层用 `PushRouterOptions.aiWriting: () => AiWritingSettings`（必填，每个锚点发出时现取）自己现取 `ai.writing`，推导某个目标用哪一份正文：`sendAnchor` 在收窄出目标之后逐目标挑，本体且特性是 `post` 看 `writing.post`，带 `liveSummary` 键的附加项看 `writing.liveSummary`，别的锚点没有 AI 版这回事；例外（`byTarget`）写了听例外，没写跟默认行（`aiWritingFor`）。「谁收」（路由、闸、附加项三态表）与「用哪份字」是两个维度，互不干涉。`aiMessages` 没给、约定被拒绝、结果为空，都当没有 AI 版，所有目标收 `messages`（锚点不跳过；`messages` 自己为空或被拒绝才跳过）。被静音挡下的行、无目标那一行（记「默认那一份」，只看默认行）、@全体 分支（`sendBatch` 按目标取载荷，先不 @ 的组、后 @ 的组的次序不变）都按各自目标的那份；历史一行一目标，存的就是它实际收到的那份，重推照它发。装配那头（`deliverPost`）模板正文恒备，AI 总开关开着且 `writing.post` 默认开或任一现存目标的例外开才去点评，点评回来是空串 / 只有空白算没写出来；这道生成门折在 `postSettingsOf` 的 `aiEnabled` 里（`makePostSettingsReader` 递进现存目标 id 的读口，悬空的例外 id 不算开着）。它全仓只有 `boundPostPush`（B 站动态、拓展作品）与 `boundLivePush`（B 站、拓展直播）两类调用点。
 
-**交进来那一刻判一次**（订阅在不在、总开关、全局静音、免扰时段），裁决管整次推送，之后的锚点不再看这四样。**锚点按先后发**：内容各做各的，前一个锚点对它该发的目标都有了结果才发后一个，空的跳过，约定被拒绝记一条警告并跳过；`push()` 在本体发完时返回，其后的锚点在后台接着发（经 `serviceCtx.track` 登记，关停等它们）。每个锚点发出时现查订阅的路由与附加项表（`sendAnchor`）。routing 查找只有 2 处（每个锚点一次、重试前复检一次），**都按订阅 id**（`store.findById`）：同一个 UP 的两条订阅各推各的路由，拓展订阅（没有 uid）也找得到。推送层不分订阅是哪一支 —— 只有日志里那一截 `subscriptionLabel`（B 站 `uid=…`、拓展 `<拓展 id>:<外部 id>`）按支写。
+**订阅启用周期**。每次自动推送同时受路由器和订阅的取消信号约束。停用、删除、更换订阅身份或重启路由器会结束内容等待和退避重试，取消尚未发出的分条与附加项。重新启用不会接着发。停用前已交给渠道的请求可以完成并保留回执。手动补发与主人通知仍走原来的独立入口。
+
+**交进来那一刻判一次**（特性总开关、全局静音、免扰时段），裁决管整次推送，之后的锚点不再重算。**锚点按先后发**：内容各做各的，前一个锚点对它该发的目标都有了结果才发后一个，空的跳过，约定被拒绝记一条警告并跳过；`push()` 在本体发完时返回，其后的锚点在后台接着发（经 `serviceCtx.track` 登记，关停等它们）。每个锚点发出时现查订阅的路由与附加项表（`sendAnchor`）。routing 查找只有 2 处（每个锚点一次、重试前复检一次），**都按订阅 id**（`store.findById`）：同一个 UP 的两条订阅各推各的路由，拓展订阅（没有 uid）也找得到。推送层不分订阅是哪一支 —— 只有日志里那一截 `subscriptionLabel`（B 站 `uid=…`、拓展 `<拓展 id>:<外部 id>`）按支写。
 
 ### ④ 发送
 
@@ -156,7 +158,7 @@ QQ官方投递将片段准备/上传（`srv_send_msg=false`）与消息提交分
 
 | # | 闸 | 什么时候判 | 依据 | 挡掉之后 |
 |---|---|---|---|---|
-| 1 | disposed / generation | 交进来时、每个锚点发出前 | 生命周期 | 静默 |
+| 1 | 路由器和订阅的取消信号 | 收到推送、等待内容、逐条投递及重试时 | 当前启用周期 | 停止后续投递 |
 | 2 | 无订阅记录 | 交进来时 | `store.findById`（B 站那条边先在 ② 把 uid 翻成订阅 id） | 静默，什么都不留 |
 | 3 | **总开关** | 交进来时 | `eff.features[feature]` | 静默，什么都不留 |
 | 4 | 无可用目标 | 每个锚点 | `routing[feature] ∩ isEnabled` | **回调 `target: null`** → 历史落「无目标」行（静音 / 免扰期间也落） |

@@ -20,10 +20,9 @@ import {
 	PACKAGE_DICTS,
 	type PackageTextKey,
 } from "@bilibili-notify/internal/texts";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PushRouter } from "../push-router";
-import { type FakeDispatcher, pushBase } from "./helpers";
+import { type FakeDispatcher, makeStore, pushBase } from "./helpers";
 
 type LogRec = { level: "info" | "warn" | "error" | "debug"; msg: string; args: readonly unknown[] };
 
@@ -56,15 +55,7 @@ function makeDispatcher(box: { up: boolean }): { dispatcher: FakeDispatcher; sen
 	return { dispatcher, sent };
 }
 
-const emptyStore: SubscriptionStore = {
-	list: () => [],
-	findByIdentity: () => undefined,
-	listByIdentity: () => [],
-	findById: () => undefined,
-	upsert: () => {},
-	removeById: () => undefined,
-	replaceAll: () => {},
-};
+const emptyStore = makeStore([]);
 
 const master = {
 	id: "m1",

@@ -44,6 +44,8 @@ export interface SubscriptionStore {
 	listByIdentity(identity: Identity): Subscription[];
 	/** Find a subscription by its stable id; returns undefined if not found. */
 	findById(id: string): Subscription | undefined;
+	/** 仅在这次连续启用期间有效。停用、删除或更换身份即作废，普通编辑不打断投递。 */
+	activeSignal(id: string): AbortSignal | undefined;
 	/**
 	 * Insert or replace a subscription (match by id).
 	 * Emits 'subscription-changed' with an add or update op.
@@ -168,6 +170,18 @@ export function findNewIdentityDuplicates<T extends IdentifiedSubscription>(
 /** Factory function producing an in-memory SubscriptionStore. */
 export function createSubscriptionStore(bus: MessageBus): SubscriptionStore {
 	let subs: Subscription[] = [];
+	const active = new Map<string, { identity: Identity; controller: AbortController }>();
+	function publish(ops: SubscriptionOp[]) {
+		for (const { kind, sub } of ops) {
+			const current = active.get(sub.id);
+			if (!current) continue;
+			if (kind !== "remove" && sub.enabled && sameIdentity(current.identity, sub.identity))
+				continue;
+			active.delete(sub.id);
+			current.controller.abort();
+		}
+		if (ops.length) bus.emit("subscription-changed", { ops });
+	}
 
 	return {
 		list() {
@@ -182,30 +196,39 @@ export function createSubscriptionStore(bus: MessageBus): SubscriptionStore {
 		findById(id) {
 			return subs.find((s) => s.id === id);
 		},
+		activeSignal(id) {
+			const sub = subs.find((s) => s.id === id);
+			if (!sub?.enabled) return undefined;
+			const current = active.get(id);
+			if (current) return current.controller.signal;
+			const controller = new AbortController();
+			active.set(id, { identity: { ...sub.identity }, controller });
+			return controller.signal;
+		},
 		upsert(sub) {
 			const idx = subs.findIndex((s) => s.id === sub.id);
 			if (idx !== -1) {
 				// P2:内容未变则不发 update op(此前必发,engine 无谓 reconcile)。
 				if (sameSubscription(subs[idx] as Subscription, sub)) return;
 				subs = [...subs.slice(0, idx), sub, ...subs.slice(idx + 1)];
-				bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+				publish([{ kind: "update", sub }]);
 				return;
 			}
 			subs = [...subs, sub];
-			bus.emit("subscription-changed", { ops: [{ kind: "add", sub }] });
+			publish([{ kind: "add", sub }]);
 		},
 		removeById(id) {
 			const idx = subs.findIndex((s) => s.id === id);
 			if (idx === -1) return undefined;
 			const removed = subs[idx];
 			subs = [...subs.slice(0, idx), ...subs.slice(idx + 1)];
-			bus.emit("subscription-changed", { ops: [{ kind: "remove", sub: removed }] });
+			publish([{ kind: "remove", sub: removed }]);
 			return removed;
 		},
 		replaceAll(next) {
 			const ops = diff(subs, next);
 			subs = [...next];
-			if (ops.length > 0) bus.emit("subscription-changed", { ops });
+			publish(ops);
 		},
 	};
 }

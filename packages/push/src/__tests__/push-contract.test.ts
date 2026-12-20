@@ -609,6 +609,34 @@ describe("一次推送只判一次", () => {
 		expect(s.seen).toHaveLength(before.seen);
 	});
 
+	it("第一条已经交给渠道时停用，保留实际回执，取消剩余消息与目标", async () => {
+		const sub = subWith([T1, T2]);
+		const store = makeStore([sub]);
+		const { dispatcher, calls } = makeDispatcher({
+			failOn: () => {
+				store.upsert({ ...sub, enabled: false });
+				return false;
+			},
+		});
+		const seen: PushSendResult[] = [];
+		const router = new PushRouter({
+			...pushBase(),
+			store,
+			dispatcher,
+			logger: silentLogger,
+			onSend: (info) => seen.push(info),
+		});
+		router.start();
+		await router.push({
+			subscriptionId: sub.id,
+			feature: "post",
+			anchors: [{ role: "main", messages: [M1, M2] }],
+		});
+		expect(calls).toEqual([{ targetId: T1, payload: M1 }]);
+		expect(seen.map(flat)).toEqual([[T1, [["m1", "main", true]]]]);
+		router.stop();
+	});
+
 	it("交进来之后目标被移出路由 → 后面的锚点不再发给它", async () => {
 		const s = setupPush();
 		const later = deferred<NotificationPayload[]>();
@@ -675,6 +703,51 @@ describe("一次推送按锚点发", () => {
 		setExtraDefault(sub, "liveSummary", true);
 		return sub;
 	}
+
+	it.each(["停用", "停用后重新启用", "路由器重启"])(
+		"等待 AI 总结时%s，旧总结不发送也不记历史",
+		async (action) => {
+			const s = setupPush(liveEndSub());
+			const ai = deferred<NotificationPayload[]>();
+			await s.router.push({
+				subscriptionId: s.sub.id,
+				feature: "liveEnd",
+				anchors: [
+					{ role: "main", messages: [M1] },
+					{ role: "extra", extra: "liveSummary", messages: [SUMMARY], aiMessages: ai.promise },
+				],
+			});
+			await tick();
+			if (action === "路由器重启") {
+				s.router.stop();
+				s.router.start();
+			} else {
+				s.store.replaceAll([{ ...s.sub, enabled: false }]);
+				if (action === "停用后重新启用") s.store.replaceAll([s.sub]);
+			}
+			ai.resolve([M2]);
+			await s.settled();
+			expect(s.sent()).toEqual([[T1, "m1"]]);
+			expect(s.seen).toHaveLength(1);
+		},
+	);
+
+	it("取消时不再等待未返回的内容，正常修改订阅不会提前取消", async () => {
+		const s = setupPush(liveEndSub());
+		const pending = deferred<NotificationPayload[]>();
+		await s.router.push({
+			subscriptionId: s.sub.id,
+			feature: "liveEnd",
+			anchors: [{ role: "extra", extra: "liveSummary", messages: pending.promise }],
+		});
+		const done = s.settled().then(() => true);
+		s.store.upsert({ ...s.sub, routing: { ...s.sub.routing, liveEnd: [T2] } });
+		expect(await Promise.race([done, tick()])).toBeUndefined();
+		s.store.removeById(s.sub.id);
+		expect(await Promise.race([done, tick()])).toBe(true);
+		pending.reject(new Error("late failure"));
+		expect(s.seen).toEqual([]);
+	});
 
 	it("后面的锚点先做好也得等:总结先兑现、词云后兑现 → 发出的次序仍是 本体、词云、总结", async () => {
 		const s = setupPush(liveEndSub());

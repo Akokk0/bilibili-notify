@@ -21,12 +21,9 @@ import {
 	type PlatformAdapter,
 	type PushTarget,
 	type ServiceContext,
-	type Subscription,
-	sameIdentity,
-	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { PushRouter } from "@bilibili-notify/push";
-import type { SubscriptionStore } from "@bilibili-notify/subscription";
+import { createSubscriptionStore } from "@bilibili-notify/subscription";
 import { describe, expect, it } from "vite-plus/test";
 import { registryOf } from "../../__tests__/support/adapter-ctx.js";
 import { snapshotFor } from "../../__tests__/support/connection-snapshot.js";
@@ -106,20 +103,6 @@ function isAtAll(payload: NotificationPayload): boolean {
 	);
 }
 
-function makeStore(subs: Subscription[]): SubscriptionStore {
-	return {
-		list: () => [...subs],
-		findByIdentity: (identity) =>
-			subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		listByIdentity: (identity) =>
-			subs.filter((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
-		findById: (id) => subs.find((s) => s.id === id),
-		upsert: () => {},
-		removeById: () => undefined,
-		replaceAll: () => {},
-	};
-}
-
 function openDefaults(): GlobalDefaults {
 	const g = makeDefaultGlobalSettings();
 	for (const k of FEATURE_KEYS) g.defaults.features[k] = true;
@@ -172,10 +155,12 @@ describe("@全体:真派发器 + 真推送路由", () => {
 			signal: new AbortController().signal,
 			track: (task: Promise<unknown>) => void tracked.push(task),
 		} as unknown as ServiceContext;
+		const store = createSubscriptionStore({ emit() {}, on: () => ({ dispose() {} }) });
+		store.upsert(sub);
 		const push = new PushRouter({
 			timezone: () => "Asia/Shanghai",
 			dispatcher,
-			store: makeStore([sub]),
+			store,
 			logger: LOGGER,
 			serviceCtx,
 			defaults: () => defaults,
