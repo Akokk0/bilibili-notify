@@ -14,7 +14,7 @@
 
 ## 模块清单
 
-全部在 `apps/server/src/runtime/`,接线在 `apps/server/src/index.ts`。
+指令模块在 `apps/server/src/runtime/`，由 `inbound.ts` 组装。`apps/server/src/index.ts` 把入站处理器接到内置适配器与拓展。
 
 | 文件 | 角色 |
 |---|---|
@@ -30,7 +30,7 @@
 | `routes/command-alias-guard.ts` | `checkCommandAliases` —— 保存配置时的别名查重,挂在 `routes/settings.ts` 的 PATCH 上 |
 | `link-preview/`(`link-previewer.ts` 是门,不在 `runtime/` 下)/ `bilibili/link-resolver.ts` | 链接解析(见文末):群消息里挑出网址候选 → 问在册的解析器认不认 → B 站的解析器取视频、拼成作品、确认出图片卡时再通过 `prepareForCard` 经 `fetchPostImages` 并发抓取封面与作者头像进图库（抓不到卡照出）→ 门喂动态卡渲染器 → 发回来源群 |
 
-`help` 那条不单独成文件,直接在 `index.ts` 里注册 —— 它要列出**包括自己在内**的全部指令,得拿到那张表本身。
+`help` 那条不单独成文件,直接在 `runtime/inbound.ts` 里注册 —— 它要列出**包括自己在内**的全部指令,得拿到那张表本身。
 
 ## 入站链路
 
@@ -276,7 +276,7 @@ interface ConfirmationWindow {
 
 拓展订阅源在小号 1 的清单中通过 `contributes.linkResolver.patterns` 声明域名与路径。宿主随来源登记、撤销解析器，只传命中的单条网址；`SourceDef.resolveLink` 返回的 `postId` 作为规范 ID，未订阅作者也可回卡。契约小号 8 起 `resolveLink` 可返回 `prepareForCard` 回调，将头像、封面与配图抓取推迟到确认要渲染图片卡前（与内置 B 站解析器统一）；图片渲染或补图期间停用来源时，迟到的图片不再发送。
 
-与指令分发器各接 adapter 的一路出口(私聊 → 指令分发,群 → 链接解析;`index.ts` 里 `onInboundPrivate` / `onInboundGroup`),但它没有前缀、
+与指令分发器各接 adapter 的一路出口(私聊 → 指令分发,群 → 链接解析;`runtime/inbound.ts` 里的 `inbound.private` / `inbound.group`),但它没有前缀、
 不认主人、群里谁贴都算 —— 正因为谁都能触发,它自己带一套闸门,和指令那三条约束是同一个道理:
 
 - **默认关**(`globals.linkPreview.enabled`,总开关;在逐群答案之前看),系统页「链接解析」卡是唯一开关。开着就意味着同群任何人都能让机器人出图,这得是主人自己按的。
