@@ -15,7 +15,7 @@ import { fail, ok, type Result } from "@bilibili-notify/internal";
 import { CREATE_SKIN_LABEL } from "../ai/tool-label-texts.js";
 import { runSkinAiCreate } from "./ai-create.js";
 import type { SkinAiGenerator } from "./ai-edit.js";
-import { referencedImages } from "./assets.js";
+import { cursorImageErrors, referencedImages } from "./assets.js";
 import type { SkinStore } from "./store.js";
 
 /**
@@ -225,6 +225,8 @@ export function createSkinChatTools(deps: SkinChatToolDeps): AiTool[] {
 					`皮肤生成失败:${(result.issues ?? [result]).map((issue) => issue.message).join(";")}`,
 				);
 			}
+			const errors = cursorImageErrors(result.manifest, assets);
+			if (errors.length) return fail("invalid", errors.join("\n"));
 			made++;
 
 			const { manifest } = result;

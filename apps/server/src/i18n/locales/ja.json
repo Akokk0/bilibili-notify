@@ -1425,6 +1425,7 @@
 	"service.skins.schema.motionColor": "{field}.color に有効な色を指定してください。",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 不明なフィールドのため無視しました",
 	"service.skins.schema.statValueFirst": "{value0}.statValueFirst: 真偽値を指定してください",
+	"service.skins.schema.cursor": "{field} には各辺が {size} ピクセル以下のパッケージ内 PNG を指定し、ホットスポットは画像内の 0 以上の整数で指定してください。",
 	"service.skins.schema.easing": "{value0}.easing は {value1} から選んでください",
 	"service.skins.schema.text.21": "{value0}.{value1}: 不明なフィールドのため無視しました",
 	"service.skins.schema.text.22": "schemaVersionは{value0}で指定してください。未対応のバージョンのため、アプリの更新が必要な場合があります。",

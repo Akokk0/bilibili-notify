@@ -23,6 +23,16 @@ import { MAX_SKIN_ASSETS, SkinStore } from "../store.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
+function pngHeader(width: number, height: number) {
+	const header = Buffer.alloc(24);
+	header.set(PNG);
+	header.writeUInt32BE(13, 8);
+	header.write("IHDR", 12);
+	header.writeUInt32BE(width, 16);
+	header.writeUInt32BE(height, 20);
+	return header;
+}
+
 function makeZipFile(withWallpaper = false, modes?: Record<string, unknown>): File {
 	const manifest = {
 		schemaVersion: 1,
@@ -342,6 +352,19 @@ describe("POST /:id/assets(编辑器里传图)", () => {
 		return app.request(`/${id}/assets`, { method: "POST", body: form });
 	}
 
+	it("rejects oversized cursor uploads before consuming a package asset slot", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		const send = (width: number) => {
+			const form = new FormData();
+			form.set("purpose", "cursor");
+			form.set("file", new File([pngHeader(width, 32)], "hand.png", { type: "image/png" }));
+			return app.request(`/${id}/assets`, { method: "POST", body: form });
+		};
+		expect((await send(129)).status).toBe(400);
+		expect((await send(32)).status).toBe(201);
+		expect(await store.listAssets(id)).toHaveLength(1);
+	});
+
 	it("传一张 png → 201 带包内名字,manifest 接口那边也看得到", async () => {
 		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
 		const res = await postAsset(
@@ -452,6 +475,30 @@ describe("GET /:id/manifest(试穿/编辑用)", () => {
 });
 
 describe("GET /:id/export(导出皮肤包)", () => {
+	it("keeps cursor assets and distinct hotspots through import, export and reimport", async () => {
+		const image = "assets/arrow.png";
+		const modes = {
+			light: { cursors: { default: { image, x: 0, y: 1 } } },
+			dark: { cursors: { pointer: { image, x: 1, y: 0 } } },
+		};
+		const zip = zipSync({
+			"skin.json": strToU8(JSON.stringify({ schemaVersion: 1, name: "Day", modes })),
+			[image]: pngHeader(2, 2),
+		});
+		const file = (bytes: Uint8Array) => new File([Buffer.from(bytes)], "skin.zip");
+		const first = (await (await upload(app, file(zip))).json()) as any;
+		expect(first).toMatchObject({ ok: true, warnings: [] });
+		const exported = await app.request(`/${first.id}/export`);
+		const next = (await (
+			await upload(app, file(new Uint8Array(await exported.arrayBuffer())))
+		).json()) as any;
+		expect(next).toMatchObject({ ok: true, warnings: [] });
+		expect(await (await app.request(`/${next.id}/manifest`)).json()).toMatchObject({
+			assets: [image],
+			manifest: { modes },
+		});
+	});
+
 	it("导出 zip:含盘上 skin.json 与全部资产,带 attachment 头;不存在 → 404", async () => {
 		const { id } = (await (await upload(app, makeZipFile(true))).json()) as any;
 		const res = await app.request(`/${id}/export`);
@@ -676,6 +723,22 @@ describe("PUT /:id/manifest(编辑器保存)", () => {
 		expect(reasons.join()).toContain("accent");
 		const got = (await (await app.request(`/${id}/manifest`)).json()) as any;
 		expect(got.manifest.name).toBe("樱花夜");
+	});
+
+	it("checks hotspots against the stored image on edit and keeps the last valid settings", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		const image = await store.addAsset(id, pngHeader(8, 6), "png");
+		const edit = (y: number) =>
+			putManifest(id, {
+				schemaVersion: 1,
+				name: "Night",
+				modes: { dark: { cursors: { grab: { image, x: 7, y } } } },
+			});
+		expect((await edit(5)).status).toBe(200);
+		expect((await edit(6)).status).toBe(400);
+		expect(await (await app.request(`/${id}/manifest`)).json()).toMatchObject({
+			manifest: { modes: { dark: { cursors: { grab: { image, x: 7, y: 5 } } } } },
+		});
 	});
 
 	it("引用包里没有的图 → 400", async () => {

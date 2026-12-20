@@ -1425,6 +1425,7 @@
 	"service.skins.schema.motionColor": "{field}.color 需要有效的顏色值",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 無法辨識的欄位，已忽略",
 	"service.skins.schema.statValueFirst": "{value0}.statValueFirst: 必須是布林值",
+	"service.skins.schema.cursor": "{field} 需要套件內的 PNG 圖片，寬高不超過 {size} 像素，熱點座標必須是圖片內的非負整數。",
 	"service.skins.schema.easing": "{value0}.easing 必須選用 {value1}",
 	"service.skins.schema.text.21": "{value0}.{value1}: 無法辨識的欄位，已忽略",
 	"service.skins.schema.text.22": "schemaVersion 必須是 {value0}；此版本無法辨識，可能需要更新主程式。",

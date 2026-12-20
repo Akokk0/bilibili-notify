@@ -140,6 +140,43 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SkinEditor", () => {
+	it("edits the selected cursor's hotspot and uploads a second cursor without replacing the wallpaper", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("鼠标指针"));
+		const select = screen.getByRole("combobox", { name: "指针图片" });
+		expect(selectOptionsOf(select).map((o) => o.textContent)).toEqual([
+			"系统指针",
+			"assets/bg.png",
+		]);
+		chooseSelect(select, "assets/bg.png");
+		const preview = screen.getByRole("img", { name: "指针预览" });
+		Object.defineProperties(preview, { naturalWidth: { value: 32 }, naturalHeight: { value: 16 } });
+		fireEvent.load(preview);
+		expect(screen.getByLabelText("热点 Y").getAttribute("max")).toBe("15");
+		const pointButton = screen.getByRole("button", { name: "指针预览" });
+		vi.spyOn(pointButton, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 96, 48));
+		fireEvent.click(pointButton, { clientX: 58, clientY: 34, detail: 1 });
+		expect((screen.getByLabelText("热点 X") as HTMLInputElement).value).toBe("16");
+		fireEvent.click(pointButton);
+		expect(document.activeElement).toBe(screen.getByLabelText("热点 X"));
+		expect((screen.getByLabelText("热点 Y") as HTMLInputElement).value).toBe("8");
+		fireEvent.change(screen.getByLabelText("热点 X"), { target: { value: "6" } });
+		fireEvent.click(screen.getByText("可点击"));
+		const file = new File([new Uint8Array([1])], "hand.png", { type: "image/png" });
+		fireEvent.change(screen.getByLabelText("上传指针"), { target: { files: [file] } });
+		const mode = () => useSkinStore.getState().preview?.manifest.modes.light;
+		await waitFor(() =>
+			expect(mode()?.cursors).toEqual({
+				default: { image: "assets/bg.png", x: 6, y: 8 },
+				pointer: { image: "assets/img-abcd1234.png" },
+			}),
+		);
+		expect(mode()?.wallpaper).toEqual({ image: "assets/bg.png", overlay: 0.2 });
+		chooseSelect(select, "系统指针");
+		expect(mode()?.cursors).toEqual({ default: { image: "assets/bg.png", x: 6, y: 8 } });
+		expect(H.putCalls).toEqual([]);
+	});
+
 	it("edits motion per mode, replays the actual draft and saves only enabled presets", async () => {
 		const manifest = makeManifest();
 		manifest.modes.dark = { effects: { click: { kind: "ripple" } } };

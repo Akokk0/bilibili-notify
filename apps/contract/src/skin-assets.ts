@@ -30,6 +30,10 @@ export function isSkinAssetName(name: string): boolean {
 	return skinAssetKind(name) !== undefined;
 }
 
+export function isSkinCursorImage(name: unknown): name is string {
+	return typeof name === "string" && skinAssetKind(name) === "image" && /\.png$/i.test(name);
+}
+
 export function splitSkinAssets(names: readonly string[]): { images: string[]; fonts: string[] } {
 	const images: string[] = [];
 	const fonts: string[] = [];

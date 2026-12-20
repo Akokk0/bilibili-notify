@@ -96,6 +96,66 @@ function renderRoots() {
 }
 
 describe("SkinRoot", () => {
+	it("applies the current mode's cursor to each control and restores system cursors on exit", async () => {
+		const cursor = (name: string) => ({ image: `assets/${name}.png`, x: 2, y: 4 });
+		H.activeResponse.active = slotsOf(
+			makeSkin({
+				light: {
+					cursors: {
+						default: cursor("arrow"),
+						pointer: cursor("hand"),
+						text: cursor("edit"),
+						disabled: cursor("stop"),
+						wait: cursor("busy"),
+						grab: cursor("drag"),
+					},
+				},
+				dark: { cursors: { default: cursor("night") } },
+			}),
+		);
+		renderRoots();
+		const { container } = render(
+			<>
+				<button type="button">click</button>
+				<input />
+				<button type="button" disabled>
+					disabled
+				</button>
+				<button type="button" aria-busy="true" disabled>
+					loading
+				</button>
+				<button type="button" className="cursor-grab">
+					drag
+				</button>
+			</>,
+		);
+		const controls = [document.body, ...container.children];
+		const cursors = () => controls.map((el) => getComputedStyle(el).cursor);
+		await waitFor(() => expect(cursors()[0]).toContain("arrow.png"));
+		for (const [i, name] of ["arrow", "hand", "edit", "stop", "busy", "drag"].entries()) {
+			expect(cursors()[i]).toContain(`/api/dashboard/skins/abc/assets/${name}.png`);
+			expect(cursors()[i]).toMatch(/\) 2 4,\s*[a-z-]+/);
+		}
+		act(() => useThemeStore.getState().setPreference("dark"));
+		expect(cursors()[0]).toContain("night.png");
+		expect(cursors().slice(1).join("")).not.toContain("url(");
+		act(() => useSkinStore.getState().setKillSwitch(true));
+		expect(cursors().join("")).not.toContain("url(");
+		const native = cursors();
+		act(() =>
+			useSkinStore.getState().setPreview({
+				id: "wait-only",
+				manifest: {
+					schemaVersion: 1,
+					name: "Wait",
+					modes: { dark: { cursors: { wait: cursor("hourglass") } } },
+				},
+			}),
+		);
+		expect(cursors()[4]).toContain("hourglass.png");
+		expect(cursors().slice(0, 4)).toEqual(native.slice(0, 4));
+	});
+
 	it("启动拉 active 皮肤 → 变量注入 documentElement", async () => {
 		H.activeResponse = { active: slotsOf(makeSkin({ light: { colors: { accent: "#123456" } } })) };
 		renderRoots();

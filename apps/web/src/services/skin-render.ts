@@ -7,6 +7,7 @@ import {
 	clearSkinCss,
 	clearSkinVars,
 	composeChatWallpaperCss,
+	composeCursorCss,
 	composeEffectsCss,
 	composeFontFaceCss,
 	composeSkinCss,
@@ -17,7 +18,7 @@ import {
 } from "./skin";
 import { composeControlCss } from "./skin-controls";
 
-type Selection = Pick<SkinState, "active" | "preview" | "killSwitch">;
+type Selection = Pick<SkinState, "active" | "preview" | "killSwitch" | "cursorsEnabled">;
 
 export interface DashboardSkin {
 	vars: SkinVars;
@@ -41,13 +42,16 @@ function selectedMode(
 	return resolveSkinMode(manifest, resolved);
 }
 
+export function skinAssetUrl(id: string, name: string): string {
+	return `/api/dashboard/skins/${id}/${name}`;
+}
+
 /** Resolve once so the document and the React effects layer always use the same mode and assets. */
 export function composeDashboardSkin(s: Selection, resolved: ResolvedTheme): DashboardSkin | null {
 	const skin = effectiveSkin(s, resolved);
 	if (!skin) return null;
 	const { mode, theme, locked } = selectedMode(skin.manifest, resolved, s.preview);
-	const assetUrl = (name: string) =>
-		`/api/dashboard/skins/${skin.id}/assets/${name.slice("assets/".length)}`;
+	const assetUrl = (name: string) => skinAssetUrl(skin.id, name);
 	return {
 		vars: composeSkinVars(mode, assetUrl, theme),
 		css: [
@@ -57,6 +61,7 @@ export function composeDashboardSkin(s: Selection, resolved: ResolvedTheme): Das
 			composeChatWallpaperCss(mode, assetUrl, theme),
 			composeFontFaceCss(mode, assetUrl),
 			composeEffectsCss(mode),
+			s.cursorsEnabled && composeCursorCss(mode, assetUrl),
 		]
 			.filter(Boolean)
 			.join("\n"),

@@ -63,8 +63,8 @@ const UNHOOKED: Record<string, { count: number; why: string }> = {
 	},
 	"apps/web/src/pages/Stats.tsx": { count: 1, why: "一个无样式包裹" },
 	"apps/web/src/pages/skins/SkinEditor.tsx": {
-		count: 2,
-		why: "折叠小节的表头行 + 一条纯文字链接",
+		count: 3,
+		why: "折叠小节的表头行 + 一条纯文字链接 + 指针热点取点区（按钮皮肤的内边距和变形会让点击偏离图片像素）",
 	},
 	"apps/web/src/pages/rules/ViewerRules.tsx": {
 		count: 1,

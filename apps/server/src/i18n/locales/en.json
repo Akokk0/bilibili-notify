@@ -1437,6 +1437,7 @@
 	"service.skins.schema.motionColor": "Enter a valid color for {field}.color.",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: unknown field; ignored",
 	"service.skins.schema.statValueFirst": "{value0}.statValueFirst: must be a boolean",
+	"service.skins.schema.cursor": "{field} requires a bundled PNG up to {size} pixels per side and nonnegative integer hotspot coordinates within the image.",
 	"service.skins.schema.easing": "Choose one of {value1} for {value0}.easing",
 	"service.skins.schema.text.21": "{value0}.{value1}: unknown field; ignored",
 	"service.skins.schema.text.22": "schemaVersion must be {value0}. This version is not recognized; an application update may be required.",

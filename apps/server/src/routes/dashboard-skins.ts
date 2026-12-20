@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 /**
  * 皮肤库 API。上传是 multipart zip(闸在 parseBody 之前,见 upload-limit.ts);
  * 校验/白名单/路径穿越防御在 skins/package.ts 与 skins/store.ts,这里只做 wire。
@@ -7,6 +7,7 @@ import type {
 	ActiveSkinResponse,
 	ResourceImportPreviewResponse,
 	SkinDefaultResponse,
+	SkinManifest,
 	SkinManifestResponse,
 	SkinsListResponse,
 } from "@bilibili-notify/contract";
@@ -18,7 +19,12 @@ import { FONT_EXT_TO_MIME, fontExtOf } from "../runtime/font-mime.js";
 import { EXT_TO_MIME, MIME_TO_EXT } from "../runtime/image-mime.js";
 import { runSkinAiEdit, type SkinAiGenerator } from "../skins/ai-edit.js";
 import { ASSET_NAMES_FILE } from "../skins/asset-names.js";
-import { checkSkinAssets } from "../skins/assets.js";
+import {
+	checkSkinAssets,
+	cursorImageError,
+	cursorImageErrors,
+	cursorImages,
+} from "../skins/assets.js";
 import { MAX_FONT_BYTES, openSkinPackage } from "../skins/package.js";
 import { parseSkinManifest } from "../skins/schema.js";
 import { type SkinStore, SkinStoreError } from "../skins/store.js";
@@ -51,6 +57,27 @@ export function createDashboardSkinsRoute(deps: {
 }): Hono {
 	const { skinStore } = deps;
 	const app = new Hono();
+
+	// The editor can select an existing wallpaper. Read only the PNG signature and IHDR dimensions.
+	async function validateCursors(id: string, manifest: SkinManifest) {
+		const headers = new Map<string, Uint8Array>();
+		for (const image of cursorImages(manifest)) {
+			const path = await skinStore.assetPath(id, image);
+			if (!path) continue;
+			const file = await open(path, "r");
+			try {
+				const header = Buffer.alloc(24);
+				const { bytesRead } = await file.read(header);
+				if (bytesRead === header.length) headers.set(image, header);
+			} finally {
+				await file.close();
+			}
+		}
+		const errors = cursorImageErrors(manifest, headers);
+		return errors.length
+			? failureOfChecks("invalid", serverText("service.routes.dashboard-skins.text.15"), errors)
+			: null;
+	}
 
 	// createApp 是同步装配,读盘重建索引推迟到首个请求。凭据记在 store 上而不是这里
 	// ——聊天里的 create_skin 用的是**同一个实例**,它也得能把这一步补上(见 ensureReady)。
@@ -221,6 +248,8 @@ export function createDashboardSkinsRoute(deps: {
 				),
 			);
 		}
+		const cursorFailure = await validateCursors(id, result.manifest);
+		if (cursorFailure) return respondFailure(c, cursorFailure);
 		return c.json(ok({ manifest: result.manifest, warnings: result.warnings }));
 	});
 
@@ -279,13 +308,13 @@ export function createDashboardSkinsRoute(deps: {
 				);
 			}
 			try {
+				const bytes = new Uint8Array(await file.arrayBuffer());
+				if (body?.purpose === "cursor") {
+					const issue = cursorImageError(ext === "png" ? bytes : undefined, file.name);
+					if (issue) return respondFailure(c, fail("invalid", issue));
+				}
 				// 原始文件名只进原名清单(纯显示),**绝不进磁盘路径 / URL / CSS**。
-				const name = await skinStore.addAsset(
-					id,
-					new Uint8Array(await file.arrayBuffer()),
-					ext,
-					file.name,
-				);
+				const name = await skinStore.addAsset(id, bytes, ext, file.name);
 				return c.json(ok({ name }), 201);
 			} catch (e) {
 				if (e instanceof SkinStoreError) return respondFailure(c, e.toFailure());
@@ -323,6 +352,8 @@ export function createDashboardSkinsRoute(deps: {
 				),
 			);
 		}
+		const cursorFailure = await validateCursors(id, parsed.skin);
+		if (cursorFailure) return respondFailure(c, cursorFailure);
 		try {
 			await skinStore.updateManifest(id, parsed.skin);
 		} catch (e) {

@@ -449,6 +449,7 @@ const SYNC_KIND = {
 	// CSS 与动效也以颜色为主(暗色霓虹边、光斑颜色是必填的颜色列表),脱了色不成立。
 	css: "themed",
 	effects: "themed",
+	cursors: "themed",
 	// 天生不分明暗的那半。壁纸整段过去 —— 纱色(overlay)自己跟着模式走。
 	wallpaper: "layout",
 	fonts: "layout",
