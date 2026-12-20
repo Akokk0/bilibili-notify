@@ -1,12 +1,8 @@
 declare const __BN_DEVELOPMENT_RUNTIME__: boolean;
 
-import { once } from "node:events";
-import { constants } from "node:fs";
-import { access } from "node:fs/promises";
-import type { Server as HttpServer } from "node:http";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { GenerationSourceKind, StartupHealthDetailsResponse } from "@bilibili-notify/contract";
+import type { GenerationSourceKind } from "@bilibili-notify/contract";
 import {
 	chatIdentityOf,
 	type Disposable,
@@ -19,14 +15,10 @@ import {
 	ok,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
-import { createKeyProvider, type SweepReport, sweepTempFiles } from "@bilibili-notify/storage";
-import { type ServerType, serve } from "@hono/node-server";
+import { type SweepReport, sweepTempFiles } from "@bilibili-notify/storage";
 import { createCreatorStatsReader } from "./ai/creator-stats.js";
 import { createAiUsageStore } from "./ai/usage-store.js";
-import { createApp, createCardSkinStore, createStartupApp } from "./app.js";
-import { shouldRefuseBareAuth } from "./auth/bare-auth-policy.js";
-import { createSessionCodec } from "./auth/session.js";
-import { createWsTicketStore } from "./auth/ws-ticket.js";
+import { createCardSkinStore } from "./app.js";
 import { createBackupService } from "./backup/service.js";
 import { readCardSkinAssetDataUrl } from "./card-skins/asset-url.js";
 import { createCardSkinFallbackLog } from "./card-skins/fallbacks.js";
@@ -36,21 +28,9 @@ import {
 	BUILTIN_INTEGRATION_SETTINGS,
 	composeBuiltinIntegrations,
 } from "./compose.js";
-import {
-	loadBootstrapConfig,
-	resolveConfigPath,
-	resolveCredentialsTarget,
-} from "./config/loader.js";
-import {
-	type ChromeSource,
-	persistChromeSource,
-	persistDashboardCredentials,
-} from "./config/persist.js";
-import {
-	payloadDirOf,
-	type ResolveWebDistDirOptions,
-	resolveWebDistDir,
-} from "./config/web-dist.js";
+import { loadBootstrapConfig, resolveConfigPath } from "./config/loader.js";
+import { type ChromeSource, persistChromeSource } from "./config/persist.js";
+import { payloadDirOf } from "./config/web-dist.js";
 import { createDevtools } from "./devtools/index.js";
 import { extensionsRootIn } from "./extensions/discover.js";
 import { manifestSourceDescriptor } from "./extensions/extension-source.js";
@@ -80,7 +60,6 @@ import {
 	MASTER_TARGET_SKIPPED_PATH,
 	MIGRATION_REVISION,
 	migrateZeroGeneration,
-	readZeroGenerationKey,
 	type ZeroMigrationResult,
 	zeroGenerationExists,
 } from "./migration/zero-generation.js";
@@ -116,6 +95,7 @@ import {
 	takePendingGeneration,
 	writePendingGeneration,
 } from "./runtime/generations.js";
+import { startHttpHost } from "./runtime/http-host.js";
 import { bindLogLevels } from "./runtime/log-levels.js";
 import { createLoginCommand } from "./runtime/login-command.js";
 import { createMuteCommand } from "./runtime/mute-command.js";
@@ -134,7 +114,7 @@ import { resolveRestartAbility, runningInContainer } from "./runtime/restart-abi
 import { createRoastCommandHandler } from "./runtime/roast-command.js";
 import { createRoastDraftStore, DRAFT_TTL_MS } from "./runtime/roast-draft-store.js";
 import { createRoastScheduler } from "./runtime/roast-scheduler.js";
-import { dataPath, hostPath } from "./runtime/roots.js";
+import { hostPath } from "./runtime/roots.js";
 import { bindSettingsRedaction } from "./runtime/settings-redaction.js";
 import { createStatusCommand, readLogins, readSourceHealth } from "./runtime/status-command.js";
 import { createStorageUsage } from "./runtime/storage-usage.js";
@@ -156,7 +136,6 @@ import {
 } from "./update/trusted-keys.js";
 import { versionsRootIn } from "./update/versions-root.js";
 import { createLogChannel } from "./ws/log-channel.js";
-import { createWsServer } from "./ws/server.js";
 
 /**
  * 关停总预算。桌面壳与 Docker 默认都等 10 秒再硬杀,留 2 秒余量(compose 样例写了 `stop_grace_period`)。
@@ -277,14 +256,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 	let subBinding: ReturnType<typeof bindSubscriptionStore> | undefined;
 	let pipeline: ReturnType<typeof createPipelineRuntime> | undefined;
 	let cardSkinStore: CardSkinStore | undefined;
-	let wsTicketStore: ReturnType<typeof createWsTicketStore> | null | undefined;
-	let server: ServerType | undefined;
-	let wsServer: ReturnType<typeof createWsServer> | undefined;
 	let resourceMonitor: ResourceMonitor | undefined;
 	let loadedExtensions: LoadedExtensions | undefined;
 	let processHandlerCleanup: (() => void) | undefined;
 	let shutdownPromise: Promise<void> | null = null;
-	let listeningPort = bootstrap.server.port;
 
 	runtime = createAppRuntime(
 		bootstrap,
@@ -380,159 +355,20 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			logBootSweep(bootSweep.report, runtime.hostRoot, log);
 		}
 
-		// Dashboard 鉴权策略:监听 loopback 时允许 bare(本地 dev / 反代后端);否则
-		// fail-closed 拒绝启动,避免裸暴露公网。绕过开关是 BN_ALLOW_NO_AUTH=1 — 留给
-		// 明确知道自己在做什么的运维(例如已经在 nginx 层做了 IP 白名单 / mTLS)。
-		// 决策本身在 auth/bare-auth-policy.ts 做纯函数测试。
-		const basicAuthCredentials = bootstrap.auth?.basicAuth;
-		const host = bootstrap.server.host;
-		const allowNoAuth = env.BN_ALLOW_NO_AUTH === "1";
-		const desktopToken = normalizeOptionalEnv(env.BN_DESKTOP_TOKEN);
-		const allowedOrigins = mergeAllowedOrigins(
-			bootstrap.auth?.allowedOrigins,
-			normalizeOptionalEnv(env.BN_DESKTOP_ALLOWED_ORIGIN),
-		);
-		if (!basicAuthCredentials) {
-			if (shouldRefuseBareAuth({ host, hasBasicAuth: false, allowNoAuth })) {
-				const message = logText("log.host.authRequired");
-				log.error(message, { event: "host.auth_required", host });
-				throw new Error(message);
-			}
-			log.warn(logText("log.host.authDisabled"), {
-				event: "host.auth_disabled",
-				host,
-				allowNoAuth,
-			});
-		}
-		if (allowedOrigins.length === 0 && !desktopToken) {
-			log.warn(logText("log.host.originCheckDisabled"), { event: "host.origin_check_disabled" });
-		}
-
-		const webDist = await resolveEffectiveWebDistDir({
-			configured: bootstrap.webDistDir,
-			envValue: normalizeOptionalEnv(env.BN_WEB_DIST),
-			preinstalledPath: env.BN_PREINSTALLED_PATH ?? env.BN_IMAGE_PATH,
-			bundleUrl: options.bundleUrl ?? import.meta.url,
+		const bundleUrl = options.bundleUrl ?? import.meta.url;
+		const http = await startHttpHost(runtime, {
+			bootstrap,
+			env,
+			generation,
+			bundleUrl,
+			logChannel,
+			drainTimeoutMs: shutdownTimeoutMs * HTTP_DRAIN_SHARE,
 		});
-		const effectiveWebDistDir = webDist.dir;
-		// 两条告警都只对 B 模型(容器)说 —— 桌面壳是拿 `--web-dist` 指着自己安装目录
-		// 里那份资源起 sidecar 的,那是设计,不是配错,不该每次启动都被念一遍。
-		const isBootstrapFileModel = Boolean(normalizeOptionalEnv(env.BN_CONFIG));
-		if (webDist.source === "explicit" && isBootstrapFileModel) {
-			// 钉死一个绝对路径 = 前端不再跟着载荷走。在线升级之后这里仍指着旧那份,
-			// 症状是「升完了界面没变 / 某个新功能点了没反应」,而且服务端一声不吭。
-			log.warn(logText("log.host.webPinned"), { event: "host.web_pinned", dir: webDist.dir });
-		} else if (webDist.source === "disabled" && isBootstrapFileModel) {
-			log.warn(logText("log.host.webMissing"), {
-				event: "host.web_missing",
-				payloadDir: webDist.payloadDir,
-			});
-		}
-		if (effectiveWebDistDir) {
-			log.info(logText("log.host.webServing"), {
-				event: "host.web_serving",
-				dir: effectiveWebDistDir,
-			});
-		}
-		// WS ticket store:仅当 basicAuth 启用时才需要。前端 WebSocket 无法附带
-		// Authorization 头,改用 `POST /api/ws/ticket` 换短时 token,再用 `?ticket=`
-		// 完成 WS upgrade,避免把真实凭证拼进 URL 落进反代日志。
-		wsTicketStore = basicAuthCredentials ? createWsTicketStore() : null;
-		runtime.serviceCtx.onDispose(() => wsTicketStore?.dispose(), "stop");
-
-		// 会话签名的密钥。这一代已经在,就是它自己那把。要从第 0 代迁的话这一代还没搭:只读地取第 0 代那把
-		// (迁移逐字节搬过去,是同一把),第 0 代一个字节都不许动;第 0 代里没有(手删过)就在 `.partial` 里
-		// 造一把,迁移不会盖掉它。还没改名的正式路径碰不得:那里一有东西,迁完改名就撞上。
-		const { keyProvider } = runtime;
-		const sessionKeyMaterial = async (): Promise<Buffer> => {
-			if (generation.kind === "use") return keyProvider.getKey();
-			const zeroKey = await readZeroGenerationKey(hostRoot, bootstrap.cookieEncryptionKey);
-			if (zeroKey.kind === "ok") return zeroKey.key;
-			return createKeyProvider({
-				passphrase: bootstrap.cookieEncryptionKey,
-				keyPath: dataPath(generation.partialDir, "secrets", "master.key"),
-				saltPath: dataPath(generation.partialDir, "secrets", "kdf.salt"),
-				logger: log,
-			}).getKey();
-		};
-
-		// Dashboard session codec. Signing key = HKDF over the runtime's stable key
-		// material (the same key infra the integration stores use — passphrase-derived from
-		// BN_COOKIE_KEY when set, else the persisted random master.key), so cookies
-		// survive a restart without a new required config knob. Built only when auth
-		// is configured; the credential fingerprint is folded into the HKDF salt so
-		// rotating the dashboard password invalidates every old cookie.
-		const sessionCodec = basicAuthCredentials
-			? createSessionCodec({
-					keyMaterial: await sessionKeyMaterial(),
-					creds: basicAuthCredentials,
-				})
-			: undefined;
-
-		// 开机先 listen,再读数据(ADR-0022 决策 2 与它下面的 🔗):数据与推送链路起来之前由开机那一段的
-		// app 应答 —— 健康检查照答,别的接口 503 `unavailable`,鉴权闸与完整的 app 是同一套。桌面壳 30 秒
-		// 等的就是健康检查;启动入口本身仍等全部起来才返回,数据段抛错时 boot.mjs 还能当场退回预装的那一版。
-		// 面板改账号密码(第 4 期):写到哪每次现问(话按此刻的语言取),写回配置文件后由会话路由换签名器。
-		const changeCredentials = sessionCodec
-			? async (creds: { username: string; password: string }) => {
-					const target = resolveCredentialsTarget({ env });
-					if (!target.ok) return target;
-					await persistDashboardCredentials(target.path, creds);
-					log.info(logText("log.host.credentialsSaved"), {
-						event: "host.credentials_saved",
-						path: target.path,
-					});
-					return ok();
-				}
-			: undefined;
-		const appShell = {
-			staticDir: effectiveWebDistDir,
-			desktopToken,
-			basicAuthCredentials,
-			sessionCodec,
-			...(changeCredentials ? { changeCredentials } : {}),
-			allowedOrigins,
-		};
-		// 开机这一段 503 里的那句话:每个请求现取(出字那一刻按当前语言),所以存的是取字函数、不是字。
-		let startupMessage = (): string =>
-			generation.kind === "create" ? t("startup.migrating") : t("startup.starting");
-		let startupDetails: StartupHealthDetailsResponse = {
-			phase: generation.kind === "create" ? "migrating" : "starting",
-			progress: null,
-		};
-		let currentApp = createStartupApp(runtime, {
-			...appShell,
-			message: () => startupMessage(),
-			details: () => startupDetails,
-		});
-		server = serve({
-			fetch: (request, env) => currentApp.fetch(request, env),
-			hostname: bootstrap.server.host,
-			port: bootstrap.server.port,
-		});
-		// once 同时监听 error。端口冲突时让 startServer 拒绝，走同一条开机失败清理路径。
-		await once(server, "listening");
-		const info = server.address();
-		if (info && typeof info !== "string") {
-			listeningPort = info.port;
-			log.info(logText("log.host.listening"), {
-				event: "host.listening",
-				url: `http://${info.address}:${info.port}`,
-				address: info.address,
-				port: info.port,
-			});
-		}
-		// 排空登记紧跟着 listen:数据段一抛错,关停就得把这个端口放掉 —— boot.mjs 要在同一进程里
-		// 起预装的那一版,端口还占着的话它连 listen 都做不到。WS 这时还没建,排空时现取。
-		runtime.serviceCtx.onDispose(
-			() => drainHttp(server, wsServer, shutdownTimeoutMs * HTTP_DRAIN_SHARE, log),
-			"drain",
-		);
 
 		// 升级之后「本次更新」要念的说明:载荷旁的 release-notes.json(装配时从 CHANGELOG 抽的)。缺了或还是空表
 		// (CHANGELOG 里还没有 1.x 段)都不是错:弹窗只剩标题。
 		const releaseNotes = await readReleaseNotes({
-			payloadDir: payloadDirOf(options.bundleUrl ?? import.meta.url),
+			payloadDir: payloadDirOf(bundleUrl),
 			runningVersion: APP_VERSION,
 			logger: log,
 		});
@@ -551,13 +387,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 							zeroRoot: hostRoot,
 							targetDir: partialDir,
 							passphrase: bootstrap.cookieEncryptionKey,
-							onProgress: ({ done, total, label }) => {
-								startupMessage = () => t("startup.migratingStep", { done, total, label });
-								startupDetails = {
-									phase: "migrating",
-									progress: { step: Math.min(done + 1, total), total, label },
-								};
-							},
+							onProgress: http.reportMigration,
 						});
 					},
 				});
@@ -582,8 +412,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 				await stopAndExit("requested generation failed");
 				throw error;
 			}
-			startupMessage = () => t("startup.starting");
-			startupDetails = { phase: "starting", progress: null };
+			http.finishMigration();
 			log.info(logText("log.host.migrationCompleted"), {
 				event: "host.migration_completed",
 				generation: generation.seq,
@@ -873,7 +702,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			},
 			// 「假装一条桥连上来」要连回自己身上。走 127.0.0.1 而不是 bootstrap 里那个 host:
 			// 那格常是 `0.0.0.0`(监听通配),拿它当目的地连不上。
-			address: () => (listeningPort ? `127.0.0.1:${listeningPort}` : undefined),
+			address: () => (http.port ? `127.0.0.1:${http.port}` : undefined),
 			historyStore: runtime.historyStore,
 			// 下面几样都是推送链路建好之后才有的,现取 —— devtools 建得比推送链路早。
 			inbound: () => ({ private: onInboundPrivate, group: onInboundGroup }),
@@ -1450,137 +1279,119 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			formatVersion: FORMAT_VERSION,
 			now: () => Date.now(),
 		};
-		const app = createApp(runtime, {
-			...appShell,
-			backupService,
-			connectionSecrets,
-			cardSkins: {
-				store: skins,
-				fallbacks: () => cardSkinFallbacks.list(),
-				clearFallbacks: () => cardSkinFallbacks.clear(),
-			},
-			puppeteer,
-			persistChromeSource: configPath
-				? (source: ChromeSource) => persistChromeSource(configPath, source)
-				: undefined,
-			// 热启用成功后把新 puppeteer 接回全局引用,使进程退出时 dispose 能关掉它。
-			onPuppeteerEnabled: (next) => {
-				puppeteer = next;
-			},
-			chromeIdleTimeoutMs,
-			chromeSource,
-			wsTicketStore,
-			extensions: {
-				mounts: extensionMounts,
-				loaded: () => loadedExtensions?.list() ?? [],
-				status: (id) => loadedExtensions?.status(id),
-				runAction: async (id, name) => loadedExtensions?.runAction(id, name),
-				// 跑着的那份交过的 zod —— 写设置时再过一道(ADR-0019 决策 35)。
-				settingsSchemas: (id) => loadedExtensions?.settingsSchemas(id),
-				// 列表那一行带上它的「上报出入」,卸载时清掉那一段(决策 60)。
-				reportDiscrepancies,
-				// 「只重载这个拓展」(决策 47):没有新版等着换上时装载器自己拒,那句话原样回面板。
-				swap: async (id) => {
-					await loadedExtensions?.swap(id);
+		http.publish(
+			{
+				backupService,
+				connectionSecrets,
+				cardSkins: {
+					store: skins,
+					fallbacks: () => cardSkinFallbacks.list(),
+					clearFallbacks: () => cardSkinFallbacks.clear(),
 				},
-				// 拨完开关面板紧接着刷这一口:先把还没落地的那一下落实掉再报状态。
-				settle: async () => {
-					await loadedExtensions?.sync();
+				puppeteer,
+				persistChromeSource: configPath
+					? (source: ChromeSource) => persistChromeSource(configPath, source)
+					: undefined,
+				// 热启用成功后把新 puppeteer 接回全局引用,使进程退出时 dispose 能关掉它。
+				onPuppeteerEnabled: (next) => {
+					puppeteer = next;
 				},
-				// 面板上传装拓展:落到唯一那个装载根,在装载器的队里写、写完当场重扫(新装的于是
-				// 立刻跑起来;并发的开关 / 只重载看不见写了一半的目录)。
-				install: {
-					root: extensionsRoot,
-					// 卸载时连它存的状态与密钥一起清。
-					integrationStore: runtime.integrationStore,
-					changeDisk: (write) => (loadedExtensions ? loadedExtensions.changeDisk(write) : write()),
+				chromeIdleTimeoutMs,
+				chromeSource,
+				extensions: {
+					mounts: extensionMounts,
+					loaded: () => loadedExtensions?.list() ?? [],
+					status: (id) => loadedExtensions?.status(id),
+					runAction: async (id, name) => loadedExtensions?.runAction(id, name),
+					// 跑着的那份交过的 zod —— 写设置时再过一道(ADR-0019 决策 35)。
+					settingsSchemas: (id) => loadedExtensions?.settingsSchemas(id),
+					// 列表那一行带上它的「上报出入」,卸载时清掉那一段(决策 60)。
+					reportDiscrepancies,
+					// 「只重载这个拓展」(决策 47):没有新版等着换上时装载器自己拒,那句话原样回面板。
+					swap: async (id) => {
+						await loadedExtensions?.swap(id);
+					},
+					// 拨完开关面板紧接着刷这一口:先把还没落地的那一下落实掉再报状态。
+					settle: async () => {
+						await loadedExtensions?.sync();
+					},
+					// 面板上传装拓展:落到唯一那个装载根,在装载器的队里写、写完当场重扫(新装的于是
+					// 立刻跑起来;并发的开关 / 只重载看不见写了一半的目录)。
+					install: {
+						root: extensionsRoot,
+						// 卸载时连它存的状态与密钥一起清。
+						integrationStore: runtime.integrationStore,
+						changeDisk: (write) =>
+							loadedExtensions ? loadedExtensions.changeDisk(write) : write(),
+						restartAbility,
+					},
+					// devtools 给的话是装饰过的那份:「拓展有更新」在它身上造(见 devtools/marketplace-injection.ts)。
+					marketplace: devtools?.marketplace ?? marketplace,
+				},
+				// 注册表交给路由:别名冲突检查与 `GET /api/commands` 都照它来,
+				// 面板上那张指令卡片不必再手写一份清单。
+				commands,
+				statsOverview,
+				// 面板上的「试一次」—— 调的就是 cron 到点调的那两个函数,不是模拟。
+				runRoastNow: (subscriptionId) =>
+					subscriptionId
+						? roastScheduler.runSoloOnce(subscriptionId)
+						: roastScheduler.runBoardOnce(),
+				devtools: devtools?.route,
+				update: {
+					service: devtools?.updateService ?? updateService,
+					// 与 /api/health 报的是同一个值:面板靠「startedAt 变了」认新进程。
+					startedAt: STARTED_AT,
+					// 应用 = 优雅停机 + 退 0,由进程管理器把新版本拉起来。**退出码必须是 0**:
+					// 非 0 会被编排系统当成崩溃,退避重启甚至进 CrashLoopBackOff。
 					restartAbility,
+					applyUpdate: () => stopAndExit("update apply"),
 				},
-				// devtools 给的话是装饰过的那份:「拓展有更新」在它身上造(见 devtools/marketplace-injection.ts)。
-				marketplace: devtools?.marketplace ?? marketplace,
-			},
-			// 注册表交给路由:别名冲突检查与 `GET /api/commands` 都照它来,
-			// 面板上那张指令卡片不必再手写一份清单。
-			commands,
-			statsOverview,
-			// 面板上的「试一次」—— 调的就是 cron 到点调的那两个函数,不是模拟。
-			runRoastNow: (subscriptionId) =>
-				subscriptionId ? roastScheduler.runSoloOnce(subscriptionId) : roastScheduler.runBoardOnce(),
-			devtools: devtools?.route,
-			update: {
-				service: devtools?.updateService ?? updateService,
-				// 与 /api/health 报的是同一个值:面板靠「startedAt 变了」认新进程。
-				startedAt: STARTED_AT,
-				// 应用 = 优雅停机 + 退 0,由进程管理器把新版本拉起来。**退出码必须是 0**:
-				// 非 0 会被编排系统当成崩溃,退避重启甚至进 CrashLoopBackOff。
-				restartAbility,
-				applyUpdate: () => stopAndExit("update apply"),
-			},
-			// 「重启一下」走的是同一条路 —— 差别只在**为什么**关,不在怎么关。
-			system: {
-				ability: restartAbility,
-				startedAt: STARTED_AT,
-				version: payloadVersion,
-				restart: () => stopAndExit("restart requested"),
-				notices: noticeStore,
-				requestGeneration: (source) => writePendingGeneration(runtime.hostRoot, { kind: source }),
-				zeroGenerationExists: () => zeroGenerationExists(runtime.hostRoot),
-				// 旧版本数据的列表与删除(㉙c):能不能删由 generation-usage 判,删的活登记进 track(关停等它)。
-				generations: {
-					list: () => listGenerationUsage(generationUsage),
-					remove: (seq: number) =>
-						removeGeneration(
-							{ ...generationUsage, track: (task) => runtime.serviceCtx.track(task) },
-							seq,
-						),
+				// 「重启一下」走的是同一条路 —— 差别只在**为什么**关,不在怎么关。
+				system: {
+					ability: restartAbility,
+					startedAt: STARTED_AT,
+					version: payloadVersion,
+					restart: () => stopAndExit("restart requested"),
+					notices: noticeStore,
+					requestGeneration: (source) => writePendingGeneration(runtime.hostRoot, { kind: source }),
+					zeroGenerationExists: () => zeroGenerationExists(runtime.hostRoot),
+					// 旧版本数据的列表与删除(㉙c):能不能删由 generation-usage 判,删的活登记进 track(关停等它)。
+					generations: {
+						list: () => listGenerationUsage(generationUsage),
+						remove: (seq: number) =>
+							removeGeneration(
+								{ ...generationUsage, track: (task) => runtime.serviceCtx.track(task) },
+								seq,
+							),
+					},
+					// 存储占用(㉙d):用量表、四类整类清空、手动清一次图库。每类删什么、经哪条写队在 storage-usage;
+					// 清理与清扫登记进 track(关停等它)。粉丝轮询开机之后才有,所以现取。
+					storage: createStorageUsage({
+						dataRoot: runtime.dataRoot,
+						hostRoot: runtime.hostRoot,
+						imageStore: runtime.imageStore,
+						listGenerations: () => listGenerationUsage(generationUsage),
+						statsRecorder: runtime.statsRecorder,
+						profileRefresh: () => runtime.profileRefresh,
+						clearVideoViews: () => videoViewsRefresh.clear(),
+						invalidateStatsOverview: () => statsOverview.invalidate(),
+						historyStore: runtime.historyStore,
+						conversationStore: runtime.conversationStore,
+						logger: log,
+						now: () => new Date(),
+						track: (task) => runtime.serviceCtx.track(task),
+					}),
 				},
-				// 存储占用(㉙d):用量表、四类整类清空、手动清一次图库。每类删什么、经哪条写队在 storage-usage;
-				// 清理与清扫登记进 track(关停等它)。粉丝轮询开机之后才有,所以现取。
-				storage: createStorageUsage({
-					dataRoot: runtime.dataRoot,
-					hostRoot: runtime.hostRoot,
-					imageStore: runtime.imageStore,
-					listGenerations: () => listGenerationUsage(generationUsage),
-					statsRecorder: runtime.statsRecorder,
-					profileRefresh: () => runtime.profileRefresh,
-					clearVideoViews: () => videoViewsRefresh.clear(),
-					invalidateStatsOverview: () => statsOverview.invalidate(),
-					historyStore: runtime.historyStore,
-					conversationStore: runtime.conversationStore,
-					logger: log,
-					now: () => new Date(),
-					track: (task) => runtime.serviceCtx.track(task),
-				}),
 			},
-		});
-
-		currentApp = app;
-
-		// 拓展的 upgrade 分发与 WebSocket 都从这一刻起才收连接(`ws://<BN>/ext/<id>`、`/ws`):
-		// 数据段做完之前,它们要的东西还不在。
-		const httpServer = server as unknown as HttpServer;
-		extensionUpgrades.attach(httpServer);
-		wsServer = createWsServer({
-			loginSource: (key) => runtime.sourceRegistry.get(key)?.auth,
-			httpServer,
-			bus: runtime.bus,
-			serviceCtx: runtime.serviceCtx,
-			resources: resourceMonitor,
-			authRequired: !!basicAuthCredentials,
-			wsTicketStore,
-			allowedOrigins,
-			desktopToken,
-			logChannel,
-		});
+			extensionUpgrades,
+			resourceMonitor,
+		);
 
 		const handle: ServerHandle = {
 			host: bootstrap.server.host,
-			get port() {
-				return listeningPort;
-			},
-			get url() {
-				return `http://${bootstrap.server.host}:${listeningPort}`;
-			},
+			port: http.port,
+			url: `http://${bootstrap.server.host}:${http.port}`,
 			close,
 		};
 		if (options.installProcessHandlers)
@@ -1605,24 +1416,6 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
  * 旧镜像会报「需要新镜像」、不会装上它。
  */
 export const startStandaloneServer = startServer;
-
-/**
- * {@link resolveWebDistDir} 之上再加一道存在性探测。
- *
- * 分两种来源区别对待:**用户点名的目录照单全收**(空着也是他的决定,我们不替他改主意);
- * **跟着载荷算出来的那个只是推断**,里面没有 `index.html` 就说明这份载荷根本没带前端 ——
- * 与其挂一个空壳目录让所有请求撞进 404,不如干脆不挂,日志里说清楚。
- */
-async function resolveEffectiveWebDistDir(input: ResolveWebDistDirOptions): Promise<
-	| { dir: string; source: "explicit" | "payload" }
-	// 只有这一档要说出「我们本来打算挂哪个目录」——而走到这里时它就是上面算出来的那个:
-	// 用户点名的目录已经在上一行 return 了。
-	| { dir?: undefined; source: "disabled"; payloadDir: string }
-> {
-	const { dir, source } = resolveWebDistDir(input);
-	if (source === "explicit" || (await hasReadableIndexHtml(dir))) return { dir, source };
-	return { source: "disabled", payloadDir: dir };
-}
 
 /**
  * 开机清扫的结果写成日志:清掉 / 挪回的一行 info,跳过的一行 warn;哪样都没有就不写(常态,不占日志)。
@@ -1667,59 +1460,8 @@ function logBootSweep(
 	}
 }
 
-async function hasReadableIndexHtml(dir: string): Promise<boolean> {
-	try {
-		await access(join(dir, "index.html"), constants.R_OK);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/**
- * HTTP 排空:不再接新连接,空闲的 keep-alive 当场关,在途请求等它答完;WS 客户端先发关闭帧。
- * 到 `capMs` 还没关完的一律强断 —— 不回关闭帧的 WS 对端、挂着半截请求的连接,不断的话会把整个
- * 关停预算吃光。拓展自己挂的 upgrade 连接由拓展收摊时关,不归这里等。
- */
-async function drainHttp(
-	server: ServerType | undefined,
-	wsServer: ReturnType<typeof createWsServer> | undefined,
-	capMs: number,
-	log: Logger,
-): Promise<void> {
-	wsServer?.dispose();
-	if (!server) return;
-	const http = server as unknown as HttpServer;
-	const closed = new Promise<boolean>((resolve) => http.close(() => resolve(true)));
-	http.closeIdleConnections();
-	let timer: NodeJS.Timeout | undefined;
-	const timedOut = new Promise<boolean>((resolve) => {
-		timer = setTimeout(() => resolve(false), capMs);
-		timer.unref?.();
-	});
-	const inTime = await Promise.race([closed, timedOut]);
-	clearTimeout(timer);
-	if (inTime) return;
-	const droppedWs = wsServer?.terminate() ?? 0;
-	http.closeAllConnections();
-	log.warn(logText("log.host.httpDrainTimeout"), {
-		event: "host.http_drain_timeout",
-		timeoutMs: Math.round(capMs),
-		droppedWs,
-	});
-}
-
 function normalizeOptionalEnv(value: string | undefined): string | undefined {
 	return value && value.length > 0 ? value : undefined;
-}
-
-function mergeAllowedOrigins(
-	configured: readonly string[] | undefined,
-	desktopOrigin: string | undefined,
-): string[] {
-	const origins = [...(configured ?? [])];
-	if (desktopOrigin && !origins.includes(desktopOrigin)) origins.push(desktopOrigin);
-	return origins;
 }
 
 function installProcessHandlers(
