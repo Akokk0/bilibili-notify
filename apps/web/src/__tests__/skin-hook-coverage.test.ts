@@ -41,6 +41,10 @@ const UNHOOKED: Record<string, { count: number; why: string }> = {
 	// AddRowButton 的「虚线=空位」族挂上了自己的词 `add-slot`(2026-08-30 主人开
 	// 口)。豁免理由本来是「挂 btn 皮肤实底会画成真按钮」—— 有专词后死法不成立,
 	// btn 照旧禁挂(add-controls.test.tsx 钉着「只有 add-slot 一个词」)。
+	"apps/web/src/components/accounts/browser-login-dialog.tsx": {
+		count: 1,
+		why: "官网画面的透明键盘焦点层，按钮皮肤的斜切和内边距会改变验证画面的点击位置",
+	},
 	"apps/web/src/components/drag-handle.tsx": {
 		count: 1,
 		why: "裸 ⠿ 字形,挂上会被皮肤画成一个方块",
