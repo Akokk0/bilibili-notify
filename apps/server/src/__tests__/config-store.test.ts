@@ -552,6 +552,45 @@ describe("ConfigStore", () => {
 		expect(scopes).toEqual(["targets", "subscriptions"]);
 	});
 
+	it.each(["patch", "upsert"])(
+		"删除目标时并发保存旧订阅（%s）不能写回已删除的路由和附加项",
+		async (mode) => {
+			const connection = makeOnebotConnection();
+			await store.upsertConnection(connection);
+			const id = randomUUID();
+			await store.upsertTarget({
+				id,
+				name: "群聊",
+				connectionId: connection.id,
+				kind: "session",
+				scope: "group",
+				enabled: true,
+				address: "10001",
+			});
+			const sub = makeSampleSubscription();
+			sub.routing.post = [id];
+			sub.extraTargets.atAllPost[id] = true;
+			await store.upsertSubscription(sub);
+
+			const removal = store.deleteTarget(id);
+			const save =
+				mode === "patch"
+					? store.patchSubscription(sub.id, {
+							routing: sub.routing,
+							extraTargets: sub.extraTargets,
+						})
+					: store.upsertSubscription(sub);
+			await Promise.all([
+				expect(removal).resolves.toBe(true),
+				expect(save).rejects.toMatchObject({ scope: "subscriptions", code: "conflict" }),
+			]);
+			const fresh = createTestConfigStore(dataDir);
+			await fresh.load();
+			expect(fresh.getSubscriptions()[0]).toMatchObject({ routing: { post: [] } });
+			expect(fresh.getSubscriptions()[0]?.extraTargets.atAllPost).toEqual({});
+		},
+	);
+
 	it("upsertConnection(webhook) 自动创建系统托管 target", async () => {
 		const connection = makeWebhookConnection();
 		await store.upsertConnection(connection);

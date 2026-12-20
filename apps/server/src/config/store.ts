@@ -17,6 +17,7 @@ import {
 	type Disposable,
 	deterministicUuid,
 	EXTRA_KEYS,
+	FEATURE_KEYS,
 	fail,
 	type GlobalSettings,
 	GlobalSettingsSchema,
@@ -919,6 +920,26 @@ function showValue(v: unknown): string {
 	return v === undefined
 		? tr("config.store.empty")
 		: (JSON.stringify(v) ?? tr("config.store.empty"));
+}
+
+/** 在订阅写队列内复核新增路由，拒绝删除目标前打开的旧表单。
+ * 已有的失效引用仍可逐步清理。旧备份可以先创建订阅、再恢复目标。
+ */
+function assertNewRoutesExist(
+	current: Subscription,
+	next: Subscription,
+	targets: readonly PushTarget[],
+) {
+	const known = new Set(targets.map((target) => target.id));
+	for (const feature of FEATURE_KEYS) {
+		for (const id of next.routing[feature]) {
+			if (known.has(id) || current.routing[feature].includes(id)) continue;
+			throw ConfigValidationError.conflict(
+				"subscriptions",
+				tr("config.store.targetMissingById", { value0: id }),
+			);
+		}
+	}
 }
 
 function subscriptionIdentityError(key: string, from: unknown, to: unknown): ConfigValidationError {
@@ -1927,7 +1948,10 @@ class NodeConfigStore implements ConfigStore {
 				throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			}
 			const existing = this.subscriptions.find((s) => s.id === parsed.data.id);
-			if (existing) assertSubscriptionIdentityUnchanged(existing, sub);
+			if (existing) {
+				assertSubscriptionIdentityUnchanged(existing, sub);
+				assertNewRoutesExist(existing, parsed.data, this.targets);
+			}
 			await this.writeSubscriptions(upsertById(this.subscriptions, parsed.data));
 			this.touch("subscriptions");
 		});
@@ -1950,6 +1974,7 @@ class NodeConfigStore implements ConfigStore {
 			if (!parsed.success) {
 				throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			}
+			assertNewRoutesExist(current, parsed.data, this.targets);
 			const next = [...this.subscriptions];
 			next[idx] = parsed.data;
 			await this.writeSubscriptions(next);
