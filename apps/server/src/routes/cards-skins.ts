@@ -47,11 +47,11 @@ import { z } from "zod";
 import { buildCardCssAiSystem, prepareCardCssAi, runCardCssAiRound } from "../card-skins/ai-css.js";
 import { runStudioChat } from "../card-skins/ai-studio.js";
 import { MAX_CARD_SKIN_TOTAL_BYTES, openCardSkinPackage } from "../card-skins/package.js";
+import { type skinPreviewCreator, skinPreviewInput } from "../card-skins/preview-data.js";
 import {
 	membershipTierUnavailable,
 	renderSkinPreviewHtml,
 	SkinPreviewBodySchema,
-	type skinPreviewCreator,
 } from "../card-skins/preview-html.js";
 import { CardSkinPackageError, type CardSkinStore } from "../card-skins/store.js";
 import type { ConfigStore } from "../config/store.js";
@@ -350,7 +350,7 @@ export function createCardsSkinsRoute(deps: {
 				),
 			);
 		}
-		const { kind, scene, manifest: raw } = parsed.data;
+		const { kind } = parsed.data;
 
 		// 「清单 → HTML」那一步与「最终效果」截图共用(见 `card-skins/preview-html.ts`):
 		// 两边必须同源,否则预览能用而截图不一样,谁也说不出哪儿错了。
@@ -360,13 +360,7 @@ export function createCardsSkinsRoute(deps: {
 		const out = await renderSkinPreviewHtml({
 			store,
 			skinId: id,
-			kind,
-			scene,
-			manifest: raw,
-			sample: parsed.data.sample,
-			creator: parsed.data.sourceKey
-				? await deps.previewCreator?.(parsed.data.sourceKey)
-				: undefined,
+			...(await skinPreviewInput(parsed.data, deps.previewCreator)),
 			membershipTier,
 			// 这条回的 HTML 是塞进编辑器的 iframe 看的 —— 卡外那片默认白底不该在。
 			// 截图那条(`POST /api/cards/skins/:id/screenshot`)不开,见 `transparentPage` 的说明。

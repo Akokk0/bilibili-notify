@@ -9,7 +9,6 @@ import {
 	CardKindSchema,
 	type Failure,
 	fail,
-	isLoggedIn,
 	type MembershipTier,
 	ok,
 	type Result,
@@ -27,10 +26,7 @@ import {
  * `warnings` 一起回,作者边编边看得见。
  */
 import { z } from "zod";
-import { orderedLoginSources } from "../accounts/accounts.js";
 import { t as serverText } from "../i18n/index.js";
-import { imageRefDataUrl } from "../images/image-data-url.js";
-import type { RouteDeps } from "../routes/types.js";
 import { prefetchCardSkinAssets } from "./asset-url.js";
 import { checkCardSkinPackage } from "./package.js";
 import type { CardSkinStore } from "./store.js";
@@ -56,30 +52,6 @@ export const SkinPreviewBodySchema = z.object({
 	sourceKey: SourceKeySchema.optional(),
 	sample: z.enum(["standard", "full", "sparse", "long", "locked"]).optional(),
 });
-
-export function previewAccount(deps: RouteDeps, key: string | undefined) {
-	const sources = deps.runtime.sourceRegistry;
-	const auth =
-		key === undefined
-			? orderedLoginSources(sources.list(), deps.store.getGlobals().accounts?.order)[0]?.auth
-			: sources.get(key)?.auth;
-	return auth && isLoggedIn(auth.state()) ? (auth.account?.() ?? undefined) : undefined;
-}
-
-/** 只读取选定来源的缓存资料，绝不拿另一来源的用户占位。 */
-export async function skinPreviewCreator(deps: RouteDeps, key: string) {
-	const source = deps.runtime.sourceRegistry.get(key);
-	if (!source) return undefined;
-	const account = previewAccount(deps, key);
-	const avatar =
-		account?.avatar && (await imageRefDataUrl(deps.runtime.imageStore)(account.avatar));
-	return {
-		creatorName:
-			account?.name ||
-			serverText("cards.sample.sourceCreator", { source: source.descriptor.label }),
-		...(avatar ? { creatorAvatarUrl: avatar } : {}),
-	};
-}
 
 export type SkinPreviewHtmlResult = Result<{
 	html: string;
