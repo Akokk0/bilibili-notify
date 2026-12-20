@@ -65,7 +65,7 @@
 	"ai.log.usage.rounds": "Rounds",
 	"ai.log.usage.images": "Images",
 	"ai.log.usage.unfinished": "· Incomplete",
-	"ai.log.usage.line": "[usage] {label} · Model={model} · {unit}={count} · Input {input}(cache hits {cached})· Output {output}(reasoning {reasoning}){unfinished}",
+	"ai.log.usage.line": "{label} · Model={model} · {unit}={count} · Input {input}(cache hits {cached})· Output {output}(reasoning {reasoning}){unfinished}",
 	"ai.log.usage.label.post": "Post comment",
 	"ai.log.usage.label.liveSummary": "Stream summary",
 	"ai.log.usage.label.other": "Other comment",

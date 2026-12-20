@@ -744,7 +744,7 @@
 	"ai.log.usage.rounds": "轮",
 	"ai.log.usage.images": "张",
 	"ai.log.usage.unfinished": "· 未完成",
-	"ai.log.usage.line": "[usage] {label} · 模型={model} · {count} {unit} · 输入 {input}(缓存命中 {cached})· 输出 {output}(思考 {reasoning}){unfinished}",
+	"ai.log.usage.line": "{label} · 模型={model} · {count} {unit} · 输入 {input}(缓存命中 {cached})· 输出 {output}(思考 {reasoning}){unfinished}",
 	"ai.log.usage.label.post": "作品点评",
 	"ai.log.usage.label.liveSummary": "下播总结",
 	"ai.log.usage.label.other": "其他点评",

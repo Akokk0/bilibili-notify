@@ -65,7 +65,7 @@
 	"ai.log.usage.rounds": "回",
 	"ai.log.usage.images": "枚",
 	"ai.log.usage.unfinished": "· 未完了",
-	"ai.log.usage.line": "[usage] {label} · モデル={model} · {count} {unit} · 入力 {input}(キャッシュ命中 {cached})· 出力 {output}(推論 {reasoning}){unfinished}",
+	"ai.log.usage.line": "{label} · モデル={model} · {count} {unit} · 入力 {input}(キャッシュ命中 {cached})· 出力 {output}(推論 {reasoning}){unfinished}",
 	"ai.log.usage.label.post": "作品コメント",
 	"ai.log.usage.label.liveSummary": "配信終了まとめ",
 	"ai.log.usage.label.other": "その他のコメント",
