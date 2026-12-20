@@ -40,7 +40,14 @@ export function toHistoryView(
 			role: m.role,
 			...(m.speechNote ? { speechNote: m.speechNote } : {}),
 			...(m.repushOf !== undefined ? { repushOf: m.repushOf } : {}),
-			...(m.result ? resultView(m.result) : m.isSilenced ? { isSilenced: true as const } : {}),
+			...(m.result
+				? resultView(m.result)
+				: m.isSilenced
+					? {
+							isSilenced: true as const,
+							...(m.silenceReason && { silenceReason: m.silenceReason }),
+						}
+					: {}),
 		})),
 		nameSnapshot: entry.nameSnapshot,
 		avatarSnapshot: entry.avatarSnapshot,

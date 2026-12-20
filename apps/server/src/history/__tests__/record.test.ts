@@ -24,6 +24,7 @@ import { makeHistoryImages } from "../../__tests__/support/history-images.js";
 import type { ImageStore, ImageWriter } from "../../images/image-store.js";
 import { createNodeMessageBus } from "../../runtime/message-bus.js";
 import { createHistoryStore, type HistoryStore, type NewHistoryEntry } from "../store.js";
+import { toHistoryView } from "../view.js";
 
 let dataDir: string;
 let bus: ReturnType<typeof createNodeMessageBus>;
@@ -401,7 +402,43 @@ describe("record — 被静音 / 免扰挡下的行", () => {
 			{ payload: { kind: "text", text: "第二条" }, role: "main", isSilenced: true },
 		]);
 		expect(recorded.map((e) => e.status)).toEqual(["silenced"]);
+		const [legacy] = (await store.query({})).map((row) => toHistoryView(row));
+		expect(legacy?.messages[0]).toMatchObject({ isSilenced: true });
+		expect(legacy?.messages[0]).not.toHaveProperty("silenceReason");
 	});
+
+	it.each(["globalMute", "globalQuietHours", "subscriptionQuietHours"] as const)(
+		"静音原因 %s 随本体与补丁写盘，列表和实时更新保留原因",
+		async (silenceReason) => {
+			const pushId = randomUUID();
+			for (const role of ["main", "extra"] as const) {
+				await store.record(
+					input({
+						pushId,
+						feature: "liveEnd",
+						messages: [{ ...silencedMessage(role, role), silenceReason }],
+					}),
+				);
+			}
+			const [entry] = await store.query({});
+			expect(entry).toBeDefined();
+			if (!entry) return;
+			const expected = { isSilenced: true, silenceReason };
+			expect(recorded.map((row) => toHistoryView(row).messages)).toMatchObject([[expected]]);
+			expect(updated).toHaveLength(1);
+			expect((await dayLines(entry)).map((line) => JSON.parse(line).messages[0])).toMatchObject([
+				expected,
+				expected,
+			]);
+			for (const row of [entry, ...updated]) {
+				expect(toHistoryView(row)).toMatchObject({
+					status: "silenced",
+					messages: [expected, expected],
+					repush: { can: true, missing: 2 },
+				});
+			}
+		},
+	);
 
 	it("被挡的行追加附加项(词云、总结)后仍是 silenced,不被重算成 failed;补丁行原文同样带 isSilenced", async () => {
 		const pushId = randomUUID();

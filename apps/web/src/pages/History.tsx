@@ -2,6 +2,7 @@ import {
 	creatorAccountLabel,
 	displayNameOf,
 	type ExtensionEntryView,
+	type SilenceReason,
 	type SourceEntry,
 } from "@bilibili-notify/contract";
 import {
@@ -261,6 +262,17 @@ const filterReasonLabelOf = (): Record<NonNullable<HistoryEntryView["filteredBy"
 	"semantic-filter": i18n.t("history.semanticFilter"),
 });
 
+/** 只展示推送时记录的原因。旧记录没有这一项，不能从现在的免扰设置推断。 */
+function silenceLabelOf(message: HistoryMessageView | undefined): string | undefined {
+	if (!message || message.ok !== undefined || !message.isSilenced || !message.silenceReason) return;
+	const labels: Record<SilenceReason, string> = {
+		globalMute: i18n.t("history.silence.globalMute"),
+		globalQuietHours: i18n.t("history.silence.globalQuietHours"),
+		subscriptionQuietHours: i18n.t("history.silence.subscriptionQuietHours"),
+	};
+	return labels[message.silenceReason];
+}
+
 /** 目标列:没有目标的行(无目标行、被过滤的行)写「—」;目标事后被删写「已删除目标」。 */
 function targetLabelOf(entry: HistoryEntryView, target: PushTarget | undefined): string {
 	if (entry.targetId === null) return "—";
@@ -287,6 +299,10 @@ function HistoryRow({
 	const [repushOpen, setRepushOpen] = useState(false);
 	const tone = familyTone(entry.feature);
 	const status = PUSH_STATUS_META[entry.status];
+	const silenceLabel =
+		entry.status === "silenced"
+			? silenceLabelOf(entry.messages.find((m) => m.ok === undefined && m.isSilenced))
+			: undefined;
 	// 平台显隐由来源投影决定，作者信息按头像、平台图标、名称排列。
 	const platform = subscriptionPlatformOf(entry.identity, sources);
 	// 优先 entry 写入期的 snapshot,订阅事后被删也能稳定显示。都没有就优先可读账号 / 身份标签(B 站行就是
@@ -373,7 +389,7 @@ function HistoryRow({
 				<span className="truncate text-bn-xs text-bn-text-secondary" title={targetLabel}>
 					→ {targetLabel}
 				</span>
-				<div className="flex min-w-0 items-center gap-1">
+				<div className="flex min-w-0 flex-wrap items-center gap-1">
 					<Pill color={status.tone} subtle size="sm">
 						{status.label}
 					</Pill>
@@ -387,6 +403,11 @@ function HistoryRow({
 							ariaExpanded={repushOpen}
 							onClick={() => setRepushOpen((v) => !v)}
 						/>
+					) : null}
+					{silenceLabel ? (
+						<span className="basis-full break-words text-bn-xs text-bn-text-secondary">
+							{silenceLabel}
+						</span>
 					) : null}
 				</div>
 			</div>
@@ -557,7 +578,10 @@ function MessageItem({
 	const result =
 		message.ok === undefined
 			? message.isSilenced
-				? PUSH_STATUS_META.silenced
+				? {
+						tone: PUSH_STATUS_META.silenced.tone,
+						label: silenceLabelOf(message) ?? PUSH_STATUS_META.silenced.label,
+					}
 				: filteredBy !== undefined
 					? { label: filterReasonLabelOf()[filteredBy], tone: PUSH_STATUS_META.filtered.tone }
 					: { label: tx("sourceUi.pages.History.label.37"), tone: "var(--color-bn-inactive)" }

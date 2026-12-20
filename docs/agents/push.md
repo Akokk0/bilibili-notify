@@ -16,8 +16,8 @@
 |---|---|---|
 | ① 来源与装配 | `apps/server/src/bilibili/dynamic` · `apps/server/src/bilibili/live/session` · `apps/server/src/posts` · `apps/server/src/live` | 来源层把平台数据翻成中立输入（作品：只生产，交给 `PostQueue`；直播交 `reportLive` / `reportLiveInteraction`）；中立装配过滤（作品）、管场次、出卡、分组、交给绑到订阅上的发送 |
 | ② 适配 | `apps/server/src/push/bound-push.ts` | 把来源与装配的枚举翻成推送的词；B 站那条边把 uid 翻成订阅（作品：来源与装配交的 uid 在这里换成订阅、入队）；把装配交来的一次推送（锚点）翻成推送层的 `Push` |
-| ③ 路由与闸 | `packages/push` · `PushRouter.push(push)` | 交进来时判一次（订阅、总开关、静音、免扰）+ 每个锚点选目标 |
-| ④ 发送 | 同上 · `sendAnchor` → `sendBatch` → `sendSequence` → `deliverToTarget` | 按锚点先后、分条、重试、@全体 分流；被静音 / 免扰挡下的只记不发 |
+| ③ 路由与闸 | `packages/push/src/push-policy.ts` · `decidePush`、`planAnchor` | 交进来时判一次（订阅、总开关、静音、免扰）+ 每个锚点选目标 |
+| ④ 发送 | `packages/push/src/push-router.ts` · `sendAnchor` → `sendBatch` → `sendSequence` → `deliverToTarget` | 按锚点先后、分条、重试、@全体 分流；被静音 / 免扰挡下的只记不发 |
 | ⑤ 投递 | `apps/server/src/push/target-dispatcher.ts` | 按连接找 adapter，真发出去 |
 | ⑥ 历史 | `onSend` → `runtime/push-history.ts` → `history/store.ts` | 一行 = 一次推送 × 一个目标 |
 
@@ -99,7 +99,7 @@ B 站直播和动态共用宿主提供的名单。只有 `needsLiveAccessCheck` 
 
 **订阅启用周期**。每次自动推送同时受路由器和订阅的取消信号约束。停用、删除、更换订阅身份或重启路由器会结束内容等待和退避重试，取消尚未发出的分条与附加项。重新启用不会接着发。停用前已交给渠道的请求可以完成并保留回执。手动补发与主人通知仍走原来的独立入口。
 
-**交进来那一刻判一次**（特性总开关、全局静音、免扰时段），裁决管整次推送，之后的锚点不再重算。**锚点按先后发**：内容各做各的，前一个锚点对它该发的目标都有了结果才发后一个，空的跳过，约定被拒绝记一条警告并跳过；`push()` 在本体发完时返回，其后的锚点在后台接着发（经 `serviceCtx.track` 登记，关停等它们）。每个锚点发出时现查订阅的路由与附加项表（`sendAnchor`）。routing 查找只有 2 处（每个锚点一次、重试前复检一次），**都按订阅 id**（`store.findById`）：同一个 UP 的两条订阅各推各的路由，拓展订阅（没有 uid）也找得到。推送层不分订阅是哪一支 —— 只有日志里那一截 `subscriptionLabel`（B 站 `uid=…`、拓展 `<拓展 id>:<外部 id>`）按支写。
+**交进来那一刻判一次**（特性总开关、全局静音、免扰时段），裁决管整次推送，之后的锚点不再重算。**锚点按先后发**：内容各做各的，前一个锚点对它该发的目标都有了结果才发后一个，空的跳过，约定被拒绝记一条警告并跳过；`push()` 在本体发完时返回，其后的锚点在后台接着发（经 `serviceCtx.track` 登记，关停等它们）。每个锚点发出时现查订阅的路由与附加项表（`planAnchor`）。routing 查找只有 2 处（每个锚点一次、重试前复检一次），**都按订阅 id**（`store.findById`）：同一个 UP 的两条订阅各推各的路由，拓展订阅（没有 uid）也找得到。推送层不分订阅是哪一支 —— 只有日志里那一截 `subscriptionLabel`（B 站 `uid=…`、拓展 `<拓展 id>:<外部 id>`）按支写。
 
 ### ④ 发送
 
@@ -150,7 +150,7 @@ QQ官方投递将片段准备/上传（`srv_send_msg=false`）与消息提交分
 | `failed` | 本体（第一条 `role: "main"`）没到 |
 | `partial` | 本体到了、别的没到 |
 
-被挡的每条消息带 `isSilenced: true`、没有 `result`；这一格让「被挡的」与「因为前一条失败而没发出去的」（同样没有结果）分得开。被挡的行同样留重推原件、图同样进图库。
+被挡的每条消息带 `isSilenced: true` 和当时的 `silenceReason`，没有 `result`。全局静音（`globalMute`）优先。命中免扰时段时，订阅有显式时段就记 `subscriptionQuietHours`，继承全局就记 `globalQuietHours`。本体和附加项沿用同一原因。旧记录缺少原因时只显示「已静音」。补发另记结果，原消息保留原因。被挡的行同样留重推原件、图同样进图库。
 
 上 bus 的 `history-recorded` / `history-updated` 见 [events.md](./events.md)。
 
@@ -165,7 +165,7 @@ QQ官方投递将片段准备/上传（`srv_send_msg=false`）与消息提交分
 | 5 | 附加项收窄成空 | 每个锚点 | `extraTargets[key][id] ?? 折叠默认` | 静默 —— **不是「无目标」**，见下 |
 | 6 | **全局静音 / 免扰时段** | 交进来时判一次，管整次推送 | `muted()`、`inQuietHours(eff.schedule.quietHours)` | 一条都不发，也不插 @全体；每个锚点对它该发的每个目标回调一次，消息带 `isSilenced` → 历史落 `silenced` 行、留重推原件 |
 
-第 2、3、6 三道在 `judgePush` 里、交进来那一刻判一次：放行了，之后才做好的附加项不再看时间（22:59 下播卡发出、23:01 写好的总结照发）；挡下了，免扰结束后才做好的也一起记成被挡。**先算目标、再记被挡**：第 4、5 两道排在第 6 道前面，所以 `silenced` 行里只有这个目标本来会收到的消息。
+第 2、3、6 三道在 `decidePush` 里、交进来那一刻判一次：放行了，之后才做好的附加项不再看时间（22:59 下播卡发出、23:01 写好的总结照发）；挡下了，免扰结束后才做好的也一起记成被挡。**先算目标、再记被挡**：第 4、5 两道排在第 6 道前面，所以 `silenced` 行里只有这个目标本来会收到的消息。
 
 第 3 步的 `eff` 是 `resolve(sub, globals.defaults)` 的产出：全局 + per-UP 折叠。第 4 步与第 5 步的区别是这条链最容易看岔的一处：本体那一行明明已送达，附加项只是谁都没订，落一行「无目标」等于把配置意图报成故障。
 
@@ -211,7 +211,7 @@ devtools 的「假状态 / 截流」注入在哪些边界上，见 [devtools.md]
 |---|---|
 | 加一把可订阅的特性 | `FEATURE_KEYS` → 扩散到 FeatureFlags / SubscriptionRouting / overrides |
 | 加一个附加项 | `EXTRA_KEYS` + `PUSH_EXTRAS` 各一行；面板与收窄都按注册表自动铺开 |
-| 改「发给谁」 | 只有 `sendAnchor` 里那一处（`store.findById` 后取 `routing[feature]`），和重试前的 `isStillRouted`；B 站 uid → 订阅在来源上下文的 `reportPost` / `reportLive` / `reportLiveInteraction`（`subscriptions/source-context.ts`），按 `listByIdentity` 展开 |
+| 改「发给谁」 | 只有 `planAnchor` 里那一处（`store.findById` 后取 `routing[feature]`），和重试前的 `isStillRouted`；B 站 uid → 订阅在来源上下文的 `reportPost` / `reportLive` / `reportLiveInteraction`（`subscriptions/source-context.ts`），按 `listByIdentity` 展开 |
 | 改作品推送的执行顺序与取消时机 | `posts/deliver-post.ts` 的 `deliverPost` 一处，B 站与拓展共用；别在来源那头另加一步 |
 | 改作品怎么入队（谁先谁后、什么时候发 `post-detected`、哪些订阅不收） | `posts/post-queue.ts` 的 `enqueue`；「不该推」的判据在 `posts/post-settings.ts` 的 `makePostSettingsReader` |
 | 改一条作品的设置怎么折（版式 / 皮肤 / 模板 / AI / 过滤覆盖） | `posts/post-settings.ts` 的 `postSettingsOf`，B 站与拓展作品共用，每条作品现折；过滤直接吃折好的 `ContentFilters`（`filterPost` 的 `PostFilterRules`），中间没有再翻译的一层 |

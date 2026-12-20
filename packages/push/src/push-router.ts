@@ -12,19 +12,19 @@ import type {
 	PushMessageRole,
 	PushTarget,
 	ServiceContext,
+	SilenceReason,
 	Subscription,
 	TargetDispatcher,
 } from "@bilibili-notify/internal";
 import {
 	aiWritingFor,
 	fail,
-	inQuietHours,
 	isPrivateTarget,
-	resolve,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { packageText } from "@bilibili-notify/internal/texts";
 import type { SubscriptionStore } from "@bilibili-notify/subscription";
+import { createPushPolicy, type AnchorOptions } from "./push-policy";
 import {
 	createSpeechDelivery,
 	type Narration,
@@ -105,10 +105,11 @@ export interface PushMessageResult extends PushMessage {
 	result?: DeliveryResult;
 	/**
 	 * 这条被全局静音或免扰时段挡下了(ADR-0021 决策 34 的 🔗):本来会发给这个目标,没发,所以没有
-	 * `result`(两格互斥)。只在被挡时出现;不区分是静音还是免扰。它不是失败,也不是上面那种
+	 * `result`(两格互斥)。只在被挡时出现。它不是失败,也不是上面那种
 	 * 「前一条失败而没发出去的」—— 宿主据此落 `silenced` 行。
 	 */
 	isSilenced?: true;
+	silenceReason?: SilenceReason;
 }
 
 interface PushSendBase {
@@ -208,12 +209,9 @@ interface SequenceMeta extends SendMeta {
 	speech?: { original: NotificationPayload[]; deliver: ReturnType<typeof createSpeechDelivery> };
 }
 
-interface AnchorRound {
+interface AnchorRound extends AnchorOptions {
 	signal: AbortSignal;
 	narration?: Narration;
-	extra?: ExtraKey;
-	allowAtAll: boolean;
-	isSilenced: boolean;
 	/** 这个锚点的 AI 版;没有(没给、做不出来、为空)就是 `undefined`。 */
 	aiPayloads?: NotificationPayload[];
 }
@@ -288,10 +286,7 @@ export class PushRouter {
 	 */
 	private masterReachable?: boolean;
 	private readonly logger: Logger;
-	private readonly defaults: () => GlobalDefaults;
-	private readonly muted: () => boolean;
-	private readonly quietHoursNow: () => Date;
-	private readonly timezone: () => string;
+	private readonly policy: ReturnType<typeof createPushPolicy>;
 	private readonly speech: PushRouterOptions["speech"];
 	private readonly aiWriting: () => AiWritingSettings;
 	private readonly onSend?: (info: PushSendResult) => void;
@@ -304,10 +299,7 @@ export class PushRouter {
 		this.store = opts.store;
 		this.master = opts.master ?? null;
 		this.logger = opts.logger;
-		this.defaults = opts.defaults;
-		this.timezone = opts.timezone;
-		this.muted = opts.muted;
-		this.quietHoursNow = opts.quietHoursNow ?? (() => new Date());
+		this.policy = createPushPolicy(opts);
 		this.aiWriting = opts.aiWriting;
 		this.speech = opts.speech;
 		this.onSend = opts.onSend;
@@ -383,7 +375,7 @@ export class PushRouter {
 	 * 发一次推送(见 {@link Push})。订阅按**它自己的 id** 找(ADR-0019 决策 50):同一个 UP 配了
 	 * 两条订阅时各走各的路由；所有来源都由宿主按身份绑定到订阅 id。
 	 *
-	 * **交进来那一刻判一次**,裁决管整次推送,之后的锚点不再看这四样({@link judgePush}):
+	 * 特性开关和静音原因在交进来时判一次。订阅停用、删除或身份改变仍会取消未发的部分:
 	 * - 没有订阅记录、特性总开关关着 → 整次静默丢掉,不发、不回调(这些不是「无目标」);
 	 * - 全局静音、免扰时段 → 这次推送是**被挡**的:一条都不发,但每个锚点照常算它该发给哪些目标,
 	 *   对每个目标回调一次,消息带 `isSilenced`、没有结果(宿主落 `silenced` 行,之后可以补发);
@@ -436,13 +428,9 @@ export class PushRouter {
 			throw new Error(packageText("push.router.anchorOrder"));
 		}
 		if (this.lifetime.signal.aborted) return [];
-		const judged = this.judgePush(subscriptionId, feature);
-		if (judged === "dropped") return [];
-		const isSilenced = judged === "silenced";
-
-		const active = this.store.activeSignal(subscriptionId);
-		if (!active) return [];
-		const signal = AbortSignal.any([this.lifetime.signal, active]);
+		const decision = this.policy.decidePush(subscriptionId, feature);
+		if (!decision) return [];
+		const signal = AbortSignal.any([this.lifetime.signal, decision.signal]);
 		const pushId = randomUUID();
 		const sendAt = async (i: number): Promise<DeliveryResult[]> => {
 			const anchor = anchors[i] as PushAnchor;
@@ -475,7 +463,7 @@ export class PushRouter {
 					extra: isMain ? undefined : anchor.extra,
 					allowAtAll: isMain && push.allowAtAll !== false,
 					signal,
-					isSilenced,
+					silenceReason: decision.silenceReason,
 					aiPayloads,
 					narration: anchor.narration,
 				},
@@ -505,115 +493,25 @@ export class PushRouter {
 		return mainResults;
 	}
 
-	/**
-	 * {@link push} 的裁决,只在交进来时问一次。先问「该不该有这次推送」(订阅在不在、总开关),
-	 * 不该有就丢掉、什么都不留;该有,再问时间上的挡(全局静音、免扰时段)—— 被挡的照样往下算目标,
-	 * 只是不发。
-	 */
-	private judgePush(
-		subscriptionId: string,
-		feature: FeatureKey,
-	): "allowed" | "silenced" | "dropped" {
-		const sub = this.store.findById(subscriptionId);
-		if (!sub) {
-			this.logger.debug(packageText("push.log.subscriptionMissing"), {
-				event: "push.subscription_missing",
-				subscriptionId,
-				feature,
-			});
-			return "dropped";
-		}
-		const identity = subscriptionIdentityOf(sub);
-		// 「features 总开关」与「quietHours 免扰时段」:把 sub 折叠成 EffectiveSubscription 后
-		// 按此刻的 globals 判定。
-		const eff = resolve(sub, this.defaults());
-		if (!eff.features[feature]) {
-			this.logger.debug(packageText("push.log.featureOff"), {
-				event: "push.feature_disabled",
-				subscriptionId,
-				identity,
-				feature,
-			});
-			return "dropped";
-		}
-		if (this.muted()) {
-			this.logger.debug(packageText("push.log.muted"), {
-				event: "push.globally_muted",
-				subscriptionId,
-				identity,
-				feature,
-			});
-			return "silenced";
-		}
-		if (inQuietHours(eff.schedule.quietHours, this.quietHoursNow(), this.timezone())) {
-			this.logger.debug(packageText("push.log.quietHours"), {
-				event: "push.quiet_hours",
-				subscriptionId,
-				identity,
-				feature,
-			});
-			return "silenced";
-		}
-		return "allowed";
-	}
-
-	/**
-	 * 一次推送的一个锚点:现查订阅的路由与附加项表,逐目标判完再发。订阅、总开关、静音、
-	 * 免扰不在这里判 —— 那是交进来时定下的。整次被静音 / 免扰挡下的(`round.isSilenced`)走到
-	 * 「目标算完」为止:不发、不插 @全体,对每个该收的目标回调一次,消息带 `isSilenced`。
-	 *
-	 * 路由里**启用的**(目标启用、所属连接启用)才是候选,停用的既不发也不进可达性重试;一个候选
-	 * 都没有就是「无目标」,回调 `onSend` 落一行。交进来之后订阅被删了就没有路由可查,这个锚点静默丢掉。
-	 *
-	 * @全体 是推送层自己插在本体前面的锚点(仅本体、`feature === "post" | "liveStart"` 且没被显式
-	 * 关掉时有),它是唯一「只保证先后、不等结果」的,见 {@link sendBatch}。该 @ 哪些目标:
-	 * - 全局 + per-UP 合并后的 `eff.features.extras.atAll<Scope>` 决定 inherit-state 的 target 是否 @
-	 * - per-target tristate Map `sub.extraTargets.atAll<Scope>[targetId]` 显式覆写:`true` 强 ON、`false` 强 OFF
-	 * - Map 里没有该 key → 走上面那个默认
-	 * - 目标不能 @全体(问派发器的 `supportsAtAll`)→ 一律不 @,
-	 *   默认与覆写都不看 —— 单发的那条只含 at-all 段,到适配器就成了空消息
-	 *
-	 * `feature === "liveStart"` 的 @全体 只该跟着真开播。重启补报也走 `liveStart` 这把键(目标与
-	 * 总开关共用),光看 feature 区分不出:调用方对非开播的那几种必须传 `allowAtAll: false`
-	 * 显式抑制,否则每条都会 @全体(修过的 bug)。
-	 */
+	/** 路由和 AI 文案逐锚点现查。没有目标时只记录默认文案，被挡时按实际目标记录。 */
 	private async sendAnchor(
 		ctx: SendMeta,
 		payloads: NotificationPayload[],
 		round: AnchorRound,
 	): Promise<DeliveryResult[]> {
-		const { subscriptionId, feature } = ctx;
-
-		const sub = this.store.findById(subscriptionId);
-		if (!sub?.enabled) {
-			this.logger.debug(packageText("push.log.subscriptionRemoved"), {
-				event: "push.subscription_removed",
-				subscriptionId,
-				feature,
-			});
-			return [];
-		}
-		const identity = subscriptionIdentityOf(sub);
-		const eff = resolve(sub, this.defaults());
+		const plan = this.policy.planAnchor(ctx, round);
+		if (!plan) return [];
 
 		// 这个锚点有 AI 版时,每个目标收哪一份由 `ai.writing` 决定(现取);没有 AI 版、或这类锚点不归它管,
-		// 恒为 `payloads`。挑的是「用哪份字」,谁收仍由下面的路由与三态表定。
+		// 恒为 `payloads`。挑的是「用哪份字」,谁收由锚点的路由和三态表定。
 		const { aiPayloads } = round;
 		const writingEntry = aiPayloads
-			? aiWritingEntryOf(this.aiWriting(), ctx.role, feature, round.extra)
+			? aiWritingEntryOf(this.aiWriting(), ctx.role, ctx.feature, round.extra)
 			: undefined;
 		const payloadsFor = (targetId: string): NotificationPayload[] =>
 			aiPayloads && writingEntry && aiWritingFor(writingEntry, targetId) ? aiPayloads : payloads;
 
-		// 只有启用的目标才是候选:停用的目标 / 停用的连接不进重试、不落历史。
-		const routed = (sub.routing[feature] ?? []).filter((id) => this.dispatcher.isEnabled(id));
-		if (routed.length === 0) {
-			this.logger.debug(packageText("push.log.noTargets"), {
-				event: "push.no_enabled_targets",
-				subscriptionId,
-				identity,
-				feature,
-			});
+		if (plan.kind === "no-targets") {
 			this.onSend?.({
 				...ctx,
 				target: null,
@@ -626,41 +524,17 @@ export class PushRouter {
 			return [];
 		}
 
-		// 附加项再按自己那张三态表筛一道(ADR-0016 决策 5):目标显式写了就听它的,没写就
-		// 跟随折叠后(全局 + per-UP)的默认 —— 与下面 @全体 那条分支同一句判定,四把键一视同仁。
-		// routing 查找全仓仍然只有上面那一处,这里只是在它的结果上再筛。
-		const extraKey = round.extra;
-		const targetIds = extraKey
-			? routed.filter((id) => sub.extraTargets[extraKey][id] ?? eff.features.extras[extraKey])
-			: routed;
-		if (targetIds.length === 0) {
-			// 收窄成空**不是「无目标」**(决策 7):本体那一行已经在了、而且是「已送达」,
-			// 这个附加项只是谁都没订 —— 是配置意图不是故障,不落行、不弹卡、不记失败。
-			this.logger.debug(packageText("push.log.extraNoTargets"), {
-				event: "push.extra_has_no_targets",
-				subscriptionId,
-				identity,
-				feature,
-				extra: extraKey,
-			});
-			return [];
-		}
-
-		if (round.isSilenced) {
-			// 先算目标、再记被挡:无可用目标与收窄成空在上面已经各走各的了,走到这里的都是
-			// 「没有静音的话这个目标本来会收到」的。
-			this.logger.debug(packageText("push.log.silenced"), {
-				event: "push.silenced_targets",
-				subscriptionId,
-				identity,
-				feature,
-				targetCount: targetIds.length,
-			});
-			for (const id of targetIds) {
+		if (plan.kind === "silenced") {
+			for (const id of plan.targetIds) {
 				this.emit(
 					ctx,
 					id,
-					payloadsFor(id).map((payload) => ({ payload, role: ctx.role, isSilenced: true })),
+					payloadsFor(id).map((payload) => ({
+						payload,
+						role: ctx.role,
+						isSilenced: true,
+						silenceReason: plan.reason,
+					})),
 				);
 			}
 			return [];
@@ -677,37 +551,7 @@ export class PushRouter {
 			signal: round.signal,
 			...(deliver && aiPayloads && { speech: { original: aiPayloads, deliver } }),
 		};
-		const atAllKey: ExtraKey | null = !round.allowAtAll
-			? null
-			: feature === "post"
-				? "atAllPost"
-				: feature === "liveStart"
-					? "atAllLiveStart"
-					: null;
-
-		this.logger.info(packageText("push.log.dispatching"), {
-			event: "push.delivery_started",
-			subscriptionId,
-			identity,
-			feature,
-			targetCount: targetIds.length,
-		});
-		if (!atAllKey) {
-			return this.sendBatch(targetIds, payloadsFor, meta);
-		}
-
-		// 默认取**折叠后**那一份(全局 + per-UP 覆盖已合并);per-target 三态表挂在订阅上。
-		const defaultOn = eff.features.extras[atAllKey];
-		const overrides = sub.extraTargets[atAllKey];
-		const atAllTargets: string[] = [];
-		const plainTargets: string[] = [];
-		for (const id of targetIds) {
-			// 平台不支持 @全体的目标不进 @全体 分支:抽屉里它的开关本就显示为关。
-			const supported = this.dispatcher.supportsAtAll(id);
-			const explicit = overrides[id];
-			const shouldAtAll = supported && (explicit ?? defaultOn);
-			(shouldAtAll ? atAllTargets : plainTargets).push(id);
-		}
+		const { plainTargets, atAllTargets } = plan;
 		if (atAllTargets.length === 0) {
 			return this.sendBatch(plainTargets, payloadsFor, meta);
 		}

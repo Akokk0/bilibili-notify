@@ -18,6 +18,7 @@ import type {
 	PostFilterReason,
 	PushMessageRole,
 	PushStatus,
+	SilenceReason,
 } from "@bilibili-notify/internal";
 import {
 	countsAsDelivery,
@@ -61,6 +62,7 @@ interface HistoryRecordMessage {
 	speechText?: string;
 	/** 这条被全局静音 / 免扰时段挡下了(推送层给的,见 `PushMessageResult.isSilenced`);与 `result` 互斥。 */
 	isSilenced?: true;
+	silenceReason?: SilenceReason;
 }
 
 export interface NewHistoryEntry {
@@ -414,7 +416,10 @@ export function createHistoryStore(opts: CreateHistoryStoreOptions): HistoryStor
 				...(msg.result
 					? { result: msg.result }
 					: msg.isSilenced
-						? { isSilenced: true as const }
+						? {
+								isSilenced: true as const,
+								...(msg.silenceReason && { silenceReason: msg.silenceReason }),
+							}
 						: {}),
 			});
 		}

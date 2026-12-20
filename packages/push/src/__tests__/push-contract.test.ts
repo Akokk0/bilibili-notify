@@ -1079,6 +1079,38 @@ describe("被静音 / 免扰挡下的推送照记", () => {
 		return sub;
 	}
 
+	it.each(["globalMute", "globalQuietHours", "subscriptionQuietHours"] as const)(
+		"静音原因 %s 在本体与延迟附加项间保持一致",
+		async (reason) => {
+			const sub = liveEndSub([T1]);
+			if (reason !== "globalQuietHours") {
+				sub.overrides.schedule = { quietHours: [{ start: 2, end: 4 }] };
+			}
+			const s = setupPush(sub);
+			s.clock.now = QUIET;
+			s.clock.muted = reason === "globalMute";
+			const summary = deferred<NotificationPayload[]>();
+			await s.router.push({
+				subscriptionId: "s1",
+				feature: "liveEnd",
+				anchors: [
+					{ role: "main", messages: [M1] },
+					{ role: "extra", extra: "liveSummary", messages: summary.promise },
+				],
+			});
+			s.clock.now = AWAKE;
+			s.clock.muted = false;
+			s.store.upsert({ ...sub, overrides: {} });
+			summary.resolve([SUMMARY]);
+			await s.settled();
+			expect(s.calls).toHaveLength(0);
+			expect(s.seen.flatMap((info) => info.messages)).toMatchObject([
+				{ role: "main", isSilenced: true, silenceReason: reason },
+				{ role: "extra", isSilenced: true, silenceReason: reason },
+			]);
+		},
+	);
+
 	const blocked: Array<[string, (s: PushSetup) => void]> = [
 		[
 			"全局静音",

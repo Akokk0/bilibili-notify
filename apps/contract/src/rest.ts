@@ -25,6 +25,7 @@ import type {
 	Problem,
 	PushMessageRole,
 	PushStatus,
+	SilenceReason,
 	Result,
 	SettingsField,
 	SourceAccount,
@@ -59,6 +60,7 @@ export type {
 	FollowersRefreshEntry,
 	PushMessageRole,
 	PushStatus,
+	SilenceReason,
 	// `/api/subscriptions/tags` 的一格(ADR-0034):`GET` 回整张、`PUT` 收整张。
 	SubscriptionTag,
 };
@@ -671,9 +673,10 @@ export type HistoryMessageView = HistoryMessageBase &
 				ok?: undefined;
 				/**
 				 * 这条被全局静音或免扰时段挡下了:本来会发给这个目标,没发。只在被挡时出现(值恒为 true),
-				 * 不区分静音还是免扰;面板把它标成「已静音」而不是「未发送」。
+				 * 旧记录没有原因，面板仍显示「已静音」。
 				 */
 				isSilenced?: true;
+				silenceReason?: SilenceReason;
 		  }
 		| { ok: true }
 		| { ok: false; code: FailureCode; message: string; upstreamCode?: number | string }
