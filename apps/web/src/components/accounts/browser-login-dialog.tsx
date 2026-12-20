@@ -92,13 +92,19 @@ function WebsiteSession({
 	const qc = useQueryClient();
 	const tx = useT();
 	const [step, setStep] = useState<LoginPanelEvent>({ type: "waiting" });
-	// 发送后官网可能换页，或者宿主读取新控件时挂起。只提示，不重发，也不中止验证。
-	const [sendStatus, setSendStatus] = useState<"pending" | "delayed">();
+	const sendState = step.type === "sms" || step.type === "waiting" ? step.sendState : undefined;
+	// 宿主负责报告点击结果。连接无回包或旧宿主切页时兜底，不重发。
 	useEffect(() => {
-		if (sendStatus !== "pending") return;
-		const timer = setTimeout(() => setSendStatus("delayed"), 8000);
+		if (sendState !== "waiting") return;
+		const timer = setTimeout(() => {
+			setStep((current) =>
+				(current.type === "sms" || current.type === "waiting") && current.sendState === "waiting"
+					? { ...current, sendState: "unconfirmed" }
+					: current,
+			);
+		}, 8000);
 		return () => clearTimeout(timer);
-	}, [sendStatus]);
+	}, [sendState]);
 	const channel = useRef<WebSocket | null>(null);
 	useEffect(() => {
 		let done = false;
@@ -156,14 +162,17 @@ function WebsiteSession({
 							default:
 								return disconnect();
 						}
-						// 官网切页时会再次发来 waiting，保留已经收到的未确认提示。
-						if (next.type === "sms" && next.sendState === "unconfirmed") setSendStatus("delayed");
-						else if (
-							next.type !== "waiting" &&
-							!(next.type === "sms" && next.sendState === "waiting")
-						)
-							setSendStatus(undefined);
-						setStep(next);
+						setStep((current) => {
+							// 旧宿主只通知页面切换，保留仍在等待官网反馈的请求。
+							if (
+								next.type === "waiting" &&
+								!next.sendState &&
+								(current.type === "sms" || current.type === "waiting") &&
+								(current.sendState === "waiting" || current.sendState === "unconfirmed")
+							)
+								return { ...next, sendState: current.sendState };
+							return next;
+						});
 					} catch {
 						disconnect();
 					}
@@ -176,12 +185,16 @@ function WebsiteSession({
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
 		if (input.type === "pointer" && input.phase === "move" && ws.bufferedAmount > 8192) return;
-		if (input.type === "send") setSendStatus("pending");
-		if (input.type === "code") setSendStatus(undefined);
+		if (input.type !== "pointer" && step.type === "sms" && input.view === step.view)
+			setStep({
+				...step,
+				submitMissed: undefined,
+				sendState: input.type === "send" ? "waiting" : undefined,
+			});
 		ws.send(JSON.stringify(input));
 	};
 	const waitingText =
-		sendStatus === "delayed"
+		sendState === "unconfirmed"
 			? tx("accounts.websiteSendUnconfirmed")
 			: tx("accounts.websiteWaiting");
 	switch (step.type) {
@@ -194,35 +207,36 @@ function WebsiteSession({
 				<div className="grid gap-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<p role="status" className="min-w-0 flex-1 text-bn-sm text-bn-text-secondary">
-							{step.sendState === "waiting" || sendStatus ? waitingText : tx("accounts.websiteSms")}
+							{sendState === "not-clicked"
+								? tx("accounts.websiteSendMissed")
+								: sendState || (!step.canSend && step.canVerify === false)
+									? waitingText
+									: tx("accounts.websiteSms")}
 						</p>
 						{(step.canSend || step.sendState) && !step.phoneRequired && (
 							<Btn
 								variant="outline"
 								size="sm"
-								disabled={!step.canSend || sendStatus === "pending"}
+								disabled={!step.canSend || sendState === "waiting"}
 								onClick={() => send({ type: "send", view: step.view })}
 							>
 								{tx("accounts.sendCode")}
 							</Btn>
 						)}
 					</div>
-					{step.phoneRequired && step.canSend && (
+					{step.phoneRequired && step.canSend && sendState !== "waiting" && (
 						<BoundPhone key={step.view} view={step.view} send={send} />
 					)}
-					{step.error && <ErrorNote size="sm">{tx("accounts.websiteRetry")}</ErrorNote>}
-					{step.canVerify !== false ? (
+					{(step.submitMissed || step.error) && (
+						<ErrorNote size="sm">
+							{step.submitMissed ? tx("accounts.websiteSubmitMissed") : tx("accounts.websiteRetry")}
+						</ErrorNote>
+					)}
+					{step.canVerify !== false && (
 						<SmsVerification
 							key={`code-${step.view}`}
 							submit={async (code) => send({ type: "code", view: step.view, code })}
 						/>
-					) : (
-						!step.canSend &&
-						!step.sendState && (
-							<p role="status" className="text-bn-sm text-bn-text-secondary">
-								{waitingText}
-							</p>
-						)
 					)}
 				</div>
 			);

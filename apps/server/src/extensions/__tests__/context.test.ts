@@ -33,15 +33,23 @@ describe("短信操作模拟", () => {
 	async function startSms({
 		scale = 1,
 		countdown = false,
+		stallAfterClick = false,
 		covered = false,
 		helpLink = false,
 	} = {}) {
 		const controller = new AbortController();
 		const clicks: number[][] = [];
 		let scanned = false;
+		let stalled = false;
+		let navigated: ((frame: unknown) => void) | undefined;
+		let reloadOnHit = false;
+		let challengeOnly = false;
+		let submitAvailable = false;
 		function element(tagName: string, x: number, y: number, width: number, height: number) {
 			const node = {
 				tagName,
+				type: "tel",
+				select() {},
 				textContent: tagName === "P" ? "请点击发送验证码以验证身份" : "发送验证码",
 				offsetWidth: width,
 				offsetHeight: height,
@@ -58,8 +66,13 @@ describe("短信操作模拟", () => {
 						? { x, y, width: width * scale, height: height * scale }
 						: { x, y, width, height },
 				ownerDocument: {
-					elementFromPoint: (px: number) =>
-						tagName === "IFRAME" && covered && px > 340 ? null : node,
+					elementFromPoint: (px: number) => {
+						if (tagName === "IFRAME" && px > 340 && reloadOnHit) {
+							reloadOnHit = false;
+							navigated?.(child);
+						}
+						return tagName === "IFRAME" && covered && px > 340 ? null : node;
+					},
 					defaultView: {
 						getComputedStyle: () => ({ cursor: "auto", paddingLeft: "0", paddingTop: "0" }),
 					},
@@ -67,6 +80,7 @@ describe("短信操作模拟", () => {
 			};
 			return {
 				evaluate: (fn: (el: unknown, arg: unknown) => unknown, arg: unknown) => fn(node, arg),
+				type: async () => {},
 				dispose: async () => {},
 				contentFrame: async () => child,
 				get frame() {
@@ -81,7 +95,14 @@ describe("短信操作模拟", () => {
 			page: () => page,
 			frameElement: async () => iframe,
 			$$: async (s: string) => {
-				if (s === "input") return [element("INPUT", 30, 120, 180, 40)];
+				if (stallAfterClick && clicks.length && !controller.signal.aborted) {
+					stalled = true;
+					await new Promise<void>((resolve) =>
+						controller.signal.addEventListener("abort", () => resolve(), { once: true }),
+					);
+				}
+				if (s === ".ok" && submitAvailable) return [element("BUTTON", 220, 210, 100, 40)];
+				if (s === "input" && !challengeOnly) return [element("INPUT", 30, 120, 180, 40)];
 				if (s === "::-p-text(发送验证码)") {
 					const hint = element("P", 10, 20, 300, 40);
 					return countdown && clicks.length ? [hint] : [hint, element("BUTTON", 220, 120, 100, 40)];
@@ -90,7 +111,9 @@ describe("短信操作模拟", () => {
 			},
 		};
 		const page = {
-			on() {},
+			on(name: string, fn: (frame: unknown) => void) {
+				if (name === "framenavigated") navigated = fn;
+			},
 			off() {},
 			setBypassServiceWorker() {},
 			setRequestInterception() {},
@@ -110,9 +133,10 @@ describe("短信操作模拟", () => {
 				return [];
 			},
 		};
+		const close = vi.fn(async () => {});
 		const h = makeRuntime("sample", undefined, undefined, async () => ({
 			newPage: async () => page as unknown as Page,
-			close: async () => {},
+			close,
 		}));
 		const events: LoginPanelEvent[] = [];
 		const panel = createLoginPanel("https://login.example.com", controller.signal, (event) => {
@@ -137,7 +161,30 @@ describe("短信操作模拟", () => {
 			if (!started.ok) throw Error(started.code);
 			const sms = await vi.waitUntil(() => events.find((e) => e.type === "sms"));
 			if (sms?.type !== "sms") throw Error("Missing SMS form");
-			return { clicks, events, dispose, send: () => panel.input({ type: "send", view: sms.view }) };
+			return {
+				clicks,
+				closed: close,
+				stalled: () => stalled,
+				completion: started.completion,
+				events,
+				dispose,
+				cover(value: boolean) {
+					covered = value;
+				},
+				navigate: () => navigated?.(child),
+				reloadOnNextHit() {
+					reloadOnHit = true;
+				},
+				challenge(value: boolean) {
+					challengeOnly = value;
+				},
+				showSubmit() {
+					submitAvailable = true;
+				},
+				verify: () => panel.input({ type: "code", view: sms.view, code: "142536" }),
+				view: sms.view,
+				send: () => panel.input({ type: "send", view: sms.view }),
+			};
 		} catch (e) {
 			await dispose();
 			throw e;
@@ -183,6 +230,166 @@ describe("短信操作模拟", () => {
 			expect(session.events.at(-1)).not.toHaveProperty("sendState", "waiting");
 			expect(session.clicks).toHaveLength(1);
 		} finally {
+			await session.dispose();
+		}
+	});
+	it("验证码提交按钮暂不可用会提示，恢复后手动提交不回传验证码", async () => {
+		const session = await startSms();
+		try {
+			session.verify();
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({ type: "sms", submitMissed: true }),
+			);
+			expect(session.clicks).toEqual([]);
+			session.showSubmit();
+			session.verify();
+			await vi.waitFor(() => expect(session.clicks).toEqual([[370, 280]]));
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).not.toHaveProperty("submitMissed", true),
+			);
+			expect(JSON.stringify(session.events)).not.toContain("142536");
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("定位发码按钮期间验证页重载，旧点击不能落在新页面上", async () => {
+		const session = await startSms();
+		try {
+			session.reloadOnNextHit();
+			session.send();
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({
+					type: "sms",
+					view: session.view + 1,
+					canSend: true,
+				}),
+			);
+			expect(session.clicks).toEqual([]);
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("发码按钮临时被遮挡，立即说明未点击，恢复后由用户重试，不消耗冷却", async () => {
+		const session = await startSms();
+		try {
+			session.cover(true);
+			session.send();
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({
+					type: "sms",
+					canSend: false,
+					sendState: "not-clicked",
+				}),
+			);
+			session.cover(false);
+			await vi.waitFor(() =>
+				expect(session.events.at(-1)).toMatchObject({
+					type: "sms",
+					canSend: true,
+					sendState: "not-clicked",
+				}),
+			);
+			expect(session.clicks).toEqual([]);
+			session.send();
+			await vi.waitFor(() => expect(session.clicks).toEqual([[370, 190]]));
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("安全验证接管短信页，返回后旧操作失效，冷却仍生效", async () => {
+		const session = await startSms();
+		try {
+			session.send();
+			await vi.waitFor(() => expect(session.clicks).toHaveLength(1));
+			session.challenge(true);
+			await vi.waitUntil(() => session.events.at(-1)?.type === "frame");
+			session.challenge(false);
+			await vi.waitUntil(() => session.events.at(-1)?.type === "sms");
+			const sms = session.events.at(-1);
+			expect(sms).toMatchObject({ type: "sms", canSend: false });
+			expect(sms).not.toHaveProperty("view", session.view);
+			expect(sms).not.toHaveProperty("sendState", "waiting");
+			session.send();
+			expect(session.clicks).toHaveLength(1);
+		} finally {
+			await session.dispose();
+		}
+	});
+	it("官网读取挂起也要按短信阶段的时限关闭会话，过期操作失效", async () => {
+		vi.useFakeTimers();
+		let session: Awaited<ReturnType<typeof startSms>> | undefined;
+		try {
+			session = await startSms({ stallAfterClick: true });
+			session.send();
+			await vi.waitUntil(session.stalled);
+			await vi.advanceTimersByTimeAsync(180_001);
+			expect(session.closed).toHaveBeenCalledOnce();
+			expect(await session.completion).toMatchObject({ ok: false, code: "timeout" });
+			session.send();
+			await vi.advanceTimersByTimeAsync(50);
+			expect(session.clicks).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+			await session?.dispose();
+		}
+	});
+	it("发码后直接重载相同短信表单，新表单仍报告未确认并沿用冷却", async () => {
+		const session = await startSms();
+		const now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+		try {
+			session.send();
+			await vi.waitFor(() => expect(session.clicks).toHaveLength(1));
+			session.navigate();
+			clock.mockReturnValue(now + 6000);
+			await vi.waitUntil(() => session.events.at(-1)?.type === "sms");
+			expect(session.events.at(-1)).toMatchObject({
+				type: "sms",
+				view: session.view + 1,
+				canSend: false,
+				sendState: "unconfirmed",
+			});
+			expect(session.clicks).toHaveLength(1);
+		} finally {
+			clock.mockRestore();
+			await session.dispose();
+		}
+	});
+	it("发码后验证页重载并阻塞，宿主在等待页持续反馈本次操作", async () => {
+		const session = await startSms({ stallAfterClick: true });
+		vi.useFakeTimers();
+		try {
+			session.send();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(session.clicks).toHaveLength(1);
+			session.navigate();
+			expect(session.events.at(-1)).toMatchObject({ type: "waiting", sendState: "waiting" });
+			await vi.advanceTimersByTimeAsync(5500);
+			expect(session.events.at(-1)).toMatchObject({ type: "waiting", sendState: "unconfirmed" });
+			expect(session.clicks).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+			await session.dispose();
+		}
+	});
+	it("发码后官网读取阻塞，宿主按时报告未确认且不重新点击", async () => {
+		const session = await startSms({ stallAfterClick: true });
+		vi.useFakeTimers();
+		try {
+			session.send();
+			await vi.advanceTimersByTimeAsync(5500);
+			expect(session.clicks).toHaveLength(1);
+			expect(session.events.at(-1)).toMatchObject({
+				type: "sms",
+				canSend: false,
+				sendState: "unconfirmed",
+			});
+			await session.dispose();
+			const end = session.events.length;
+			await vi.advanceTimersByTimeAsync(30000);
+			expect(session.events).toHaveLength(end);
+		} finally {
+			vi.useRealTimers();
 			await session.dispose();
 		}
 	});

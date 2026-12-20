@@ -269,6 +269,12 @@ describe("扫码方式", () => {
 		fireEvent.change(screen.getByLabelText("短信验证码"), { target: { value: "012345" } });
 		fireEvent.click(screen.getByRole("button", { name: "验证" }));
 		expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "code", view: 3, code: "012345" }));
+		ws.push({ type: "sms", view: 3, canSend: false, submitMissed: true });
+		expect(screen.queryByText(/未能点击官网的验证按钮/)).toBeTruthy();
+		expect(screen.queryByDisplayValue("012345")).toBeNull();
+		ws.push({ type: "sms", view: 3, canSend: false, error: true });
+		expect(screen.queryByText(/未能点击官网的验证按钮/)).toBeNull();
+		expect(screen.getByText(/验证未通过/)).toBeTruthy();
 		expect(
 			JSON.stringify(
 				qc
@@ -296,6 +302,39 @@ describe("扫码方式", () => {
 		expect(modal()).toBeNull();
 		fireEvent.click(startButton());
 		expect(screen.getByRole("button", { name: "官网扫码" })).toBeTruthy();
+	});
+	it("官网按钮没点到时保持明确提示，仅在恢复后允许手动重试", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		const ws = socket();
+		const send = () => screen.getByRole("button", { name: "发送验证码" }) as HTMLButtonElement;
+		ws.push({ type: "sms", view: 2, canSend: true });
+		vi.useFakeTimers();
+		try {
+			fireEvent.click(send());
+			const missed = { type: "sms", view: 2, canSend: false, sendState: "not-clicked" };
+			ws.push(missed);
+			await act(async () => vi.advanceTimersByTimeAsync(10000));
+			expect(screen.queryByText(/未能点击官网的发码按钮/)).toBeTruthy();
+			expect(send().disabled).toBe(true);
+			ws.push({ ...missed, canSend: true });
+			expect(send().disabled).toBe(false);
+			expect(ws.send).toHaveBeenCalledTimes(2);
+			fireEvent.click(send());
+			expect(screen.queryByText(/未能点击官网的发码按钮/)).toBeNull();
+			expect(ws.send).toHaveBeenCalledTimes(3);
+			ws.push({ type: "waiting", sendState: "unconfirmed" });
+			expect(screen.queryByText(/官网尚未确认发码/)).toBeTruthy();
+			ws.push({ type: "frame", view: 3, image: "data:image/jpeg;base64,AAAA" });
+			expect(screen.getByAltText("官网安全验证")).toBeTruthy();
+			expect(screen.queryByText(/官网尚未确认发码/)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	const sending = { type: "sms", view: 2, canSend: false, sendState: "waiting" };
 	const waiting = { type: "waiting" };

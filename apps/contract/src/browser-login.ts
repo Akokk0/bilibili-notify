@@ -17,13 +17,15 @@ export type LoginPanelEvent =
 			view: number;
 			canSend: boolean;
 			/** A local click never proves that the website dispatched an SMS. */
-			sendState?: "waiting" | "unconfirmed";
+			sendState?: "not-clicked" | "waiting" | "unconfirmed";
+			/** The verification button could not be clicked. This is not a rejected code. */
+			submitMissed?: boolean;
 			phoneRequired?: boolean;
 			canVerify?: boolean;
 			error?: boolean;
 	  }
 	| { type: "frame"; view: number; image: string }
 	| { type: "qr"; image: string; expiresAt: string }
-	| { type: "waiting" }
+	| { type: "waiting"; sendState?: "waiting" | "unconfirmed" }
 	| { type: "complete" }
 	| { type: "error"; code: FailureCode; message: string };
