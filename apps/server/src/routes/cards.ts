@@ -7,9 +7,8 @@ import {
 import {
 	type CardSkinChoice,
 	ImageRenderer,
-	type LiveCardView,
-	nodeFromPost,
-	type PostCardView,
+	SAMPLE_AVATAR_REF,
+	OVERVIEW_AVATAR_URL,
 	renderCardWithSkin,
 	resolveKnobAssets,
 	sampleCard,
@@ -54,7 +53,7 @@ import {
  *   醒目留言 / 上舰                   → 示例消息;挑了订阅就把收的人写成那条订阅的名字,付款人 / 新会员取
  *                                    那个来源登录着的账号资料;没挑订阅时沿用顶栏当前账号,未登录就用示例。
  *
- * 真数据经来源登记表读取，平台示例在本路由装配(4-14,ADR-0021 决策 59)。
+ * 真数据经来源登记表读取。示例与皮肤编辑器共用图片包的 sampleCard。
  *
  * not_configured path (409) — when the operator hasn't set BN_CHROME_PATH (or
  * chromePath in yaml) we don't try to launch puppeteer. The route reports the
@@ -306,7 +305,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	function previewCreatorOf(sub: Subscription | undefined): Creator {
 		return {
 			name: creatorNameOf(sub) ?? t("cards.sample.creatorName"),
-			avatar: (sub && profileAvatarOf(sub)) || PREVIEW_CREATOR_AVATAR_REF,
+			avatar: (sub && profileAvatarOf(sub)) || SAMPLE_AVATAR_REF,
 		};
 	}
 
@@ -535,8 +534,8 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 				// 图库引用 → data URL:与推送出图(runtime/pipeline.ts)同一个解析口,预览里带引用的图才不会
 				// 画成占位、与真推送分家。
 				resolveImageRef: (ref) =>
-					ref === PREVIEW_CREATOR_AVATAR_REF
-						? Promise.resolve(SVG_AVATAR_BLUE)
+					ref === SAMPLE_AVATAR_REF
+						? Promise.resolve(OVERVIEW_AVATAR_URL)
 						: imageRefDataUrl(opts.deps.runtime.imageStore)(ref),
 				// 皮肤:与推送出图问的是同一家店(app.ts 传进来的那一个实例)。
 				resolveCardSkin: (id) => opts.cardSkins?.get(id) ?? undefined,
@@ -766,20 +765,26 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 				: undefined,
 			account?.avatar && imageRefDataUrl(opts.deps.runtime.imageStore)(account.avatar),
 		]);
-		const spec = await buildPreviewSpec(kind, {
+		const sampleName = descriptor?.label
+			? t("cards.sample.sourceCreator", { source: descriptor.label })
+			: t("cards.sample.creatorName");
+		const creator = {
+			creatorName: account?.name || sampleName,
+			...(avatarUrl && { creatorAvatarUrl: avatarUrl }),
+		};
+		const gallery = kind === "post" && sourceKey !== undefined && sourceKey !== defaultSourceKey;
+		const { props } = await sampleCard(kind, gallery ? "pics" : undefined, {
+			creator,
 			coverDataUrl,
 			postMaxLines: style.postMaxLines,
-			sourceKey: sourceKey === defaultSourceKey ? undefined : sourceKey,
-			sourceLabel: descriptor?.label,
-			accountName: account?.name,
-			avatarUrl,
+			sample: gallery ? "full" : "overview",
 		});
 		// 皮肤那条路与推送出图**同一个函数**(`renderCardWithSkin`)—— 各拼一份的话必然出现
 		// 「预览是这套皮肤、推出去是另一副样子」,而两边都说不出哪儿错了。
 		const manifest = await previewManifest(skinId);
 		// 与编辑器预览那条路共用同一份预取(`card-skins/asset-url.ts`)。
 		const assets = opts.cardSkins
-			? await prefetchCardSkinAssets(opts.cardSkins, skinId, manifest, spec.kind)
+			? await prefetchCardSkinAssets(opts.cardSkins, skinId, manifest, kind)
 			: new Map<string, string>();
 		// 🔴 **`knobValues` 一个人不够。** 字体与图这两档旋钮的值是资产库里的一个 id,
 		// 要读盘才变得成 CSS,所以 `cardSkinKnobCss` 那条同步路径对它们恒回 null ——
@@ -796,21 +801,14 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		});
 		for (const warning of knobAssets.warnings)
 			log.warn(packageText("image.log.knobBudgetExceeded"), warning);
-		// 自带字体优先于家族名(与 ImageRenderer#resolveFont 同一套判断);资产悬空时
-		// fontFace 是空串,静静回落家族名。
-		// 两支只差那个字面量(重载靠它收窄 props 的类型),选项一份就够 —— 分成两份写,
-		// 改一支漏一支的症状是「直播卡对、动态卡不对」,而两处代码看着都对。
 		const common = {
-			title: spec.title,
+			title: kind === "live" ? t("cards.sample.titleLive") : t("cards.sample.titlePost"),
 			font: "PingFang SC, sans-serif",
 			resolveAsset: (name: string) => assets.get(name),
 			knobValues,
 			knobAssets,
 		};
-		const html =
-			spec.kind === "live"
-				? await renderCardWithSkin("live", spec.props, manifest, common)
-				: await renderCardWithSkin("post", spec.props, manifest, common);
+		const html = await renderCardWithSkin(kind, props, manifest, common);
 		const buffer = await screenshotHtml(puppeteer, html);
 		return { buffer, mime: "image/png", ...(sampleReason === undefined ? {} : { sampleReason }) };
 	}
@@ -991,138 +989,6 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	});
 
 	return app;
-}
-
-// ── Mock pipeline (fall-through path) ────────────────────────────────────────
-
-/**
- * 虚构 mock 那条路要画的东西。**卡宽不在这儿** —— 它由皮肤(`card.width`)定,
- * `renderCardWithSkin` 自己取,这里再写一个 600 就是第二个事实源。
- */
-type PreviewSpec =
-	| { kind: "live"; props: LiveCardView; title: string }
-	| { kind: "post"; props: PostCardView; title: string };
-
-async function buildPreviewSpec(
-	kind: "live" | "post",
-	{
-		coverDataUrl,
-		postMaxLines,
-		sourceKey,
-		sourceLabel,
-		accountName,
-		avatarUrl,
-	}: {
-		coverDataUrl?: string;
-		postMaxLines?: number;
-		sourceKey?: string;
-		sourceLabel?: string;
-		accountName?: string;
-		avatarUrl?: string;
-	},
-): Promise<PreviewSpec> {
-	const sampleName = sourceLabel
-		? t("cards.sample.sourceCreator", { source: sourceLabel })
-		: t("cards.sample.creatorName");
-	const creator = {
-		creatorName: accountName || sampleName,
-		...(avatarUrl && { creatorAvatarUrl: avatarUrl }),
-	};
-	if (kind === "live") {
-		return {
-			kind: "live",
-			props: { ...buildLivePreviewProps(coverDataUrl), ...creator },
-			title: t("cards.sample.titleLive"),
-		};
-	}
-	if (sourceKey) {
-		const { props } = await sampleCard("post", "pics", { postMaxLines, creator, sample: "full" });
-		return { kind, props, title: t("cards.sample.titlePost") };
-	}
-	const props = buildDynamicPreviewProps(postMaxLines);
-	return {
-		kind,
-		props: { node: { ...props.node, ...creator } },
-		title: t("cards.sample.titlePost"),
-	};
-}
-
-const SVG_COVER =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 338'%3E%3Crect width='600' height='338' fill='%23FB7299'/%3E%3Ctext x='50%25' y='50%25' fill='white' font-size='32' text-anchor='middle' dominant-baseline='middle'%3ECover%3C/text%3E%3C/svg%3E";
-
-const SVG_AVATAR_PINK =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23FB7299'/%3E%3Ctext x='50%25' y='52%25' fill='white' font-size='28' text-anchor='middle' dominant-baseline='middle'%3EUP%3C/text%3E%3C/svg%3E";
-
-/** 只在本路由的预览出卡器中解析,不写入图库或订阅。 */
-const PREVIEW_CREATOR_AVATAR_REF = `${"0".repeat(63)}1.png`;
-
-const SVG_AVATAR_BLUE =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%2300AEEC'/%3E%3Ctext x='50%25' y='52%25' fill='white' font-size='30' text-anchor='middle' dominant-baseline='middle'%3EUP%3C/text%3E%3C/svg%3E";
-
-/**
- * 直播卡的示例:直接写块吃的那一份(`LiveCardView`),卡上那句时间写死、不读时钟 ——
- * 同一份样式连按几次预览,画出来的必须是同一张。
- *
- * @param coverDataUrl 主人设的自定义直播封面(已解析成 data URL);有就盖在示例封面上。
- */
-function buildLivePreviewProps(coverDataUrl?: string): LiveCardView {
-	return {
-		status: "streaming",
-		creatorName: t("cards.sample.creatorName"),
-		creatorAvatarUrl: SVG_AVATAR_BLUE,
-		title: t("cards.sample.live.title"),
-		category: t("cards.sample.live.category"),
-		description: t("cards.sample.live.description"),
-		cover: coverDataUrl || SVG_COVER,
-		hasCover: true,
-		time: "2026-05-09 19:00:00",
-		currentViewers: t("cards.sample.stats.currentViewers"),
-		heatScore: "",
-		vipViewers: "",
-		likes: t("cards.sample.stats.likes"),
-		totalViewers: t("cards.sample.stats.totalViewers"),
-		followers: t("cards.sample.stats.followers"),
-		followersDelta: "+128",
-	};
-}
-
-function buildDynamicPreviewProps(postMaxLines?: number): PostCardView {
-	// 模拟数据也经作品适配器，确保模板和旧块拿到同一条正文、预约与转发。
-	const node = nodeFromPost(
-		{
-			creator: {
-				name: t("cards.sample.creatorName"),
-				isPremium: true,
-				avatar: PREVIEW_CREATOR_AVATAR_REF,
-			},
-			publishedAt: "2026-05-09T18:24:00Z",
-			text: t("cards.sample.post.text"),
-			topic: t("cards.sample.post.topic"),
-			attachment: {
-				kind: "card",
-				title: t("cards.sample.post.attachmentTitle"),
-				lines: [{ text: t("cards.sample.post.attachmentLine") }],
-				button: { text: packageText("image.preview.sample-cards.17"), enabled: true },
-			},
-			repost: {
-				creator: { name: t("cards.sample.post.repostCreator"), avatar: `${"0".repeat(63)}2.png` },
-				publishedAt: "2026-05-08T10:30:00Z",
-				label: t("cards.sample.post.repostLabel"),
-				text: t("cards.sample.post.repostText"),
-			},
-		},
-		{
-			postMaxLines,
-			time: (seconds) => new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " "),
-			imageUrl: (ref) => (ref === PREVIEW_CREATOR_AVATAR_REF ? SVG_AVATAR_BLUE : SVG_AVATAR_PINK),
-		},
-	);
-	node.stats = {
-		shares: t("cards.sample.stats.shares"),
-		comments: "5,891",
-		likes: t("cards.sample.stats.likes"),
-	};
-	return { node };
 }
 
 async function screenshotHtml(pup: PuppeteerAdapter, html: string): Promise<Buffer> {

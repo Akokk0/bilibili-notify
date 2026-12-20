@@ -23,8 +23,9 @@ export {
 // `renderCardWithSkin` 入参的调用方(预览路由)用它,与推送出图排出同一份。
 export { buildLiveCardView, type LiveCardViewOptions } from "./live-view";
 export { buildMembershipCardView, type MembershipCardViewOptions } from "./membership-view";
-// 出厂示例卡片数据 —— 皮肤编辑器的实时预览拿它当「假数据」出图(ADR-0014 决策 22)。
+// 设置页、皮肤编辑器与工坊共用示例数据。
 export { type SampleCardOptions, sampleCard } from "./preview/sample-cards";
+export { SAMPLE_AVATAR_REF, OVERVIEW_AVATAR_URL } from "./preview/sample-images";
 export type {
 	BlockedRequestHandler,
 	BoundingBox,

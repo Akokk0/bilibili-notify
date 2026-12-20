@@ -634,9 +634,57 @@ describe("cards route — /preview 示例数据", () => {
 		});
 		expect(await res.json()).toMatchObject({ ok: true });
 		const html = capturedHtml.at(-1) ?? "";
+		expect(html).toContain("2026-05-09 18:24:00");
+		expect(html).toContain("2026-05-08 10:30:00");
+		expect(html).toContain("被转发的创作者");
+		expect(html).toContain("5,891");
 		expect(html).toMatch(
 			/bn-hook="quote"[\s\S]*bn-hook="attachment"[\s\S]*bn-hook="attachment-button"[^>]*>预约</,
 		);
+	});
+
+	it("设置页默认取首个来源的账号，编辑器只在指定来源时套用该账号，场景独立选择", async () => {
+		const deps = makeDeps(
+			bilibiliLikeSources({ accountName: "预览测试作者", accountAvatar: SUBSCRIBED_AVATAR }),
+		);
+		Object.assign(deps.runtime, {
+			imageStore: { read: async () => ({ mime: "image/png", bytes: PNG }) },
+		});
+		const app = createCardsRoute({
+			deps,
+			puppeteer: makeFakePuppeteer(),
+			cardSkins: new CardSkinStore({ dir: join(deps.runtime.dataRoot, "card-skins") }),
+		});
+		const settings = await postPreview(app, { kind: "post", style: STYLE });
+		expect(await settings.json()).toMatchObject({ ok: true });
+		const overview = capturedHtml.at(-1);
+		expect(overview).toContain("预览测试作者");
+		expect(overview).toContain('bn-hook="quote"');
+		const shot = async (sourceKey?: string) => {
+			const res = await app.request("/skins/default/screenshot", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					kind: "post",
+					scene: "pics",
+					sample: "full",
+					sourceKey,
+					manifest: DEFAULT_CARD_SKIN,
+				}),
+			});
+			expect(await res.json()).toMatchObject({ ok: true, scene: "pics" });
+			return capturedHtml.at(-1);
+		};
+		const selected = await shot(BILIBILI_SOURCE_KEY);
+		expect(selected).toContain("预览测试作者");
+		expect(selected).toContain("data:image/png;base64,iVBORw0KGgo=");
+		expect(selected).toContain('bn-hook="photo"');
+		expect(selected).not.toContain('bn-hook="quote"');
+		for (const key of [undefined, "missing"]) {
+			const fallback = await shot(key);
+			expect(fallback).toContain("示例作者");
+			expect(fallback).not.toContain("预览测试作者");
+		}
 	});
 
 	it("选抖音时渲染图文和收藏数，切回 B 站示例没有收藏数", async () => {

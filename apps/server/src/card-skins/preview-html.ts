@@ -13,7 +13,6 @@ import {
 	type MembershipTier,
 	ok,
 	type Result,
-	resolvePreviewScene,
 	SourceKeySchema,
 } from "@bilibili-notify/internal";
 /**
@@ -126,17 +125,16 @@ export async function renderSkinPreviewHtml(args: {
 	const card = cardOfManifest(manifest, kind);
 	const assets = await prefetchCardSkinAssets(store, skinId, manifest, kind);
 
-	const picked = resolvePreviewScene(kind, args.scene);
 	// 刻意**不掺用户自己的配置**(全局字体 / 旋钮):编辑器看的是**这套皮肤**长什么样,
 	// 掺进去就成了「同一套皮肤在不同人眼里不一样」,作者照着调反而调歪。
 	// 契约里视频 / 图廊那两组字段与动态类型跟着 `node` 走(ADR-0019 决策 68),示例的 props
 	// 就是全部 —— 不再另递原始动态。
-	const sample = await sampleCard(kind, picked.id, {
+	const sample = await sampleCard(kind, args.scene, {
 		membershipTier: args.membershipTier,
 		creator: args.creator,
 		sample: args.sample,
 	});
-	const html = await renderCardWithSkin(kind, sample.props as never, manifest, {
+	const html = await renderCardWithSkin(kind, sample.props, manifest, {
 		skinId,
 		get title() {
 			return serverText("service.card-skins.preview-html.text.2", { value0: kind });
@@ -152,7 +150,7 @@ export async function renderSkinPreviewHtml(args: {
 		/** 这张卡的出血 px(每边)。调用方判「超高」时要把上下两道减掉。 */
 		bleed: card.bleed?.size ?? 0,
 		warnings: checked.warnings,
-		scene: picked.id,
+		scene: sample.scene,
 	});
 }
 
