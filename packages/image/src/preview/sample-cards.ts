@@ -312,7 +312,7 @@ function postSample(scene: string, options: SampleCardOptions): SampleProps<"pos
 
 // ── 醒目留言卡 ────────────────────────────────────────────────────────────────
 
-function scSample(): SampleProps<"superchat"> {
+function superchatSample(): SampleProps<"superchat"> {
 	// 档由来源按平台规矩算好、随输入带来(B 站那头在 `superchatEventFromLiveEvent`:100 元落第 3 档、挂 300 秒);
 	// 示例直接写算好的档,颜色与时长的排版走真出卡同一条路(`buildSuperchatCardView`),不手抄一份。
 	return buildSuperchatCardView(
@@ -333,11 +333,11 @@ function scSample(): SampleProps<"superchat"> {
 
 // ── 上舰卡 ────────────────────────────────────────────────────────────────────
 
-function membershipSample(captain: MembershipTier | undefined): SampleProps<"membership"> {
+function membershipSample(tier: MembershipTier | undefined): SampleProps<"membership"> {
 	// 档的各项取自调用方递进来的那一档(档色与宣告语哪天调了,预览不会还停在老样子;出图器自己不认识任何平台的
 	// 档位表);徽章换成内联的色块(引用,经示例的解析口认成内置图)—— 真卡上那是开机抓进图库的官方图标,
 	// 示例里不带任何平台的美术素材。
-	if (!captain) throw new Error(packageText("image.preview.sample-cards.25"));
+	if (!tier) throw new Error(packageText("image.preview.sample-cards.25"));
 	return buildMembershipCardView(
 		{
 			viewer: {
@@ -346,11 +346,11 @@ function membershipSample(captain: MembershipTier | undefined): SampleProps<"mem
 			},
 			creator: sampleCreator(),
 			tier: {
-				name: captain.name,
-				rank: captain.rank,
-				color: captain.color,
-				colorEnd: captain.colorEnd,
-				announcement: captain.announcement,
+				name: tier.name,
+				rank: tier.rank,
+				color: tier.color,
+				colorEnd: tier.colorEnd,
+				announcement: tier.announcement,
 				icon: { ref: SAMPLE_BADGE_REF },
 			},
 		},
@@ -381,21 +381,21 @@ function sampleCreators() {
 }
 
 function roastBoardSample(): SampleProps<"roastBoard"> {
-	const authors = sampleCreators();
+	const creators = sampleCreators();
 	return {
 		days: 30,
-		pigeon: { ...authors.first, reason: packageText("image.preview.sample-cards.30") },
+		pigeon: { ...creators.first, reason: packageText("image.preview.sample-cards.30") },
 		// 不给头像那一位是**故意**的:卡片会退成首字母圆牌,皮肤得连那一支一起看过。
-		diligent: { ...authors.second, reason: packageText("image.preview.sample-cards.31") },
+		diligent: { ...creators.second, reason: packageText("image.preview.sample-cards.31") },
 		roast: [
-			{ ...authors.first, comment: packageText("image.preview.sample-cards.32") },
-			{ ...authors.second, comment: packageText("image.preview.sample-cards.33") },
+			{ ...creators.first, comment: packageText("image.preview.sample-cards.32") },
+			{ ...creators.second, comment: packageText("image.preview.sample-cards.33") },
 		],
 		// 刻意不按分数排 —— 卡片自己会排,顺带证明预览走的是真排版。
 		scores: [
-			{ ...authors.first, score: 41 },
-			{ ...authors.second, score: 96 },
-			{ ...authors.third, score: 12 },
+			{ ...creators.first, score: 41 },
+			{ ...creators.second, score: 96 },
+			{ ...creators.third, score: 12 },
 		],
 	};
 }
@@ -437,7 +437,7 @@ const SAMPLES: {
 } = {
 	live: liveSample,
 	post: postSample,
-	superchat: scSample,
+	superchat: superchatSample,
 	membership: (_scene, options) => membershipSample(options.membershipTier),
 	roastBoard: roastBoardSample,
 	roastSolo: roastSoloSample,
