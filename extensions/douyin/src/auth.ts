@@ -292,7 +292,7 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 		request.signal.addEventListener("abort", cancel, { once: true });
 		let interrupted = "browser";
 		try {
-			const started = await ctx.beginBrowserLogin(
+			const started = await ctx.beginInteractiveLogin(
 				{
 					url: `${WEB}/`,
 					resourceDomains: [
@@ -314,29 +314,8 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 					verificationSelector,
 					openSelector:
 						'#douyin-header-menuCt button ::-p-text(登录),[data-e2e="login-button"],[data-e2e="login-btn"],::-p-aria(登录)',
-					qrSelector:
-						'#douyin_login_comp_scan_code_qrcode :is(img,canvas),[id*="login" i] img[alt*="二维码"],[class*="qrcode" i] :is(img,canvas),[class*="qr-code" i] :is(img,canvas),[data-e2e*="login"] img[src^="data:image/"],[role="dialog"] canvas',
-					qrLifetimeMs: 180000,
+					dialogSelector: '#douyin_login_comp,.douyin_login_comp,[role="dialog"]',
 					sessionCookieNames: ["sessionid", "sessionid_ss"],
-					successSelector:
-						'[data-e2e="user-info"] img,[data-e2e="user-info-avatar"],a[href^="/user/self"] img',
-					sms: {
-						input:
-							'input[placeholder*="验证码"]:not([disabled]),input[autocomplete="one-time-code"]',
-						send: [
-							"获取验证码",
-							"发送验证码",
-							"获取短信验证码",
-							"发送短信验证码",
-							"重新发送",
-							"重新获取验证码",
-							"重新发送验证码",
-						]
-							.map((label) => `::-p-text(${label})`)
-							.join(","),
-						submit: "::-p-aria(确认),::-p-aria(提交),::-p-aria(下一步),::-p-aria(验证)",
-						error: "::-p-text(验证码错误),::-p-text(验证码不正确),::-p-text(验证码已过期)",
-					},
 				},
 				signal(a),
 				request,

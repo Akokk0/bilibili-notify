@@ -12,7 +12,7 @@ function fixture(
 		ref: `${"a".repeat(64)}.png`,
 	}),
 	accountResponse: { status?: number; setCookie?: string } = {},
-	beginBrowserLogin?: ExtensionContext["beginBrowserLogin"],
+	beginInteractiveLogin?: ExtensionContext["beginInteractiveLogin"],
 ) {
 	const requests: { url: URL; headers: Headers; method?: string; body?: unknown }[] = [];
 	const ops: string[] = [],
@@ -33,7 +33,7 @@ function fixture(
 		redirect = "https://www.douyin.com/sso/callback";
 	const ctx = {
 		createCookieSession: testCookieSession,
-		beginBrowserLogin,
+		beginInteractiveLogin,
 		fetchImage,
 		signal: new AbortController().signal,
 		i18n: { t: (k: string) => k },
@@ -237,7 +237,6 @@ describe("source account", () => {
 		const owner = new AbortController();
 		const f = fixture(undefined, undefined, undefined, {}, async () => ({
 			ok: true,
-			qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
 			completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
 		}));
 		const save = f.store.set;
@@ -269,11 +268,10 @@ describe("source account", () => {
 		["timeout", "auth.expired"],
 		["unavailable", "auth.verificationInterrupted"],
 	] as const)(
-		"官网出码后验证中断按原因提示，不再让用户检查浏览器配置 (%s)",
+		"官网投屏后验证中断按原因提示，不再让用户检查浏览器配置 (%s)",
 		async (code, message) => {
 			const f = fixture(undefined, undefined, undefined, {}, async () => ({
 				ok: true,
-				qr: { dataUrl: "private-qr", expiresAt: new Date(Date.now() + 60000).toISOString() },
 				completion: Promise.resolve({ ok: false, code, message: "private failure details" }),
 			}));
 			const result = await f.auth.beginLogin({ signal: new AbortController().signal });
@@ -283,7 +281,7 @@ describe("source account", () => {
 		},
 	);
 
-	it("官网会话不把二维码广播给其他面板，HTTP 核对本人后才保存", async () => {
+	it("官网扫码由发起者直接操作，不代发短信，HTTP 核对本人后才保存", async () => {
 		const owner = { signal: new AbortController().signal };
 		const f = fixture(undefined, undefined, undefined, {}, async (options, _, request) => {
 			expect(options.url).toBe("https://www.douyin.com/");
@@ -310,11 +308,11 @@ describe("source account", () => {
 				expect(options.verificationSelector).toContain(`iframe[src^="${origin}/"]`);
 			}
 			expect(options.verificationSelector).not.toContain("verify.zijieapi.com");
-			expect(options.sms?.send).toContain("::-p-text(重新获取验证码)");
+			expect(options).not.toHaveProperty("sms");
+			expect(options).not.toHaveProperty("qrSelector");
 			expect(request).toBe(owner);
 			return {
 				ok: true,
-				qr: { dataUrl: "private-qr", expiresAt: new Date(Date.now() + 60000).toISOString() },
 				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
 			};
 		});
@@ -323,7 +321,7 @@ describe("source account", () => {
 		expect(await f.auth.beginLogin(owner)).toEqual({ ok: true });
 		expect(f.auth.state().status).toBe("logged-in");
 		expect(f.auth.account()?.name).toBe("Douyin tester");
-		expect(states.join("")).not.toContain("private-qr");
+		expect(states.join("")).not.toMatch(/data:image|sessionid|cookieSnapshot/);
 		expect(f.requests.map((r) => r.url.pathname)).toEqual(["/passport/account/info/v2/"]);
 		expect(f.secrets.has("login.cookies")).toBe(true);
 		const restored = fixture(f.secrets.get("login.cookies"));
@@ -335,7 +333,6 @@ describe("source account", () => {
 		const f = fixture(undefined, { is_visitor_account: true }, undefined, {}, async () => {
 			return {
 				ok: true,
-				qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
 				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
 			};
 		});
