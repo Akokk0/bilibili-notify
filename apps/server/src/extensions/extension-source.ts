@@ -760,7 +760,9 @@ export function createExtensionSource(opts: CreateExtensionSourceOptions): Sourc
 				reportPost(externalId, report) {
 					reports.enqueue("post", externalId, report, async (value, current) => {
 						const creator = creatorFromExtension(externalId, value.post.creator);
-						const translated = await postReportFromExtension(creator, value, reports.readImage);
+						const translated = await postReportFromExtension(creator, value, (ref) =>
+							reports.readImage(ref, current),
+						);
 						if (current()) ctx.reportPost(externalId, translated);
 					});
 				},

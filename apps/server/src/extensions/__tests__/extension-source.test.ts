@@ -114,7 +114,12 @@ function coreContext() {
 		http: {},
 		fetchImage: async () => ({ ok: false }),
 		storeImage: async () => ({ ok: false }),
-		subscriptions: () => [],
+		subscriptions: () =>
+			["u1", "u2", "u3", "original-id"].map((externalId) => ({
+				externalId,
+				monitorsLive: true,
+				features: new Set(["post", "liveStart"]),
+			})),
 		onSubscriptionsChanged: () => ({ dispose() {} }),
 		reportPost: (externalId: string, report: PostReport) => posts.push([externalId, report]),
 		reportLive: (externalId: string, report: LiveSignalReport) => lives.push([externalId, report]),
@@ -1179,15 +1184,9 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 		expect(made.core.posts.map(([, report]) => report.postId)).toEqual(["first", "second"]);
 	});
 
-	it("读图期间关闭再开启作品，旧作品作废且不阻塞重新开启后的作品", async () => {
-		const slow = deferred<Stored>();
-		const { core, source, ext, idle } = await make(
-			{},
-			{
-				start: false,
-				images: (ref) => (ref === REF ? slow.promise : undefined),
-			},
-		);
+	async function switchablePosts(images: (ref: string) => Promise<Stored> | Stored) {
+		const made = await make({}, { start: false, images });
+		const { core, source } = made;
 		let enabled = true;
 		const listeners = new Set<() => void>();
 		core.ctx.onSubscriptionsChanged = (fn) => {
@@ -1199,6 +1198,7 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 			};
 		};
 		core.ctx.subscriptions = () => [
+			{ externalId: "u2", monitorsLive: false, features: new Set(["post"] as const) },
 			{
 				externalId: "u1",
 				monitorsLive: true,
@@ -1206,15 +1206,73 @@ describe("createExtensionSource:作品图的宽高与动图标记", () => {
 			},
 		];
 		await source.start(core.ctx);
+		function toggle(next: boolean) {
+			enabled = next;
+			for (const notify of listeners) notify();
+		}
+		return { ...made, toggle };
+	}
+
+	it("停用期间才到达的作品，立即重新启用也不能补发或拖住新作品", async () => {
+		const slow = deferred<Stored>();
+		const { core, ext, idle, toggle, source } = await switchablePosts((ref) =>
+			ref === REF ? slow.promise : undefined,
+		);
+		try {
+			toggle(false);
+			ext().reportPost("u1", { ...post([REF]), postId: "while-off" });
+			toggle(true);
+			ext().reportPost("u1", { ...post([REF_B]), postId: "new" });
+			await idle();
+			expect(core.posts.map(([, value]) => value.postId)).toEqual(["new"]);
+		} finally {
+			slow.resolve(undefined);
+		}
+		await idle();
+		expect(core.posts.map(([, value]) => value.postId)).toEqual(["new"]);
+		await source.stop();
+	});
+
+	it("旧图集排队时停用，空出的读图名额全部留给新作品", async () => {
+		const slow = deferred<Stored>();
+		const reads: string[] = [];
+		const fresh = `${"c".repeat(64)}.png`;
+		const { core, ext, idle, toggle, source } = await switchablePosts((ref) => {
+			reads.push(ref);
+			return ref === REF ? slow.promise : undefined;
+		});
+		const album = (ref: string) => post(Array.from({ length: 30 }, () => ref));
+		try {
+			ext().reportPost("u2", album(REF));
+			ext().reportPost("u1", album(REF_B));
+			await idle();
+			expect(reads).toHaveLength(30);
+			toggle(false);
+			toggle(true);
+			ext().reportPost("u1", { ...album(fresh), postId: "new" });
+			await idle();
+		} finally {
+			slow.resolve(undefined);
+		}
+		await idle();
+		expect(reads.filter((ref) => ref === REF_B)).toHaveLength(0);
+		expect(reads.filter((ref) => ref === fresh)).toHaveLength(30);
+		expect(core.posts.map(([, value]) => value.postId).sort()).toEqual(["new", "p1"]);
+		await source.stop();
+	});
+
+	it("读图期间关闭再开启作品，旧作品作废且不阻塞重新开启后的作品", async () => {
+		const slow = deferred<Stored>();
+		const { core, ext, idle, toggle, source } = await switchablePosts((ref) =>
+			ref === REF ? slow.promise : undefined,
+		);
 		const delivered = () => core.posts.map(([, value]) => value.postId);
 		try {
 			ext().reportPost("u1", { ...post([REF]), postId: "reading" });
 			ext().reportPost("u1", { ...post([REF_B]), postId: "queued" });
 			await idle();
-			for (const next of [false, true]) {
-				enabled = next;
-				for (const notify of listeners) notify();
-			}
+			toggle(false);
+			toggle(true);
 			ext().reportPost("u1", { ...post([REF_B]), postId: "new" });
 			await idle();
 			expect(delivered()).toEqual(["new"]);

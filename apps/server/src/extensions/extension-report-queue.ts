@@ -23,12 +23,14 @@ function limitReportImages(read: (ref: string) => Promise<PostImage>, signal: Ab
 		},
 		{ once: true },
 	);
-	return async (ref: string): Promise<PostImage> => {
-		if (signal.aborted) return { ref };
+	return async (ref: string, current: () => boolean): Promise<PostImage> => {
+		if (!current()) return { ref };
 		if (available > 0) available--;
 		else await new Promise<void>((resolve) => waiting.push(resolve));
 		if (signal.aborted) return { ref };
 		try {
+			// 排队期间作品可能已失效。即使跳过读取也要把刚拿到的名额交给下一张。
+			if (!current()) return { ref };
 			return await read(ref);
 		} finally {
 			const next = waiting.shift();
@@ -56,10 +58,12 @@ export function createExtensionReportQueue({
 }) {
 	// 两条队都按创作者串行。直播、互动和资料保持相对顺序，作品读图不挡它们。
 	const posts = new Map<string, { gate: SerialGate; pending: number }>();
+	let subscriptions: SourceContext["subscriptions"] = () => [];
 	const realtime = createSerialQueue();
 	const pendingLiveReports = new Map<string, { tail: Promise<void> }>();
 
 	function watchSubscriptions(ctx: SourceContext) {
+		subscriptions = () => ctx.subscriptions();
 		const watch = ctx.onSubscriptionsChanged(() => {
 			if (!posts.size) return;
 			const active = new Set(
@@ -74,10 +78,23 @@ export function createExtensionReportQueue({
 			"abort",
 			() => {
 				watch.dispose();
+				subscriptions = () => [];
 				posts.clear();
 			},
 			{ once: true },
 		);
+	}
+
+	function claimPostLane(externalId: string) {
+		let lane = posts.get(externalId);
+		if (!lane) {
+			if (!subscriptions().some((s) => s.externalId === externalId && s.features.has("post")))
+				return;
+			lane = { gate: createSerialGate(), pending: 0 };
+			posts.set(externalId, lane);
+		}
+		lane.pending++;
+		return lane;
 	}
 
 	/**
@@ -103,19 +120,12 @@ export function createExtensionReportQueue({
 			return;
 		}
 		// 同步认领当前作品队，关掉再开时重新排队，不接收上一轮的作品。
-		const lane =
-			kind === "post"
-				? (posts.get(externalId) ?? { gate: createSerialGate(), pending: 0 })
-				: undefined;
-		if (lane) {
-			lane.pending++;
-			posts.set(externalId, lane);
-		}
+		const lane = kind === "post" ? claimPostLane(externalId) : undefined;
 		const current = () => stillOpen(kind) && (!lane || posts.get(externalId) === lane);
 		const task = Promise.resolve()
 			.then(() => {
 				const admitted = admit(kind, externalId, report);
-				if (!admitted) return;
+				if (!admitted || (kind === "post" && !lane)) return;
 				const run = () => {
 					if (current()) return deliver(admitted.value, current);
 				};

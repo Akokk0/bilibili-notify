@@ -161,6 +161,7 @@ async function defaultHost(entry: RegisterEntry, record: HostRecord): Promise<Di
 		logger: entry.logger,
 		signal: entry.integration.signal,
 		onDispose() {},
+		subscriptions: () => [{ externalId: "u1", monitorsLive: false, features: new Set(["post"]) }],
 		onSubscriptionsChanged: () => ({ dispose() {} }),
 		reportPost: (externalId: string, report: PostReport) => record.posts.push([externalId, report]),
 		reportLive() {},
