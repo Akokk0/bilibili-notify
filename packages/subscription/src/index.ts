@@ -175,7 +175,11 @@ export function createSubscriptionStore(bus: MessageBus): SubscriptionStore {
 		for (const { kind, sub } of ops) {
 			const current = active.get(sub.id);
 			if (!current) continue;
-			if (kind !== "remove" && sub.enabled && sameIdentity(current.identity, sub.identity))
+			if (
+				kind !== "remove" &&
+				sub.enabled &&
+				sameIdentity(current.identity, subscriptionIdentityOf(sub))
+			)
 				continue;
 			active.delete(sub.id);
 			current.controller.abort();
@@ -202,7 +206,7 @@ export function createSubscriptionStore(bus: MessageBus): SubscriptionStore {
 			const current = active.get(id);
 			if (current) return current.controller.signal;
 			const controller = new AbortController();
-			active.set(id, { identity: { ...sub.identity }, controller });
+			active.set(id, { identity: { ...subscriptionIdentityOf(sub) }, controller });
 			return controller.signal;
 		},
 		upsert(sub) {
