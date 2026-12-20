@@ -23,7 +23,7 @@ import {
 	type Subscription,
 } from "@bilibili-notify/internal";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { PushRouter, type PushSendResult } from "../push-router";
+import { PushRouter, type PushRouterOptions, type PushSendResult } from "../push-router";
 import {
 	type FakeDispatcher,
 	makeStore,
@@ -386,7 +386,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 const QUIET = new Date(2026, 8, 6, 3, 0, 0); // 03:00,落在 2-4 点的免扰里
 const AWAKE = new Date(2026, 8, 6, 15, 0, 0);
 
-function setupPush(sub: Subscription = subWith([T1, T2])) {
+function setupPush(sub: Subscription = subWith([T1, T2]), speech?: PushRouterOptions["speech"]) {
 	const store = makeStore([sub]);
 	const { dispatcher, calls } = makeDispatcher();
 	const seen: PushSendResult[] = [];
@@ -401,6 +401,7 @@ function setupPush(sub: Subscription = subWith([T1, T2])) {
 	};
 	const router = new PushRouter({
 		...base,
+		speech,
 		dispatcher,
 		store,
 		logger: { ...silentLogger, warn: (...args: unknown[]) => void warns.push(args) },
@@ -729,6 +730,49 @@ describe("一次推送按锚点发", () => {
 			await s.settled();
 			expect(s.sent()).toEqual([[T1, "m1"]]);
 			expect(s.seen).toHaveLength(1);
+		},
+	);
+
+	it.each([
+		{ mode: "voice", atAll: false, sent: [], receipts: [] },
+		{ mode: "both", atAll: false, sent: [[T1, "m2"]], receipts: [[T1, [["m2", "main", true]]]] },
+		{
+			mode: "voice",
+			atAll: true,
+			sent: [[T1, "@全体"]],
+			receipts: [[T1, [["@全体", "extra", true]]]],
+		},
+	] as const)(
+		"语音合成期间停用只保留已发回执 ($mode, @全体 $atAll)",
+		async ({ mode, atAll, sent, receipts }) => {
+			const speech = deferred<never>();
+			const synthesize = vi.fn(() => speech.promise);
+			const s = setupPush(subWith([T1, T2], atAll), () => ({
+				mode: () => mode,
+				support: () => ({ ok: true }),
+				synthesize,
+			}));
+			const pending = s.router.push({
+				subscriptionId: s.sub.id,
+				feature: "post",
+				anchors: [
+					{
+						role: "main",
+						messages: [M1],
+						aiMessages: [M2],
+						narration: { text: "m2", withoutText: [] },
+					},
+				],
+			});
+			await tick();
+			expect(synthesize).toHaveBeenCalledTimes(1);
+			s.store.upsert({ ...s.sub, enabled: false });
+			s.store.upsert(s.sub);
+			expect(await Promise.race([pending, tick()])).toHaveLength(mode === "both" ? 1 : 0);
+			speech.reject(new Error("late synthesis error"));
+			await s.settled();
+			expect(s.sent()).toEqual(sent);
+			expect(s.seen.map(flat)).toEqual(receipts);
 		},
 	);
 

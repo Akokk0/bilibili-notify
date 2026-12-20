@@ -31,6 +31,7 @@ import {
 	type SpeechPolicy,
 	sendPayloads,
 } from "./speech-delivery";
+import { waitForContent } from "./wait-for-content";
 
 /**
  * 「@全体单独一条消息」的 payload。atAllTargets 上的发送序列:先发这条独立
@@ -71,21 +72,6 @@ function aiWritingEntryOf(
 
 const INITIAL_RETRY_DELAY_MS = 3000;
 const MAX_RETRY_DELAY_MS = INITIAL_RETRY_DELAY_MS * 2 ** 5;
-
-/** 内容由上游生产，取消只结束本次等待。调用方已经接住原约定可能稍后才到的拒绝。 */
-async function waitForContent<T>(pending: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
-	if (signal.aborted) return undefined;
-	let cancel!: () => void;
-	const cancelled = new Promise<undefined>((resolve) => {
-		cancel = () => resolve(undefined);
-	});
-	signal.addEventListener("abort", cancel, { once: true });
-	try {
-		return await Promise.race([pending, cancelled]);
-	} finally {
-		signal.removeEventListener("abort", cancel);
-	}
-}
 
 export interface PushMessage {
 	payload: NotificationPayload;
@@ -598,10 +584,12 @@ export class PushRouter {
 			const atAll = ctx.atAll ? makeAtAllPayload() : undefined;
 			const reminder = atAll && this.deliverToTarget(id, atAll, signal, routing);
 			const outcomes = await this.sendSequence(id, payloads, ctx, signal);
-			if (lifetime.aborted || outcomes.length === 0) break;
-			// 被中止的那几条没有结果可报(从没出过网),不进这个数组。
-			results.push(...outcomes.flatMap((o) => (o.result ? [o.result] : [])));
-			this.emit(ctx, id, outcomes);
+			if (lifetime.aborted) break;
+			if (outcomes.length) {
+				results.push(...outcomes.flatMap((o) => (o.result ? [o.result] : [])));
+				this.emit(ctx, id, outcomes);
+			}
+			// 订阅在合成语音时停用，本体可能还没发，但 @全体已经交给渠道。
 			if (atAll && reminder) {
 				this.serviceCtx.track(
 					reminder
@@ -635,7 +623,7 @@ export class PushRouter {
 			(await this.deliverToTarget(targetId, payload, signal, routing)) ?? cancelled;
 		const outcomes =
 			ctx.speech && ctx.speech.original === payloads
-				? await ctx.speech.deliver(targetId, payloads, send)
+				? await ctx.speech.deliver(targetId, payloads, send, signal)
 				: await sendPayloads(payloads, send);
 		return outcomes
 			.filter(({ result }) => !signal.aborted || (result && result !== cancelled))
