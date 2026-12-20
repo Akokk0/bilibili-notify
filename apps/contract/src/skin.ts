@@ -442,6 +442,13 @@ export interface ActiveSkinResponse {
 	};
 }
 
+/** POST /api/dashboard/skins/:id/assets，导入 Windows 指针时返回 PNG 路径和原图热点。 */
+export interface SkinAssetUploadResponse {
+	ok: true;
+	name: string;
+	hotspot?: { x: number; y: number };
+}
+
 /** GET /api/dashboard/skins/:id/manifest —— assets 是包内资产清单(`assets/<名>`),编辑器图片字段的可选项。 */
 export interface SkinManifestResponse {
 	manifest: SkinManifest;

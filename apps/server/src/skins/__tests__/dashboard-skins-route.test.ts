@@ -12,8 +12,9 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inflateSync } from "node:zlib";
 import { fail } from "@bilibili-notify/internal";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
@@ -342,15 +343,198 @@ describe("skins route", () => {
 	});
 });
 
+// Two rows stored bottom first, with a translucent red pixel in the top left.
+function tinyCursor(x = 1, y = 0) {
+	const dir = Buffer.from([0, 0, 2, 0, 1, 0, 2, 2, 0, 0, x, 0, y, 0, 64, 0, 0, 0, 22, 0, 0, 0]);
+	const dib = Buffer.alloc(40);
+	dib.set([40, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 1, 0, 32, 0]);
+	const pixels = Buffer.from([255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 128, 0, 255, 0, 255]);
+	return Buffer.concat([dir, dib, pixels, Buffer.alloc(8)]);
+}
+
+function tinyAni(first?: number) {
+	function chunk(tag: string, ...parts: Buffer[]) {
+		const data = Buffer.concat(parts);
+		const size = Buffer.alloc(4);
+		size.writeUInt32LE(data.length);
+		return Buffer.concat([Buffer.from(tag), size, data, Buffer.alloc(data.length % 2)]);
+	}
+	const header = Buffer.alloc(36);
+	header.writeUInt32LE(36);
+	header.writeUInt32LE(2, 4);
+	header.writeUInt32LE(2, 8);
+	header.writeUInt32LE(6, 28);
+	header.writeUInt32LE(first === undefined ? 1 : 3, 32);
+	return chunk(
+		"RIFF",
+		Buffer.from("ACON"),
+		chunk("anih", header),
+		chunk("JUNK", Buffer.from([0])),
+		chunk(
+			"LIST",
+			Buffer.from("fram"),
+			chunk("icon", tinyCursor()),
+			chunk("icon", tinyCursor(0, 1)),
+		),
+		...(first === undefined ? [] : [chunk("seq ", Buffer.from([first, 0, 0, 0, 0, 0, 0, 0]))]),
+	);
+}
+
 describe("POST /:id/assets(编辑器里传图)", () => {
 	const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 	const WOFF2 = new Uint8Array([0x77, 0x4f, 0x46, 0x32]);
 
-	async function postAsset(id: string, file: File): Promise<Response> {
+	async function postAsset(id: string, file: File, cursor = false): Promise<Response> {
 		const form = new FormData();
+		if (cursor) form.set("purpose", "cursor");
 		form.set("file", file);
 		return app.request(`/${id}/assets`, { method: "POST", body: form });
 	}
+
+	it("imports CUR with its hotspot and exports only the converted PNG with original transparency", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		const res = await postAsset(id, new File([tinyCursor()], "arrow.CUR"), true);
+		expect(res.status).toBe(201);
+		const { name, hotspot } = (await res.json()) as any;
+		expect(name).toMatch(/^assets\/img-.*\.png$/);
+		expect(hotspot).toEqual({ x: 1, y: 0 });
+		const exported = await app.request(`/${id}/export`);
+		const files = unzipSync(new Uint8Array(await exported.arrayBuffer()));
+		expect(Object.keys(files).sort()).toEqual([name, "assets/index.json", "skin.json"].sort());
+		const png = Buffer.from(files[name] ?? []);
+		expect(png.subarray(0, 24)).toEqual(pngHeader(2, 2));
+		const data = png.indexOf("IDAT");
+		expect([...inflateSync(png.subarray(data + 4, data + 4 + png.readUInt32BE(data - 4)))]).toEqual(
+			[0, 255, 0, 0, 128, 0, 255, 0, 255, 0, 0, 0, 255, 255, 0, 0, 0, 0],
+		);
+	});
+
+	it.each([1, 4, 8, 24, 32])(
+		"uses the padded AND mask for a %i-bit CUR without alpha",
+		async (bits) => {
+			const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+			const header = tinyCursor().subarray(0, 62);
+			header.writeUInt16LE(bits, 36);
+			const palette = bits <= 8 ? Buffer.from([0, 0, 0, 0, 0, 0, 255, 0]) : Buffer.alloc(0);
+			if (palette.length) header.writeUInt32LE(2, 54);
+			const stride = bits <= 8 ? 4 : 8;
+			const pixels = Buffer.alloc(2 * stride);
+			if (bits <= 8) pixels[stride] = 1 << (8 - bits);
+			else pixels[stride + 2] = 255;
+			const bytes = Buffer.concat([
+				header,
+				palette,
+				pixels,
+				Buffer.from([0, 0, 0, 0, 0x40, 0, 0, 0]),
+			]);
+			bytes.writeUInt32LE(bytes.length - 22, 14);
+			const res = await postAsset(id, new File([bytes], "mask.cur"), true);
+			expect(res.status).toBe(201);
+			const { name } = (await res.json()) as any;
+			const png = Buffer.from(await (await app.request(`/${id}/${name}`)).arrayBuffer());
+			expect([...inflateSync(png.subarray(png.indexOf("IDAT") + 4)).subarray(0, 9)]).toEqual([
+				0, 255, 0, 0, 255, 0, 0, 0, 0,
+			]);
+		},
+	);
+
+	it("reads embedded PNGs and prefers the size closest to 32px with its own hotspot", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		const png = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+			"base64",
+		);
+		const single = Buffer.from([
+			0,
+			0,
+			2,
+			0,
+			1,
+			0,
+			1,
+			1,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			png.length,
+			0,
+			0,
+			0,
+			22,
+			0,
+			0,
+			0,
+		]);
+		const send = (bytes: Buffer) =>
+			postAsset(id, new File([new Uint8Array(bytes)], "multi.cur", { type: "image/x-icon" }), true);
+		const res = await send(Buffer.concat([single, png]));
+		expect(res.status).toBe(201);
+		const { name } = (await res.json()) as any;
+		expect(Buffer.from(await (await app.request(`/${id}/${name}`)).arrayBuffer())).toEqual(png);
+		const second = tinyCursor();
+		single[4] = 2;
+		single.writeUInt32LE(38, 18);
+		second.writeUInt32LE(38 + png.length, 18);
+		const multi = await send(
+			Buffer.concat([single, second.subarray(6, 22), png, second.subarray(22)]),
+		);
+		expect(await multi.json()).toMatchObject({ hotspot: { x: 1, y: 0 } });
+	});
+
+	it("imports the first displayed ANI frame even when the sequence follows the frames", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		for (const first of [1, undefined]) {
+			const res = await postAsset(
+				id,
+				new File([tinyAni(first)], "wait.ani", { type: "application/octet-stream" }),
+				true,
+			);
+			expect(res.status).toBe(201);
+			expect(await res.json()).toMatchObject({
+				name: expect.stringMatching(/\.png$/),
+				hotspot: first === 1 ? { x: 0, y: 1 } : { x: 1, y: 0 },
+			});
+		}
+	});
+
+	it("does not mistake an ANI icon's planes and bit depth for hotspot coordinates", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		const bytes = tinyAni();
+		const dir = bytes.indexOf("icon") + 8;
+		bytes.writeUInt16LE(1, dir + 2);
+		bytes.writeUInt16LE(32, dir + 12);
+		const res = await postAsset(id, new File([bytes], "icon.ani"), true);
+		expect(res.status).toBe(201);
+		expect(await res.json()).toMatchObject({ hotspot: { x: 0, y: 0 } });
+	});
+
+	it("keeps malformed windows cursors and non-cursor imports out of the asset library", async () => {
+		const { id } = (await (await upload(app, makeZipFile())).json()) as any;
+		const badStride = tinyCursor();
+		badStride.writeUInt32LE(0x7fffffff, 26);
+		const badChunk = tinyAni();
+		badChunk.writeUInt32LE(0xffffffff, 16);
+		const wrongHeader = tinyAni();
+		wrongHeader.writeUInt32LE(2, 20);
+		for (const file of [
+			new File([tinyCursor(2)], "hotspot.cur"),
+			new File([tinyCursor().subarray(0, 32)], "truncated.cur"),
+			new File([badStride], "size.cur"),
+			new File([tinyAni(2)], "sequence.ani"),
+			new File([badChunk], "chunk.ani"),
+			new File([wrongHeader], "header.ani"),
+			new File([tinyCursor()], "fake.ani"),
+		]) {
+			const res = await postAsset(id, file, true);
+			expect(res.status, file.name).toBe(400);
+			expect(await res.json()).toMatchObject({ code: "invalid" });
+		}
+		expect((await postAsset(id, new File([tinyCursor()], "wallpaper.cur"))).status).toBe(400);
+		expect(await store.listAssets(id)).toEqual([]);
+	});
 
 	it("rejects oversized cursor uploads before consuming a package asset slot", async () => {
 		const { id } = (await (await upload(app, makeZipFile())).json()) as any;

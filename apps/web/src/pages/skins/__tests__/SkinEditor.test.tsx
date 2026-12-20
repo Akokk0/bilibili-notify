@@ -67,6 +67,8 @@ vi.mock("../../../services/api", () => ({
 			if (H.uploadFails) throw new Error("图片过大(上限 5MB)");
 			// 落盘名由服务端按类型生成(img- / font- 前缀),这里照着仿。
 			const name = (form.get("file") as File | null)?.name ?? "";
+			if (form.get("purpose") === "cursor" && /\.(cur|ani)$/.test(name))
+				return { ok: true, name: "assets/img-cursor.png", hotspot: { x: 0, y: 7 } };
 			return name.endsWith(".woff2")
 				? { ok: true, name: "assets/font-99887766.woff2" }
 				: { ok: true, name: "assets/img-abcd1234.png" };
@@ -140,6 +142,30 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SkinEditor", () => {
+	it("imports CUR and ANI as PNGs and saves the original hotspot in the selected slot", async () => {
+		renderEditor();
+		fireEvent.click(screen.getByText("鼠标指针"));
+		const input = screen.getByLabelText("上传指针") as HTMLInputElement;
+		expect(input.accept.split(",")).toEqual(expect.arrayContaining(["image/png", ".cur", ".ani"]));
+		expect(screen.getByText(/ANI.*首帧/)).toBeTruthy();
+		expect(screen.getByText(/随皮肤.*导出/)).toBeTruthy();
+		for (const [slot, name] of [
+			["默认", "arrow.cur"],
+			["等待", "busy.ani"],
+		]) {
+			fireEvent.click(screen.getByRole("button", { name: slot }));
+			fireEvent.change(input, { target: { files: [new File(["cursor"], name)] } });
+			await waitFor(() => expect(input.disabled).toBe(false));
+		}
+		fireEvent.click(screen.getByText("保存"));
+		const cursor = { image: "assets/img-cursor.png", x: 0, y: 7 };
+		await waitFor(() =>
+			expect(H.putCalls[0]?.body).toMatchObject({
+				modes: { light: { cursors: { default: cursor, wait: cursor } } },
+			}),
+		);
+	});
+
 	it("edits the selected cursor's hotspot and uploads a second cursor without replacing the wallpaper", async () => {
 		renderEditor();
 		fireEvent.click(screen.getByText("鼠标指针"));

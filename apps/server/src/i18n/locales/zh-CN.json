@@ -1131,6 +1131,7 @@
 	"service.skins.schema.motionColor": "{field}.color 需要有效的颜色值",
 	"service.skins.schema.text.20": "{value0}.effects.{value1}: 不认识的字段,已忽略",
 	"service.skins.schema.statValueFirst": "{value0}.statValueFirst: 必须是布尔值",
+	"service.skins.cursor.invalid": "无法读取指针，请检查文件格式、图片尺寸和热点位置。",
 	"service.skins.schema.cursor": "{field} 需要包内 PNG 图片，宽高不超过 {size} 像素，热点坐标必须是图片内的非负整数。",
 	"service.skins.schema.easing": "{value0}.easing 必须选用 {value1}",
 	"service.skins.schema.text.21": "{value0}.{value1}: 不认识的字段,已忽略",

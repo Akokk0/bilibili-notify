@@ -6,6 +6,7 @@ import { open, readFile } from "node:fs/promises";
 import type {
 	ActiveSkinResponse,
 	ResourceImportPreviewResponse,
+	SkinAssetUploadResponse,
 	SkinDefaultResponse,
 	SkinManifest,
 	SkinManifestResponse,
@@ -25,9 +26,10 @@ import {
 	cursorImageErrors,
 	cursorImages,
 } from "../skins/assets.js";
-import { MAX_FONT_BYTES, openSkinPackage } from "../skins/package.js";
+import { MAX_ASSET_BYTES, MAX_FONT_BYTES, openSkinPackage } from "../skins/package.js";
 import { parseSkinManifest } from "../skins/schema.js";
 import { type SkinStore, SkinStoreError } from "../skins/store.js";
+import { readWindowsCursor } from "../skins/windows-cursor.js";
 import { failureOfChecks } from "../util/failure-text.js";
 import { readJsonBody } from "./request-body.js";
 import { respondFailure } from "./respond-failure.js";
@@ -300,7 +302,10 @@ export function createDashboardSkinsRoute(deps: {
 			 * (卡片字体图廊那边踩过并写进了 `font-mime.ts`)。两条路都不把上传的文件名
 			 * 拼进磁盘路径:落盘名由 store 自己生成。
 			 */
-			const ext = MIME_TO_EXT[file.type] ?? fontExtOf(file.name);
+			const cursor = body?.purpose === "cursor";
+			const suffix = cursor ? file.name.split(".").at(-1)?.toLowerCase() : undefined;
+			const windows = suffix === "cur" || suffix === "ani";
+			const ext = windows ? "png" : (MIME_TO_EXT[file.type] ?? fontExtOf(file.name));
 			if (!ext) {
 				return respondFailure(
 					c,
@@ -308,14 +313,27 @@ export function createDashboardSkinsRoute(deps: {
 				);
 			}
 			try {
-				const bytes = new Uint8Array(await file.arrayBuffer());
-				if (body?.purpose === "cursor") {
+				if (cursor && file.size > MAX_ASSET_BYTES)
+					return respondFailure(
+						c,
+						fail(
+							"invalid",
+							serverText("service.skins.store.text.7", { value0: MAX_ASSET_BYTES / 1024 / 1024 }),
+						),
+					);
+				const input = Buffer.from(await file.arrayBuffer());
+				const converted = windows ? readWindowsCursor(input, suffix) : undefined;
+				if (windows && !converted)
+					return respondFailure(c, fail("invalid", serverText("service.skins.cursor.invalid")));
+				const bytes = converted?.png ?? input;
+				if (cursor) {
 					const issue = cursorImageError(ext === "png" ? bytes : undefined, file.name);
 					if (issue) return respondFailure(c, fail("invalid", issue));
 				}
 				// 原始文件名只进原名清单(纯显示),**绝不进磁盘路径 / URL / CSS**。
 				const name = await skinStore.addAsset(id, bytes, ext, file.name);
-				return c.json(ok({ name }), 201);
+				const response: SkinAssetUploadResponse = ok({ name, hotspot: converted?.hotspot });
+				return c.json(response, 201);
 			} catch (e) {
 				if (e instanceof SkinStoreError) return respondFailure(c, e.toFailure());
 				throw e;

@@ -8,6 +8,7 @@ import {
 	SKIN_LIMITS,
 	SKIN_MOTION,
 	type SkinAiEditResponse,
+	type SkinAssetUploadResponse,
 	type SkinControlKey,
 	type SkinCursor,
 	type SkinCursorKey,
@@ -285,7 +286,7 @@ export function SkinEditor(props: {
 	}
 
 	/**
-	 * 传一份资产(壁纸图或自带字体)进这套皮肤。**立刻落盘**(POST /assets),不等
+	 * 传一份资产(壁纸图、指针或自带字体)进这套皮肤。**立刻落盘**(POST /assets),不等
 	 * 主人点保存 —— 资产与 manifest 是两套东西:manifest 能整份丢弃回滚,盘上的文件
 	 * 不能。让传图跟着「保存」走,取消一次就得把图重传一次。
 	 *
@@ -302,7 +303,10 @@ export function SkinEditor(props: {
 			const form = new FormData();
 			form.set("file", file);
 			if (cursor) form.set("purpose", "cursor");
-			const res = await api.upload<{ name: string }>(`/api/dashboard/skins/${id}/assets`, form);
+			const res = await api.upload<SkinAssetUploadResponse>(
+				`/api/dashboard/skins/${id}/assets`,
+				form,
+			);
 			setAssetList((prev) => (prev.includes(res.name) ? prev : [...prev, res.name]));
 			// 服务端也记了一份(过了清洗),下次打开抽屉以那份为准;这里是乐观回填。
 			setNameMap((prev) => ({ ...prev, [res.name]: file.name }));
@@ -310,7 +314,10 @@ export function SkinEditor(props: {
 			if (cursor) {
 				if (!isSkinCursorImage(res.name))
 					throw new Error(t("skins.cursors.invalid", { size: SKIN_LIMITS.cursorSize }));
-				updateSection("cursors", (prev) => ({ ...prev, [cursor]: { image: res.name } }));
+				updateSection("cursors", (prev) => ({
+					...prev,
+					[cursor]: { image: res.name, ...res.hotspot },
+				}));
 			} else if (isFont) {
 				// 字体栈原样留着:自带字体排在它前面,拉不下来时还有家族名兜底。
 				updateSection("fonts", (prev) => ({ ...(prev ?? {}), asset: res.name }));
@@ -841,10 +848,11 @@ export function SkinEditor(props: {
 					/>
 					<UploadRow
 						label={t("skins.cursors.upload")}
-						accept="image/png"
+						accept="image/png,.cur,.ani"
 						uploading={uploading}
 						onFile={(file) => uploadAsset(file, cursorKey)}
 					/>
+					<p className="text-bn-xs leading-4 text-bn-text-secondary">{t("skins.cursors.export")}</p>
 					{cursor && (
 						<CursorHotspot
 							key={cursor.image}
