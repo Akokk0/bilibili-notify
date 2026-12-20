@@ -1803,6 +1803,35 @@ describe("createExtensionSource:拉取式直播状态", () => {
 		expect(made.core.posts).toHaveLength(1);
 	});
 
+	it("末条状态被拒收，直播查询仍等前面的下播和开播交付", async () => {
+		const made = await make(
+			{
+				async fetchLiveStatus() {
+					const ctx = made.ext();
+					for (let i = 0; i < 10; i++)
+						ctx.reportLiveInteraction?.("u1", { kind: "gift", count: 1 });
+					ctx.reportLive("u1", { kind: "end", startedAt: T_ISO });
+					ctx.reportLive("u1", { kind: "start", startedAt: ARRIVED_ISO, details: {} });
+					ctx.reportLive("u1", {
+						kind: "status",
+						isLive: "yes",
+					} as unknown as ExtensionLiveSignalReport);
+					return ok({ kind: "live" as const, startedAt: ARRIVED_ISO, details: {} });
+				},
+			},
+			{ apiRevision: 7 },
+		);
+		const result = await made.source.fetchLiveStatus?.(
+			{ sourceKey: "douyin", externalId: "u1" },
+			new AbortController().signal,
+		);
+		expect(result).toMatchObject({ ok: true, kind: "live" });
+		expect(made.discrepancies).toContainEqual(
+			expect.objectContaining({ kind: "live", outcome: "rejected" }),
+		);
+		expect(made.core.lives.map(([, report]) => report.kind)).toEqual(["end", "start"]);
+	});
+
 	it("没在播与拓展自己回的失败:原样", async () => {
 		const offline = await make({ fetchLiveStatus: async () => ({ ok: true, kind: "offline" }) });
 		const signal = new AbortController().signal;

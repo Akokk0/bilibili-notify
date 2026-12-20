@@ -130,11 +130,14 @@ export function createExtensionReportQueue({
 				if (lane.pending === 0 && posts.get(externalId) === lane) posts.delete(externalId);
 			});
 		if (kind === "live") {
-			const pending = pendingLiveReports.get(externalId) ?? { tail: task };
-			pending.tail = task;
-			pendingLiveReports.set(externalId, pending);
-			void task.then(() => {
-				if (pending.tail === task) pendingLiveReports.delete(externalId);
+			// 拒收的上报不进实时队，可能先于有效的换场信号结束，不能让查询提前返回。
+			const pending = pendingLiveReports.get(externalId);
+			const tail = pending ? Promise.all([pending.tail, task]).then(() => {}) : task;
+			if (pending) pending.tail = tail;
+			else pendingLiveReports.set(externalId, { tail });
+			void tail.then(() => {
+				if (pendingLiveReports.get(externalId)?.tail === tail)
+					pendingLiveReports.delete(externalId);
 			});
 		}
 	}
