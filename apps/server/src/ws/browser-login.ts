@@ -10,6 +10,11 @@ const view = z.number().int().positive(),
 	unit = z.number().min(0).max(1);
 const controls: z.ZodType<LoginPanelInput> = z.discriminatedUnion("type", [
 	z.strictObject({
+		type: z.literal("key"),
+		view,
+		key: z.enum(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Backspace"]),
+	}),
+	z.strictObject({
 		type: z.literal("pointer"),
 		view,
 		x: unit,

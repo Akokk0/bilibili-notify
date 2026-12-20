@@ -116,6 +116,7 @@ export type {
 /** ctx、挂载点、upgrade 与来源契约的本体;门只逐个转给拓展。 */
 export type {
 	BrowserLoginOptions,
+	InteractiveLoginOptions,
 	ExtensionContext,
 	ExtensionDevtoolsContext,
 	ExtensionFetchHandler,

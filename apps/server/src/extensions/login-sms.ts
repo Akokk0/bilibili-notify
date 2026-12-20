@@ -17,7 +17,7 @@ type Controls = {
 
 async function locate(
 	{ sms, active, field }: Controls,
-	event: Exclude<LoginPanelInput, { type: "pointer" }>,
+	event: Extract<LoginPanelInput, { type: "send" | "code" }>,
 ) {
 	if (!(await active())) return;
 	if (event.type === "code") {
@@ -99,7 +99,12 @@ export function createLoginSms(send: (event: LoginPanelEvent) => void, signal: A
 	}
 	function bind(controls: Controls) {
 		return async (event: LoginPanelInput) => {
-			if (event.type === "pointer" || event.view !== controls.view || !controls.live()) return;
+			if (
+				(event.type !== "send" && event.type !== "code") ||
+				event.view !== controls.view ||
+				!controls.live()
+			)
+				return;
 			if (event.type === "send" ? !canRequest() : Date.now() - lastCode < 1200) return;
 			clearFeedback();
 			let point;

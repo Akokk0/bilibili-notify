@@ -62,6 +62,36 @@ export function takeLoginPanel(request: BrowserLoginRequest) {
 	return panel;
 }
 
+export async function applyPointer(
+	page: Page,
+	step: { area: Box; held: boolean },
+	event: Extract<LoginPanelInput, { type: "pointer" }>,
+	current: () => boolean,
+) {
+	const region = step.area;
+	const { x, y, phase } = event;
+	if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+	if (phase === "cancel") {
+		if (step.held) await page.mouse.up();
+		step.held = false;
+		return;
+	}
+	if (phase === "down" ? step.held : !step.held) return;
+	await page.mouse.move(
+		region.x + Math.min(region.width - 1, x * region.width),
+		region.y + Math.min(region.height - 1, y * region.height),
+	);
+	if (!current()) return;
+	if (phase === "down") {
+		step.held = true;
+		await page.mouse.down();
+	}
+	if (phase === "up") {
+		await page.mouse.up();
+		step.held = false;
+	}
+}
+
 // Only the current interactive view may accept input. A frame can survive a document reload.
 type LoginScreenState =
 	| { status: "waiting" }
@@ -246,27 +276,7 @@ export async function runLoginPanel(
 						screen !== step
 					)
 						return;
-					const { x, y, phase } = event;
-					if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
-					if (phase === "cancel") {
-						if (step.held) await page.mouse.up();
-						step.held = false;
-						return;
-					}
-					if (phase === "down" ? step.held : !step.held) return;
-					await page.mouse.move(
-						region.x + Math.min(region.width - 1, x * region.width),
-						region.y + Math.min(region.height - 1, y * region.height),
-					);
-					if (!currentDocument() || screen !== step) return;
-					if (phase === "down") {
-						step.held = true;
-						await page.mouse.down();
-					}
-					if (phase === "up") {
-						await page.mouse.up();
-						step.held = false;
-					}
+					await applyPointer(page, step, event, () => currentDocument() && screen === step);
 				};
 			}
 			const jpeg = await capture(session, region, "jpeg");

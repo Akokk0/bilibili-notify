@@ -1,15 +1,27 @@
 import { isIP } from "node:net";
 import { isCookiePublicSuffix } from "@bilibili-notify/http";
 import { fail, ok, type Result } from "@bilibili-notify/internal";
-import type { BrowserLoginOptions, ExtensionContext } from "@bilibili-notify/internal/extension";
+import type {
+	BrowserLoginOptions,
+	ExtensionContext,
+	InteractiveLoginOptions,
+} from "@bilibili-notify/internal/extension";
 import type { Browser, Page } from "puppeteer-core";
 import { logText, t } from "../i18n/index.js";
 import { createCookieSession, isSessionCookie } from "./cookie-session.js";
+import { runInteractiveLogin } from "./login-interactive.js";
 import { runLoginPanel, takeLoginPanel } from "./login-panel.js";
 
 export type LaunchLoginBrowser = () => Promise<Pick<Browser, "newPage" | "close">>;
-type Login = ExtensionContext["beginBrowserLogin"];
+type Login = Pick<ExtensionContext, "beginBrowserLogin" | "beginInteractiveLogin">;
 type Completion = Result<{ cookieSnapshot: string }>;
+type Started = Result<{
+	qr?: { dataUrl: string; expiresAt: string };
+	completion: Promise<Completion>;
+}>;
+type Flow =
+	| { interactive: true; options: InteractiveLoginOptions }
+	| { interactive: false; options: BrowserLoginOptions };
 const DEFAULT_QR_MS = 60_000;
 
 // The server is built without lib.dom. Only these fields are read inside the login page.
@@ -142,7 +154,12 @@ export function createBrowserLogin(
 	ctx.onDispose(async () => {
 		await active?.completion;
 	});
-	return async (options: BrowserLoginOptions, caller: AbortSignal, request) => {
+	async function begin(
+		flow: Flow,
+		caller: AbortSignal,
+		request?: import("@bilibili-notify/internal").BrowserLoginRequest,
+	): Promise<Started> {
+		const { options } = flow;
 		if (!launch) return failure("not_configured");
 		if (active?.signal.aborted) await active.completion;
 		if (active) return failure("conflict");
@@ -160,7 +177,11 @@ export function createBrowserLogin(
 		const url = URL.parse(options.url);
 		const domains = [...options.resourceDomains];
 		const origins = panel ? (options.verificationOrigins ?? []) : [];
-		const lifetime = options.qrLifetimeMs ?? DEFAULT_QR_MS;
+		if (flow.interactive && (!panel || !options.sessionCookieNames?.length))
+			return failure("invalid");
+		const lifetime = flow.interactive
+			? DEFAULT_QR_MS
+			: (flow.options.qrLifetimeMs ?? DEFAULT_QR_MS);
 		if (!Number.isInteger(lifetime) || lifetime < 1 || lifetime > 180_000)
 			return failure("invalid");
 		if (
@@ -177,8 +198,8 @@ export function createBrowserLogin(
 			!validWebUrl(url, domains)
 		)
 			return failure("invalid");
-		let show!: (result: Awaited<ReturnType<Login>>) => void;
-		const ready = new Promise<Awaited<ReturnType<Login>>>((resolve) => {
+		let show!: (result: Started) => void;
+		const ready = new Promise<Started>((resolve) => {
 			show = resolve;
 		});
 		let stage = "launch";
@@ -201,6 +222,15 @@ export function createBrowserLogin(
 				signal.throwIfAborted();
 				const page = await browser.newPage();
 				await restrict(page, url, domains, blocked, origins);
+				if (flow.interactive) {
+					// A user gesture can open a new tab even with popup blocking enabled.
+					page.on("popup", (popup) => {
+						void popup?.close().catch(() => {});
+					});
+					page.on("dialog", (dialog) => {
+						void dialog.dismiss().catch(() => {});
+					});
+				}
 				// 部分官网失去焦点后会暂停扫码轮询。只让登录页保持活动，宿主窗口仍可最小化。
 				await page.emulateFocusedPage(true);
 				page.on("framenavigated", (frame) => {
@@ -225,11 +255,30 @@ export function createBrowserLogin(
 				stage = "navigation";
 				await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 15000, signal });
 				signal.throwIfAborted();
+				if (flow.interactive) {
+					const watch = watchSession(page, url, options.sessionCookieNames);
+					if (!panel || !watch) return failure("invalid");
+					stage = "interactive";
+					const verified = await runInteractiveLogin(
+						page,
+						flow.options,
+						panel,
+						signal,
+						await watch(),
+						() => {
+							stage = "verification";
+							show(ok({ completion }));
+						},
+					);
+					if (!verified || signal.aborted || URL.parse(page.url())?.origin !== url.origin)
+						return failure("timeout");
+					return await collect(page);
+				}
 				stage = "qr";
 				if (panel) {
 					const verified = await runLoginPanel(
 						page,
-						options,
+						flow.options,
 						panel,
 						signal,
 						lifetime,
@@ -252,7 +301,7 @@ export function createBrowserLogin(
 							: false;
 					},
 					{ timeout: 12000, signal, polling: 200 },
-					options.qrSelector,
+					flow.options.qrSelector,
 				);
 				const dataUrl = await image.jsonValue();
 				if (URL.parse(page.url())?.origin !== url.origin) return failure("invalid");
@@ -275,7 +324,7 @@ export function createBrowserLogin(
 						return bounds.width > 0 && bounds.height > 0;
 					},
 					{ timeout: lifetime, signal, polling: 200 },
-					options.successSelector,
+					flow.options.successSelector,
 				);
 				if (Date.now() >= deadline) return failure("timeout");
 				if (URL.parse(page.url())?.origin !== url.origin) return failure("invalid");
@@ -311,5 +360,14 @@ export function createBrowserLogin(
 			});
 		});
 		return ready;
+	}
+	return {
+		async beginBrowserLogin(options, signal, request) {
+			const result = await begin({ interactive: false, options }, signal, request);
+			if (!result.ok) return result;
+			return result.qr ? ok({ qr: result.qr, completion: result.completion }) : failure("invalid");
+		},
+		beginInteractiveLogin: (options, signal, request) =>
+			begin({ interactive: true, options }, signal, request),
 	};
 }

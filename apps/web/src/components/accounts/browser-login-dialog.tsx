@@ -10,43 +10,119 @@ import { SmsVerification } from "./sms-verification";
 type Frame = Extract<LoginPanelEvent, { type: "frame" }>;
 type Phase = Extract<LoginPanelInput, { type: "pointer" }>["phase"];
 type Send = (input: LoginPanelInput) => void;
+const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
 
 function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 	const tx = useT();
-	const active = useRef<number | null>(null);
+	const active = useRef<{ id: number; pan: boolean; x: number; y: number } | null>(null);
+	const surface = useRef<HTMLButtonElement>(null);
+	const [keypad, setKeypad] = useState(false);
+	const [zoom, setZoom] = useState(false);
+	function press(key: Extract<LoginPanelInput, { type: "key" }>["key"]) {
+		send({ type: "key", view: frame.view, key });
+	}
 	function handle(e: PointerEvent<HTMLImageElement>, phase: Phase) {
 		if (phase === "down") {
 			if (active.current !== null || e.button !== 0) return;
-			active.current = e.pointerId;
+			if (frame.interactive) surface.current?.focus({ preventScroll: true });
+			active.current = {
+				id: e.pointerId,
+				pan: zoom && e.pointerType === "touch",
+				x: e.clientX,
+				y: e.clientY,
+			};
 			e.currentTarget.setPointerCapture?.(e.pointerId);
 		}
-		if (e.pointerId !== active.current) return;
+		const start = active.current;
+		if (!start || e.pointerId !== start.id) return;
 		if (phase === "up" || phase === "cancel") active.current = null;
+		// 放大后由触屏负责滚动。直到确认是轻点才将整次点击送到官网。
+		if (start.pan && (phase !== "up" || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8))
+			return;
 		const box = e.currentTarget.getBoundingClientRect();
 		if (!box.width || !box.height) return;
 		const unit = (n: number) => Math.min(1, Math.max(0, n));
-		send({
-			type: "pointer",
-			view: frame.view,
-			phase,
+		const point = {
 			x: unit((e.clientX - box.left) / box.width),
 			y: unit((e.clientY - box.top) / box.height),
-		});
+		};
+		if (start.pan) send({ type: "pointer", view: frame.view, phase: "down", ...point });
+		send({ type: "pointer", view: frame.view, phase, ...point });
 	}
 	return (
-		<div className="grid gap-3">
-			<p className="text-bn-sm text-bn-text-secondary">{tx("accounts.websiteGesture")}</p>
-			<img
-				alt={tx("accounts.websiteCheck")}
-				src={frame.image}
-				draggable={false}
-				className="mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
-				onPointerDown={(e) => handle(e, "down")}
-				onPointerMove={(e) => handle(e, "move")}
-				onPointerUp={(e) => handle(e, "up")}
-				onPointerCancel={(e) => handle(e, "cancel")}
-				onLostPointerCapture={(e) => handle(e, "cancel")}
-			/>
+		<div className="grid min-w-0 gap-3">
+			<p className="text-bn-sm text-bn-text-secondary">
+				{frame.interactive ? tx("accounts.websiteControl") : tx("accounts.websiteGesture")}
+			</p>
+			<div className="min-w-0 max-h-[55dvh] overflow-auto">
+				<button
+					ref={surface}
+					type="button"
+					className="block w-full cursor-pointer border-0 bg-transparent p-0"
+					tabIndex={frame.interactive ? 0 : -1}
+					onKeyDown={(e) => {
+						if (
+							!frame.interactive ||
+							e.ctrlKey ||
+							e.metaKey ||
+							e.altKey ||
+							e.nativeEvent.isComposing
+						)
+							return;
+						const key = e.key === "Backspace" ? "Backspace" : digits.find((d) => d === e.key);
+						if (!key) return;
+						e.preventDefault();
+						if (!e.repeat) press(key);
+					}}
+				>
+					<img
+						alt={frame.interactive ? tx("accounts.websiteScreen") : tx("accounts.websiteCheck")}
+						src={frame.image}
+						draggable={false}
+						className={
+							zoom
+								? "mx-auto h-auto w-[200%] max-w-none touch-pan-x touch-pan-y select-none rounded-md"
+								: "mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
+						}
+						onPointerDown={(e) => handle(e, "down")}
+						onPointerMove={(e) => handle(e, "move")}
+						onPointerUp={(e) => handle(e, "up")}
+						onPointerCancel={(e) => handle(e, "cancel")}
+						onLostPointerCapture={(e) => handle(e, "cancel")}
+					/>
+				</button>
+			</div>
+			{frame.interactive && (
+				<>
+					<div className="flex flex-wrap justify-end gap-2">
+						<Btn variant="outline" size="sm" onClick={() => setZoom(!zoom)}>
+							{zoom ? tx("accounts.websiteFit") : tx("accounts.websiteZoom")}
+						</Btn>
+						<Btn
+							variant="outline"
+							size="sm"
+							aria-expanded={keypad}
+							onClick={() => setKeypad(!keypad)}
+						>
+							{tx("accounts.websiteKeypad")}
+						</Btn>
+					</div>
+					{keypad && (
+						<div className="grid grid-cols-6 gap-1">
+							{digits.map((key) => (
+								<Btn key={key} variant="outline" onClick={() => press(key)}>
+									{key}
+								</Btn>
+							))}
+							<div className="col-span-2">
+								<Btn full variant="outline" onClick={() => press("Backspace")}>
+									{tx("accounts.websiteErase")}
+								</Btn>
+							</div>
+						</div>
+					)}
+				</>
+			)}
 		</div>
 	);
 }
@@ -83,7 +159,9 @@ function WebsiteSession({
 	label,
 	finish,
 	tour,
+	onInteractive,
 }: {
+	onInteractive: (active: boolean) => void;
 	sourceKey: string;
 	label: string;
 	finish: () => void;
@@ -155,6 +233,7 @@ function WebsiteSession({
 								break;
 							case "frame":
 								if (!next.image.startsWith("data:image/jpeg;base64,")) return disconnect();
+								if (next.interactive) onInteractive(true);
 								break;
 							case "sms":
 							case "waiting":
@@ -180,7 +259,7 @@ function WebsiteSession({
 			})
 			.catch(disconnect);
 		return end;
-	}, [sourceKey, finish, qc]);
+	}, [sourceKey, finish, qc, onInteractive]);
 	const send: Send = (input) => {
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
@@ -280,8 +359,13 @@ export function BrowserLoginDialog({
 	const tx = useT();
 	const [web, select] = useState(website.preferred || retry);
 	const [started, setStarted] = useState(false);
+	const [interactive, setInteractive] = useState(false);
 	return (
-		<ModalShell title={tx("accounts.scanTitle", { source: label })} width={500} onCancel={onCancel}>
+		<ModalShell
+			title={tx("accounts.scanTitle", { source: label })}
+			width={interactive ? 880 : 500}
+			onCancel={onCancel}
+		>
 			<div className="grid gap-4">
 				{!started && (
 					<div>
@@ -301,7 +385,13 @@ export function BrowserLoginDialog({
 					</p>
 				)}
 				{started ? (
-					<WebsiteSession sourceKey={sourceKey} label={label} finish={onCancel} tour={tour} />
+					<WebsiteSession
+						sourceKey={sourceKey}
+						label={label}
+						finish={onCancel}
+						tour={tour}
+						onInteractive={setInteractive}
+					/>
 				) : (
 					<p className="text-bn-sm text-bn-text-secondary">
 						{web ? tx("accounts.websiteHelp") : tx("accounts.standardHelp")}
