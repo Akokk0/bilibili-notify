@@ -27,7 +27,7 @@ import {
  * `warnings` 一起回,作者边编边看得见。
  */
 import { z } from "zod";
-import { accountViews } from "../accounts/accounts.js";
+import { orderedLoginSources } from "../accounts/accounts.js";
 import { t as serverText } from "../i18n/index.js";
 import { imageRefDataUrl } from "../images/image-data-url.js";
 import type { RouteDeps } from "../routes/types.js";
@@ -58,12 +58,12 @@ export const SkinPreviewBodySchema = z.object({
 });
 
 export function previewAccount(deps: RouteDeps, key: string | undefined) {
-	const accounts = accountViews(
-		deps.runtime.sourceRegistry.list(),
-		deps.store.getGlobals().accounts?.order,
-	);
-	const entry = key ? accounts.find((a) => a.sourceKey === key) : accounts[0];
-	return entry && isLoggedIn(entry.state) ? entry.account : undefined;
+	const sources = deps.runtime.sourceRegistry;
+	const auth =
+		key === undefined
+			? orderedLoginSources(sources.list(), deps.store.getGlobals().accounts?.order)[0]?.auth
+			: sources.get(key)?.auth;
+	return auth && isLoggedIn(auth.state()) ? (auth.account?.() ?? undefined) : undefined;
 }
 
 /** 只读取选定来源的缓存资料，绝不拿另一来源的用户占位。 */

@@ -625,6 +625,39 @@ describe("cards route — /preview 示例数据", () => {
 		expect(loggedOut).not.toMatch(/站内样卡账号|图文样卡账号/);
 	});
 
+	it.each(["live", "superchat"] as const)(
+		"无关来源的账号读取失败，不影响 %s 已选来源或顶栏默认账号",
+		async (kind) => {
+			const sources = bilibiliLikeSources({ accountName: "当前预览账号" });
+			const source = sources.get(BILIBILI_SOURCE_KEY);
+			if (!source?.auth) throw new Error("Missing fixture account");
+			await sources.register(
+				"other",
+				{
+					...source,
+					descriptor: { label: "其他来源", supportedFeatures: ["post"] },
+					auth: {
+						...source.auth,
+						account: () => {
+							throw new Error("unrelated account unavailable");
+						},
+					},
+					start: async () => {},
+					stop: async () => {},
+				},
+				{} as SourceContext,
+			);
+			const app = createCardsRoute({ deps: makeDeps(sources), puppeteer: makeFakePuppeteer() });
+			const res = await postPreview(app, {
+				kind,
+				style: STYLE,
+				content: kind === "live" ? { sourceKey: BILIBILI_SOURCE_KEY } : {},
+			});
+			expect(await res.json()).toMatchObject({ ok: true });
+			expect(capturedHtml.at(-1)).toContain("当前预览账号");
+		},
+	);
+
 	it("作品样卡用原帖和预约展示嵌套层级，预约标签在原帖之后", async () => {
 		const app = createCardsRoute({ deps: makeDeps(), puppeteer: makeFakePuppeteer() });
 		const res = await postPreview(app, {
