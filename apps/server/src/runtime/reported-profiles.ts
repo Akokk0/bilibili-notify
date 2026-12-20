@@ -22,7 +22,7 @@ import type { ProfileCacheUpdate, ProfileCacheWriter } from "./profile-cache.js"
  *   writer 提交前现查订阅还在不在(与 `patch` 在同一个同步段),删了的不写,不会留下孤儿条目。
  * - 面板看得见的那几格真变了,才发 `subscription-profiles-changed`(按窗口合并),面板据此重取订阅列表。
  *
- * 处理**排成一条队**:两次上报交错着读改写同一条订阅,后落地的那条会把先落地那条改的格冲回去。
+ * 整份上报按涉及的订阅 id 排队。只有订阅重叠的上报彼此等待，避免旧资料覆盖新资料。
  * 写资料缓存本身走全进程唯一的那个 writer(`AppRuntime.profileCache`),它按订阅 id 串行、并在提交前
  * 现查订阅还在不在 —— 这里不再自建一个。
  *
@@ -54,7 +54,7 @@ export interface ProfileReportHandlerOptions {
 export interface ProfileReportHandler extends Disposable {
 	/**
 	 * 收一份来源经 `ctx.reportProfile` 报的资料。`subscriptionIds` 是宿主按身份展开、已挡掉停用的订阅;
-	 * 排进同一条队串行处理,没有返回值。
+	 * 同一条订阅上的资料按上报顺序写入，没有返回值。
 	 */
 	report(subscriptionIds: readonly string[], report: CreatorProfileReport): void;
 	/** 队里已经排上的都处理完时落定。测试用。 */
@@ -135,8 +135,11 @@ export function createProfileReportHandler(
 
 	return {
 		report(subscriptionIds, report) {
+			const [first, ...others] = subscriptionIds;
+			if (first === undefined) return;
+			const ids: [string, ...string[]] = [first, ...others];
 			queue
-				.run("reported-profiles", () => apply(subscriptionIds, report))
+				.run(ids, () => apply(ids, report))
 				.catch((err) => log.warn(logText("log.profile.reportFailed"), { error: err }));
 		},
 		idle: () => queue.flush(),
