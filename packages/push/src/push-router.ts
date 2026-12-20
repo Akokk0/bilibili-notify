@@ -559,9 +559,8 @@ export class PushRouter {
 	 * 把消息序列发给一批目标。失败逐目标捕获,不抛。给函数时每个目标现取它自己那一段(同一锚点的
 	 * 模板版 / AI 版按目标挑,见 {@link PushAnchor.aiMessages});给定值则所有目标同一段。
 	 *
-	 * 每个目标收完整段序列后回调一次 onSend(见 {@link PushSendResult});生命周期翻转
-	 * (stop→start)时放弃剩余目标,最后那条已 in-flight 的结果是生命周期 artifact,
-	 * 不回调、不计入。
+	 * 每个目标收完整段序列后回调一次 onSend(见 {@link PushSendResult})。
+	 * 关停时仍结算已投递的消息，跳过剩余目标。若已重新启动，不把上一轮的批次带进新一轮。
 	 */
 	async sendBatch(
 		targetIds: string[],
@@ -576,7 +575,7 @@ export class PushRouter {
 		const routing = { subscriptionId: ctx.subscriptionId, feature: ctx.feature };
 		const results: DeliveryResult[] = [];
 		for (const id of targetIds) {
-			if (signal.aborted) break;
+			if (lifetime.aborted || signal.aborted) break;
 			const picked = typeof payload === "function" ? payload(id) : payload;
 			const payloads = Array.isArray(picked) ? picked : [picked];
 			if (payloads.length === 0) continue;
@@ -584,7 +583,7 @@ export class PushRouter {
 			const atAll = ctx.atAll ? makeAtAllPayload() : undefined;
 			const reminder = atAll && this.deliverToTarget(id, atAll, signal, routing);
 			const outcomes = await this.sendSequence(id, payloads, ctx, signal);
-			if (lifetime.aborted) break;
+			if (lifetime !== this.lifetime.signal) break;
 			if (outcomes.length) {
 				results.push(...outcomes.flatMap((o) => (o.result ? [o.result] : [])));
 				this.emit(ctx, id, outcomes);
@@ -594,8 +593,8 @@ export class PushRouter {
 				this.serviceCtx.track(
 					reminder
 						.then((result) => {
-							if (result && !lifetime.aborted)
-								this.emit(ctx, id, [{ payload: atAll, role: "extra", result }]);
+							// 本体已结算。关停也要追加渠道回执，只有投递前取消才没有结果。
+							if (result) this.emit(ctx, id, [{ payload: atAll, role: "extra", result }]);
 						})
 						.catch(() => {}),
 				);
