@@ -63,11 +63,11 @@ export function takeLoginPanel(request: BrowserLoginRequest) {
 }
 
 // Only the current interactive view may accept input. A frame can survive a document reload.
-type Screen =
-	| { type: "waiting" }
-	| { type: "qr" }
-	| { type: "sms"; view: number; target: Frame; origin: string; area?: Box }
-	| { type: "frame"; view: number; target: Frame | null; area: Box; held: boolean };
+type LoginScreenState =
+	| { status: "waiting" }
+	| { status: "qr" }
+	| { status: "sms"; view: number; target: Frame; origin: string; area?: Box }
+	| { status: "frame"; view: number; target: Frame | null; area: Box; held: boolean };
 
 const STEP_MS = 180_000;
 
@@ -118,7 +118,7 @@ export async function runLoginPanel(
 	let nextOpen = 0;
 	let view = 0;
 	let documentId = 0;
-	let screen: Screen = { type: "waiting" };
+	let screen: LoginScreenState = { status: "waiting" };
 	const smsFlow = createLoginSms(panel.send, signal);
 	const challenge = options.verificationSelector;
 	const getChallenge = () => (challenge ? visible(page, challenge, "challenge") : undefined);
@@ -129,15 +129,15 @@ export async function runLoginPanel(
 			? origin === panel.origin
 			: options.verificationOrigins?.includes(origin) === true);
 	const valid = () => deadline.active() && URL.parse(page.url())?.origin === panel.origin;
-	function transition(next: Screen) {
+	function transition(next: LoginScreenState) {
 		const previous = screen;
 		screen = next;
 		panel.handle = undefined;
-		if (previous.type === "frame" && previous.held) void page.mouse.up().catch(() => {});
-		switch (next.type) {
+		if (previous.status === "frame" && previous.held) void page.mouse.up().catch(() => {});
+		switch (next.status) {
 			case "waiting":
 				if (!valid()) smsFlow.clear();
-				else if (previous.type !== "waiting") smsFlow.observe();
+				else if (previous.status !== "waiting") smsFlow.observe();
 				break;
 			case "sms":
 				deadline.start(STEP_MS);
@@ -151,7 +151,7 @@ export async function runLoginPanel(
 	function resetDocument(frame: Frame) {
 		if (frame !== page.mainFrame() && (!("target" in screen) || frame !== screen.target)) return;
 		documentId++;
-		transition({ type: "waiting" });
+		transition({ status: "waiting" });
 	}
 	page.on("framenavigated", resetDocument);
 	page.on("framedetached", resetDocument);
@@ -183,12 +183,12 @@ export async function runLoginPanel(
 			const error = !!sms.error && !!(await inspect(sms.error));
 			if (!currentDocument()) return;
 			if (
-				screen.type !== "sms" ||
+				screen.status !== "sms" ||
 				screen.target !== target ||
 				screen.origin !== origin ||
 				!equal(screen.area, scope?.box)
 			) {
-				const step = { type: "sms" as const, view: ++view, target, origin, area: scope?.box };
+				const step = { status: "sms" as const, view: ++view, target, origin, area: scope?.box };
 				transition(step);
 				const live = () => screen === step && currentDocument() && allowed(target, origin);
 				const field = (selector: string, action?: FieldAction) =>
@@ -218,7 +218,7 @@ export async function runLoginPanel(
 			return;
 		}
 		if (!currentDocument()) return;
-		if (screen.type === "sms") transition({ type: "waiting" });
+		if (screen.status === "sms") transition({ status: "waiting" });
 		const region = current?.box;
 		if (region) {
 			const sameChallenge = async () => {
@@ -226,12 +226,12 @@ export async function runLoginPanel(
 				return next?.child === current.child && equal(next?.box, region) && currentDocument();
 			};
 			if (
-				screen.type !== "frame" ||
+				screen.status !== "frame" ||
 				!equal(screen.area, region) ||
 				screen.target !== current.child
 			) {
 				const step = {
-					type: "frame" as const,
+					status: "frame" as const,
 					area: region,
 					target: current.child,
 					view: ++view,
@@ -275,7 +275,8 @@ export async function runLoginPanel(
 			await delay(95, undefined, { signal });
 			return;
 		}
-		if (screen.type === "frame" || (screen.type === "qr" && !qr)) transition({ type: "waiting" });
+		if (screen.status === "frame" || (screen.status === "qr" && !qr))
+			transition({ status: "waiting" });
 		// A profile image can appear before the site has issued the login cookie.
 		// When a source declares account markers, wait for one to change above.
 		if (
@@ -298,7 +299,7 @@ export async function runLoginPanel(
 			nextOpen = Date.now() + openDelay;
 			openDelay = Math.min(openDelay + 500, 15000);
 		}
-		if (qr && screen.type !== "qr") {
+		if (qr && screen.status !== "qr") {
 			const image = await capture(session, qr, "png");
 			if (
 				image &&
@@ -314,7 +315,7 @@ export async function runLoginPanel(
 				}
 				const dataUrl = `data:image/png;base64,${image}`,
 					expiresAt = new Date(deadline.expiresAt).toISOString();
-				transition({ type: "qr" });
+				transition({ status: "qr" });
 				panel.send({ type: "qr", image: dataUrl, expiresAt });
 				show({ dataUrl, expiresAt });
 				qrShown = true;
