@@ -2439,7 +2439,8 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 
 	function setup(sourceRegistry: SourceRegistry) {
 		const sendToTarget = vi.fn(async () => ({ ok: true, latencyMs: 3 }));
-		const deps = makeDeps(sourceRegistry) as unknown as {
+		const routeDeps = makeDeps(sourceRegistry);
+		const deps = routeDeps as unknown as {
 			runtime: { pipeline?: unknown };
 			store: { getTargets?: () => unknown };
 		};
@@ -2459,7 +2460,13 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 			},
 		});
 		const page = puppeteer.page as unknown as ReturnType<typeof vi.fn>;
-		return { app, sendToTarget, page, shoot: () => shoot };
+		return {
+			app,
+			sendToTarget,
+			page,
+			shoot: () => shoot,
+			warn: routeDeps.runtime.serviceCtx.logger.warn,
+		};
 	}
 	const post = (app: ReturnType<typeof createCardsRoute>, path: string, body: unknown) =>
 		app.request(path, { method: "POST", headers: json, body: JSON.stringify(body) });
@@ -2472,11 +2479,13 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 			.mockResolvedValue(Buffer.from("x"));
 		try {
 			const body = { kind: "membership", style: STYLE, content: {} };
-			const bad = await post(setup(empty()).app, "/preview", body);
+			const none = setup(empty());
+			const bad = await post(none.app, "/preview", body);
 			expect(bad.status).toBe(200);
 			const badJson = (await bad.json()) as { ok: boolean; code: string; message: string };
 			expect(badJson).toMatchObject({ ok: false, code: "unavailable" });
-			expect(badJson.message).toContain(NO_TIER);
+			expect(badJson.message).toBe(NO_TIER);
+			expect(none.warn).not.toHaveBeenCalled();
 			expect(spy).not.toHaveBeenCalled();
 			const good = await post(setup(bilibiliLikeSources()).app, "/preview", body);
 			expect(await good.json()).toMatchObject({ ok: true });
@@ -2502,7 +2511,8 @@ describe("cards route — 画会员卡但没有来源声明会员档位", () => 
 			expect(bad.status).toBe(200);
 			const badJson = (await bad.json()) as { ok: boolean; code: string; message: string };
 			expect(badJson).toMatchObject({ ok: false, code: "unavailable" });
-			expect(badJson.message).toContain(NO_TIER);
+			expect(badJson.message).toBe(NO_TIER);
+			expect(none.warn).not.toHaveBeenCalled();
 			expect(spy).not.toHaveBeenCalled();
 			expect(none.sendToTarget).not.toHaveBeenCalled();
 			const some = setup(bilibiliLikeSources());

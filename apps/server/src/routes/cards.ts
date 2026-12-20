@@ -26,6 +26,7 @@ import {
 	issuesFromZod,
 	type NotificationPayload,
 	ok,
+	type Result,
 	type Subscription,
 } from "@bilibili-notify/internal";
 /**
@@ -60,6 +61,7 @@ import { z } from "zod";
 import { prefetchCardSkinAssets, readCardSkinAssetDataUrl } from "../card-skins/asset-url.js";
 import {
 	prepareCardPreview,
+	type PreviewData,
 	PreviewDataSchema,
 	skinPreviewCreator,
 	skinPreviewInput,
@@ -456,17 +458,38 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 	}
 	opts.onSkinShot?.(shootSavedSkin);
 
-	/** 预览与测试推送共用。真实内容、醒目留言和会员走推送渲染器，示例 HTML 单独应用草稿旋钮。 */
+	type PreviewImage = { buffer: Buffer; mime: string; sampleReason?: string };
+
+	/** 预览与测试推送保留取数失败的原话，只有意外抛错才记渲染异常。 */
+	async function previewCard(
+		request: PreviewRequest,
+		subscription: Subscription | undefined,
+		signal: AbortSignal,
+		stage: "preview" | "test",
+	): Promise<Result<PreviewImage>> {
+		try {
+			const data = await prepareCardPreview(
+				{ deps: opts.deps, tiers, subscription, signal },
+				request,
+			);
+			if (!data.ok) return data;
+			return ok(await renderPreviewCard(request, data));
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			log.warn(logText("log.http.cardRenderFailed"), { kind: request.kind, stage, error: err });
+			return fail("unavailable", t("cards.preview.renderFailed", { message }));
+		}
+	}
+
+	/** 真实内容、醒目留言和会员走推送渲染器，示例 HTML 单独应用草稿旋钮。 */
 	async function renderPreviewCard(
 		request: PreviewRequest,
-		sub: Subscription | undefined,
-		signal: AbortSignal,
-	): Promise<{ buffer: Buffer; mime: string; sampleReason?: string }> {
+		data: PreviewData,
+	): Promise<PreviewImage> {
 		const puppeteer = currentPuppeteer;
 		if (!puppeteer) throw new Error(t("cards.renderer.notReady"));
 		const skinId = previewSkinId(request.cardSkin);
 		const skin: CardSkinChoice = { cardSkin: skinId, cardSkinKnobs: request.cardSkinKnobs };
-		const data = await prepareCardPreview({ deps: opts.deps, tiers, sub, signal }, request);
 		const dataRoot = opts.deps.runtime.dataRoot;
 		if (data.kind !== "sample") {
 			const renderer = await getImageRenderer();
@@ -545,32 +568,22 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		}
 		// 没配浏览器:要主人先去配(面板据 `not_configured` 摆出「一键检测并启用 Chrome」),不是等一会儿就好。
 		if (!currentPuppeteer) return respondFailure(c, fail("not_configured", noChromeHint()));
-		const { kind, content } = parsed.data;
-		const sub = previewSubscriptionOf(content);
-		if (content?.subscriptionId !== undefined && !sub) {
+		const { content } = parsed.data;
+		const subscription = previewSubscriptionOf(content);
+		if (content?.subscriptionId !== undefined && !subscription) {
 			return respondFailure(c, fail("not_found", t("cards.preview.noSuchSubscription")));
 		}
 		// 「画一张、回报结果」:画出来是 200 + `ok`,画不出来(渲染抛错)是 200 + 失败那一支 ——
 		// 请求本身没毛病,只是这一趟没成。原话进 `message`,主人要照着去查(Chrome 起不来、B 站取数失败……)。
-		try {
-			const { buffer, mime, sampleReason } = await renderPreviewCard(
-				parsed.data,
-				sub,
-				c.req.raw.signal,
-			);
-			return c.json<PreviewResponse>(
-				ok({
-					dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
-					...(sampleReason === undefined ? {} : { sampleReason }),
-				}),
-			);
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			log.warn(logText("log.http.cardRenderFailed"), { kind, stage: "preview", error: err });
-			return c.json<PreviewResponse>(
-				fail("unavailable", t("cards.preview.renderFailed", { message: msg })),
-			);
-		}
+		const card = await previewCard(parsed.data, subscription, c.req.raw.signal, "preview");
+		if (!card.ok) return c.json<PreviewResponse>(card);
+		const { buffer, mime, sampleReason } = card;
+		return c.json<PreviewResponse>(
+			ok({
+				dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
+				...(sampleReason === undefined ? {} : { sampleReason }),
+			}),
+		);
 	});
 
 	/**
@@ -665,22 +678,14 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		if (!pipeline) return respondFailure(c, fail("unavailable", pipelineNotReadyMessage()));
 		const target = opts.deps.store.getTargets().find((each) => each.id === targetId);
 		if (!target) return respondFailure(c, fail("not_found", t("cards.testPush.noTarget")));
-		const sub = previewSubscriptionOf(content);
-		if (content?.subscriptionId !== undefined && !sub) {
+		const subscription = previewSubscriptionOf(content);
+		if (content?.subscriptionId !== undefined && !subscription) {
 			return respondFailure(c, fail("not_found", t("cards.preview.noSuchSubscription")));
 		}
 
 		// 试一次、回报结果(同 `POST /api/targets/:id/test`):渲染没成、投递没成都是 200 + 失败那一支,耗时只在送达那一支。
-		let card: { buffer: Buffer; mime: string; sampleReason?: string };
-		try {
-			card = await renderPreviewCard(parsed.data, sub, c.req.raw.signal);
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			log.warn(logText("log.http.cardRenderFailed"), { kind, stage: "test", error: err });
-			return c.json<TestPushResponse>(
-				fail("unavailable", t("cards.preview.renderFailed", { message: msg })),
-			);
-		}
+		const card = await previewCard(parsed.data, subscription, c.req.raw.signal, "test");
+		if (!card.ok) return c.json<TestPushResponse>(card);
 
 		const payload: NotificationPayload = {
 			kind: "image",

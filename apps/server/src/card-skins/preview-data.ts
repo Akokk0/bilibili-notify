@@ -13,9 +13,10 @@ import {
 	fail,
 	isLoggedIn,
 	type MembershipTier,
+	ok,
 	type Post,
 	PostMaxLinesSchema,
-	type PreviewOptions,
+	type PreviewOptions as SourcePreviewOptions,
 	type PreviewReport,
 	type Result,
 	SourceKeySchema,
@@ -70,15 +71,15 @@ export const PreviewDataSchema = z.object({
 });
 type PreviewRequest = z.infer<typeof PreviewDataSchema>;
 
-interface PreviewContext {
+interface PreviewOptions {
 	deps: RouteDeps;
 	tiers: MembershipTierReader;
-	sub: Subscription | undefined;
+	subscription: Subscription | undefined;
 	signal: AbortSignal;
 }
 
 // 真数据和互动卡走推送渲染器。示例返回和编辑器同源的视图，只有拉取失败才带回退说明。
-type PreviewData =
+export type PreviewData =
 	| { kind: "superchat"; input: SuperchatCardInput }
 	| { kind: "membership"; input: MembershipCardInput }
 	| { kind: "post"; input: Post }
@@ -132,13 +133,17 @@ export async function skinPreviewInput(
 }
 
 /** 作者取事件、缓存、展示账号中第一个有效名字。互动卡还需要在没有头像时保留占位。 */
-function subscriptionCreator(deps: RouteDeps, sub: Subscription, eventName?: string): Creator {
-	const cached = deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile;
+function subscriptionCreator(
+	deps: RouteDeps,
+	subscription: Subscription,
+	eventName?: string,
+): Creator {
+	const cached = deps.runtime.subscriptionStateStore.get(subscription.id)?.cachedProfile;
 	return {
 		name: displayNameOf(
 			{ eventName, profileName: cached?.name },
 			creatorAccountLabelOf(
-				subscriptionIdentityOf(sub),
+				subscriptionIdentityOf(subscription),
 				{ sources: deps.runtime.sourceRegistry },
 				cached?.displayId,
 			),
@@ -153,12 +158,12 @@ function subscriptionCreator(deps: RouteDeps, sub: Subscription, eventName?: str
  */
 async function realPreviewOf(
 	deps: RouteDeps,
-	sub: Subscription | undefined,
-	options: PreviewOptions,
+	subscription: Subscription | undefined,
+	options: SourcePreviewOptions,
 	signal: AbortSignal,
 ): Promise<Result<PreviewReport> | undefined> {
-	if (!sub) return undefined;
-	const identity = subscriptionIdentityOf(sub);
+	if (!subscription) return undefined;
+	const identity = subscriptionIdentityOf(subscription);
 	const source = deps.runtime.sourceRegistry.get(identity.sourceKey);
 	if (!source?.fetchPreview) return undefined;
 	try {
@@ -193,31 +198,25 @@ async function membershipIcon(deps: RouteDeps, tier: MembershipTier, signal: Abo
 	}
 }
 
-function selectedTier(
-	tiers: MembershipTierReader,
-	content: PreviewRequest["content"],
-): MembershipTier {
-	const tier =
-		content?.tierKey === undefined
-			? tiers.lowest(content?.program)
-			: tiers.byKey(content.program, content.tierKey);
-	if (tier) return tier;
-	const missing =
-		content?.tierKey === undefined ? membershipTierUnavailable("membership", tier) : undefined;
-	throw new Error(
-		missing?.message ?? t("cards.preview.noSuchTier", { tierKey: content?.tierKey ?? "" }),
-	);
-}
-
 async function interactionPreview(
-	{ deps, tiers, sub, signal }: PreviewContext,
+	{ deps, tiers, subscription, signal }: PreviewOptions,
 	kind: "superchat" | "membership",
 	content: PreviewRequest["content"],
 	sourceKey: string | undefined,
-): Promise<PreviewData> {
-	const tier = kind === "membership" ? selectedTier(tiers, content) : undefined;
+): Promise<Result<PreviewData>> {
+	const tier =
+		kind !== "membership"
+			? undefined
+			: content?.tierKey === undefined
+				? tiers.lowest(content?.program)
+				: tiers.byKey(content.program, content.tierKey);
+	const missing = membershipTierUnavailable(kind, tier);
+	if (missing)
+		return content?.tierKey === undefined
+			? missing
+			: fail("unavailable", t("cards.preview.noSuchTier", { tierKey: content.tierKey }));
 	const account = previewAccount(deps, sourceKey);
-	const receiver = sub ? subscriptionCreator(deps, sub) : undefined;
+	const receiver = subscription ? subscriptionCreator(deps, subscription) : undefined;
 	const creator = {
 		name: receiver?.name ?? t("cards.sample.creatorName"),
 		avatar: receiver?.avatar || SAMPLE_AVATAR_REF,
@@ -225,8 +224,8 @@ async function interactionPreview(
 	const text = content?.text?.trim();
 	const avatar = account?.avatar ? { avatar: account.avatar } : {};
 	if (!tier)
-		return {
-			kind: "superchat",
+		return ok({
+			kind: "superchat" as const,
 			input: {
 				viewer: { name: account?.name ?? t("cards.sample.viewerName"), ...avatar },
 				creator,
@@ -235,10 +234,10 @@ async function interactionPreview(
 				currency: "CNY",
 				tier: { rank: content?.rank ?? 1, durationSec: content?.durationSec ?? 60 },
 			},
-		};
+		});
 	const icon = await membershipIcon(deps, tier, signal);
-	return {
-		kind: "membership",
+	return ok({
+		kind: "membership" as const,
 		input: {
 			viewer: { name: text || account?.name || t("cards.sample.memberName"), ...avatar },
 			creator,
@@ -251,7 +250,7 @@ async function interactionPreview(
 				announcement: tier.announcement,
 			},
 		},
-	};
+	});
 }
 
 async function samplePreview(
@@ -260,7 +259,7 @@ async function samplePreview(
 	style: PreviewRequest["style"],
 	sourceKey: string | undefined,
 	sampleReason?: string,
-): Promise<PreviewData> {
+): Promise<Result<PreviewData>> {
 	const { dataRoot, sourceRegistry } = deps.runtime;
 	// 设置页默认使用首个来源的登录资料。只有显式选择来源，才在未登录时显示平台名。
 	const defaultKey = sourceRegistry.listRunViews()[0]?.sourceKey;
@@ -280,46 +279,49 @@ async function samplePreview(
 		postMaxLines: style.postMaxLines,
 		sample: gallery ? "full" : "overview",
 	});
-	return { kind: "sample", cardKind: kind, props, sampleReason };
+	return ok({ kind: "sample" as const, cardKind: kind, props, sampleReason });
 }
 
 /** 订阅决定来源。来源未实现预览时直接给示例，拉取失败时附上来源的原话。 */
 export async function prepareCardPreview(
-	context: PreviewContext,
+	options: PreviewOptions,
 	{ kind, content, style }: PreviewRequest,
-): Promise<PreviewData> {
-	const { deps, sub, signal } = context;
-	const sourceKey = sub ? subscriptionIdentityOf(sub).sourceKey : content?.sourceKey;
+): Promise<Result<PreviewData>> {
+	const { deps, subscription, signal } = options;
+	const sourceKey = subscription
+		? subscriptionIdentityOf(subscription).sourceKey
+		: content?.sourceKey;
 	if (kind === "superchat" || kind === "membership")
-		return interactionPreview(context, kind, content, sourceKey);
+		return interactionPreview(options, kind, content, sourceKey);
 	const real = await realPreviewOf(
 		deps,
-		sub,
+		subscription,
 		kind === "post" ? { kind, nth: content?.nth ?? 1 } : { kind },
 		signal,
 	);
-	if (!sub || !real?.ok)
+	if (!subscription || !real?.ok)
 		return samplePreview(deps, kind, style, sourceKey, real && !real.ok ? real.message : undefined);
 	if (real.kind === "post") {
 		const post = real.report.post;
 		const avatar =
-			post.creator.avatar ?? deps.runtime.subscriptionStateStore.get(sub.id)?.cachedProfile?.avatar;
-		return {
-			kind: "post",
+			post.creator.avatar ??
+			deps.runtime.subscriptionStateStore.get(subscription.id)?.cachedProfile?.avatar;
+		return ok({
+			kind: "post" as const,
 			input:
 				avatar === undefined || avatar === post.creator.avatar
 					? post
 					: { ...post, creator: { ...post.creator, avatar } },
-		};
+		});
 	}
-	const creator = subscriptionCreator(deps, sub, real.details.creator?.name);
-	return {
-		kind: "live",
+	const creator = subscriptionCreator(deps, subscription, real.details.creator?.name);
+	return ok({
+		kind: "live" as const,
 		input: liveCardInputFromDetails(real.details, {
 			status: "streaming",
 			startedAt: real.startedAt === undefined ? undefined : Date.parse(real.startedAt),
 			authorName: creator.name,
 			profileAvatar: creator.avatar,
 		}),
-	};
+	});
 }
