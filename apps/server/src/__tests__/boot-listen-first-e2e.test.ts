@@ -19,7 +19,7 @@ import type { HealthResponse } from "@bilibili-notify/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../i18n/index.js";
 import { type ServerHandle, startServer } from "../index.js";
-import { findFreePort } from "./support/free-port.js";
+import { closeTestServer, findFreePort, listenLoopback } from "./support/free-port.js";
 
 const gate = vi.hoisted(() => ({
 	/** 配置仓的 `load` 等它;undefined = 不等。 */
@@ -103,6 +103,19 @@ describe("开机先 listen 再读数据 e2e", () => {
 		i18n.set({ locale: "zh-CN", voice: "maid" });
 		handle = undefined;
 		await rm(dataDir, { recursive: true, force: true });
+	});
+
+	it("监听端口被占用时启动返回原始错误，释放端口后同一数据目录可重试", async () => {
+		const owner = createServer();
+		port = await listenLoopback(owner);
+		const start = () => startServer({ argv: argv(), env: { BN_CONFIG_DISABLED: "1" } });
+		try {
+			await expect(start()).rejects.toMatchObject({ code: "EADDRINUSE" });
+		} finally {
+			await closeTestServer(owner);
+		}
+		handle = await start();
+		expect((await fetch(url("/api/health"))).status).toBe(200);
 	});
 
 	it.each([

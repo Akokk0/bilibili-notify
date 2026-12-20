@@ -1,5 +1,6 @@
 declare const __BN_DEVELOPMENT_RUNTIME__: boolean;
 
+import { once } from "node:events";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import type { Server as HttpServer } from "node:http";
@@ -504,25 +505,23 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			message: () => startupMessage(),
 			details: () => startupDetails,
 		});
-		await new Promise<void>((resolveServe) => {
-			server = serve(
-				{
-					fetch: (request, env) => currentApp.fetch(request, env),
-					hostname: bootstrap.server.host,
-					port: bootstrap.server.port,
-				},
-				(info) => {
-					listeningPort = info.port;
-					log.info(logText("log.host.listening"), {
-						event: "host.listening",
-						url: `http://${info.address}:${info.port}`,
-						address: info.address,
-						port: info.port,
-					});
-					resolveServe();
-				},
-			);
+		server = serve({
+			fetch: (request, env) => currentApp.fetch(request, env),
+			hostname: bootstrap.server.host,
+			port: bootstrap.server.port,
 		});
+		// once 同时监听 error。端口冲突时让 startServer 拒绝，走同一条开机失败清理路径。
+		await once(server, "listening");
+		const info = server.address();
+		if (info && typeof info !== "string") {
+			listeningPort = info.port;
+			log.info(logText("log.host.listening"), {
+				event: "host.listening",
+				url: `http://${info.address}:${info.port}`,
+				address: info.address,
+				port: info.port,
+			});
+		}
 		// 排空登记紧跟着 listen:数据段一抛错,关停就得把这个端口放掉 —— boot.mjs 要在同一进程里
 		// 起预装的那一版,端口还占着的话它连 listen 都做不到。WS 这时还没建,排空时现取。
 		runtime.serviceCtx.onDispose(
