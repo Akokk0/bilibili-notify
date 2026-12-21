@@ -263,14 +263,8 @@ function compactFeatures(f: FeaturesOverride): FeaturesOverride | undefined {
 }
 
 /**
- * A target is in "custom" mode when its routing is **incomplete** —— 该 target 已被
- * 至少从一个 feature 的 routing 里手动剔除。完整(9 features 全在)= follow-mode。
- *
- * 注:features 总开关跟 routing **完全解耦**(由 runtime gate 兜底),所以这个判断
- * 跟 effFeature 无关。只看 routing 自己的「完整 / 残缺」即可。
- *
- * 不在任何 routing 里的 target 视为「未被订阅引用」,inferCustomSet 不收(单独由
- * sessionAttached 跟踪)。
+ * 路由不全或单独指定了附加项都属于自定义。显式关闭同样是覆盖。
+ * 没有关联任何内容的目标由 sessionAttached 跟踪。
  */
 export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]): Set<string> {
 	if (!sub) return new Set();
@@ -279,7 +273,8 @@ export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]):
 		const referenced = FEATURE_KEYS.some((k) => sub.routing[k].includes(t.id));
 		if (!referenced) continue;
 		const incomplete = FEATURE_KEYS.some((k) => !sub.routing[k].includes(t.id));
-		if (incomplete) out.add(t.id);
+		if (incomplete || EXTRA_KEYS.some((k) => Object.hasOwn(sub.extraTargets[k], t.id)))
+			out.add(t.id);
 	}
 	return out;
 }
@@ -619,7 +614,7 @@ export function SubscriptionDialog({
 	 * Flip a target between follow and custom mode.
 	 * - To custom: routing 对齐订阅项生效特性(routingAlignedToFeatures)——「从跟随
 	 *   订阅项现状起步」再由用户在矩阵里微调,而非默认全 9 项全开。
-	 * - To follow: 把 target 加回所有 9 个 features 的 routing(完整 = follow 的标志);
+	 * - To follow: 把 target 加回所有主特性的 routing，
 	 *   per-target 的附加项显式覆写一并清掉,回归「跟订阅默认走」。
 	 */
 	function switchTargetMode(targetId: string, toCustom: boolean): void {

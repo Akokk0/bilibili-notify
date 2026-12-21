@@ -37,7 +37,7 @@ function renderPage() {
 		createTestQueryClient(),
 	);
 }
-async function renderGroup(withTarget = false) {
+async function renderGroup(withTarget = false, second = EXT) {
 	const group = {
 		name: "楚河",
 		id: "group-1",
@@ -47,7 +47,8 @@ async function renderGroup(withTarget = false) {
 		enabled: false,
 	};
 	vi.mocked(api.get).mockImplementation(async (path) => {
-		if (path === "/api/subscriptions") return [BILI, EXT].map((s) => ({ ...s, groupId: group.id }));
+		if (path === "/api/subscriptions")
+			return [BILI, second].map((s) => ({ ...s, groupId: group.id }));
 		if (path === "/api/subscriptions/groups") return [group];
 		if (path === "/api/settings")
 			return { core: { defaults: makeDefaults(), ai: makeAi(), timezone: "Asia/Shanghai" } };
@@ -171,6 +172,30 @@ it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开�
 	expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/" + group?.id, {
 		enabled: false,
 	});
+});
+
+it("已接收全部内容但单独开启 @全体的成员，重新管理时仍显示自定义并可恢复跟随", async () => {
+	const member = structuredClone(EXT);
+	for (const list of Object.values(member.routing)) list.push("target");
+	member.extraTargets.atAllPost.target = true;
+	await renderGroup(true, member);
+	fireEvent.click(screen.getByText("管理聚合"));
+	const d = within(screen.getByRole("dialog"));
+	fireEvent.click(d.getByText("推送目标"));
+	expect(d.getByLabelText(/@全体 · 测试群/)).toBeTruthy();
+	fireEvent.click(d.getByLabelText("自定义 抖音乙 的推送内容"));
+	fireEvent.click(d.getByText("保存更改"));
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [
+				{
+					id: member.id,
+					before: { routing: member.routing, extraTargets: member.extraTargets },
+					after: { routing: member.routing, extraTargets: EXT.extraTargets },
+				},
+			],
+		}),
+	);
 });
 
 it("按目标分别选择成员和内容，取消成员不影响另一位，切换页签保留选择", async () => {
