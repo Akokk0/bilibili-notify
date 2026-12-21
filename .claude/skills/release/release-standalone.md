@@ -23,7 +23,7 @@ gh workflow run npm-release.yml --ref "v$VERSION" -f version="$VERSION" -f dry_r
 
 在对应标签的 `Publish` 运行中验收。若从 `dev` 的表单发起，`Dispatch` 成功仅表示已转交。预发布对应 Docker 和 npm 的 `alpha`，正式版对应 `latest`。
 
-- `docker=true` 核对 Docker Hub 和 GHCR 的版本、提交、渠道标签及各自的 slim 变体和双架构。
+- `docker=true` 核对 Docker Hub 和 GHCR 的版本、提交标签及各自的 slim 变体和双架构。若渠道已指向带版本注解的更新镜像，确认渠道标签保持原版本。
 - `desktop=true` 核对同一发布页上的 macOS 与 Windows 安装包及压缩包。
 - `npm=true` 核对公开版本、渠道和构建摘要，按仓库的无浏览器测试约定验证 `bn web` 和 `bn dev`。首发与可信发布配置见[构建与发布参考](../../../docs/agents/build-release.md#npm成品包)。
 

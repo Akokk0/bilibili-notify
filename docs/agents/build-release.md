@@ -172,7 +172,7 @@ Desktop dry-run 的 CI smoke 覆盖 artifact 内容、GUI subsystem、packaged N
 `:slim` / `:alpha-slim` / `:vX.Y.Z[-alpha.N]-slim` / `:<short-sha>-slim`,由同一个
 image-release run 在相同 build job 里顺带构建(同 buildx 实例复用 builder 层)。
 
-仅推送版本标签时，Docker Hub 和 GHCR 保持原有镜像。手动补发会写入版本、提交和渠道标签。
+仅推送版本标签时，Docker Hub 和 GHCR 保持原有镜像。手动补发会写入版本和提交标签。合并多架构清单时串行检查各仓库、各变体的 `org.opencontainers.image.version` 注解，已有更高版本时保留原渠道标签。首次发布或旧镜像没有注解时写入所选版本。读取失败或版本无效时停止发布。
 
 ## Docker 镜像(独立端)
 

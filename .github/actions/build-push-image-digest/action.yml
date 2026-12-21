@@ -59,8 +59,9 @@ runs:
         build-args: |
           VP_BUILDER_IMAGE=${{ steps.vp.outputs.image }}
         platforms: linux/${{ inputs.arch }}
+        # 合并多架构镜像时要在 OCI 索引上写入版本注解。
         outputs: |
-          type=image,name=${{ inputs.image }},push-by-digest=true,name-canonical=true,push=${{ inputs.dry_run == 'true' && 'false' || 'true' }}
+          type=image,name=${{ inputs.image }},oci-mediatypes=true,push-by-digest=true,name-canonical=true,push=${{ inputs.dry_run == 'true' && 'false' || 'true' }}
 
     # 只在 amd64 跑:smoke 验的是"镜像启动 + /api/health + dashboard 静态资源",单一
     # 架构验过就够;另一 arch 的可用性由同一份 Dockerfile + Docker 单架构语义保证。

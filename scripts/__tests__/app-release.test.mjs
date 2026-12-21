@@ -212,3 +212,79 @@ it("补发写入前重新核对标签和载荷，桌面端只追加安装包", (
 	expect(desktop.steps.some((step) => step.run?.includes("create-app-github-release"))).toBe(false);
 	expect(desktop.steps.at(-1).run).toContain("gh release upload");
 });
+
+it("不同版本按序发布 Docker 清单，所有变体都传入实际版本", () => {
+	const merge = workflow("image-release").jobs.merge;
+	expect(merge.concurrency).toEqual({ group: "bn-docker-publish", queue: "max" });
+	const variants = merge.steps.filter(
+		(step) => step.uses === "./.github/actions/create-manifest-for-variant",
+	);
+	expect(variants).toHaveLength(4);
+	for (const variant of variants)
+		expect(variant.with.version).toBe(`\${{ steps.ver.outputs.value }}`);
+	const steps = (name) =>
+		parse(readFileSync(join(root, ".github/actions", name, "action.yml"), "utf8")).runs.steps;
+	expect(steps("create-manifest-for-variant").at(-1).env.VERSION).toBe(`\${{ inputs.version }}`);
+	const build = steps("build-push-image-digest").find((step) => step.id === "build");
+	expect(build.with.outputs.split(",")).toContain("oci-mediatypes=true");
+});
+
+it("补发旧镜像保留版本与提交标签，不回退各仓库的浮动标签", () => {
+	const dir = mkdtempSync(join(tmpdir(), "bn-digests-"));
+	try {
+		writeFileSync(join(dir, "amd64"), "sha256:abc");
+		const run = (channel, version, current) => {
+			const suffix = channel.endsWith("slim") ? "-slim" : "";
+			const tags = [channel, `v${version}${suffix}`, `abc123${suffix}`].map(
+				(tag) => `ghcr.io/owner/bn:${tag}`,
+			);
+			const result = spawnSync(
+				"bash",
+				[
+					"-c",
+					`
+docker() {
+  case "$3" in
+    inspect)
+      if [ "$CURRENT" = error ]; then echo "registry timed out" >&2; return 1; fi
+      if [ "$CURRENT" = auth ]; then echo "credentials not found" >&2; return 1; fi
+      if [ "$CURRENT" = missing ]; then echo "manifest unknown" >&2; return 1; fi
+      printf '{"annotations":{"org.opencontainers.image.version":"%s"}}' "$CURRENT";;
+    create) echo "$@";;
+    *) return 2;;
+  esac
+}
+source .github/scripts/image-release/create-manifest-list.sh`,
+				],
+				{
+					cwd: root,
+					encoding: "utf8",
+					env: {
+						...process.env,
+						DIGESTS_DIR: dir,
+						TAGS: tags.join("\n"),
+						VERSION: version,
+						IMAGE: "ghcr.io/owner/bn",
+						CURRENT: current,
+					},
+				},
+			);
+			return { ...result, command: result.stdout.trim().split("\n").at(-1) };
+		};
+		const old = run("alpha-slim", "1.0.0-alpha.9", "1.0.0-alpha.10");
+		expect(old.status, old.stderr).toBe(0);
+		expect(old.command).not.toContain(":alpha-slim");
+		expect(old.command).toContain(":v1.0.0-alpha.9-slim");
+		expect(old.command).toContain(":abc123-slim");
+		const next = run("latest", "1.10.0", "1.9.0");
+		expect(next.command).toContain(":latest");
+		expect(next.command).toContain("index:org.opencontainers.image.version=1.10.0");
+		expect(run("slim", "1.0.0", "").command).toContain(":slim");
+		expect(run("latest", "1.0.0", "missing").command).toContain(":latest");
+		for (const invalid of ["error", "auth", "bad-version"]) {
+			expect(run("alpha", "1.0.0-alpha.1", invalid).status, invalid).not.toBe(0);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
