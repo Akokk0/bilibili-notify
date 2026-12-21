@@ -1285,7 +1285,6 @@ class NodeConfigStore implements ConfigStore {
 				throw ConfigValidationError.conflict("subscriptions", tr("config.subscriptions.idTaken"));
 			seen.add(sub.id);
 			const current = this.subscriptions.find((s) => s.id === sub.id);
-			if (current) assertSubscriptionIdentityUnchanged(current, sub);
 			for (const entry of this.subscriptionEntries) {
 				if (entry.kind !== "invalid") continue;
 				if (
@@ -1300,6 +1299,7 @@ class NodeConfigStore implements ConfigStore {
 					);
 				}
 			}
+			if (current) assertSubscriptionIdentityUnchanged(current, sub);
 		}
 		// 保留行的诊断先行；恢复可为新引入的重复身份提供备份专用的错误。
 		validate?.();
