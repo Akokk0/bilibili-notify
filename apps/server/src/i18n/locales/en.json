@@ -761,6 +761,7 @@
 	"config.groups.notFound": "The subscription group does not exist or has been dissolved.",
 	"config.groups.usage": "Group “{name}”",
 	"config.groups.invalid": "Check the subscription group’s members, avatar and tags. Members must exist and be unique.",
+	"config.groups.targetsChanged": "A member’s delivery targets changed. Reopen the group to edit them.",
 	"config.groups.conflict": "Subscription membership conflicts. Edit members in the subscription group.",
 	"config.groups.confirm": "Removing the last member also deletes the subscription group. Please confirm.",
 	"config.subscriptions.idTaken": "This subscription ID is already in use.",

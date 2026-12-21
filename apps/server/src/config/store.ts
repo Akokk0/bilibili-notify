@@ -526,6 +526,10 @@ function invalidGroup() {
 	return ConfigValidationError.invalid("subscriptions", tr("config.groups.invalid"));
 }
 
+function missingGroup() {
+	return ConfigValidationError.notFound("subscriptions", tr("config.groups.notFound"));
+}
+
 function groupConflict() {
 	return ConfigValidationError.conflict("subscriptions", tr("config.groups.conflict"));
 }
@@ -1764,7 +1768,8 @@ class NodeConfigStore implements ConfigStore {
 	): Promise<SubscriptionGroup> {
 		const saved = await this.runScoped("subscriptions", async () => {
 			const previous = this.subscriptionGroups.find((item) => item.id === id);
-			if (creating === Boolean(previous)) throw groupConflict();
+			if (creating && previous) throw groupConflict();
+			if (!creating && !previous) throw missingGroup();
 			// 在同一写锁内取当前成员和规则，单独切开关不会覆盖其他窗口刚做的修改。
 			const parsed = SubscriptionGroupSchema.safeParse({ ...previous, ...patch, id });
 			if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
@@ -1777,7 +1782,9 @@ class NodeConfigStore implements ConfigStore {
 				throw groupConflict();
 			const accounts = [...this.subscriptions, ...additions];
 			if (
-				!ids.has(parsed.data.avatarSubscriptionId) ||
+				// 未调整成员或头像时允许沿用隔离行的引用，写入前仍校验整张成员表。
+				((memberIds !== undefined || patch.avatarSubscriptionId !== undefined) &&
+					!ids.has(parsed.data.avatarSubscriptionId)) ||
 				ids.size !== members.length ||
 				accounts.filter((sub) => ids.has(sub.id)).length !== ids.size
 			)
@@ -1800,7 +1807,10 @@ class NodeConfigStore implements ConfigStore {
 							extraTargets: sub.extraTargets,
 						})
 					)
-						throw groupConflict();
+						throw ConfigValidationError.conflict(
+							"subscriptions",
+							tr("config.groups.targetsChanged"),
+						);
 					const updated = SubscriptionSchema.safeParse({
 						...sub,
 						groupId: id,
@@ -1829,7 +1839,7 @@ class NodeConfigStore implements ConfigStore {
 	async dissolveSubscriptionGroup(id: string): Promise<void> {
 		await this.runScoped("subscriptions", async () => {
 			const group = this.subscriptionGroups.find((item) => item.id === id);
-			if (!group) throw groupConflict();
+			if (!group) throw missingGroup();
 			const next = this.subscriptions.map((sub) =>
 				sub.groupId === id ? detachMember(sub, group) : sub,
 			);

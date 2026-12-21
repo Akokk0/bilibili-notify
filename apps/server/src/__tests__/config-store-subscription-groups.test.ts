@@ -49,6 +49,71 @@ async function open(): Promise<ConfigStore> {
 }
 
 describe("聚合订阅", () => {
+	it("聚合编辑期间成员推送目标发生变化，拒绝旧草稿并明确提示重新加载目标", async () => {
+		const store = await open(),
+			account = sub("1");
+		await store.upsertSubscription(account);
+		const group = {
+			id: randomUUID(),
+			name: "主播",
+			enabled: true,
+			avatarSubscriptionId: account.id,
+			overrides: {},
+			tagIds: [],
+		};
+		await store.createSubscriptionGroup(group, [account.id]);
+		const after = { routing: account.routing, extraTargets: account.extraTargets };
+		await expect(
+			store.patchSubscriptionGroup(group.id, {}, undefined, {
+				deliveries: [
+					{
+						id: account.id,
+						before: { ...after, routing: { ...account.routing, post: [randomUUID()] } },
+						after,
+					},
+				],
+			}),
+		).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("推送目标") });
+	});
+	it("更新或解散已不存在的聚合返回未找到", async () => {
+		const store = await open(),
+			id = randomUUID();
+		await expect(store.patchSubscriptionGroup(id, { enabled: false })).rejects.toMatchObject({
+			code: "not_found",
+		});
+		await expect(store.dissolveSubscriptionGroup(id)).rejects.toMatchObject({ code: "not_found" });
+	});
+	it("头像账号暂被隔离时仍可暂停整组，其他账号不会继续监听", async () => {
+		const bad = sub("9"),
+			live = sub("10");
+		const group = {
+			id: randomUUID(),
+			name: "主播",
+			enabled: true,
+			avatarSubscriptionId: bad.id,
+			overrides: {},
+			tagIds: [],
+		};
+		await writeFile(
+			subsFile,
+			JSON.stringify({
+				tags: [],
+				groups: [group],
+				subscriptions: [
+					{ ...bad, groupId: group.id, enabled: "bad" },
+					{ ...live, groupId: group.id, enabled: true },
+				],
+			}),
+		);
+		const store = await open();
+		await store.patchSubscriptionGroup(group.id, { enabled: false });
+		const reopened = await open();
+		expect(reopened.getSubscription(live.id, "effective")?.enabled).toBe(false);
+		expect(reopened.getSubscriptionGroups()).toEqual([{ ...group, enabled: false }]);
+		await expect(
+			store.patchSubscriptionGroup(group.id, { avatarSubscriptionId: randomUUID() }),
+		).rejects.toMatchObject({ code: "invalid" });
+	});
 	it("聚合 ID 重复时拒绝读取，避免后一个开关悄悄取代暂停设置", async () => {
 		const account = sub("1");
 		const group = {
