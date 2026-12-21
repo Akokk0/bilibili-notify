@@ -248,7 +248,7 @@ function NewSubDialog({
 			onCancel={onCancel}
 			width={420}
 			bodyClassName="p-5"
-			title={t(forGroup ? "subs.groups.add" : "subs.new.title")}
+			title={forGroup ? t("subs.groups.add") : t("subs.new.title")}
 			description={
 				forGroup
 					? t("subs.groups.addHint")

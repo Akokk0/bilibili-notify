@@ -135,7 +135,7 @@ export function SubscriptionGroupDialog({
 	const q = search.trim().toLowerCase();
 	return (
 		<ModalShell
-			title={t(group ? "subs.groups.manage" : "subs.groups.create")}
+			title={group ? t("subs.groups.manage") : t("subs.groups.create")}
 			onCancel={() => {
 				if (!busy && !editingTags) onClose();
 			}}
@@ -233,7 +233,7 @@ export function SubscriptionGroupDialog({
 											/>
 											<span className="min-w-0 text-left">
 												<span className="block truncate font-semibold">{title}</span>
-												<span className="block truncate text-bn-xs text-bn-text-secondary">
+												<span className="block truncate text-bn-xs text-bn-text-secondary tabular-nums">
 													{creatorAccountLabel(
 														sub.identity,
 														{ label: platform.label },
@@ -251,7 +251,7 @@ export function SubscriptionGroupDialog({
 										disabled={chosen || busy}
 										onClick={() => setAvatar(sub.id)}
 									>
-										{t(chosen ? "subs.groups.selectedAvatar" : "subs.groups.avatar")}
+										{chosen ? t("subs.groups.selectedAvatar") : t("subs.groups.avatar")}
 									</Btn>
 								)}
 							</div>
@@ -312,7 +312,7 @@ export function SubscriptionGroupDialog({
 					disabled={busy || (!canSave && !(group && ids.length === 0))}
 					onClick={() => (ids.length === 0 ? setConfirm(true) : save.mutate(false))}
 				>
-					{t(group && ids.length === 0 ? "subs.groups.dissolve" : "subscriptionTags.save")}
+					{group && ids.length === 0 ? t("subs.groups.dissolve") : t("subscriptionTags.save")}
 				</Btn>
 			</div>
 			{editingTags && (

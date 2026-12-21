@@ -103,7 +103,7 @@ export function GroupTargets({
 				const sub = draft.current;
 				return (
 					<section key={sub.id} className="space-y-1">
-						<div className="truncate text-bn-xs text-bn-text-secondary">
+						<div className="truncate text-bn-xs text-bn-text-secondary tabular-nums">
 							{creatorAccountLabel(
 								sub.identity,
 								{ label: platform.label },

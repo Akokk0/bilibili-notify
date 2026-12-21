@@ -158,7 +158,9 @@ export function CreatorPromptMemoryBox({
 						{
 							value: "inherit",
 							label: grouped
-								? tx(globalMemoryEnabled ? "subs.groups.memoryOn" : "subs.groups.memoryOff")
+								? globalMemoryEnabled
+									? tx("subs.groups.memoryOn")
+									: tx("subs.groups.memoryOff")
 								: globalMemoryEnabled
 									? tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOn")
 									: tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOff"),

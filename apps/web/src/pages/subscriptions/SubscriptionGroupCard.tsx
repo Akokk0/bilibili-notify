@@ -78,11 +78,11 @@ export function SubscriptionGroupCard({
 			>
 				<div className="absolute right-2 top-2 flex items-center gap-1">
 					<IconButton
-						label={t(
+						label={
 							selected
-								? "sourceUi.pages.up.UpCard.arialabel.3"
-								: "sourceUi.pages.up.UpCard.arialabel.4",
-						)}
+								? t("sourceUi.pages.up.UpCard.arialabel.3")
+								: t("sourceUi.pages.up.UpCard.arialabel.4")
+						}
 						icon={selected ? <Icon.check size={14} /> : <Icon.square size={14} />}
 						onClick={onSelect}
 					/>
@@ -158,7 +158,7 @@ export function SubscriptionGroupCard({
 											<span className="truncate">{name}</span>
 										</Btn>
 										<div className="flex flex-wrap justify-between gap-1 text-bn-xs text-bn-text-secondary">
-											<span className="min-w-0 truncate">
+											<span className="min-w-0 truncate tabular-nums">
 												{creatorAccountLabel(sub.identity, platform, sub.cachedProfile?.displayId)}
 											</span>
 											{fans != null && (
@@ -197,7 +197,7 @@ export function SubscriptionGroupCard({
 				})}
 				<div className="mt-auto flex flex-wrap justify-between gap-1 pt-1">
 					<Btn size="sm" variant="ghost" ariaExpanded={expanded} onClick={() => setShow(!expanded)}>
-						{t(expanded ? "subs.groups.collapse" : "subs.groups.expand")}
+						{expanded ? t("subs.groups.collapse") : t("subs.groups.expand")}
 					</Btn>
 					<Link
 						to={"/history?groupId=" + encodeURIComponent(group.id)}
