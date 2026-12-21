@@ -16,7 +16,7 @@ import {
 	Picker,
 } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { lazy, Suspense, type ReactNode, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { newId, type Subscription } from "../../types/domain";
@@ -30,6 +30,7 @@ import {
 } from "./subscription-groups";
 import { toggleTagId } from "./tag-edit";
 
+const GroupRules = lazy(() => import("./GroupRules"));
 type Profile = NonNullable<SubscriptionCreateRequest["cachedProfile"]>;
 export interface SubscriptionGroupDraft {
 	group?: SubscriptionGroup;
@@ -69,7 +70,8 @@ export function SubscriptionGroupDialog({
 	const [tagIds, setTagIds] = useState(group?.tagIds ?? []);
 	const [search, setSearch] = useState("");
 	const [confirm, setConfirm] = useState(false);
-	const [tab, setTab] = useState<"members" | "targets">("members");
+	const [tab, setTab] = useState<"members" | "targets" | "rules">("members");
+	const [overrides, setOverrides] = useState<Subscription["overrides"]>(group?.overrides ?? {});
 	const [routes, setRoutes] = useGroupTargets();
 	const [lookup, setLookup] = useState(false);
 	const [added, setAdded] = useState<{ sub: Subscription; profile: Profile }[]>([]);
@@ -77,6 +79,7 @@ export function SubscriptionGroupDialog({
 		...subs.filter((s) => !s.groupId || s.groupId === id),
 		...added.map((a) => a.sub),
 	];
+	const members = candidates.filter((s) => ids.includes(s.id));
 	const newMembers = added
 		.filter((a) => ids.includes(a.sub.id))
 		.map(({ sub, profile }) => ({ id: sub.id, identity: sub.identity, cachedProfile: profile }));
@@ -101,6 +104,7 @@ export function SubscriptionGroupDialog({
 			};
 			if (group) {
 				const changes: SubscriptionGroupPatch = {};
+				if (overrides !== group.overrides) changes.overrides = overrides;
 				if (newMembers.length) changes.newMembers = newMembers;
 				if (deliveries.length) changes.deliveries = deliveries;
 				if (name.trim() !== group.name) changes.name = name.trim();
@@ -114,7 +118,7 @@ export function SubscriptionGroupDialog({
 				...fields,
 				id,
 				enabled: true,
-				overrides: {},
+				overrides,
 			} satisfies SubscriptionGroupCreate);
 		},
 		onSuccess: async () => {
@@ -131,7 +135,7 @@ export function SubscriptionGroupDialog({
 			onCancel={() => {
 				if (!busy) onClose();
 			}}
-			width={620}
+			width={tab === "rules" ? 820 : 620}
 			bodyClassName="space-y-3 p-5"
 		>
 			<Picker
@@ -140,6 +144,7 @@ export function SubscriptionGroupDialog({
 				options={[
 					{ value: "members", label: t("subs.groups.members") },
 					{ value: "targets", label: t("stats.push.target") },
+					{ value: "rules", label: t("panelUi.config.nav.6") },
 				]}
 			/>
 			<div hidden={tab !== "members"} className="space-y-3">
@@ -264,13 +269,23 @@ export function SubscriptionGroupDialog({
 			<div hidden={tab !== "targets"}>
 				<GroupTargets
 					inputs={inputs}
-					members={candidates.filter((s) => ids.includes(s.id))}
+					members={members}
 					drafts={routes}
 					onChange={setRoutes}
 					platformOf={platformOf}
 					features={inheritedFeatures(group, inputs.globalFeatures)}
 				/>
 			</div>
+			{tab === "rules" && (
+				<Suspense fallback={t("sourceUi.pages.Rules.label.3")}>
+					<GroupRules
+						members={members}
+						platformOf={platformOf}
+						overrides={overrides}
+						onChange={setOverrides}
+					/>
+				</Suspense>
+			)}
 			{save.error && <ErrorNote>{save.error.message}</ErrorNote>}
 			<div data-bn="modal-footer" className="flex flex-wrap justify-end gap-2">
 				{group && ids.length > 0 && (

@@ -23,7 +23,9 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 - `SubscriptionStore`（`packages/subscription`）握一份列表，`subscription-changed` 的 diff 照常发。`findById` 按订阅 id 找；`listByIdentity` 按身份列出**全部**（正常一条，老数据遗留的重复是多条，没有就是空数组）、`findByIdentity` 按身份找第一条，来源与外部 id 两格都相等才算（B 站的 uid 与某个拓展的外部 id 恰好是同一串数字，也是两个人）。
 - `ConfigStore`（`apps/server/src/config/store.ts`）把订阅、标签和聚合原子写入 `<数据根>/config/subscriptions.json`（`{ tags, groups, subscriptions }`）。删标签时同步移除成员与聚合上的引用。文件结构、标签表或聚合引用无效会阻止加载。单行读不懂与重复 UUID 整组隔离，原始 JSON 值由私有布局账本带回每个写口，有效行才进 `SubscriptionStore`。坏行可识别的身份与合法 UUID 仍占位，不能通过新增或恢复覆盖。`getSubscriptionIds()` 给缓存清扫保留全部可识别 id，隔离不等于删除。
 - **身份不许改**（`assertSubscriptionIdentityUnchanged`，ADR-0019 决策 50）：换了来源或外部 id 就是另一个人，而资料缓存（连同它引用的图库头像）、历史都挂在订阅 `id` 上。要换人就删了重加。
-- **聚合订阅**见 [ADR-0059](../adr/0059-subscription-groups.md)。在订阅页点「创建聚合」搜索已有订阅，或先多选再创建。选择头像成员并命名后保存。在「管理聚合」移出成员或解散聚合时保留订阅，退订最后一名成员需确认删除聚合。
+- **聚合订阅**见 [ADR-0059](../adr/0059-subscription-groups.md)。在订阅页点「创建聚合」，可以选择已有订阅，也可以从来源搜索新账号。先多选订阅再创建也可以。选择头像成员并命名，保存时一起写入新账号、成员归属、目标和规则。取消不会创建订阅。在「管理聚合」移出成员或解散聚合时保留订阅，退订最后一名成员需确认删除聚合。
+- **推送目标**按目标分别选成员。新目标可一次添加到全部成员，默认跟随各自的推送内容，也可逐个账号调整内容和附加项。已有订阅保留原投递范围，后来加入的账号不会自动获得其他成员的目标。如果编辑期间成员的路由已变更，保存该成员的目标时会拒绝整次写入。
+- **高级规则**按成员支持的能力列出分类并标注适用账号。特别关注名单与单人定时锐评仍在账号上设置。成员单独开启覆盖时，以聚合和全局合并后的生效值为基线。
 - **生效配置**由 `ConfigStore.getSubscriptions("effective")` 或 `getSubscription(id, "effective")` 读取。总开关和成员开关同时开启才启用成员。规则在全局默认值之上先用聚合覆盖，再用成员覆盖。编辑和导出读原始值。归属仅能通过 `/api/subscriptions/groups` 管理，来源和拓展继续按账号处理。
 - **备份**（`apps/server/src/backup/`）导出格式 24。导入允许格式 23，在内存中转换后统一预览、确认和恢复。聚合表与标签表跟订阅分区同进同出，恢复时按本机 ID 重映射头像和标签引用。资料缓存（连同它引用的图库头像）不进备份。4-22 起完整与脱敏备份只导出有效订阅，合并与覆盖恢复均保留本机坏行；预览与正式落盘走同一校验，撞坏行身份或 id 整次拒收。坏行修复、删除请停服改文件后重启；坏行显示留 4-45，不新增 HTTP 读口。
 - 0.x 的两个文件（`subscriptions.json` 与 `extension-subscriptions.json`）由迁移器合成这一个（`migration/subscriptions.ts`）。

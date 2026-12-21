@@ -66,25 +66,13 @@ export function SubscriptionRulesEditor({
 	sub,
 	drafts: sharedDrafts,
 	platform,
-	defaults,
-	timezone,
-	factory,
-	presets,
-	section,
-	jevConfigured,
-	globalMemoryEnabled = false,
+	...fields
 }: SubscriptionRulesEditorProps) {
 	const tx = useT();
 	const qc = useQueryClient();
-	// 订阅覆盖的文字基线 = 全局生效值(存的 ?? 当前语言的默认)。
-	const baselineTemplates = useMemo(
-		() => withTemplateDefaults(defaults.templates, factory),
-		[defaults.templates, factory],
-	);
 	const identity = subscriptionIdentityOf(sub);
 	const displayPlatform = platform ?? subscriptionPlatformOf(identity, undefined);
 	const scope = subscriptionRuleScope(displayPlatform);
-	const { programs, msg, summary } = scope;
 	const specialViewers = sub.specialViewers;
 	// 仅按当前来源声明的事件给格；来源表未知时保留草稿，不推断额外能力。
 	const features = platform?.features;
@@ -125,30 +113,11 @@ export function SubscriptionRulesEditor({
 		onDiscard: () => drafts.discard(sub),
 	});
 
-	function setSlice<K extends SubscriptionRuleKey>(
-		key: K,
-		value: OverridesShape[K] | undefined,
-	): void {
-		drafts.update(sub, (d) => {
-			const next: Subscription["overrides"] = { ...d.overrides };
-			if (value === undefined) delete next[key];
-			else next[key] = value;
-			return { ...d, overrides: next };
-		});
-	}
-
 	function setSpecialViewers(next: SpecialViewer[]): void {
 		drafts.update(sub, (d) => ({ ...d, specialViewers: next }));
 	}
 
 	const color = subscriptionColor(sub, platform);
-
-	const templateProps = {
-		value: draft.overrides.templates,
-		onChange: (v: TemplateOverride | undefined) => setSlice("templates", v),
-		baseline: baselineTemplates,
-	};
-	const viewerFeature = section === "specialDanmaku" ? "viewerChat" : "viewerEnter";
 
 	return (
 		<div className="space-y-4">
@@ -177,9 +146,68 @@ export function SubscriptionRulesEditor({
 				</div>
 			</div>
 
+			<SubscriptionRuleFields
+				{...fields}
+				scope={scope}
+				overrides={draft.overrides}
+				onChange={(change) => drafts.update(sub, (d) => ({ ...d, overrides: change(d.overrides) }))}
+				viewers={{ value: draft.specialViewers, onChange: setSpecialViewers }}
+			/>
+		</div>
+	);
+}
+
+type RuleFieldsProps = Omit<SubscriptionRulesEditorProps, "sub" | "drafts" | "platform"> & {
+	scope: ReturnType<typeof subscriptionRuleScope>;
+	overrides: Subscription["overrides"];
+	onChange: (change: (prev: Subscription["overrides"]) => Subscription["overrides"]) => void;
+	viewers?: { value: SpecialViewer[]; onChange: (next: SpecialViewer[]) => void };
+};
+
+export function SubscriptionRuleFields({
+	scope,
+	overrides,
+	onChange,
+	viewers,
+	defaults,
+	timezone,
+	factory,
+	presets,
+	section,
+	jevConfigured,
+	globalMemoryEnabled = false,
+}: RuleFieldsProps) {
+	const { programs, msg, summary } = scope;
+	// 订阅覆盖的文字基线 = 全局生效值(存的 ?? 当前语言的默认)。
+	const baselineTemplates = useMemo(
+		() => withTemplateDefaults(defaults.templates, factory),
+		[defaults.templates, factory],
+	);
+
+	function setSlice<K extends SubscriptionRuleKey>(
+		key: K,
+		value: OverridesShape[K] | undefined,
+	): void {
+		onChange((prev) => {
+			const next: Subscription["overrides"] = { ...prev };
+			if (value === undefined) delete next[key];
+			else next[key] = value;
+			return next;
+		});
+	}
+
+	const templateProps = {
+		value: overrides.templates,
+		onChange: (v: TemplateOverride | undefined) => setSlice("templates", v),
+		baseline: baselineTemplates,
+	};
+	const viewerFeature = section === "specialDanmaku" ? "viewerChat" : "viewerEnter";
+
+	return (
+		<>
 			{section === "filter" ? (
 				<FilterOverrideBox
-					value={draft.overrides.filters}
+					value={overrides.filters}
 					onChange={(v) => setSlice("filters", v)}
 					baseline={defaults.filters}
 					jevConfigured={jevConfigured}
@@ -188,14 +216,14 @@ export function SubscriptionRulesEditor({
 			{section === "live" ? (
 				<LiveOverrideBox
 					scope={scope}
-					overrides={draft.overrides}
+					overrides={overrides}
 					baseline={defaults}
 					setSlice={setSlice}
 				/>
 			) : null}
 			{section === "schedule" ? (
 				<QuietHoursOverrideBox
-					value={draft.overrides.schedule}
+					value={overrides.schedule}
 					baseline={defaults.schedule.quietHours}
 					timezone={timezone}
 					onChange={(v) => setSlice("schedule", v)}
@@ -207,7 +235,7 @@ export function SubscriptionRulesEditor({
 			) : null}
 			{section === "messageLayout" ? (
 				<MessageLayoutOverrideBox
-					value={draft.overrides.messageLayout}
+					value={overrides.messageLayout}
 					onChange={(v) => setSlice("messageLayout", v)}
 					baseline={defaults.messageLayout}
 					showDynamic={scope.dynamicMsg.length > 0}
@@ -224,12 +252,12 @@ export function SubscriptionRulesEditor({
 						/>
 					))
 				: null}
-			{section === "specialDanmaku" || section === "specialEnter" ? (
+			{viewers && (section === "specialDanmaku" || section === "specialEnter") ? (
 				<SpecialViewerBox
 					key={viewerFeature}
 					feature={viewerFeature}
-					viewers={draft.specialViewers}
-					onViewersChange={setSpecialViewers}
+					viewers={viewers.value}
+					onViewersChange={viewers.onChange}
 					template={templateProps.value}
 					onTemplateChange={templateProps.onChange}
 					baselineTemplate={baselineTemplates[viewerFeature]}
@@ -238,12 +266,12 @@ export function SubscriptionRulesEditor({
 			{section === "ai" ? (
 				<div className="space-y-4">
 					<AiOverrideBox
-						value={draft.overrides.ai}
+						value={overrides.ai}
 						onChange={(v) => setSlice("ai", v)}
 						presets={presets}
 					/>
 					<CreatorPromptMemoryBox
-						value={draft.overrides.ai}
+						value={overrides.ai}
 						onChange={(v) => setSlice("ai", v)}
 						globalMemoryEnabled={globalMemoryEnabled}
 					/>
@@ -251,11 +279,11 @@ export function SubscriptionRulesEditor({
 			) : null}
 			{section === "imageGroup" ? (
 				<ImageGroupOverrideBox
-					value={draft.overrides.imageGroup}
+					value={overrides.imageGroup}
 					onChange={(v) => setSlice("imageGroup", v)}
 					baseline={defaults.imageGroup}
 				/>
 			) : null}
-		</div>
+		</>
 	);
 }

@@ -92,6 +92,10 @@ beforeEach(() => {
 	capabilities = {};
 	vi.mocked(api.get).mockImplementation((url: string) => {
 		// `/api/subscriptions/tags` 也以 `/api/subscriptions` 开头:订阅列表那条必须精确匹配,别让标签表串味进来。
+		if (url === "/api/subscriptions/groups")
+			return Promise.resolve([
+				{ id: "g", name: "楚河", overrides: { schedule: { quietHours: [{ start: 21, end: 6 }] } } },
+			]);
 		if (url === "/api/subscriptions/tags") return Promise.resolve([]);
 		if (url === "/api/subscriptions") return Promise.resolve(subs);
 		if (url === "/api/ext") return Promise.resolve({ extensions: [DOUYIN] });
@@ -261,6 +265,26 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 		for (const label of ["SC 最低金额", "上舰最低等级", "状态推送间隔", "断流接续"]) {
 			expect(screen.queryByText(label)).toBeNull();
 		}
+	});
+
+	it("聚合成员从聚合时段开始编辑，恢复继承只清除本地草稿", async () => {
+		subs = [extSub({ groupId: "g" })];
+		const { container } = renderRules();
+		await addExtensionTab();
+		pickSection(container, "推送时段");
+		expect(await screen.findByText(/楚河.*21:00–06:00/)).toBeTruthy();
+		expect(screen.queryByText(/跟随全局免扰/)).toBeNull();
+		const toggle = screen.getByLabelText("覆盖:推送时段覆盖");
+		fireEvent.click(toggle);
+		await waitFor(() => expect(diffCodes().length).toBeGreaterThan(0));
+		fireEvent.click(toggle);
+		await waitFor(() => expect(diffCodes()).toEqual([]));
+		expect(screen.getByText(/楚河.*21:00–06:00/)).toBeTruthy();
+		fireEvent.click(toggle);
+		await act(saveIsland);
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/" + subs[0]?.id, {
+			overrides: { schedule: { quietHours: [{ start: 21, end: 6 }] } },
+		});
 	});
 
 	it("推送时段和直播设置独立覆盖，继承时显示当前时区和跨夜时段", async () => {

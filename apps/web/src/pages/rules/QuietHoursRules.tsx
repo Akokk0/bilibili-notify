@@ -63,7 +63,8 @@ export function QuietHoursOverrideBox({
 					on ? { ...rest, quietHours: baseline } : Object.keys(rest).length ? rest : undefined,
 				)
 			}
-			inheritNote={`${tx("sourceUi.pages.rules.PerUpEditor.inheritNote.21")} · ${ranges || tx("panelUi.utils.formatDiffValue.2")}`}
+			inheritNote={tx("sourceUi.pages.rules.PerUpEditor.inheritNote.21")}
+			inheritDetail={` · ${ranges || tx("panelUi.utils.formatDiffValue.2")}`}
 		>
 			<Field code="schedule.quietHours" hint={tx("sourceUi.pages.rules.PerUpEditor.hint.17")} full>
 				<QuietHoursEditor

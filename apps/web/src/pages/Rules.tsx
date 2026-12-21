@@ -21,6 +21,7 @@ import {
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
+import { InheritanceNoteContext } from "../components/override-box";
 import { type Scope, ScopeTabs } from "../components/scope-tabs";
 import { useDirtyDraft } from "../hooks/useDirtyDraft";
 import { patchCoreSettings, SETTINGS_KEY, useCoreSettings } from "../hooks/useSettings";
@@ -53,6 +54,7 @@ import {
 import { SubscriptionRulesEditor } from "./rules/SubscriptionRulesEditor";
 import { useSubscriptionRuleDrafts } from "./rules/useSubscriptionRuleDrafts";
 import { displayName } from "./subscriptions/helpers";
+import { useSubscriptionGroups } from "./subscriptions/subscription-groups";
 import {
 	type SubscriptionPlatform,
 	subscriptionPlatformOf,
@@ -165,6 +167,7 @@ export default function Rules() {
 	const globalsQuery = useCoreSettings();
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
 	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
+	const groups = useSubscriptionGroups(allSubs);
 	const drafts = useSubscriptionRuleDrafts(allSubs);
 
 	const [scope, setScope] = useState<Scope>("__global");
@@ -392,6 +395,7 @@ export default function Rules() {
 
 	const isGlobal = scope === "__global";
 	const focusedSub = !isGlobal ? allSubs.find((s) => s.id === scope) : undefined;
+	const group = focusedSub?.groupId ? groups.byId.get(focusedSub.groupId) : undefined;
 	const focusedSource = sources?.find(
 		(source) => source.key === focusedSub?.identity.sourceKey,
 	)?.descriptor;
@@ -469,23 +473,41 @@ export default function Rules() {
 				<FieldUpdatesProvider value={isGlobal ? fieldUpdates : null}>
 					<div className="min-w-0 space-y-4">
 						{!isGlobal && focusedSub ? (
-							<SubscriptionRulesEditor
-								key={focusedSub.id}
-								sub={focusedSub}
-								drafts={drafts}
-								platform={focusedPlatform}
-								defaults={globalsQuery.data.defaults}
-								timezone={globalsQuery.data.timezone}
-								factory={{
-									...factory,
-									...focusedSource?.postTemplates,
-									...focusedSource?.liveTemplates,
-								}}
-								presets={personaList}
-								section={shownSection}
-								jevConfigured={Boolean(draft.ai.jev.apiKey)}
-								globalMemoryEnabled={Boolean(draft.ai.memory?.enabled)}
-							/>
+							focusedSub.groupId && !group ? (
+								groups.loading ? (
+									<LoadingBlock label={tx("subs.list.loading")} />
+								) : (
+									<ErrorNote>{tx("subs.groups.missing")}</ErrorNote>
+								)
+							) : (
+								<InheritanceNoteContext.Provider
+									value={group ? tx("subs.groups.inherit", { name: group.name }) : undefined}
+								>
+									<SubscriptionRulesEditor
+										key={focusedSub.id}
+										sub={focusedSub}
+										drafts={drafts}
+										platform={focusedPlatform}
+										defaults={
+											group
+												? mergeSettingsDraft(globalsQuery.data.defaults, group.overrides)
+												: globalsQuery.data.defaults
+										}
+										timezone={globalsQuery.data.timezone}
+										factory={{
+											...factory,
+											...focusedSource?.postTemplates,
+											...focusedSource?.liveTemplates,
+										}}
+										presets={personaList}
+										section={shownSection}
+										jevConfigured={Boolean(draft.ai.jev.apiKey)}
+										globalMemoryEnabled={
+											group?.overrides.ai?.memoryEnabled ?? Boolean(draft.ai.memory?.enabled)
+										}
+									/>
+								</InheritanceNoteContext.Provider>
+							)
 						) : section === "filter" ? (
 							<FilterSection
 								value={draft.defaults.filters}

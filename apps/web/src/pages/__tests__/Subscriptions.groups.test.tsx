@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
-import { makeSource } from "../rules/__tests__/fixtures";
+import { makeSource, makeAi, makeDefaults } from "../rules/__tests__/fixtures";
 import Subscriptions from "../Subscriptions";
 
 vi.mock("../../services/api", () => ({
@@ -49,6 +49,8 @@ async function renderGroup(withTarget = false) {
 	vi.mocked(api.get).mockImplementation(async (path) => {
 		if (path === "/api/subscriptions") return [BILI, EXT].map((s) => ({ ...s, groupId: group.id }));
 		if (path === "/api/subscriptions/groups") return [group];
+		if (path === "/api/settings")
+			return { core: { defaults: makeDefaults(), ai: makeAi(), timezone: "Asia/Shanghai" } };
 		if (path === "/api/connections" && withTarget)
 			return [{ id: "conn", platform: "onebot", name: "测试连接" }];
 		if (path === "/api/targets" && withTarget)
@@ -195,6 +197,27 @@ it("按目标分别选择成员和内容，取消成员不影响另一位，切�
 					}),
 				},
 			],
+		}),
+	);
+});
+
+it("聚合高级规则标出适用成员，跨页签编辑只保存聚合覆盖", async () => {
+	await renderGroup(true);
+	fireEvent.click(screen.getByText("管理聚合"));
+	const d = within(screen.getByRole("dialog"));
+	fireEvent.click(d.getByText("高级规则"));
+	await d.findByText("作品过滤覆盖");
+	expect(d.getByText(/适用于.*UP甲.*抖音乙/)).toBeTruthy();
+	fireEvent.click(d.getByRole("button", { name: /覆盖.*作品过滤/ }));
+	fireEvent.click(d.getByRole("combobox"));
+	expect(screen.queryByRole("option", { name: "特别关注弹幕" })).toBeNull();
+	fireEvent.click(screen.getByText("直播消息"));
+	expect(d.getByText(/适用于.*UP甲/).textContent).not.toContain("抖音乙");
+	fireEvent.click(d.getByText("成员"));
+	fireEvent.click(d.getByText("保存更改"));
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/group-1", {
+			overrides: { filters: expect.objectContaining({ blockReposts: false }) },
 		}),
 	);
 });
