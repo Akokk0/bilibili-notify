@@ -216,8 +216,8 @@ describe("新建拓展订阅", () => {
 		expect(await imageFiles()).toEqual([]);
 		expect((await create(other)).status).toBe(201);
 		expect(await listed()).toMatchObject([
-			{ id: SUB_ID, groupId: id, cachedProfile: { name: "甲", followers: 0 } },
-			{ id: OTHER_ID, groupId: id },
+			{ id: SUB_ID, subscriptionGroupId: id, cachedProfile: { name: "甲", followers: 0 } },
+			{ id: OTHER_ID, subscriptionGroupId: id },
 		]);
 		expect(runtime.configStore.getSubscriptions("effective").every((s) => !s.enabled)).toBe(true);
 		expect(await imageFiles()).toHaveLength(1);

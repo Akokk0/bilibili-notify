@@ -26,7 +26,8 @@ export async function upgradeSubscriptionFile(partialDir: string): Promise<void>
 	const file = formatOne.parse(data);
 	// 旧版没有归属。不能把之前保留的同名扩展字段当成聚合引用。
 	for (const row of file.subscriptions) {
-		if (row && typeof row === "object" && "groupId" in row) delete row.groupId;
+		if (row && typeof row === "object" && "subscriptionGroupId" in row)
+			delete row.subscriptionGroupId;
 	}
 	await atomicWriteJson(path, { ...file, groups: [] });
 }

@@ -81,14 +81,16 @@ describe("/api/subscriptions", () => {
 			).toBe(200);
 			expect(runtime.configStore.getSubscription(a.id)).toMatchObject({ enabled: false });
 			expect((await write(url, "DELETE")).status).toBe(204);
-			expect(runtime.configStore.getSubscriptions().map((s) => s.groupId)).toEqual([
+			expect(runtime.configStore.getSubscriptions().map((s) => s.subscriptionGroupId)).toEqual([
 				undefined,
 				undefined,
 			]);
 			await write(base, "POST", { ...group, memberIds: [a.id] });
 			const unsub = "/api/subscriptions/" + a.id;
 			expect((await write(unsub, "DELETE")).status).toBe(409);
-			expect((await write(unsub + "?confirmGroupId=" + group.id, "DELETE")).status).toBe(204);
+			expect(
+				(await write(unsub + "?confirmSubscriptionGroupId=" + group.id, "DELETE")).status,
+			).toBe(204);
 			expect(runtime.configStore.getSubscriptionGroups()).toEqual([]);
 		} finally {
 			await runtime.dispose();

@@ -411,7 +411,9 @@ export default function Rules() {
 
 	const isGlobal = scope === "__global";
 	const focusedSub = !isGlobal ? allSubs.find((s) => s.id === scope) : undefined;
-	const group = focusedSub?.groupId ? groups.byId.get(focusedSub.groupId) : undefined;
+	const group = focusedSub?.subscriptionGroupId
+		? groups.byId.get(focusedSub.subscriptionGroupId)
+		: undefined;
 	const focusedSource = sources?.find(
 		(source) => source.key === focusedSub?.identity.sourceKey,
 	)?.descriptor;
@@ -489,7 +491,7 @@ export default function Rules() {
 				<FieldUpdatesProvider value={isGlobal ? fieldUpdates : null}>
 					<div className="min-w-0 space-y-4">
 						{!isGlobal && focusedSub ? (
-							focusedSub.groupId && !group ? (
+							focusedSub.subscriptionGroupId && !group ? (
 								groups.loading ? (
 									<LoadingBlock label={tx("subs.list.loading")} />
 								) : (

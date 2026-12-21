@@ -948,7 +948,7 @@ describe("重启补报", () => {
 		"聚合暂停后恢复不补推已在播场次（启动时已暂停 %s）",
 		async (pausedAtBoot) => {
 			settings = baseSettings({ catchUpOnBoot: true });
-			const member = { ...SUB, groupId: "g" };
+			const member = { ...SUB, subscriptionGroupId: "g" };
 			subs.set(SUB.id, { ...member, enabled: !pausedAtBoot });
 			start();
 			const toggle = (enabled: boolean) => {

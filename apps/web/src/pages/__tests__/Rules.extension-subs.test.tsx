@@ -268,7 +268,7 @@ describe("高级规则 × 拓展订阅:编辑器里的格", () => {
 	});
 
 	it("聚合成员从聚合时段开始编辑，恢复继承只清除本地草稿", async () => {
-		subs = [extSub({ groupId: "g" })];
+		subs = [extSub({ subscriptionGroupId: "g" })];
 		const { container } = renderRules();
 		await addExtensionTab();
 		pickSection(container, "推送时段");

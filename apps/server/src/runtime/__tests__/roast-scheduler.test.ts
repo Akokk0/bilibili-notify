@@ -693,7 +693,7 @@ describe("调度器 — 拓展订阅的单人锐评", () => {
 	};
 
 	it("暂停后立即恢复，生成中的单人任务仍作废，不带到下个启用周期", async () => {
-		const member = { ...EXT, enabled: true, groupId: "group" };
+		const member = { ...EXT, enabled: true, subscriptionGroupId: "group" };
 		let cycle = new AbortController();
 		const { sched } = makeScheduler({ subs: [member], groupSignal: () => cycle.signal });
 		sched.start();
@@ -714,7 +714,7 @@ describe("调度器 — 拓展订阅的单人锐评", () => {
 		const member = {
 			...EXT,
 			enabled: true,
-			groupId: "g",
+			subscriptionGroupId: "g",
 			roastSchedule: { ...EXT.roastSchedule, approval: true },
 		};
 		const { sched, drafts } = makeScheduler({ subs: [member] });
@@ -733,7 +733,7 @@ describe("调度器 — 拓展订阅的单人锐评", () => {
 		expect(drafts.list()[0]?.id).not.toBe(id);
 	});
 	it("聚合暂停撤掉单人任务，旧回调、审批和生成中的内容都不能送出", async () => {
-		const member = { ...EXT, enabled: true, groupId: "group" };
+		const member = { ...EXT, enabled: true, subscriptionGroupId: "group" };
 		const { sched, drafts } = makeScheduler({ subs: [member] });
 		sched.start();
 		member.roastSchedule = { ...member.roastSchedule, approval: true };

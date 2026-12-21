@@ -71,7 +71,7 @@ function mockApi(
 	groupEntries?: HistoryEntryView[],
 ) {
 	(api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => {
-		if (path === "/api/history?limit=200&groupId=g" && groupEntries)
+		if (path === "/api/history?limit=200&subscriptionGroupId=g" && groupEntries)
 			return Promise.resolve({ entries: groupEntries });
 		if (path.startsWith("/api/history")) return Promise.resolve({ entries });
 		if (path === "/api/targets")
@@ -290,13 +290,13 @@ describe("推送历史 · 行对到哪条订阅", () => {
 	it("从聚合直接查历史，切回所有订阅不复用该聚合的记录", async () => {
 		mockApi(
 			[row({ nameSnapshot: "所有订阅的最近记录" })],
-			[{ ...biliSub("s1", "u1", "现在的名字"), groupId: "g" }],
+			[{ ...biliSub("s1", "u1", "现在的名字"), subscriptionGroupId: "g" }],
 			[],
 			[{ id: "g", name: "楚河" }],
 			[row({ nameSnapshot: "加入聚合前的名字" })],
 		);
 		renderWithQueryClient(
-			<MemoryRouter initialEntries={["/history?groupId=g"]}>
+			<MemoryRouter initialEntries={["/history?subscriptionGroupId=g"]}>
 				<History />
 			</MemoryRouter>,
 		);
@@ -319,7 +319,10 @@ describe("推送历史 · 行对到哪条订阅", () => {
 					messages: [{ text: "其他动态", kind: "text", role: "main", ok: true }],
 				}),
 			],
-			[{ ...biliSub("s1", "u1", "现在的名字"), groupId: "g" }, biliSub("s2", "u2", "其他账号")],
+			[
+				{ ...biliSub("s1", "u1", "现在的名字"), subscriptionGroupId: "g" },
+				biliSub("s2", "u2", "其他账号"),
+			],
 			[],
 			[{ id: "g", name: "楚河" }],
 		);

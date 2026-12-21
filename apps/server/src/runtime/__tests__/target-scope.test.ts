@@ -272,7 +272,7 @@ describe("targetEnabled ≡ dispatcher.isEnabled", () => {
 
 it("暂停的聚合成员不可重推，即便另一个同身份订阅仍可推，独立订阅保留原行为", () => {
 	const bus = createNodeMessageBus();
-	const raw = { ...sub(S1, "u1", { post: [T_OK] }), enabled: true, groupId: S_EXT };
+	const raw = { ...sub(S1, "u1", { post: [T_OK] }), enabled: true, subscriptionGroupId: S_EXT };
 	const other = { ...sub(S2, "u1", { post: [T_OK] }), enabled: false };
 	let active = false;
 	const scope = createTargetScope({

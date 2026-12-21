@@ -375,7 +375,7 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 		const id = c.req.param("id");
 		let removed: boolean;
 		try {
-			removed = await deps.store.deleteSubscription(id, c.req.query("confirmGroupId"));
+			removed = await deps.store.deleteSubscription(id, c.req.query("confirmSubscriptionGroupId"));
 		} catch (err) {
 			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
 			throw err;

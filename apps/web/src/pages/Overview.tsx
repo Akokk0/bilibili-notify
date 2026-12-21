@@ -168,8 +168,8 @@ export function LiveNowPanel({
 			countStatus === "success"
 				? subs.filter((s) => {
 						if (!s.enabled) return false;
-						if (!s.groupId) return !isLiveMonitored(s, globalFeatures);
-						const group = groups?.get(s.groupId);
+						if (!s.subscriptionGroupId) return !isLiveMonitored(s, globalFeatures);
+						const group = groups?.get(s.subscriptionGroupId);
 						return group?.enabled && !isLiveMonitored(s, inheritedFeatures(group, globalFeatures));
 					}).length
 				: undefined,

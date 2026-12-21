@@ -128,8 +128,8 @@ describe("聚合订阅", () => {
 				tags: [],
 				groups: [group],
 				subscriptions: [
-					{ ...bad, groupId: group.id, enabled: "bad" },
-					{ ...live, groupId: group.id, enabled: true },
+					{ ...bad, subscriptionGroupId: group.id, enabled: "bad" },
+					{ ...live, subscriptionGroupId: group.id, enabled: true },
 				],
 			}),
 		);
@@ -157,7 +157,7 @@ describe("聚合订阅", () => {
 			JSON.stringify({
 				tags: [],
 				groups: [group, { ...group, enabled: true }],
-				subscriptions: [{ ...account, groupId: group.id }],
+				subscriptions: [{ ...account, subscriptionGroupId: group.id }],
 			}),
 		);
 		await expect(open()).rejects.toMatchObject({ code: "invalid" });
@@ -188,7 +188,7 @@ describe("聚合订阅", () => {
 			enabled: false,
 			overrides: { features: expected[0] },
 		});
-		expect(store.getSubscription(a.id)?.groupId).toBeUndefined();
+		expect(store.getSubscription(a.id)?.subscriptionGroupId).toBeUndefined();
 		await store.dissolveSubscriptionGroup(group.id);
 		const reopened = await open();
 		expect(reopened.getSubscriptionGroups()).toEqual([]);
@@ -215,7 +215,9 @@ describe("聚合订阅", () => {
 		await expect(store.createSubscriptionGroup(other, [a.id])).rejects.toMatchObject({
 			code: "conflict",
 		});
-		await expect(store.patchSubscription(a.id, { groupId: other.id })).rejects.toMatchObject({
+		await expect(
+			store.patchSubscription(a.id, { subscriptionGroupId: other.id }),
+		).rejects.toMatchObject({
 			code: "conflict",
 		});
 		await expect(store.upsertSubscription(a)).rejects.toMatchObject({ code: "conflict" });
@@ -226,7 +228,7 @@ describe("聚合订阅", () => {
 		await store.replaceSubscriptionTags([]);
 		const restored = await open();
 		expect(restored.getSubscriptionGroups()).toEqual([{ ...group, tagIds: [] }]);
-		expect(restored.getSubscription(a.id)?.groupId).toBe(group.id);
+		expect(restored.getSubscription(a.id)?.subscriptionGroupId).toBe(group.id);
 	});
 
 	it("总开关影响监听但不改写成员选择，重启和重新启用仍保留各自的身份、标签和开关", async () => {
@@ -255,7 +257,7 @@ describe("聚合订阅", () => {
 		await store.createSubscriptionGroup(group, ids);
 		expect(signal?.aborted).toBe(true);
 		expect(store.getSubscriptions()).toEqual(
-			[live, posts].map((s) => ({ ...s, groupId: group.id })),
+			[live, posts].map((s) => ({ ...s, subscriptionGroupId: group.id })),
 		);
 		expect(binding.store.findById(live.id)?.enabled).toBe(false);
 		binding.dispose();

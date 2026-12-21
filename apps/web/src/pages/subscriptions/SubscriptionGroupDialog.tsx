@@ -77,7 +77,7 @@ export function SubscriptionGroupDialog({
 	const [lookup, setLookup] = useState(false);
 	const [added, setAdded] = useState<{ sub: Subscription; profile: Profile }[]>([]);
 	const candidates = [
-		...subs.filter((s) => !s.groupId || s.groupId === id),
+		...subs.filter((s) => !s.subscriptionGroupId || s.subscriptionGroupId === id),
 		...added.map((a) => a.sub),
 	];
 	const members = candidates.filter((s) => ids.includes(s.id));

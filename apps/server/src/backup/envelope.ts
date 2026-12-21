@@ -32,7 +32,7 @@ import { BackupRejectedError } from "./rejected-error.js";
 
 export const BACKUP_FORMAT = "bilibili-notify-backup" as const;
 /**
- * 24 = 订阅附带聚合表，成员以 groupId 引用。上一版由导入入口转换（ADR-0059）。
+ * 24 = 订阅附带聚合表，成员以 subscriptionGroupId 引用。上一版由导入入口转换（ADR-0059）。
  * 23 = 联网搜索开关改为 `ai.search.scenes.{post,live,roast}` 以后导出的备份；旧 `engines.dynamic` 不再由现代schema读取。
  * 22 = 文字模板只存改过的以后导出的备份(设置 `defaults.templates` 里没改过的文字格不在,读时按当前语言取出厂;
  * 老备份里整份存着的默认原文会被当成「主人改过的」,不再跟语言,所以整份拒收)；内置人格也只记删了哪几份
@@ -158,7 +158,7 @@ const content = z.object({
 			.array(
 				row.extend({
 					identity: IdentitySchema,
-					groupId: z.uuid().optional(),
+					subscriptionGroupId: z.uuid().optional(),
 					tagIds: z.array(z.string()).optional(),
 				}),
 			)
@@ -243,22 +243,24 @@ export function validateBackup(raw: unknown): BackupEnvelope {
 function assertGroupSections(
 	version: number,
 	sections: {
-		subscriptions?: { id: string; groupId?: string }[];
+		subscriptions?: { id: string; subscriptionGroupId?: string }[];
 		subscriptionGroups?: SubscriptionGroup[];
 	},
 ) {
 	const groups = sections.subscriptionGroups;
 	const subs = sections.subscriptions;
-	if (!groups && !subs?.some((sub) => sub.groupId)) return;
-	const groupIds = new Set(groups?.map((group) => group.id));
-	const membership = new Map(subs?.map((sub) => [sub.id, sub.groupId]));
+	if (!groups && !subs?.some((sub) => sub.subscriptionGroupId)) return;
+	const subscriptionGroupIds = new Set(groups?.map((group) => group.id));
+	const membership = new Map(subs?.map((sub) => [sub.id, sub.subscriptionGroupId]));
 	if (
 		version === 23 ||
 		!subs ||
 		!groups ||
-		groups.length !== groupIds.size ||
+		groups.length !== subscriptionGroupIds.size ||
 		groups.some((group) => membership.get(group.avatarSubscriptionId) !== group.id) ||
-		subs.some((sub) => sub.groupId && !groupIds.has(sub.groupId))
+		subs.some(
+			(sub) => sub.subscriptionGroupId && !subscriptionGroupIds.has(sub.subscriptionGroupId),
+		)
 	) {
 		throw new BackupRejectedError(
 			"invalid",

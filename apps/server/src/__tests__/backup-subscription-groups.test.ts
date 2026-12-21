@@ -53,9 +53,9 @@ describe("聚合订阅", () => {
 					tags: [],
 					groups: [group, empty],
 					subscriptions: [
-						{ ...bad, groupId: group.id, enabled: "bad" },
-						{ ...other, groupId: empty.id, enabled: "bad" },
-						{ ...good, groupId: group.id },
+						{ ...bad, subscriptionGroupId: group.id, enabled: "bad" },
+						{ ...other, subscriptionGroupId: empty.id, enabled: "bad" },
+						{ ...good, subscriptionGroupId: group.id },
 					],
 				}),
 			);
@@ -104,7 +104,7 @@ describe("聚合订阅", () => {
 			expect(store.getSubscriptionTags()).toEqual([label]);
 			expect(store.getSubscription(a.id)?.tagIds).toEqual([label.id]);
 			expect(store.getSubscriptionGroups()).toEqual([group]);
-			expect(store.getSubscription(a.id)?.groupId).toBe(group.id);
+			expect(store.getSubscription(a.id)?.subscriptionGroupId).toBe(group.id);
 		}
 		const forged = { ...backup, sections: { subscriptions: [{ ...sub("123"), id: a.id }] } };
 		await expect(
@@ -114,7 +114,10 @@ describe("聚合订阅", () => {
 		expect(() =>
 			validateBackup({
 				...backup,
-				sections: { subscriptions: [{ ...a, groupId: group.id }], subscriptionGroups: [group] },
+				sections: {
+					subscriptions: [{ ...a, subscriptionGroupId: group.id }],
+					subscriptionGroups: [group],
+				},
 			}),
 		).toThrow();
 	});
@@ -185,7 +188,7 @@ describe("聚合订阅", () => {
 		expect(preview.groupImpact?.removed).toEqual([group.name]);
 		expect(preview.groupImpact?.resumed).toEqual([account.identity]);
 		await svc.importBackup({ ...take, confirmImpact: preview.groupImpact?.revision });
-		expect(store.getSubscription(account.id)?.groupId).toBeUndefined();
+		expect(store.getSubscription(account.id)?.subscriptionGroupId).toBeUndefined();
 		expect(store.getSubscriptionGroups()).toEqual([]);
 	});
 
@@ -222,7 +225,7 @@ describe("聚合订阅", () => {
 			{ id: a.id, local: "本机", incoming: "备份" },
 		]);
 		await svc.importBackup({ ...req, confirmImpact: preview.groupImpact?.revision });
-		expect(store.getSubscription(a.id)?.groupId).toBe(local.id);
+		expect(store.getSubscription(a.id)?.subscriptionGroupId).toBe(local.id);
 		expect(
 			store.getSubscriptionGroups().find((g) => g.id === incoming.id)?.avatarSubscriptionId,
 		).toBe(b.id);
@@ -234,7 +237,7 @@ describe("聚合订阅", () => {
 		).rejects.toMatchObject({ code: "conflict" });
 		const fresh = await svc.importBackup({ ...take, dryRun: true });
 		await svc.importBackup({ ...take, confirmImpact: fresh.groupImpact?.revision });
-		expect(store.getSubscription(a.id)?.groupId).toBe(incoming.id);
+		expect(store.getSubscription(a.id)?.subscriptionGroupId).toBe(incoming.id);
 		expect(store.getSubscriptionGroups().map((g) => g.id)).toEqual([incoming.id]);
 	});
 
@@ -265,7 +268,10 @@ describe("聚合订阅", () => {
 			await store.patchSubscription(account.id, { enabled: false });
 			const envelope = validateBackup(JSON.parse(raw));
 			await svc.importBackup({ envelope, pin, mode: "merge" });
-			expect(store.getSubscription(account.id)).toMatchObject({ enabled: true, groupId: group.id });
+			expect(store.getSubscription(account.id)).toMatchObject({
+				enabled: true,
+				subscriptionGroupId: group.id,
+			});
 			expect(store.getSubscription(account.id, "effective")?.enabled).toBe(false);
 			const req = { envelope, pin, mode: "overwrite" as const };
 			const preview = await svc.importBackup({ ...req, dryRun: true });
@@ -328,7 +334,7 @@ describe("聚合订阅", () => {
 			expect(reopened.getSubscriptionGroups()).toEqual([
 				{ ...group, avatarSubscriptionId: local.id },
 			]);
-			expect(reopened.getSubscription(local.id)?.groupId).toEqual(group.id);
+			expect(reopened.getSubscription(local.id)?.subscriptionGroupId).toEqual(group.id);
 		},
 	);
 });

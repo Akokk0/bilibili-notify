@@ -61,13 +61,13 @@ it("按聚合先筛当前成员再取最近记录，含旧订阅快照，不串�
 		bus: createNodeMessageBus(),
 		logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
 	});
-	const groupId = randomUUID();
+	const subscriptionGroupId = randomUUID();
 	const member = {
 		...makeEmptySubscription({
 			id: randomUUID(),
 			identity: { sourceKey: "alpha", externalId: "same" },
 		}),
-		groupId,
+		subscriptionGroupId,
 		enabled: false,
 	};
 	const another = makeEmptySubscription({
@@ -92,13 +92,13 @@ it("按聚合先筛当前成员再取最近记录，含旧订阅快照，不串�
 	const current = await record(member.id, member.identity);
 	await record(another.id, another.identity);
 	await record(randomUUID(), another.identity);
-	const res = await app.request("/?limit=2&groupId=" + groupId);
+	const res = await app.request("/?limit=2&subscriptionGroupId=" + subscriptionGroupId);
 	expect(res.status).toBe(200);
 	expect(await res.json()).toMatchObject({
 		entries: [{ id: current.id }, { id: old.id, nameSnapshot: "旧名字" }],
 	});
-	expect((await app.request("/?groupId=" + randomUUID())).status).toBe(404);
-	expect((await app.request("/?groupId=")).status).toBe(400);
+	expect((await app.request("/?subscriptionGroupId=" + randomUUID())).status).toBe(404);
+	expect((await app.request("/?subscriptionGroupId=")).status).toBe(400);
 });
 
 const ROW = "11111111-1111-4111-8111-111111111111";

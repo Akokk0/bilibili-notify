@@ -48,7 +48,7 @@ describe("PushRouter — 退避重试期间的路由复检", () => {
 		const { ctx, pending } = makeControlledServiceCtx();
 		const sub = {
 			...makeEmptySubscription({ id: "s", identity: { sourceKey: "test", externalId: "u" } }),
-			groupId: "g",
+			subscriptionGroupId: "g",
 		};
 		sub.routing.post = ["t"];
 		const store = makeStore([sub]);

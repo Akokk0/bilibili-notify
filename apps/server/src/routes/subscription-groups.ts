@@ -39,7 +39,7 @@ const patch = create
 	})
 	.partial();
 
-/** 成员归属只在本路由调整，普通订阅写口不能直接设置 groupId。 */
+/** 成员归属只在本路由调整，普通订阅写口不能直接设置 subscriptionGroupId。 */
 export function createSubscriptionGroupsRoute(
 	{ store }: RouteDeps,
 	prepare: (

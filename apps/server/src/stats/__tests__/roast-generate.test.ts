@@ -356,7 +356,7 @@ describe("generateSoloRoast — 单人特有的两道闸", () => {
 		deps.store.getSubscriptions = (mode) =>
 			rows.map((sub) => ({
 				...sub,
-				groupId: "group",
+				subscriptionGroupId: "group",
 				overrides: mode === "effective" ? { ai: { prompt: "这是一位游戏主播" } } : {},
 			}));
 		comment.mockResolvedValueOnce(

@@ -70,7 +70,7 @@ it("升级不能沿软链改写旧配置，纠正后可重试，旧行默认独�
 	await mkdir(oldConfig);
 	const raw = JSON.stringify({
 		tags: [],
-		subscriptions: [{ notes: "保留", groupId: "之前的未知字段" }, null],
+		subscriptions: [{ notes: "保留", subscriptionGroupId: "之前的未知字段" }, null],
 	});
 	await writeFile(join(oldConfig, "subscriptions.json"), raw);
 	const config = join(from, "config");

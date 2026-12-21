@@ -24,18 +24,23 @@ export function groupImpact(
 	const changed = [];
 	for (const sub of next.subscriptions ?? []) {
 		const old = prior.get(sub.id);
-		if (!old || (!old.groupId && !sub.groupId)) continue;
-		if (old.groupId !== sub.groupId) {
+		if (!old || (!old.subscriptionGroupId && !sub.subscriptionGroupId)) continue;
+		if (old.subscriptionGroupId !== sub.subscriptionGroupId) {
 			changed.push({
 				identity: sub.identity,
-				from: before.get(old.groupId ?? "")?.name,
-				to: after.get(sub.groupId ?? "")?.name,
+				from: before.get(old.subscriptionGroupId ?? "")?.name,
+				to: after.get(sub.subscriptionGroupId ?? "")?.name,
 			});
 		}
 		if (Object.keys(old.overrides).length && !isDeepStrictEqual(old.overrides, sub.overrides))
 			rulesChanged.push(sub.identity);
-		const wasActive = old.enabled && (!old.groupId || before.get(old.groupId)?.enabled);
-		if (!wasActive && sub.enabled && (!sub.groupId || after.get(sub.groupId)?.enabled))
+		const wasActive =
+			old.enabled && (!old.subscriptionGroupId || before.get(old.subscriptionGroupId)?.enabled);
+		if (
+			!wasActive &&
+			sub.enabled &&
+			(!sub.subscriptionGroupId || after.get(sub.subscriptionGroupId)?.enabled)
+		)
 			resumed.push(sub.identity);
 	}
 	if (

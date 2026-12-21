@@ -77,7 +77,7 @@ function mockApi(entries: HistoryEntryView[], grouped = false) {
 							{
 								...makeEmptySubscription({ sourceKey: "bilibili", externalId: "u1" }),
 								id: "s1",
-								groupId: "g",
+								subscriptionGroupId: "g",
 							},
 						]
 					: [],
@@ -138,7 +138,7 @@ it("聚合历史接收成员新增和补发，忽略其他账号的实时记录"
 	mockApi([row()], true);
 	const qc = createTestQueryClient();
 	renderWithQueryClient(
-		<MemoryRouter initialEntries={["/history?groupId=g"]}>
+		<MemoryRouter initialEntries={["/history?subscriptionGroupId=g"]}>
 			<History />
 		</MemoryRouter>,
 		qc,

@@ -290,7 +290,7 @@ export interface ConfigStore {
 	removeExtension(id: string): Promise<void>;
 	upsertSubscription(sub: Subscription): Promise<void>;
 	patchSubscription(id: string, patch: DeepPartial<Subscription>): Promise<Subscription>;
-	deleteSubscription(id: string, confirmGroupId?: string): Promise<boolean>;
+	deleteSubscription(id: string, confirmSubscriptionGroupId?: string): Promise<boolean>;
 	/**
 	 * 整张换掉订阅标签表 —— 新建、改名、排序、删除都走它(ADR-0034)。名字去掉首尾空白后不许为空、不许重名;
 	 * 新表里没有了的标签,订阅上的 id 在同一次写里一起去掉。回存下的那张表。
@@ -509,7 +509,7 @@ interface GroupMemberEdits {
 }
 
 function applyGroup(sub: Subscription, group: SubscriptionGroup | undefined): Subscription {
-	if (!sub.groupId) return sub;
+	if (!sub.subscriptionGroupId) return sub;
 	if (!group) return { ...sub, enabled: false };
 	const overrides = deepMerge(group.overrides, sub.overrides);
 	const base = group.overrides.templates?.membership;
@@ -523,7 +523,7 @@ function applyGroup(sub: Subscription, group: SubscriptionGroup | undefined): Su
 }
 
 function detachMember(sub: Subscription, group: SubscriptionGroup): Subscription {
-	const { groupId: _groupId, ...standalone } = applyGroup(sub, group);
+	const { subscriptionGroupId: _removed, ...standalone } = applyGroup(sub, group);
 	return standalone;
 }
 
@@ -544,23 +544,23 @@ function assertGroupReferences(
 	groups: readonly SubscriptionGroup[],
 	entries: readonly SubscriptionEntry[],
 ) {
-	if (!groups.length && !subscriptions.some((sub) => sub.groupId)) return;
+	if (!groups.length && !subscriptions.some((sub) => sub.subscriptionGroupId)) return;
 	const ids = new Set(groups.map((group) => group.id));
-	const members = new Map(subscriptions.map((sub) => [sub.id, sub.groupId]));
+	const members = new Map(subscriptions.map((sub) => [sub.id, sub.subscriptionGroupId]));
 	// 被隔离的订阅仍占用 id。头像成员暂不可读时，不能阻塞其他订阅的正常保存。
 	for (const entry of entries) {
 		if (
 			entry.kind === "invalid" &&
 			entry.id &&
 			isPlainObject(entry.raw) &&
-			typeof entry.raw.groupId === "string"
+			typeof entry.raw.subscriptionGroupId === "string"
 		)
-			members.set(entry.id, entry.raw.groupId);
+			members.set(entry.id, entry.raw.subscriptionGroupId);
 	}
 	if (
 		ids.size !== groups.length ||
 		groups.some((group) => members.get(group.avatarSubscriptionId) !== group.id) ||
-		subscriptions.some((sub) => sub.groupId && !ids.has(sub.groupId))
+		subscriptions.some((sub) => sub.subscriptionGroupId && !ids.has(sub.subscriptionGroupId))
 	)
 		throw invalidGroup();
 }
@@ -1746,7 +1746,10 @@ class NodeConfigStore implements ConfigStore {
 		const groups = new Map(this.subscriptionGroups.map((group) => [group.id, group]));
 		return deepClone(
 			this.subscriptions.map((sub) => {
-				return applyGroup(sub, sub.groupId ? groups.get(sub.groupId) : undefined);
+				return applyGroup(
+					sub,
+					sub.subscriptionGroupId ? groups.get(sub.subscriptionGroupId) : undefined,
+				);
 			}),
 		);
 	}
@@ -1779,7 +1782,8 @@ class NodeConfigStore implements ConfigStore {
 			const parsed = SubscriptionGroupSchema.safeParse({ ...previous, ...patch, id });
 			if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			const members =
-				memberIds ?? this.subscriptions.filter((sub) => sub.groupId === id).map((sub) => sub.id);
+				memberIds ??
+				this.subscriptions.filter((sub) => sub.subscriptionGroupId === id).map((sub) => sub.id);
 			const ids = new Set(members);
 			if (
 				additions.some((sub) => !ids.has(sub.id) || this.subscriptions.some((s) => s.id === sub.id))
@@ -1796,7 +1800,10 @@ class NodeConfigStore implements ConfigStore {
 				throw invalidGroup();
 			if (
 				this.subscriptions.some(
-					(sub) => ids.has(sub.id) && sub.groupId && sub.groupId !== parsed.data.id,
+					(sub) =>
+						ids.has(sub.id) &&
+						sub.subscriptionGroupId &&
+						sub.subscriptionGroupId !== parsed.data.id,
 				)
 			)
 				throw groupConflict();
@@ -1818,7 +1825,7 @@ class NodeConfigStore implements ConfigStore {
 						);
 					const updated = SubscriptionSchema.safeParse({
 						...sub,
-						groupId: id,
+						subscriptionGroupId: id,
 						routing: change.after.routing,
 						extraTargets: change.after.extraTargets,
 					});
@@ -1826,8 +1833,10 @@ class NodeConfigStore implements ConfigStore {
 					assertNewRoutesExist(sub, updated.data, this.targets);
 					return updated.data;
 				}
-				if (ids.has(sub.id)) return { ...sub, groupId: parsed.data.id };
-				return previous && sub.groupId === previous.id ? detachMember(sub, previous) : sub;
+				if (ids.has(sub.id)) return { ...sub, subscriptionGroupId: parsed.data.id };
+				return previous && sub.subscriptionGroupId === previous.id
+					? detachMember(sub, previous)
+					: sub;
 			});
 			await this.writeSubscriptions(
 				next,
@@ -1846,7 +1855,7 @@ class NodeConfigStore implements ConfigStore {
 			const group = this.subscriptionGroups.find((item) => item.id === id);
 			if (!group) throw missingGroup();
 			const next = this.subscriptions.map((sub) =>
-				sub.groupId === id ? detachMember(sub, group) : sub,
+				sub.subscriptionGroupId === id ? detachMember(sub, group) : sub,
 			);
 			await this.writeSubscriptions(
 				next,
@@ -1862,10 +1871,10 @@ class NodeConfigStore implements ConfigStore {
 		const hit = this.subscriptions.find((sub) => sub.id === id);
 		if (!hit) return undefined;
 		return deepClone(
-			mode && hit.groupId
+			mode && hit.subscriptionGroupId
 				? applyGroup(
 						hit,
-						this.subscriptionGroups.find((group) => group.id === hit.groupId),
+						this.subscriptionGroups.find((group) => group.id === hit.subscriptionGroupId),
 					)
 				: hit,
 		);
@@ -2180,7 +2189,7 @@ class NodeConfigStore implements ConfigStore {
 				throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			}
 			const existing = this.subscriptions.find((s) => s.id === parsed.data.id);
-			if (existing?.groupId !== parsed.data.groupId) throw groupConflict();
+			if (existing?.subscriptionGroupId !== parsed.data.subscriptionGroupId) throw groupConflict();
 			if (existing) {
 				assertSubscriptionIdentityUnchanged(existing, sub);
 				assertNewRoutesExist(existing, parsed.data, this.targets);
@@ -2207,7 +2216,7 @@ class NodeConfigStore implements ConfigStore {
 			if (!parsed.success) {
 				throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			}
-			if (current.groupId !== parsed.data.groupId) throw groupConflict();
+			if (current.subscriptionGroupId !== parsed.data.subscriptionGroupId) throw groupConflict();
 			assertNewRoutesExist(current, parsed.data, this.targets);
 			const next = [...this.subscriptions];
 			next[idx] = parsed.data;
@@ -2219,24 +2228,26 @@ class NodeConfigStore implements ConfigStore {
 		return deepClone(result);
 	}
 
-	async deleteSubscription(id: string, confirmGroupId?: string): Promise<boolean> {
+	async deleteSubscription(id: string, confirmSubscriptionGroupId?: string): Promise<boolean> {
 		const removed = await this.runScoped("subscriptions", async () => {
 			const idx = this.subscriptions.findIndex((s) => s.id === id);
 			if (idx < 0) return false;
-			const groupId = this.subscriptions[idx]?.groupId;
+			const subscriptionGroupId = this.subscriptions[idx]?.subscriptionGroupId;
 			const remaining = this.subscriptions.filter((_, i) => i !== idx);
 			let groups = this.subscriptionGroups;
-			if (groupId) {
-				const replacement = remaining.find((sub) => sub.groupId === groupId);
-				if (!replacement && confirmGroupId !== groupId)
+			if (subscriptionGroupId) {
+				const replacement = remaining.find(
+					(sub) => sub.subscriptionGroupId === subscriptionGroupId,
+				);
+				if (!replacement && confirmSubscriptionGroupId !== subscriptionGroupId)
 					throw ConfigValidationError.conflict("subscriptions", tr("config.groups.confirm"));
 				groups = replacement
 					? groups.map((group) =>
-							group.id === groupId && group.avatarSubscriptionId === id
+							group.id === subscriptionGroupId && group.avatarSubscriptionId === id
 								? { ...group, avatarSubscriptionId: replacement.id }
 								: group,
 						)
-					: groups.filter((group) => group.id !== groupId);
+					: groups.filter((group) => group.id !== subscriptionGroupId);
 			}
 			await this.writeSubscriptions(remaining, this.subscriptionTags, groups);
 			this.touch("subscriptions");

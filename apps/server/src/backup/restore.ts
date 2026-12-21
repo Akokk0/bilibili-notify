@@ -152,9 +152,9 @@ export function groupsForMembers(
 	const first = new Map<string, string>();
 	const membership = new Map<string, string>();
 	for (const row of members) {
-		if (!row.groupId) continue;
-		membership.set(row.id, row.groupId);
-		if (!first.has(row.groupId)) first.set(row.groupId, row.id);
+		if (!row.subscriptionGroupId) continue;
+		membership.set(row.id, row.subscriptionGroupId);
+		if (!first.has(row.subscriptionGroupId)) first.set(row.subscriptionGroupId, row.id);
 	}
 	const result: SubscriptionGroup[] = [];
 	for (const group of groups) {
@@ -207,18 +207,20 @@ export function planImport(
 			const local = new Map(current.subscriptions.map((sub) => [sub.id, sub]));
 			for (const [i, sub] of subscriptions.entries()) {
 				const existing = local.get(sub.id);
-				if (!existing || existing.groupId === sub.groupId) continue;
-				const localId = existing.groupId;
+				if (!existing || existing.subscriptionGroupId === sub.subscriptionGroupId) continue;
+				const localId = existing.subscriptionGroupId;
 				if (preferIncoming) {
 					conflicts.push({
 						id: sub.id,
 						identity: sub.identity,
 						local: localId ? groups.get(localId)?.name : undefined,
-						incoming: sub.groupId ? groups.get(sub.groupId)?.name : undefined,
+						incoming: sub.subscriptionGroupId
+							? groups.get(sub.subscriptionGroupId)?.name
+							: undefined,
 					});
 					if (preferIncoming.has(sub.id)) continue;
 				}
-				subscriptions[i] = { ...sub, groupId: localId };
+				subscriptions[i] = { ...sub, subscriptionGroupId: localId };
 			}
 			for (const row of subscriptions) local.set(row.id, row);
 			subscriptionGroups = groupsForMembers(groups.values(), local.values());

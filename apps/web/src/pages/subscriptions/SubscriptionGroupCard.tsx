@@ -202,7 +202,7 @@ export function SubscriptionGroupCard({
 						{expanded ? t("subs.groups.collapse") : t("subs.groups.expand")}
 					</Btn>
 					<Link
-						to={"/history?groupId=" + encodeURIComponent(group.id)}
+						to={"/history?subscriptionGroupId=" + encodeURIComponent(group.id)}
 						className="inline-flex items-center px-1 text-bn-xs font-semibold text-bn-pink hover:underline"
 					>
 						{t("panelUi.config.nav.4")}

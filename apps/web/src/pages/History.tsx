@@ -91,7 +91,7 @@ export default function History() {
 	const [filterId, setFilterId] = useState<FilterId>("all");
 	const [q, setQ] = useState("");
 	const [search, setSearch] = useSearchParams();
-	const groupId = search.get("groupId") ?? "";
+	const subscriptionGroupId = search.get("subscriptionGroupId") ?? "";
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
 	const {
 		byId: groupById,
@@ -99,11 +99,15 @@ export default function History() {
 		error: groupsError,
 	} = useSubscriptionGroups(subsQuery.data);
 	const memberIds = useMemo(
-		() => subsQuery.data?.filter((s) => s.groupId === groupId).map((s) => s.id) ?? [],
-		[subsQuery.data, groupId],
+		() =>
+			subsQuery.data
+				?.filter((s) => s.subscriptionGroupId === subscriptionGroupId)
+				.map((s) => s.id) ?? [],
+		[subsQuery.data, subscriptionGroupId],
 	);
-	const waiting = groupId !== "" && (subsQuery.isPending || groupsLoading);
-	const missing = groupId !== "" && (!memberIds.length || !groupById.has(groupId));
+	const waiting = subscriptionGroupId !== "" && (subsQuery.isPending || groupsLoading);
+	const missing =
+		subscriptionGroupId !== "" && (!memberIds.length || !groupById.has(subscriptionGroupId));
 	const options = [...groupById.values()].map((g) => ({ value: g.id, label: g.name }));
 	const names = new Set<string>();
 	const duplicateNames = new Set<string>();
@@ -113,8 +117,8 @@ export default function History() {
 	}
 	function selectGroup(id: string) {
 		const next = new URLSearchParams(search);
-		if (id) next.set("groupId", id);
-		else next.delete("groupId");
+		if (id) next.set("subscriptionGroupId", id);
+		else next.delete("subscriptionGroupId");
 		setSearch(next);
 	}
 
@@ -123,11 +127,16 @@ export default function History() {
 	const historyQuery = useQuery({
 		// HI1:按 limit 区分缓存键(单一来源 historyQueryKey)。与 Dashboard 的
 		// limit:100 不再撞同一缓存(否则两份数据集随导航顺序互相覆盖,非确定)。
-		queryKey: groupId ? groupHistoryKey(groupId, memberIds) : historyQueryKey(200),
+		queryKey: subscriptionGroupId
+			? groupHistoryKey(subscriptionGroupId, memberIds)
+			: historyQueryKey(200),
 		enabled: !missing,
 		queryFn: () =>
 			api.get<HistoryResponse>(
-				"/api/history?limit=200" + (groupId ? "&groupId=" + encodeURIComponent(groupId) : ""),
+				"/api/history?limit=200" +
+					(subscriptionGroupId
+						? "&subscriptionGroupId=" + encodeURIComponent(subscriptionGroupId)
+						: ""),
 			),
 	});
 
@@ -161,7 +170,7 @@ export default function History() {
 				[
 					e.identity.externalId,
 					sub?.cachedProfile?.displayId ?? "",
-					sub?.groupId ? groupById.get(sub.groupId)?.name : "",
+					sub?.subscriptionGroupId ? groupById.get(sub.subscriptionGroupId)?.name : "",
 					sub ? displayName(sub, subscriptionPlatformOf(sub.identity, sources)) : "",
 					e.targetId ? (targetById.get(e.targetId)?.name ?? "") : "",
 					...e.messages.map((x) => x.text ?? ""),
@@ -184,10 +193,10 @@ export default function History() {
 	return (
 		<div className="bn-anim-page-in space-y-3.5">
 			<div className="flex flex-wrap items-center gap-2.5">
-				{(options.length > 0 || groupId) && (
+				{(options.length > 0 || subscriptionGroupId) && (
 					<TSelect
 						ariaLabel={tx("history.group")}
-						value={groupId}
+						value={subscriptionGroupId}
 						onChange={selectGroup}
 						options={[
 							{ value: "", label: tx("history.allSubscriptions") },
@@ -195,8 +204,8 @@ export default function History() {
 								value,
 								label: duplicateNames.has(label) ? label + " · " + value.slice(0, 8) : label,
 							})),
-							...(!groupById.has(groupId) && groupId
-								? [{ value: groupId, label: tx("history.group") }]
+							...(!groupById.has(subscriptionGroupId) && subscriptionGroupId
+								? [{ value: subscriptionGroupId, label: tx("history.group") }]
 								: []),
 						]}
 					/>
@@ -224,7 +233,7 @@ export default function History() {
 				</span>
 			</div>
 
-			{!groupId && groupsError && <ErrorNote>{tx("subs.groups.missing")}</ErrorNote>}
+			{!subscriptionGroupId && groupsError && <ErrorNote>{tx("subs.groups.missing")}</ErrorNote>}
 			{waiting || historyQuery.isLoading ? (
 				<LoadingBlock
 					label={tx("sourceUi.pages.History.label.4")}

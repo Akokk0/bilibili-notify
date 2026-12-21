@@ -120,10 +120,10 @@ it("聚合引用的人格即使已暂停且成员另有覆盖也不能删除，�
 	const sub = makeExtensionSubscription();
 	sub.overrides.ai = { preset: first.id };
 	await runtime.configStore.upsertSubscription(sub);
-	const groupId = randomUUID();
+	const subscriptionGroupId = randomUUID();
 	await runtime.configStore.createSubscriptionGroup(
 		{
-			id: groupId,
+			id: subscriptionGroupId,
 			name: "楚河",
 			avatarSubscriptionId: sub.id,
 			enabled: false,
@@ -137,7 +137,7 @@ it("聚合引用的人格即使已暂停且成员另有覆盖也不能删除，�
 	expect((await catalog()).entries.find((p) => p.id === other.id)?.usedBy.join(" ")).toContain(
 		"楚河",
 	);
-	await runtime.configStore.patchSubscriptionGroup(groupId, { overrides: {} });
+	await runtime.configStore.patchSubscriptionGroup(subscriptionGroupId, { overrides: {} });
 	expect((await write(req)).status).toBe(200);
 });
 

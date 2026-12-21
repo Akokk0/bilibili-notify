@@ -679,7 +679,9 @@ export default function Subscriptions() {
 	};
 
 	const drawerSub = drawerSubId ? (subs.find((s) => s.id === drawerSubId) ?? null) : null;
-	const drawerGroup = drawerSub?.groupId ? groupsQuery.byId.get(drawerSub.groupId) : undefined;
+	const drawerGroup = drawerSub?.subscriptionGroupId
+		? groupsQuery.byId.get(drawerSub.subscriptionGroupId)
+		: undefined;
 	const menuSub = menuAt ? (subs.find((s) => s.id === menuAt.subId) ?? null) : null;
 	const tagSub = tagEditId ? (subs.find((s) => s.id === tagEditId) ?? null) : null;
 	const menuPos =
@@ -764,13 +766,15 @@ export default function Subscriptions() {
 	function requestDelete(ids: string[]) {
 		const chosen = new Set(ids);
 		const members = subs.filter(
-			(sub) => chosen.has(sub.id) || (sub.groupId && chosen.has("groups/" + sub.groupId)),
+			(sub) =>
+				chosen.has(sub.id) ||
+				(sub.subscriptionGroupId && chosen.has("groups/" + sub.subscriptionGroupId)),
 		);
 		const deleted = new Set(members.map((s) => s.id));
 		const groups = [...groupsQuery.byId.values()].filter(
 			(group) =>
-				members.some((m) => m.groupId === group.id) &&
-				!subs.some((m) => m.groupId === group.id && !deleted.has(m.id)),
+				members.some((m) => m.subscriptionGroupId === group.id) &&
+				!subs.some((m) => m.subscriptionGroupId === group.id && !deleted.has(m.id)),
 		);
 		if (members.length) setPendingDelete({ ids: [...deleted], groups });
 	}
@@ -780,10 +784,13 @@ export default function Subscriptions() {
 		if (!target) return;
 		void Promise.allSettled(
 			target.ids.map((id) => {
-				const groupId = subs.find((s) => s.id === id)?.groupId;
-				const confirmed = groupId && target.groups.some((g) => g.id === groupId);
+				const subscriptionGroupId = subs.find((s) => s.id === id)?.subscriptionGroupId;
+				const confirmed =
+					subscriptionGroupId && target.groups.some((g) => g.id === subscriptionGroupId);
 				return api.delete(
-					"/api/subscriptions/" + id + (confirmed ? "?confirmGroupId=" + groupId : ""),
+					"/api/subscriptions/" +
+						id +
+						(confirmed ? "?confirmSubscriptionGroupId=" + subscriptionGroupId : ""),
 				);
 			}),
 		).then((results) => {
@@ -942,11 +949,12 @@ export default function Subscriptions() {
 				>
 					{t("subs.selection.clear")}
 				</Btn>
-				{selection.size === 0 && (sources.length > 0 || subs.some((s) => !s.groupId)) && (
-					<Btn size="sm" variant="outline" onClick={() => setGroupDraft({ memberIds: [] })}>
-						{t("subs.groups.create")}
-					</Btn>
-				)}
+				{selection.size === 0 &&
+					(sources.length > 0 || subs.some((s) => !s.subscriptionGroupId)) && (
+						<Btn size="sm" variant="outline" onClick={() => setGroupDraft({ memberIds: [] })}>
+							{t("subs.groups.create")}
+						</Btn>
+					)}
 				{selection.size > 0 ? (
 					// 状态条不是「选中的某一项」,不吃整句选中语汇 —— 只吃那块不透明粉底
 					// (旧 bg-bn-pink/12 的纱在壁纸皮肤下会隐形,同标签胶囊踩过的雷)。
@@ -956,7 +964,9 @@ export default function Subscriptions() {
 						<span className="whitespace-nowrap">
 							{t("subs.selection.count", { count: selection.size })}
 						</span>
-						{[...selection].every((id) => subs.some((s) => s.id === id && !s.groupId)) && (
+						{[...selection].every((id) =>
+							subs.some((s) => s.id === id && !s.subscriptionGroupId),
+						) && (
 							<Btn
 								size="sm"
 								variant="primary"

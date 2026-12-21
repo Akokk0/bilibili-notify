@@ -633,7 +633,7 @@ export class PushRouter {
 	/** 一次人工补发或单人定时锐评从准备到最后一条共享同一启用周期。独立订阅沿用原行为。 */
 	groupSignal(id: string): AbortSignal | undefined {
 		const sub = this.store.findById(id);
-		if (!sub?.groupId) return undefined;
+		if (!sub?.subscriptionGroupId) return undefined;
 		return isPausedGroupMember(sub)
 			? AbortSignal.abort()
 			: (this.store.activeSignal(id) ?? AbortSignal.abort());

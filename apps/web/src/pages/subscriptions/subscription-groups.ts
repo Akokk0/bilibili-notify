@@ -15,10 +15,11 @@ export function useSubscriptionGroups(subs: readonly Subscription[] | undefined)
 	const query = useQuery({
 		queryKey: ["subscriptions", "groups"],
 		queryFn: () => api.get<SubscriptionGroup[]>(GROUPS_PATH),
-		enabled: subs?.some((sub) => sub.groupId) ?? false,
+		enabled: subs?.some((sub) => sub.subscriptionGroupId) ?? false,
 	});
 	const byId = useMemo(() => new Map(query.data?.map((group) => [group.id, group])), [query.data]);
-	const missing = subs?.some((sub) => sub.groupId && !byId.has(sub.groupId)) ?? false;
+	const missing =
+		subs?.some((sub) => sub.subscriptionGroupId && !byId.has(sub.subscriptionGroupId)) ?? false;
 	return { byId, loading: missing && query.isFetching, error: missing && !query.isFetching };
 }
 
@@ -37,10 +38,10 @@ export function subscriptionItems(
 	const items: SubscriptionItem[] = [];
 	const seen = new Map<string, SubscriptionItem>();
 	for (const sub of subs) {
-		const group = sub.groupId ? byId.get(sub.groupId) : undefined;
+		const group = sub.subscriptionGroupId ? byId.get(sub.subscriptionGroupId) : undefined;
 		if (!group) {
 			// 订阅与聚合分开读取。只拿到成员时无法判断总开关，不临时当成独立订阅。
-			if (sub.groupId) continue;
+			if (sub.subscriptionGroupId) continue;
 			items.push({ id: sub.id, enabled: sub.enabled, tagIds: sub.tagIds, members: [sub] });
 			continue;
 		}

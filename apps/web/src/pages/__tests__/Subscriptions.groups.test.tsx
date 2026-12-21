@@ -53,7 +53,7 @@ async function renderGroup(
 	};
 	vi.mocked(api.get).mockImplementation(async (path) => {
 		if (path === "/api/subscriptions")
-			return [BILI, second].map((s) => ({ ...s, groupId: group.id }));
+			return [BILI, second].map((s) => ({ ...s, subscriptionGroupId: group.id }));
 		if (path === "/api/subscriptions/groups") return [group];
 		if (path === "/api/subscriptions/tags") return groupTags;
 		if (path === "/api/settings")
@@ -120,7 +120,7 @@ it("聚合资料未返回时不把成员展示为可独立操作的卡片", asyn
 		finish = () => resolve([]);
 	});
 	vi.mocked(api.get).mockImplementation(async (path) => {
-		if (path === "/api/subscriptions") return [{ ...BILI, groupId: "group-1" }, EXT];
+		if (path === "/api/subscriptions") return [{ ...BILI, subscriptionGroupId: "group-1" }, EXT];
 		if (path === "/api/subscriptions/groups") return result;
 		if (path === "/api/sources") return { sources: [makeSource()] };
 		if (path === "/api/problems") return { problems: [] };
@@ -139,7 +139,7 @@ it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开�
 	const entries = [BILI, EXT];
 	vi.mocked(api.get).mockImplementation(async (path) => {
 		if (path === "/api/subscriptions")
-			return entries.map((s) => (group ? { ...s, groupId: group.id } : s));
+			return entries.map((s) => (group ? { ...s, subscriptionGroupId: group.id } : s));
 		if (path === "/api/subscriptions/groups") return group ? [group] : [];
 		if (path === "/api/sources") return { sources: [makeSource()] };
 		if (path === "/api/problems") return { problems: [] };
@@ -237,7 +237,7 @@ it("用公开账号搜索时保留整个聚合及警示，成员和目标页都�
 it("聚合卡提供当前聚合的推送历史入口", async () => {
 	await renderGroup();
 	expect(screen.getByRole("link", { name: "推送历史" }).getAttribute("href")).toBe(
-		"/history?groupId=group-1",
+		"/history?subscriptionGroupId=group-1",
 	);
 });
 it("已接收全部内容但单独开启 @全体的成员，重新管理时仍显示自定义并可恢复跟随", async () => {
@@ -375,6 +375,6 @@ it("批量退订整组时明确列出聚合名称，确认信息随成员请求�
 	await waitFor(() => expect(api.delete).toHaveBeenCalledTimes(2));
 	for (const s of [BILI, EXT])
 		expect(api.delete).toHaveBeenCalledWith(
-			"/api/subscriptions/" + s.id + "?confirmGroupId=group-1",
+			"/api/subscriptions/" + s.id + "?confirmSubscriptionGroupId=group-1",
 		);
 });

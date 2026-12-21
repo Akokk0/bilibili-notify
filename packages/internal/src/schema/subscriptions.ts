@@ -289,7 +289,7 @@ export const SubscriptionSchema = z
 	.object({
 		id: z.uuid(),
 		identity: IdentitySchema,
-		groupId: z.uuid().optional(),
+		subscriptionGroupId: z.uuid().optional(),
 		enabled: z.boolean(),
 		/** 挂的标签,`SubscriptionTag` 的 id(ADR-0034);只许挂标签表里有的,写盘那一层核。 */
 		tagIds: z.array(z.uuid()).default([]),
@@ -315,7 +315,7 @@ export type Subscription = z.infer<typeof SubscriptionSchema>;
 
 /** 传入已经合并总开关的订阅。独立订阅原有的手动重推和定时锐评不受开关限制。 */
 export function isPausedGroupMember(sub: Subscription | undefined): boolean {
-	return Boolean(sub?.groupId && !sub.enabled);
+	return Boolean(sub?.subscriptionGroupId && !sub.enabled);
 }
 
 /** 工厂:创建一个完全继承全局默认的空订阅(routing 全空、overrides 全 undefined)。 */

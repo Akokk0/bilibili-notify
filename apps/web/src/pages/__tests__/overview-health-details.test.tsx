@@ -849,7 +849,7 @@ describe("首页直播读数的未知态", () => {
 	it("暂停的聚合只计一份订阅，直播仍按账号计，暂停账号不提示开启监听", async () => {
 		const members = ["one", "two"].map((externalId) => ({
 			...makeEmptySubscription({ sourceKey: "bilibili", externalId }),
-			groupId: "g1",
+			subscriptionGroupId: "g1",
 			enabled: true,
 			overrides: { features: { liveStart: false, liveEnd: false } },
 		}));
