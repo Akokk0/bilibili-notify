@@ -826,7 +826,7 @@ export default function Subscriptions() {
 					key={`${id}:${matchIds.join(",")}`}
 					group={group}
 					members={members}
-					platformOf={platformOf}
+					sources={sourceTable}
 					tags={tagTable}
 					selected={selection.has(id)}
 					onSelect={() => toggleSelect(id)}
@@ -1114,7 +1114,7 @@ export default function Subscriptions() {
 					}
 					subs={subs}
 					tags={tags}
-					platformOf={platformOf}
+					sources={sourceTable}
 					onClose={() => setGroupDraft(null)}
 					onSaved={() => {
 						setGroupDraft(null);

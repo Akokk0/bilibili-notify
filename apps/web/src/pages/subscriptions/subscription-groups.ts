@@ -22,8 +22,6 @@ export function useSubscriptionGroups(subs: readonly Subscription[] | undefined)
 	return { byId, loading: missing && query.isFetching, error: missing && !query.isFetching };
 }
 
-export type PlatformOf = (sub: Subscription) => SubscriptionPlatform;
-
 export type SubscriptionItem = {
 	id: string;
 	group?: SubscriptionGroup;

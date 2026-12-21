@@ -1,5 +1,6 @@
 import {
 	creatorAccountLabel,
+	type SourceEntry,
 	type SubscriptionGroup,
 	type SubscriptionTag,
 } from "@bilibili-notify/contract";
@@ -19,13 +20,14 @@ import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
 import type { FeatureFlagValues, Subscription } from "../../types/domain";
 import { displayName, profileAvatarUrl, subscriptionColor } from "./helpers";
-import { inheritedFeatures, type PlatformOf } from "./subscription-groups";
+import { inheritedFeatures } from "./subscription-groups";
+import { subscriptionPlatformOf } from "./subscription-source";
 import { SUBSCRIPTION_CARD_MIN_HEIGHT, SubscriptionFeatures } from "./SubscriptionCard";
 
 export function SubscriptionGroupCard({
 	group,
 	members,
-	platformOf,
+	sources,
 	selected,
 	matchIds,
 	onSelect,
@@ -40,7 +42,7 @@ export function SubscriptionGroupCard({
 }: {
 	group: SubscriptionGroup;
 	members: Subscription[];
-	platformOf: PlatformOf;
+	sources: readonly SourceEntry[] | undefined;
 	selected: boolean;
 	matchIds: string[];
 	onSelect: () => void;
@@ -58,7 +60,7 @@ export function SubscriptionGroupCard({
 	const expanded = show ?? matchIds.length > 0;
 	const face = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
 	if (!face) return null;
-	const color = subscriptionColor(face, platformOf(face));
+	const color = subscriptionColor(face, subscriptionPlatformOf(face.identity, sources));
 	const base = inheritedFeatures(group, globalFeatures);
 	return (
 		<section
@@ -135,7 +137,7 @@ export function SubscriptionGroupCard({
 					</div>
 				)}
 				{members.map((sub) => {
-					const platform = platformOf(sub);
+					const platform = subscriptionPlatformOf(sub.identity, sources);
 					const name = displayName(sub, platform);
 					const fans = sub.cachedProfile?.followers;
 					const paused =

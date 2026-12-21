@@ -1,5 +1,6 @@
 import {
 	creatorAccountLabel,
+	type SourceEntry,
 	type SubscriptionGroup,
 	type SubscriptionGroupCreateRequest,
 	type SubscriptionCreateRequest,
@@ -23,12 +24,8 @@ import { api } from "../../services/api";
 import { newId, type Subscription } from "../../types/domain";
 import { GroupTargets, groupDeliveries, useGroupTargets, type TargetInputs } from "./GroupTargets";
 import { displayName, profileAvatarUrl, subscriptionColor } from "./helpers";
-import {
-	inheritedFeatures,
-	accountMatches,
-	GROUPS_PATH,
-	type PlatformOf,
-} from "./subscription-groups";
+import { inheritedFeatures, accountMatches, GROUPS_PATH } from "./subscription-groups";
+import { subscriptionPlatformOf } from "./subscription-source";
 import { resolveTagNames, toggleTagId } from "./tag-edit";
 import { TagEditDialog } from "./TagEditDialog";
 
@@ -44,7 +41,7 @@ export function SubscriptionGroupDialog({
 	renderLookup,
 	inputs,
 	subs,
-	platformOf,
+	sources,
 	tags,
 	onClose,
 	onSaved,
@@ -57,7 +54,7 @@ export function SubscriptionGroupDialog({
 		onClose: () => void,
 	) => ReactNode;
 	subs: Subscription[];
-	platformOf: PlatformOf;
+	sources: readonly SourceEntry[] | undefined;
 	tags?: readonly SubscriptionTag[];
 	onClose: () => void;
 	onSaved: () => void;
@@ -209,7 +206,7 @@ export function SubscriptionGroupDialog({
 				/>
 				<div className="max-h-64 divide-y divide-bn-border overflow-y-auto">
 					{candidates.map((sub) => {
-						const platform = platformOf(sub);
+						const platform = subscriptionPlatformOf(sub.identity, sources);
 						if (q && !accountMatches(sub, q, platform, tags ?? [])) return null;
 						const selected = ids.includes(sub.id);
 						const chosen = avatarSubscriptionId === sub.id;
@@ -281,7 +278,7 @@ export function SubscriptionGroupDialog({
 					members={members}
 					drafts={routes}
 					onChange={setRoutes}
-					platformOf={platformOf}
+					sources={sources}
 					features={inheritedFeatures(group, inputs.globalFeatures)}
 				/>
 			</div>
@@ -289,7 +286,7 @@ export function SubscriptionGroupDialog({
 				<Suspense fallback={t("sourceUi.pages.Rules.label.3")}>
 					<GroupRules
 						members={members}
-						platformOf={platformOf}
+						sources={sources}
 						overrides={overrides}
 						onChange={setOverrides}
 					/>

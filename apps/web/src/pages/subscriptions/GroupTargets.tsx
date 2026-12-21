@@ -1,11 +1,15 @@
-import { creatorAccountLabel, type SubscriptionGroupDelivery } from "@bilibili-notify/contract";
+import {
+	creatorAccountLabel,
+	type SourceEntry,
+	type SubscriptionGroupDelivery,
+} from "@bilibili-notify/contract";
 import { Btn, EmptyNote, TSelect } from "@bilibili-notify/ui";
 import { useState } from "react";
 import { targetDisplay } from "../../components/target-display";
 import { useT } from "../../i18n";
 import { FEATURE_KEYS, type FeatureFlagValues, type Subscription } from "../../types/domain";
 import { displayName } from "./helpers";
-import type { PlatformOf } from "./subscription-groups";
+import { subscriptionPlatformOf } from "./subscription-source";
 import {
 	GroupMemberTarget,
 	inferCustomSet,
@@ -41,14 +45,14 @@ export function useGroupTargets() {
 
 export function GroupTargets({
 	members,
-	platformOf,
+	sources,
 	inputs,
 	drafts,
 	onChange,
 	features,
 }: {
 	members: Subscription[];
-	platformOf: PlatformOf;
+	sources: readonly SourceEntry[] | undefined;
 	inputs: TargetInputs;
 	drafts: Drafts;
 	onChange: (drafts: Drafts) => void;
@@ -70,7 +74,7 @@ export function GroupTargets({
 		};
 		const attached =
 			draft.custom.has(id) || FEATURE_KEYS.some((k) => draft.current.routing[k].includes(id));
-		return { draft, attached, platform: platformOf(member) };
+		return { draft, attached };
 	});
 	function attach(items: typeof rows) {
 		const next = new Map(drafts);
@@ -99,8 +103,9 @@ export function GroupTargets({
 				</Btn>
 			)}
 			{rows.map((row) => {
-				const { draft, attached, platform } = row;
+				const { draft, attached } = row;
 				const sub = draft.current;
+				const platform = subscriptionPlatformOf(sub.identity, sources);
 				return (
 					<section key={sub.id} className="space-y-1">
 						<div className="truncate text-bn-xs text-bn-text-secondary tabular-nums">
