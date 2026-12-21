@@ -138,11 +138,43 @@ async function snapshot(
 	origin: URL,
 	redact: (value: string) => void,
 	signal: AbortSignal,
+	required?: readonly string[],
 ): Promise<Completion> {
 	const cookies = await loginCookies(page, origin);
+	if (
+		required &&
+		!cookies.some((c) => c.value && required.includes(c.key) && origin.pathname.startsWith(c.path))
+	)
+		return fail("unauthorized", t("sources.auth.verificationFailed"));
 	if (!cookies.length) return failure("unavailable");
 	const jar = createCookieSession(JSON.stringify({ cookies }), redact, signal);
 	return ok({ cookieSnapshot: jar.snapshot() });
+}
+
+// Bound the cookie read and account request together. A stalled check must
+// not consume the whole login window, even if the callback ignores abort.
+async function checkSnapshot(
+	page: Page,
+	url: URL,
+	redact: (value: string) => void,
+	parent: AbortSignal,
+	names: readonly string[],
+	check: NonNullable<InteractiveLoginOptions["checkSession"]>,
+): Promise<Completion> {
+	const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)]);
+	const expired = new Promise<Completion>((resolve) => {
+		signal.addEventListener("abort", () => resolve(failure("timeout")), { once: true });
+	});
+	async function verify() {
+		signal.throwIfAborted();
+		const candidate = await snapshot(page, url, redact, signal, names);
+		if (!candidate.ok) return candidate;
+		signal.throwIfAborted();
+		const result = await check(candidate.cookieSnapshot, signal);
+		// The website may rotate its cookies during verification.
+		return result.ok ? candidate : result;
+	}
+	return Promise.race([verify(), expired]);
 }
 
 // A new, temporary browser for each attempt. The extension never receives a browser handle.
@@ -258,13 +290,17 @@ export function createBrowserLogin(
 				if (flow.interactive) {
 					const watch = watchSession(page, url, options.sessionCookieNames);
 					if (!panel || !watch) return failure("invalid");
+					const { checkSession, sessionCookieNames } = flow.options;
+					const check =
+						checkSession &&
+						(() => checkSnapshot(page, url, ctx.redact, signal, sessionCookieNames, checkSession));
 					stage = "interactive";
 					const verified = await runInteractiveLogin(
 						page,
 						flow.options,
 						panel,
 						signal,
-						await watch(),
+						check ? { check } : { changed: await watch() },
 						() => {
 							stage = "verification";
 							show(ok({ completion }));
@@ -272,7 +308,7 @@ export function createBrowserLogin(
 					);
 					if (!verified || signal.aborted || URL.parse(page.url())?.origin !== url.origin)
 						return failure("timeout");
-					return await collect(page);
+					return verified === true ? await collect(page) : verified;
 				}
 				stage = "qr";
 				if (panel) {

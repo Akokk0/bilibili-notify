@@ -2,6 +2,7 @@ import type { FailureCode } from "@bilibili-notify/internal";
 
 /** Per-socket messages. Never part of the dashboard's shared channel cache. */
 export type LoginPanelInput =
+	| { type: "check"; view: number }
 	| {
 			type: "key";
 			view: number;
@@ -16,6 +17,7 @@ export type LoginPanelInput =
 			x: number;
 			y: number;
 	  };
+type LoginCheck = { view: number; status: "ready" | "checking" | "incomplete" | "retry" };
 export type LoginPanelEvent =
 	| {
 			type: "sms";
@@ -29,8 +31,8 @@ export type LoginPanelEvent =
 			canVerify?: boolean;
 			error?: boolean;
 	  }
-	| { type: "frame"; view: number; image: string; interactive?: true }
+	| { type: "frame"; view: number; image: string; interactive?: true; check?: LoginCheck }
 	| { type: "qr"; image: string; expiresAt: string }
-	| { type: "waiting"; sendState?: "waiting" | "unconfirmed" }
+	| { type: "waiting"; sendState?: "waiting" | "unconfirmed"; check?: LoginCheck }
 	| { type: "complete" }
 	| { type: "error"; code: FailureCode; message: string };

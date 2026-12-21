@@ -20,6 +20,7 @@
 | 10 | 作品独立标题 `post.title` |
 | 11 | 直播上报与 `fetchLiveStatus` 的观看限制 `details.isRestricted` |
 | 12 | 官网实时交互登录 `ctx.beginInteractiveLogin` |
+| 13 | 官网实时交互登录支持用户手动检查账号 `checkSession` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -71,12 +72,22 @@ vp dlx @bilibili-notify/bn@alpha dev
 
 ### 官网实时交互登录（API 1 修订 12）
 
-需要用户直接在官网完成扫码、点击或短信验证时，声明 `apiRevision: 12` 和 `SourceAuth.browserLogin`。只在 `beginLogin(request)` 收到面板发起的请求对象时调用 `ctx.beginInteractiveLogin(options, signal, request)`。普通扫码仍由来源单独处理。
+需要用户直接在官网完成扫码、点击或短信验证时，声明 `apiRevision: 12` 或更高版本和 `SourceAuth.browserLogin`。只在 `beginLogin(request)` 收到面板发起的请求对象时调用 `ctx.beginInteractiveLogin(options, signal, request)`。普通扫码仍由来源单独处理。
 
 - `url` 使用与 `browserLogin.origin` 同源的固定 HTTPS 网址。沿用下文的资源域名、验证子页面和安全检查限制。不要接受用户提供的网址、域名或选择器。
 - `openSelector` 可用于打开登录框。用户接手后宿主停止代点。优先显示 `verificationSelector` 指定的验证区，其次是 `dialogSelector` 指定的登录框，找不到时展示本站视口。无需定位二维码、短信按钮和提交按钮。
 - 宿主只向发起连接发送画面。用户可点击、拖动，向已聚焦的官网输入框发送数字和退格。画面及输入不交给拓展。首帧成功后返回的结果只含 `completion`，不要向共享账号状态发布画面。
-- 必须提供非空的 `sessionCookieNames`，仅列登录成功后才签发的本站标记。标记更新后宿主停止投屏。等待 `completion`，用 `ctx.createCookieSession(result.cookieSnapshot)` 恢复会话，经来源账号接口核验通过后再保存。取消、断线或停用时丢弃未完成结果。
+- 必须提供非空的 `sessionCookieNames`。默认使用自动识别，只列登录成功后才签发的本站标记。标记更新后宿主停止投屏。等待 `completion`，用 `ctx.createCookieSession(result.cookieSnapshot)` 恢复会话，经来源账号接口核验通过后再保存。取消、断线或停用时丢弃未完成结果。
+
+### 手动检查官网账号（API 1 修订 13）
+
+如果访客也有会话标记，或需要用户确认已完成官网验证，请声明 `apiRevision: 13` 并提供 `checkSession(cookieSnapshot, signal)`。此时标记变化不会结束投屏。用户点「我已登录，检查账号」后，宿主暂停画面和操作。缺少指定标记时直接提示继续登录，否则把本次快照交给回调。
+
+用 `ctx.createCookieSession(cookieSnapshot)` 恢复临时会话，带上 `signal` 请求本站账号接口。回调只核验，不写凭据，不发布登录成功状态。
+
+- 确认为有效账号时返回 `ok()`。宿主关闭临时浏览器，`completion` 返回核验过的原始快照。确认本次操作仍然有效后再保存会话。核验期间如有会话更新，可复用同一次核验的内存结果。
+- 仍是访客时返回 `fail("unauthorized", message)`，网络暂不可用时返回 `unavailable` 或 `timeout`。单次检查限时 20 秒，超时或遇到上述情况时，面板会回到同一个窗口，等待用户再次点击。不要在回调中自动重试。
+- 其他失败（包括 `rate_limited`）结束本次登录。不要在错误、日志或共享账号状态中包含凭据、验证码和官网画面。
 
 ### 用官网二维码登录（API 1 修订 10）
 

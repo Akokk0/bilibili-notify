@@ -75,8 +75,10 @@ export interface InteractiveLoginOptions extends Pick<
 > {
 	/** 优先展示验证区域，其次是登录框。匹配不到时显示本站视口。 */
 	readonly dialogSelector?: string;
-	/** 首帧前建立基线，登录标记变化后立即停止交互并交由来源核验。 */
+	/** 自动模式下首帧前建立基线，任一登录标记变化即停止交互。手动模式下至少须有一个标记才能核验。 */
 	readonly sessionCookieNames: readonly string[];
+	/** API 1/13。提供此项时只在用户点检查后核验。此处不保存会话，等 completion 成功后再保存。 */
+	readonly checkSession?: (cookieSnapshot: string, signal: AbortSignal) => Promise<Result>;
 }
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {};

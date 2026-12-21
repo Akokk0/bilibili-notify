@@ -242,6 +242,14 @@ function WebsiteSession({
 								return disconnect();
 						}
 						setStep((current) => {
+							// A frame already in transit must not re-enable the same check.
+							if (
+								current.type === "waiting" &&
+								current.check?.status === "checking" &&
+								(next.type === "frame" || next.type === "waiting") &&
+								next.check?.view === current.check.view
+							)
+								return current;
 							// 旧宿主只通知页面切换，保留仍在等待官网反馈的请求。
 							if (
 								next.type === "waiting" &&
@@ -263,6 +271,8 @@ function WebsiteSession({
 	const send: Send = (input) => {
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
+		if (input.type === "check")
+			setStep({ type: "waiting", check: { view: input.view, status: "checking" } });
 		if (input.type === "pointer" && input.phase === "move" && ws.bufferedAmount > 8192) return;
 		if (input.type !== "pointer" && step.type === "sms" && input.view === step.view)
 			setStep({
@@ -276,6 +286,40 @@ function WebsiteSession({
 		sendState === "unconfirmed"
 			? tx("accounts.websiteSendUnconfirmed")
 			: tx("accounts.websiteWaiting");
+	if ((step.type === "frame" || step.type === "waiting") && step.check) {
+		const { view, status } = step.check;
+		if (status === "checking")
+			return (
+				<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
+					{tx("accounts.websiteChecking")}
+				</p>
+			);
+		const hint =
+			status === "incomplete"
+				? tx("accounts.websiteIncomplete")
+				: status === "retry"
+					? tx("accounts.websiteCheckRetry")
+					: tx("accounts.websiteCheckHint");
+		return (
+			<div className="grid min-w-0 gap-3">
+				<div className="flex flex-wrap items-center justify-end gap-3">
+					<p role="status" className="min-w-0 flex-1 basis-52 text-bn-sm text-bn-text-secondary">
+						{hint}
+					</p>
+					<Btn onClick={() => send({ type: "check", view })}>
+						{tx("accounts.websiteCheckAccount")}
+					</Btn>
+				</div>
+				{step.type === "frame" ? (
+					<Challenge frame={step} key={step.view} send={send} />
+				) : (
+					<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
+						{waitingText}
+					</p>
+				)}
+			</div>
+		);
+	}
 	switch (step.type) {
 		case "error":
 			return <ErrorNote>{step.message || tx("accounts.websiteDisconnected")}</ErrorNote>;

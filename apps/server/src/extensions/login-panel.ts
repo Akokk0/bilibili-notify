@@ -10,6 +10,7 @@ import { createLoginSms } from "./login-sms.js";
 export interface LoginPanel {
 	origin: string;
 	send: (event: LoginPanelEvent) => void;
+	check?: (view: number) => void;
 	handle?: (input: LoginPanelInput) => Promise<void>;
 }
 const panels = new WeakMap<BrowserLoginRequest, LoginPanel>();
@@ -28,8 +29,11 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 	return {
 		request,
 		input(event: LoginPanelInput) {
+			if (signal.aborted) return;
+			// Checking the account must not wait on input to a stalled document.
+			if (event.type === "check") return panel.check?.(event.view);
 			const handle = panel.handle;
-			if (!handle || signal.aborted) return;
+			if (!handle) return;
 			// A previous document can still have a pending DOM read. Serialize
 			// input within each view without making the new one wait for it.
 			if (queue?.handle !== handle) queue = { handle, pending: Promise.resolve(), queued: 0 };

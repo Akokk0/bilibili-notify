@@ -227,6 +227,45 @@ describe("扫码方式", () => {
 		await waitFor(() => expect(ws.close).toHaveBeenCalled());
 		expect(modal()).toBeNull();
 	});
+	it("官网手动检查不会重复发送，未登录时保留窗口，切页期间也能再次核验", async () => {
+		const socket = website();
+		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
+		fireEvent.click(startButton());
+		fireEvent.click(screen.getByRole("button", { name: "官网扫码" }));
+		fireEvent.click(screen.getByRole("button", { name: "开始扫码" }));
+		await waitFor(() => expect(socket().send).toHaveBeenCalled());
+		const ws = socket();
+		const image = {
+			type: "frame",
+			image: "data:image/jpeg;base64,AAAA",
+			interactive: true,
+			view: 1,
+		};
+		const check = () => screen.getByRole("button", { name: "我已登录，检查账号" });
+		ws.push(image);
+		expect(screen.queryByText("我已登录，检查账号")).toBeNull();
+		ws.push({ ...image, check: { view: 1, status: "ready" } });
+		expect(ws.send).toHaveBeenCalledTimes(1);
+		fireEvent.click(check());
+		expect(screen.queryByAltText("官网登录画面")).toBeNull();
+		ws.push({ ...image, check: { view: 1, status: "ready" } });
+		expect(screen.getByText("正在检查账号…")).toBeTruthy();
+		expect(ws.send).toHaveBeenCalledTimes(2);
+		ws.push({ type: "waiting", check: { view: 1, status: "checking" } });
+		ws.push({ ...image, view: 2, check: { view: 2, status: "incomplete" } });
+		expect(screen.getByText(/尚未确认登录/)).toBeTruthy();
+		expect(screen.getByAltText("官网登录画面")).toBeTruthy();
+		expect(ws.close).not.toHaveBeenCalled();
+		ws.push({ type: "waiting", check: { view: 2, status: "incomplete" } });
+		fireEvent.click(check());
+		expect(ws.send.mock.calls.slice(1).map(([raw]) => JSON.parse(raw))).toEqual([
+			{ type: "check", view: 1 },
+			{ type: "check", view: 2 },
+		]);
+		ws.push({ type: "complete" });
+		await waitFor(() => expect(modal()).toBeNull());
+		expect(H.posted).toEqual([]);
+	});
 	it.each(["mouse", "touch"])("官网验证用 %s 在画面内操作，收起后断开", async (pointerType) => {
 		const socket = website();
 		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
