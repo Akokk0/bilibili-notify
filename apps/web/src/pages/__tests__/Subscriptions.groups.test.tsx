@@ -41,6 +41,7 @@ async function renderGroup(
 	withTarget = false,
 	second = EXT,
 	groupTags: { id: string; name: string }[] = [],
+	alsoLive = false,
 ) {
 	const group = {
 		name: "楚河",
@@ -79,7 +80,7 @@ async function renderGroup(
 						key: "douyin",
 						descriptor: {
 							label: "抖音",
-							supportedFeatures: ["post"],
+							supportedFeatures: alsoLive ? ["post", "liveStart"] : ["post"],
 							supportedExtras: ["atAllPost"],
 						},
 					}),
@@ -289,6 +290,19 @@ it("按目标分别选择成员和内容，取消成员不影响另一位，切�
 			],
 		}),
 	);
+});
+
+it("直播能力不同的成员在同一规则页分别标明可用事件", async () => {
+	await renderGroup(true, EXT, [], true);
+	fireEvent.click(screen.getByText("管理聚合"));
+	const d = within(screen.getByRole("dialog"));
+	fireEvent.click(d.getByText("高级规则"));
+	await d.findByText("作品过滤覆盖");
+	fireEvent.click(d.getByRole("combobox"));
+	fireEvent.click(screen.getByText("直播消息"));
+	const applies = d.getByText(/适用于.*UP甲.*抖音乙/);
+	expect(applies.textContent).toContain("UP甲 (开播 / 直播中 / 下播)");
+	expect(applies.textContent).toContain("抖音乙 (开播)");
 });
 
 it("聚合高级规则标出适用成员，跨页签编辑只保存聚合覆盖", async () => {

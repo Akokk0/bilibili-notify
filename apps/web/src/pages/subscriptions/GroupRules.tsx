@@ -6,16 +6,40 @@ import { useState, type ComponentProps } from "react";
 import { useCoreSettings } from "../../hooks/useSettings";
 import { useT } from "../../i18n";
 import type { Subscription } from "../../types/domain";
-import { subscriptionRuleScope } from "../rules/section-scope";
+import { subscriptionRuleScope, type SubscriptionRuleScope } from "../rules/section-scope";
 import { perUpSectionsFor, type SectionId } from "../rules/sections";
 import { SubscriptionRuleFields } from "../rules/SubscriptionRulesEditor";
 import { displayName } from "./helpers";
 import type { PlatformOf } from "./subscription-groups";
+import { extraLabelOf, featureLabelOf } from "./subscription-source";
 
 type Props = Pick<ComponentProps<typeof SubscriptionRuleFields>, "overrides" | "onChange"> & {
 	members: Subscription[];
 	platformOf: PlatformOf;
 };
+
+/** 同一页里可能只有部分选项适用于某个成员。按来源能力标注，不受当前开关影响。 */
+function supportedOptions(section: SectionId, scope: SubscriptionRuleScope) {
+	const messages = scope.msg.map((key) => featureLabelOf(key, undefined));
+	switch (section) {
+		case "msg":
+			return messages;
+		case "live":
+			return [
+				...messages,
+				...(scope.superchat ? [featureLabelOf("superchat", undefined)] : []),
+				...scope.ranked.map(({ program }) => program.name),
+			];
+		case "guard":
+			return scope.programs.map((program) => program.name);
+		case "summary":
+			return scope.summary.map((key) => extraLabelOf(key === "liveSummary" ? key : "wordcloud"));
+		case "messageLayout":
+			return scope.dynamicMsg.length ? [featureLabelOf("post", undefined), ...messages] : messages;
+		default:
+			return [];
+	}
+}
 
 export default function GroupRules({ members, platformOf, overrides, onChange }: Props) {
 	const t = useT();
@@ -46,10 +70,16 @@ export default function GroupRules({ members, platformOf, overrides, onChange }:
 	);
 	const section = sections.find((s) => s.id === selected) ?? sections[0];
 	if (!section) return null;
-	const names = rows
+	const applicable = rows
 		.filter((r) => r.sections.some((s) => s.id === section.id))
-		.map(({ sub, platform }) => platform.label + " · " + displayName(sub, platform))
-		.join("、");
+		.map(({ sub, platform, scope: member }) => ({
+			name: platform.label + " · " + displayName(sub, platform),
+			options: supportedOptions(section.id, member).join(" / "),
+		}));
+	const mixed = applicable.some((row) => row.options !== applicable[0]?.options);
+	const names = applicable
+		.map(({ name, options }) => (mixed && options ? `${name} (${options})` : name))
+		.join(t("subs.new.acceptsSeparator"));
 	const locale = textSettingsOf(data).locale;
 	return (
 		<div className="space-y-3">
