@@ -144,6 +144,29 @@ function remapTagIds<T extends { tagIds: string[] }>(
 	}));
 }
 
+/** 按实际写入的成员重选头像。导出时隔离坏行、合并时保留本机归属，都可能让聚合失去部分或全部成员。 */
+export function groupsForMembers(
+	groups: Iterable<SubscriptionGroup>,
+	members: Iterable<Subscription>,
+): SubscriptionGroup[] {
+	const first = new Map<string, string>();
+	const membership = new Map<string, string>();
+	for (const row of members) {
+		if (!row.groupId) continue;
+		membership.set(row.id, row.groupId);
+		if (!first.has(row.groupId)) first.set(row.groupId, row.id);
+	}
+	const result: SubscriptionGroup[] = [];
+	for (const group of groups) {
+		if (membership.get(group.avatarSubscriptionId) === group.id) result.push(group);
+		else {
+			const avatarSubscriptionId = first.get(group.id);
+			if (avatarSubscriptionId) result.push({ ...group, avatarSubscriptionId });
+		}
+	}
+	return result;
+}
+
 export function planImport(
 	current: CurrentState,
 	incoming: ImportSections,
@@ -197,19 +220,9 @@ export function planImport(
 				}
 				subscriptions[i] = { ...sub, groupId: localId };
 			}
-			// 按最终归属重选头像。全部成员留在另一边的聚合不写成空壳。
 			for (const row of subscriptions) local.set(row.id, row);
-			const first = new Map<string, string>();
-			for (const row of local.values())
-				if (row.groupId && !first.has(row.groupId)) first.set(row.groupId, row.id);
-			for (const [id, group] of groups) {
-				if (local.get(group.avatarSubscriptionId)?.groupId === id) continue;
-				const avatarSubscriptionId = first.get(id);
-				if (avatarSubscriptionId) groups.set(id, { ...group, avatarSubscriptionId });
-				else groups.delete(id);
-			}
-		}
-		subscriptionGroups = [...groups.values()];
+			subscriptionGroups = groupsForMembers(groups.values(), local.values());
+		} else subscriptionGroups = [...groups.values()];
 	}
 	const plan: ImportPlan = {
 		...(conflicts.length && { conflicts }),

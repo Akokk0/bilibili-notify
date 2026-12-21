@@ -23,7 +23,7 @@ import {
 } from "./envelope.js";
 import { groupImpact } from "./group-impact.js";
 import { BackupRejectedError, backupPinRequiredMessage } from "./rejected-error.js";
-import { foldPlan, type ImportMode, planImport } from "./restore.js";
+import { foldPlan, groupsForMembers, type ImportMode, planImport } from "./restore.js";
 import { redactBackupSections } from "./sanitize.js";
 
 /**
@@ -164,7 +164,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 		}
 		if (sel.subscriptions) {
 			picked.subscriptions = deps.configStore.getSubscriptions();
-			picked.subscriptionGroups = deps.configStore.getSubscriptionGroups();
+			picked.subscriptionGroups = groupsForMembers(
+				deps.configStore.getSubscriptionGroups(),
+				picked.subscriptions,
+			);
 			// 标签表跟订阅同进同出(ADR-0034):订阅上挂的 tagIds 离了它就是一串认不出的 id。
 			picked.subscriptionTags = deps.configStore.getSubscriptionTags();
 		}

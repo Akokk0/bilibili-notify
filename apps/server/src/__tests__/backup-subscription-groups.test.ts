@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { makeEmptySubscription, type Subscription } from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { validateBackup } from "../backup/envelope.js";
 import { createBackupService } from "../backup/service.js";
+import { CONFIG_DIR } from "../config/store.js";
 import { fakeIntegrationSecrets } from "./support/backup-integration-secrets.js";
 import { createTestConfigStore } from "./support/config-store.js";
 import { testDataDir } from "./support/test-data-dir.js";
@@ -27,6 +30,50 @@ async function open() {
 	return store;
 }
 describe("聚合订阅", () => {
+	it.each(["full", "sanitized"] as const)(
+		"%s 导出只选用可恢复的头像成员，略过全部成员被隔离的聚合",
+		async (kind) => {
+			const dir = join(dataDir, ...CONFIG_DIR);
+			await mkdir(dir, { recursive: true });
+			const bad = sub("1"),
+				other = sub("2"),
+				good = sub("3");
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				enabled: false,
+				avatarSubscriptionId: bad.id,
+				tagIds: [],
+				overrides: {},
+			};
+			const empty = { ...group, id: randomUUID(), avatarSubscriptionId: other.id };
+			await writeFile(
+				join(dir, "subscriptions.json"),
+				JSON.stringify({
+					tags: [],
+					groups: [group, empty],
+					subscriptions: [
+						{ ...bad, groupId: group.id, enabled: "bad" },
+						{ ...other, groupId: empty.id, enabled: "bad" },
+						{ ...good, groupId: group.id },
+					],
+				}),
+			);
+			const store = await open();
+			const svc = createBackupService({
+				configStore: store,
+				integrationSecrets: fakeIntegrationSecrets(),
+			});
+			const pin = "123456";
+			const envelope = validateBackup(
+				await svc.exportBackup({ kind, pin, sections: { subscriptions: true } }),
+			);
+			expect(envelope.sections.subscriptionGroups).toEqual([
+				{ ...group, avatarSubscriptionId: good.id },
+			]);
+			expect(store.getSubscriptionGroups()).toEqual([group, empty]);
+		},
+	);
 	it("旧档缺订阅分区不改变聚合，也不能借既有 ID 把历史和归属交给另一账号", async () => {
 		const store = await open();
 		const label = { id: randomUUID(), name: "直播" };
