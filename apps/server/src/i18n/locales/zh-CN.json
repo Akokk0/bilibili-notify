@@ -777,6 +777,7 @@
 	"service.history.repush.text.1": "这一条是被过滤规则挡下的，当时就没推，没有东西可补",
 	"service.history.repush.text.2": "这条推送当时没有可用的目标，补不了 —— 先去给它配一个吧",
 	"service.history.repush.text.3": "这一行全都送到了，不用补啦",
+	"history.groupPaused": "聚合或成员已暂停，恢复后才可补发。",
 	"service.history.repush.text.4": "这条推送已经不发给这个目标了 —— 路由里把它去掉了",
 	"service.history.repush.text.5": "这个目标（或者它所在的连接）停用了，先启用再补",
 	"service.history.repush.text.6": "这一行正在重新推送，请稍后重试。",

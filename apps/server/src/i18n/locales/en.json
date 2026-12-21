@@ -1262,6 +1262,7 @@
 	"service.history.repush.text.1": "This push was blocked by a filter rule and was never sent. There is nothing to repush.",
 	"service.history.repush.text.2": "This push had no available targets. Configure a target before repushing.",
 	"service.history.repush.text.3": "All messages in this row have been delivered. No repush is needed.",
+	"history.groupPaused": "Resume the group and member before retrying delivery.",
 	"service.history.repush.text.4": "This target has been removed from the push routing.",
 	"service.history.repush.text.5": "This target or its connection is disabled. Enable it before repushing.",
 	"service.history.repush.text.6": "This row is being repushed. Try again later.",

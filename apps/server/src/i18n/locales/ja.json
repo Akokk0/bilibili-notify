@@ -1252,6 +1252,7 @@
 	"service.history.repush.text.1": "このプッシュはフィルタールールでブロックされ、送信されていません。再送する内容はありません。",
 	"service.history.repush.text.2": "このプッシュには利用可能な送信先がありませんでした。再送前に送信先を設定してください。",
 	"service.history.repush.text.3": "この行のメッセージはすべて到達済みです。再送は不要です。",
+	"history.groupPaused": "グループまたはメンバーが一時停止中です。再開後に再送できます。",
 	"service.history.repush.text.4": "この送信先はプッシュのルーティングから削除されています。",
 	"service.history.repush.text.5": "この送信先または接続は無効です。再送前に有効にしてください。",
 	"service.history.repush.text.6": "この行を再送中です。しばらくしてから再試行してください。",

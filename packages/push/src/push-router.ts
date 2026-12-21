@@ -630,6 +630,15 @@ export class PushRouter {
 			.map((outcome) => ({ ...outcome, role: ctx.role }));
 	}
 
+	/** 一次人工补发或单人定时锐评从准备到最后一条共享同一启用周期。独立订阅沿用原行为。 */
+	groupSignal(id: string): AbortSignal | undefined {
+		const sub = this.store.findById(id);
+		if (!sub?.groupId) return undefined;
+		return isPausedGroupMember(sub)
+			? AbortSignal.abort()
+			: (this.store.activeSignal(id) ?? AbortSignal.abort());
+	}
+
 	/** 把一个目标这一段的结果交给 onSend。target 由 dispatcher 反解 id 得到,反解不到就静默跳过。 */
 	private emit(ctx: SendMeta, targetId: string, messages: PushMessageResult[]): void {
 		if (!this.onSend) return;
@@ -669,13 +678,8 @@ export class PushRouter {
 	): Promise<DeliveryResult> {
 		// 人工重推和单人定时锐评也要绑定聚合成员本次启用的生命周期。
 		const id = opts?.routing?.subscriptionId ?? opts?.scheduledSubscriptionId;
-		const sub = id && this.store.findById(id);
-		let signal = this.lifetime.signal;
-		if (sub && sub.groupId) {
-			const active = this.store.activeSignal(sub.id);
-			if (!active || isPausedGroupMember(sub)) return fail("unavailable", "superseded");
-			signal = AbortSignal.any([signal, active]);
-		}
+		const active = id ? this.groupSignal(id) : undefined;
+		const signal = active ? AbortSignal.any([this.lifetime.signal, active]) : this.lifetime.signal;
 		return (
 			(await this.deliverToTarget(targetId, payload, signal, opts?.routing)) ??
 			fail("unavailable", this.lifetime.signal.aborted ? "disposed" : "superseded")

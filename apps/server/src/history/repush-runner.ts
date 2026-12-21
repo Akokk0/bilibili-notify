@@ -81,6 +81,7 @@ export interface CreateRepushRunnerOptions {
 	 * 旧历史照样能重推。都找不到回 undefined。
 	 */
 	currentSubscriptionOf(row: HistoryRowIdentity): string | undefined;
+	groupSignal(subscriptionId: string): AbortSignal | undefined;
 	/** 目标与它所属的连接都还启用着(`dispatcher.isEnabled`)。 */
 	targetEnabled(targetId: string): boolean;
 	logger: Logger;
@@ -102,8 +103,10 @@ export function createRepushRunner(opts: CreateRepushRunnerOptions): RepushRunne
 	const running = new Set<string>();
 
 	/** 闸那一半 —— `start` 与 `canRepush` 共用,免得两处各判各的、慢慢漂开。 */
+	const groupPaused = () => fail("conflict", serverText("history.groupPaused"));
 	function gate(entry: HistoryEntry, busy = running.has(entry.id)): Failure | null {
 		const subscriptionId = opts.currentSubscriptionOf(entry);
+		if (subscriptionId && opts.groupSignal(subscriptionId)?.aborted) return groupPaused();
 		return repushDenial({
 			entry,
 			// 解析不到当前订阅 = 订阅已经没了,按「路由是空」处理:拒绝理由还是「路由里把它去掉了」那句。
@@ -138,14 +141,20 @@ export function createRepushRunner(opts: CreateRepushRunnerOptions): RepushRunne
 			if (denial) return denial;
 
 			// 原件与行**按身份号**对表,不是按 messages.length —— 行会随着每次重推变长。
+			const id = opts.currentSubscriptionOf(entry);
+			const groupSignal = id ? opts.groupSignal(id) : undefined;
+			const signal = groupSignal
+				? AbortSignal.any([opts.serviceCtx.signal, groupSignal])
+				: opts.serviceCtx.signal;
 			const snapshot = await opts.repush.load(rowId, createdAt, originalCount(entry.messages));
+			if (groupSignal?.aborted) return groupPaused();
 			if (!snapshot) return fail("conflict", snapshotGone());
 
 			const indices =
 				mode === "all" ? snapshot.messages.map((_, i) => i) : unsentIndices(entry.messages);
 
 			opts.serviceCtx.track(
-				run(entry, createdAt, snapshot.messages, indices)
+				run(entry, createdAt, snapshot.messages, indices, signal)
 					.catch((err) => {
 						// 追进历史行失败(写道关了、盘满了)—— 以前这条 promise 没人接,是一次 unhandledRejection。
 						opts.logger.warn(logText("log.history.repushAborted"), { rowId, error: err });
@@ -175,12 +184,13 @@ export function createRepushRunner(opts: CreateRepushRunnerOptions): RepushRunne
 		createdAt: string,
 		messages: readonly RepushMessage[],
 		indices: readonly number[],
+		signal: AbortSignal,
 	): Promise<void> {
 		const targetId = entry.targetId;
 		if (targetId === null) return;
 		let latest: HistoryEntry | null = null;
 		for (const i of indices) {
-			if (opts.serviceCtx.signal.aborted) break;
+			if (signal.aborted) break;
 			const m = messages[i];
 			if (!m) continue;
 			// 每条都现解析一次「现在是哪条订阅」,闸是在按按钮那一刻判的,补的途中订阅可能又变了。
@@ -207,7 +217,7 @@ export function createRepushRunner(opts: CreateRepushRunnerOptions): RepushRunne
 			}
 			// 关停唤醒的确定失败不伪记为目标故障；成功与结果不明必须写回，
 			// 后者可能已经发出，漏记会让重启后的人工补发再次发送它。
-			if (!result.ok && result.code !== "indeterminate" && opts.serviceCtx.signal.aborted) break;
+			if (!result.ok && result.code !== "indeterminate" && signal.aborted) break;
 			latest = await opts.history.appendToRow(entry.id, createdAt, [
 				{ payload: m.payload, role: m.role, result, repushOf: i },
 			]);

@@ -1252,6 +1252,7 @@
 	"service.history.repush.text.1": "這筆推送當時已被篩選規則擋下，並未傳送，沒有可補發的內容。",
 	"service.history.repush.text.2": "這筆推送當時沒有可用目標，請先設定目標再重推。",
 	"service.history.repush.text.3": "此列訊息皆已送達，不需要重推。",
+	"history.groupPaused": "聚合或成員已暫停，恢復後才能補發。",
 	"service.history.repush.text.4": "此目標已從推送路由中移除。",
 	"service.history.repush.text.5": "此目標或其連線已停用，請先啟用再重推。",
 	"service.history.repush.text.6": "此列正在重推，請稍後再試。",

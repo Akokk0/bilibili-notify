@@ -653,6 +653,7 @@ export function createAppRuntime(
 		},
 		routedTargets: (subscriptionId, feature) => targetScope.routedTargets(subscriptionId, feature),
 		currentSubscriptionOf: (row) => targetScope.currentSubscriptionOf(row),
+		groupSignal: (id) => pipeline?.push.groupSignal(id),
 		targetEnabled: (targetId) => targetScope.targetEnabled(targetId),
 		logger: serviceCtx.logger,
 		serviceCtx,
