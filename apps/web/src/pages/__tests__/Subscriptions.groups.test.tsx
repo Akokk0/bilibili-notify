@@ -174,6 +174,12 @@ it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开�
 	});
 });
 
+it("聚合卡提供当前聚合的推送历史入口", async () => {
+	await renderGroup();
+	expect(screen.getByRole("link", { name: "推送历史" }).getAttribute("href")).toBe(
+		"/history?groupId=group-1",
+	);
+});
 it("已接收全部内容但单独开启 @全体的成员，重新管理时仍显示自定义并可恢复跟随", async () => {
 	const member = structuredClone(EXT);
 	for (const list of Object.values(member.routing)) list.push("target");

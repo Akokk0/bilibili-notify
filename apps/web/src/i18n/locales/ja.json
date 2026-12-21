@@ -143,6 +143,8 @@
 	"semanticFilter.rulePlaceholder": "例：この投稿の主な目的は商品・講座・有料サービスの宣伝である",
 	"semanticFilter.privacyNotice": "有効にすると、基本フィルターを通過した投稿のテキストのみが TypeSafe Jev に送信されます。画像・動画は送信されず、エラーやタイムアウト時はそのまま通します（fail-open）。",
 	"semanticFilter.unconfiguredNotice": "Jev API キーが未設定のため、今はそのまま通過します。「メイド AI → Jev」で設定すると有効になります。",
+	"history.group": "購読グループ",
+	"history.allSubscriptions": "すべての購読",
 	"history.semanticFilter": "セマンティックフィルター",
 	"history.silence.globalMute": "全体ミュート",
 	"history.silence.globalQuietHours": "全体の通知しない時間帯",

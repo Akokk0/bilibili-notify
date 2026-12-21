@@ -143,6 +143,8 @@
 	"semanticFilter.rulePlaceholder": "例如：這則作品的主要目的是推廣商品、課程或付費服務",
 	"semanticFilter.privacyNotice": "開啟後，經基礎過濾放行的作品純文字會傳送給 TypeSafe Jev 進行語義判斷；v1 僅傳文字，不上傳圖片或影片，請求失敗或逾時將降級放行（fail-open）。",
 	"semanticFilter.unconfiguredNotice": "尚未設定 Jev API 金鑰，語義過濾暫不會實際攔截；請前往「女僕 AI → Jev」填寫後生效。",
+	"history.group": "聚合訂閱",
+	"history.allSubscriptions": "所有訂閱",
 	"history.semanticFilter": "語義過濾",
 	"history.silence.globalMute": "全域靜音",
 	"history.silence.globalQuietHours": "全域勿擾時段",

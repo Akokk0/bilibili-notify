@@ -15,6 +15,7 @@ import {
 	ErrorNote,
 } from "@bilibili-notify/ui";
 import { type CSSProperties, useState } from "react";
+import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
 import type { FeatureFlagValues, Subscription } from "../../types/domain";
 import { displayName, profileAvatarUrl, subscriptionColor } from "./helpers";
@@ -198,6 +199,12 @@ export function SubscriptionGroupCard({
 					<Btn size="sm" variant="ghost" ariaExpanded={expanded} onClick={() => setShow(!expanded)}>
 						{t(expanded ? "subs.groups.collapse" : "subs.groups.expand")}
 					</Btn>
+					<Link
+						to={"/history?groupId=" + encodeURIComponent(group.id)}
+						className="inline-flex items-center px-1 text-bn-xs font-semibold text-bn-pink hover:underline"
+					>
+						{t("panelUi.config.nav.4")}
+					</Link>
 					<Btn size="sm" variant="outline" onClick={onEdit}>
 						{t("subs.groups.manage")}
 					</Btn>

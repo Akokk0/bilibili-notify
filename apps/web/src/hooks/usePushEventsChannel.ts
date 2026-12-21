@@ -6,6 +6,7 @@ import {
 	type FollowersResponse,
 	HISTORY_DAILY_QUERY_KEY,
 	HISTORY_QUERY_LIMITS,
+	GROUP_HISTORY_PREFIX,
 	type HistoryDailyResponse,
 	type HistoryResponse,
 	historyQueryKey,
@@ -165,14 +166,12 @@ export function handlePushEnvelope(env: WsEnvelope, qc: QueryClient, toast: Push
 		if (!data || typeof data.id !== "string") return;
 		// 只换不插:不在缓存里说明它比缓存里最老的还老,塞进来会乱序。
 		let prev: PushEventView | undefined;
-		for (const limit of HISTORY_QUERY_LIMITS) {
-			qc.setQueryData<HistoryResponse>(historyQueryKey(limit), (old) => {
-				const found = old?.entries.find((e) => e.id === data.id);
-				if (!old || !found) return old;
-				prev ??= found;
-				return { entries: old.entries.map((e) => (e.id === data.id ? data : e)) };
-			});
-		}
+		qc.setQueriesData<HistoryResponse>({ queryKey: ["history"] }, (old) => {
+			const found = old?.entries.find((e) => e.id === data.id);
+			if (!old || !found) return old;
+			prev ??= found;
+			return { entries: old.entries.map((e) => (e.id === data.id ? data : e)) };
+		});
 		toast.replace(data);
 		// 建行之后才翻的状态也要进今日 KPI —— 服务端的按日聚合是照整行的最终状态数的,这边只加
 		// 不改就会一直对不上。两种翻法:成败翻了面(@全体 落地失败把「已送达」翻成「部分失败」,
@@ -201,6 +200,18 @@ export function handlePushEnvelope(env: WsEnvelope, qc: QueryClient, toast: Push
 	for (const limit of HISTORY_QUERY_LIMITS) {
 		qc.setQueryData<HistoryResponse>(historyQueryKey(limit), patchHistory);
 	}
+
+	// 聚合缓存由页面发起，新增只投给包含这个成员的那一份。更新帧按已存在的行 ID 匹配。
+	qc.setQueriesData<HistoryResponse>(
+		{
+			queryKey: GROUP_HISTORY_PREFIX,
+			predicate: ({ queryKey }) => {
+				const memberIds = queryKey[3];
+				return Array.isArray(memberIds) && memberIds.includes(data.subscriptionId);
+			},
+		},
+		patchHistory,
+	);
 
 	// 按日聚合缓存(本周推送趋势 + 今日 KPI):今天的桶就地 +1,零额外 HTTP。
 	// 「今日推送」数的是推到了多少个地方:无目标行没推到任何地方,不进计数(口径与服务端

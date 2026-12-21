@@ -25,11 +25,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { handlePushEnvelope } from "../../hooks/usePushEventsChannel";
 import { i18n } from "../../i18n";
 import { type HistoryEntryView, historyQueryKey } from "../../services/overview";
+import { makeEmptySubscription } from "../../types/domain";
 import History from "../History";
 
 vi.mock("../../services/api", () => ({
@@ -63,12 +65,24 @@ function row(over: Partial<HistoryEntryView> = {}): HistoryEntryView {
 	};
 }
 
-function mockApi(entries: HistoryEntryView[]) {
+function mockApi(entries: HistoryEntryView[], grouped = false) {
 	(api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => {
 		if (path.startsWith("/api/history")) return Promise.resolve({ entries });
 		if (path === "/api/targets")
 			return Promise.resolve([{ id: T1, name: "测试群", platform: "onebot", enabled: true }]);
-		if (path === "/api/subscriptions") return Promise.resolve([]);
+		if (path === "/api/subscriptions")
+			return Promise.resolve(
+				grouped
+					? [
+							{
+								...makeEmptySubscription({ sourceKey: "bilibili", externalId: "u1" }),
+								id: "s1",
+								groupId: "g",
+							},
+						]
+					: [],
+			);
+		if (path === "/api/subscriptions/groups") return Promise.resolve([{ id: "g", name: "组合" }]);
 		return Promise.resolve({ history: { retentionDays: 30 } });
 	});
 	(api.post as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, count: 2 });
@@ -76,7 +90,12 @@ function mockApi(entries: HistoryEntryView[]) {
 
 function renderHistory() {
 	const qc = createTestQueryClient();
-	renderWithQueryClient(<History />, qc);
+	renderWithQueryClient(
+		<MemoryRouter>
+			<History />
+		</MemoryRouter>,
+		qc,
+	);
 	return qc;
 }
 
@@ -114,6 +133,28 @@ function repushButton() {
 }
 
 beforeEach(() => mockApi([row()]));
+
+it("聚合历史接收成员新增和补发，忽略其他账号的实时记录", async () => {
+	mockApi([row()], true);
+	const qc = createTestQueryClient();
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={["/history?groupId=g"]}>
+			<History />
+		</MemoryRouter>,
+		qc,
+	);
+	await screen.findByText("下播了");
+	wsRow(qc, "history-recorded", row({ id: "h2", nameSnapshot: "新记录" }));
+	wsRow(qc, "history-recorded", row({ id: "h3", subscriptionId: "s2", nameSnapshot: "其他账号" }));
+	await screen.findByText(/新记录/);
+	expect(screen.queryByText(/其他账号/)).toBeNull();
+	wsRow(
+		qc,
+		"history-updated",
+		row({ id: "h2", nameSnapshot: "新记录", status: "delivered", repush: undefined }),
+	);
+	await waitFor(() => expect(screen.getAllByRole("button", { name: "补一次" })).toHaveLength(1));
+});
 afterEach(() => {
 	cleanup();
 	vi.clearAllMocks();

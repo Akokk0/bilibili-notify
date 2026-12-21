@@ -16,9 +16,11 @@ import {
 	LoadingBlock,
 	Picker,
 	Pill,
+	TSelect,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { DescriptorIcon } from "../components/platform-meta";
 import {
 	FEATURE_DESCRIPTORS,
@@ -39,6 +41,7 @@ import {
 	type HistoryRepushResponse,
 	type HistoryResponse,
 	historyQueryKey,
+	groupHistoryKey,
 } from "../services/overview";
 import type { PushTarget, Subscription } from "../types/domain";
 import { historyRowAvatarUrl, historyRowColor } from "../utils/creator-display";
@@ -87,17 +90,47 @@ export default function History() {
 	const tx = useT();
 	const [filterId, setFilterId] = useState<FilterId>("all");
 	const [q, setQ] = useState("");
+	const [search, setSearch] = useSearchParams();
+	const groupId = search.get("groupId") ?? "";
+	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
+	const {
+		byId: groupById,
+		loading: groupsLoading,
+		error: groupsError,
+	} = useSubscriptionGroups(subsQuery.data);
+	const memberIds = useMemo(
+		() => subsQuery.data?.filter((s) => s.groupId === groupId).map((s) => s.id) ?? [],
+		[subsQuery.data, groupId],
+	);
+	const waiting = groupId !== "" && (subsQuery.isPending || groupsLoading);
+	const missing = groupId !== "" && (!memberIds.length || !groupById.has(groupId));
+	const options = [...groupById.values()].map((g) => ({ value: g.id, label: g.name }));
+	const names = new Set<string>();
+	const duplicateNames = new Set<string>();
+	for (const { label } of options) {
+		if (names.has(label)) duplicateNames.add(label);
+		names.add(label);
+	}
+	function selectGroup(id: string) {
+		const next = new URLSearchParams(search);
+		if (id) next.set("groupId", id);
+		else next.delete("groupId");
+		setSearch(next);
+	}
 
 	// Cache is kept fresh by `usePushEventsChannel` (WS push-events → setQueryData),
 	// so the page renders new entries within ~1s of delivery without polling.
 	const historyQuery = useQuery({
 		// HI1:按 limit 区分缓存键(单一来源 historyQueryKey)。与 Dashboard 的
 		// limit:100 不再撞同一缓存(否则两份数据集随导航顺序互相覆盖,非确定)。
-		queryKey: historyQueryKey(200),
-		queryFn: () => api.get<HistoryResponse>("/api/history?limit=200"),
+		queryKey: groupId ? groupHistoryKey(groupId, memberIds) : historyQueryKey(200),
+		enabled: !missing,
+		queryFn: () =>
+			api.get<HistoryResponse>(
+				"/api/history?limit=200" + (groupId ? "&groupId=" + encodeURIComponent(groupId) : ""),
+			),
 	});
-	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
-	const { byId: groupById } = useSubscriptionGroups(subsQuery.data);
+
 	const targetsQuery = useQuery(TARGETS_QUERY);
 	const globalsQuery = useCoreSettings();
 	const retentionDays = globalsQuery.data?.history.retentionDays;
@@ -151,6 +184,23 @@ export default function History() {
 	return (
 		<div className="bn-anim-page-in space-y-3.5">
 			<div className="flex flex-wrap items-center gap-2.5">
+				{(options.length > 0 || groupId) && (
+					<TSelect
+						ariaLabel={tx("history.group")}
+						value={groupId}
+						onChange={selectGroup}
+						options={[
+							{ value: "", label: tx("history.allSubscriptions") },
+							...options.map(({ label, value }) => ({
+								value,
+								label: duplicateNames.has(label) ? label + " · " + value.slice(0, 8) : label,
+							})),
+							...(!groupById.has(groupId) && groupId
+								? [{ value: groupId, label: tx("history.group") }]
+								: []),
+						]}
+					/>
+				)}
 				<Input
 					value={q}
 					onChange={setQ}
@@ -174,11 +224,14 @@ export default function History() {
 				</span>
 			</div>
 
-			{historyQuery.isLoading ? (
+			{!groupId && groupsError && <ErrorNote>{tx("subs.groups.missing")}</ErrorNote>}
+			{waiting || historyQuery.isLoading ? (
 				<LoadingBlock
 					label={tx("sourceUi.pages.History.label.4")}
 					hint={tx("sourceUi.pages.History.hint.5")}
 				/>
+			) : missing ? (
+				<ErrorNote>{tx("subs.groups.missing")}</ErrorNote>
 			) : historyQuery.error ? (
 				<ErrorNote>
 					{tx("sourceUi.pages.History.History.6")}

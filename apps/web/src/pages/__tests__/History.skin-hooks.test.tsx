@@ -10,6 +10,7 @@
  */
 
 import { cleanup, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
@@ -23,7 +24,11 @@ vi.mock("../../services/api", () => ({
 import { api } from "../../services/api";
 
 function renderHistory() {
-	return renderWithQueryClient(<History />);
+	return renderWithQueryClient(
+		<MemoryRouter>
+			<History />
+		</MemoryRouter>,
+	);
 }
 
 function chip(text: string): HTMLButtonElement {
