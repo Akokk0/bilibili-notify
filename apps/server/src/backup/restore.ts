@@ -148,7 +148,7 @@ export function planImport(
 	current: CurrentState,
 	incoming: ImportSections,
 	mode: ImportMode,
-	useBackupGroupFor: readonly string[] = [],
+	useBackupGroupFor: readonly string[] | "preserve-local" = [],
 ): ImportPlan {
 	const tagPlan =
 		incoming.subscriptions &&
@@ -178,19 +178,20 @@ export function planImport(
 				});
 		}
 		if (mode === "merge") {
-			const preferIncoming = new Set(useBackupGroupFor);
+			// 旧档没有表达归属的能力；新版的独立订阅则是可以选择恢复的状态。
+			const preferIncoming =
+				useBackupGroupFor === "preserve-local" ? undefined : new Set(useBackupGroupFor);
 			const local = new Map(current.subscriptions.map((sub) => [sub.id, sub]));
 			for (const [i, sub] of subscriptions.entries()) {
-				const localId = local.get(sub.id)?.groupId;
-				if (!localId || localId === sub.groupId) continue;
-				const prior = groups.get(localId);
-				const importedGroup = sub.groupId && groups.get(sub.groupId);
-				if (prior && importedGroup) {
+				const existing = local.get(sub.id);
+				if (!existing || existing.groupId === sub.groupId) continue;
+				const localId = existing.groupId;
+				if (preferIncoming) {
 					conflicts.push({
 						id: sub.id,
 						identity: sub.identity,
-						local: prior.name,
-						incoming: importedGroup.name,
+						local: localId ? groups.get(localId)?.name : undefined,
+						incoming: sub.groupId ? groups.get(sub.groupId)?.name : undefined,
 					});
 					if (preferIncoming.has(sub.id)) continue;
 				}

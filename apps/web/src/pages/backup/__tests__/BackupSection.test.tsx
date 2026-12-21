@@ -107,7 +107,11 @@ describe("BackupSection", () => {
 			replaced: [],
 			resumed: [],
 			changed: [],
-			conflicts: [{ id: "member", identity, local: "本机", incoming: "楚河" }],
+			conflicts: [
+				{ id: "member", identity, local: "本机", incoming: "楚河" },
+				{ id: "solo", identity: { sourceKey: "live", externalId: "999" }, local: "本机" },
+				{ id: "new", identity: { sourceKey: "live", externalId: "111" }, incoming: "楚河" },
+			],
 		};
 		post
 			.mockResolvedValueOnce({ ...result, groupImpact: impact })
@@ -122,6 +126,8 @@ describe("BackupSection", () => {
 		await screen.findByText(/检测到：脱敏/);
 		fireEvent.click(screen.getByText("导入"));
 		const choice = await screen.findByRole("checkbox", { name: /998.*楚河/ });
+		expect(screen.getByRole("checkbox", { name: /999.*本机.*独立订阅/ })).toBeTruthy();
+		expect(screen.getByRole("checkbox", { name: /111.*独立订阅.*楚河/ })).toBeTruthy();
 		expect(post).toHaveBeenCalledTimes(1);
 		fireEvent.click(choice);
 		await screen.findByText(/可能恢复推送.*998/);

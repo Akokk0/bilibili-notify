@@ -240,7 +240,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 					connections: deps.configStore.getConnections(),
 					targets: deps.configStore.getTargets(),
 				};
-				plan = planImport(current, sections, opts.mode, opts.useBackupGroupFor);
+				plan = planImport(
+					current,
+					sections,
+					opts.mode,
+					opts.envelope.schemaVersion === 23 ? "preserve-local" : opts.useBackupGroupFor,
+				);
 				const folded = foldPlan(current, plan);
 				impact = groupImpact(current, folded, plan);
 				if (!opts.dryRun && impact?.revision !== opts.confirmImpact) {

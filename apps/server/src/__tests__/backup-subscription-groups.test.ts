@@ -72,6 +72,42 @@ describe("聚合订阅", () => {
 		).toThrow();
 	});
 
+	it("新版备份明确记录独立订阅，合并时可选拆出，预览提示恢复推送", async () => {
+		const store = await open();
+		const account = { ...sub("998"), enabled: true };
+		await store.upsertSubscription(account);
+		const svc = createBackupService({
+			configStore: store,
+			integrationSecrets: fakeIntegrationSecrets(),
+		});
+		const envelope = await svc.exportBackup({
+			kind: "sanitized",
+			sections: { subscriptions: true },
+		});
+		const group = {
+			id: randomUUID(),
+			name: "楚河",
+			enabled: false,
+			avatarSubscriptionId: account.id,
+			tagIds: [],
+			overrides: {},
+		};
+		await store.createSubscriptionGroup(group, [account.id]);
+		const req = { envelope, mode: "merge" as const };
+		const plan = await svc.importBackup({ ...req, dryRun: true });
+		expect(plan.groupImpact?.conflicts).toEqual([
+			{ id: account.id, identity: account.identity, local: group.name },
+		]);
+		expect(plan.groupImpact?.changed).toEqual([]);
+		const take = { ...req, useBackupGroupFor: [account.id] };
+		const preview = await svc.importBackup({ ...take, dryRun: true });
+		expect(preview.groupImpact?.removed).toEqual([group.name]);
+		expect(preview.groupImpact?.resumed).toEqual([account.identity]);
+		await svc.importBackup({ ...take, confirmImpact: preview.groupImpact?.revision });
+		expect(store.getSubscription(account.id)?.groupId).toBeUndefined();
+		expect(store.getSubscriptionGroups()).toEqual([]);
+	});
+
 	it("合并冲突默认保留本机，用户改选备份后须按最新影响确认", async () => {
 		const store = await open();
 		const a = sub("1"),
@@ -96,6 +132,8 @@ describe("聚合订阅", () => {
 			sections: { subscriptions: true },
 		});
 		await store.dissolveSubscriptionGroup(incoming.id);
+		// b 仅存在于备份，默认应随备份聚合一起新增。
+		await store.deleteSubscription(b.id);
 		await store.createSubscriptionGroup(local, [a.id]);
 		const req = { envelope, mode: "merge" as const };
 		const preview = await svc.importBackup({ ...req, dryRun: true });
@@ -192,14 +230,18 @@ describe("聚合订阅", () => {
 			const local = sub("998");
 			await store.upsertSubscription(local);
 			const plan = await svc.importBackup({ envelope, mode: "merge", pin, dryRun: true });
-			expect(plan.groupImpact?.changed).toMatchObject([
+			expect(plan.groupImpact?.conflicts).toEqual([
+				{ id: local.id, identity: local.identity, incoming: group.name },
+			]);
+			expect(plan.groupImpact?.changed).toEqual([]);
+			const take = { envelope, mode: "merge" as const, pin, useBackupGroupFor: [local.id] };
+			const chosen = await svc.importBackup({ ...take, dryRun: true });
+			expect(chosen.groupImpact?.changed).toMatchObject([
 				{ identity: local.identity, to: group.name },
 			]);
 			await svc.importBackup({
-				envelope,
-				mode: "merge",
-				pin,
-				confirmImpact: plan.groupImpact?.revision,
+				...take,
+				confirmImpact: chosen.groupImpact?.revision,
 			});
 			const reopened = await open();
 			expect(reopened.getSubscriptionGroups()).toEqual([

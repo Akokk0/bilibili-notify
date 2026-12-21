@@ -53,8 +53,8 @@ function GroupChanges({
 				>
 					{tx("backup.groups.pick", {
 						account: label(item.identity),
-						local: item.local,
-						incoming: item.incoming,
+						local: item.local ?? standalone,
+						incoming: item.incoming ?? standalone,
 					})}
 				</CheckRow>
 			))}
