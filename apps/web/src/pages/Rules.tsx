@@ -1,4 +1,4 @@
-import type { GlobalSettingsView } from "@bilibili-notify/contract";
+import type { GlobalSettingsView, SubscriptionGroup } from "@bilibili-notify/contract";
 import { presetsOf } from "@bilibili-notify/internal/ai";
 import { DEFAULT_LOCALE, textSettingsOf } from "@bilibili-notify/internal/i18n";
 import { buildPatch } from "@bilibili-notify/internal/patch";
@@ -9,7 +9,11 @@ import {
 	syncTemplatesSeen,
 	templateFingerprint,
 } from "@bilibili-notify/internal/template-defaults";
-import { builtinPresetsFor, templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
+import {
+	builtinPresetsFor,
+	mergeMembershipTemplates,
+	templateDefaultsFor,
+} from "@bilibili-notify/internal/texts/builtin";
 import {
 	ConfirmDialog,
 	ErrorNote,
@@ -160,6 +164,18 @@ export function GlobalDraftBinder({
 }
 
 // ── Page ────────────────────────────────────────────────────────────────────
+
+function memberDefaults(defaults: GlobalDefaults, group?: SubscriptionGroup): GlobalDefaults {
+	if (!group) return defaults;
+	const merged = mergeSettingsDraft(defaults, group.overrides);
+	if (group.overrides.templates?.membership) {
+		merged.templates.membership = mergeMembershipTemplates(
+			defaults.templates.membership,
+			group.overrides.templates.membership,
+		);
+	}
+	return merged;
+}
 
 export default function Rules() {
 	const tx = useT();
@@ -488,11 +504,7 @@ export default function Rules() {
 										sub={focusedSub}
 										drafts={drafts}
 										platform={focusedPlatform}
-										defaults={
-											group
-												? mergeSettingsDraft(globalsQuery.data.defaults, group.overrides)
-												: globalsQuery.data.defaults
-										}
+										defaults={memberDefaults(globalsQuery.data.defaults, group)}
 										timezone={globalsQuery.data.timezone}
 										factory={{
 											...factory,

@@ -80,6 +80,17 @@ export type StoredMembershipTemplate = {
 	tiers?: Record<string, { template?: string; imageUrl?: string }>;
 };
 
+/** 开启的会员体系整份替换上一级，包括空的档位表。未启用的覆盖继续继承。 */
+export function mergeMembershipTemplates<T extends StoredMembershipTemplate>(
+	base: Record<string, T>,
+	own: Record<string, T> | undefined,
+): Record<string, T> {
+	return {
+		...base,
+		...Object.fromEntries(Object.entries(own ?? {}).filter(([, bundle]) => bundle.enabled)),
+	};
+}
+
 /** 设置里存着的文字模板(`defaults.templates` 或订阅覆盖):只有主人改过的格在。 */
 export type StoredTemplates = {
 	liveStart?: string;

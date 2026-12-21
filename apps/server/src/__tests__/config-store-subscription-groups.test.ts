@@ -49,6 +49,34 @@ async function open(): Promise<ConfigStore> {
 }
 
 describe("聚合订阅", () => {
+	it("会员文案按体系继承，成员自定时清空的档位不会在解散后回来", async () => {
+		const store = await open(),
+			a = sub("A"),
+			b = sub("B");
+		const custom = { enabled: true, default: { template: "成员", imageUrl: "" }, tiers: {} };
+		a.overrides = { templates: { membership: { guard: custom } } };
+		b.overrides = { templates: { membership: { guard: { ...custom, enabled: false } } } };
+		for (const row of [a, b]) await store.upsertSubscription(row);
+		const shared = {
+			enabled: true,
+			default: { template: "聚合", imageUrl: "" },
+			tiers: { captain: { template: "舰长" } },
+		};
+		const group = {
+			id: randomUUID(),
+			name: "主播",
+			enabled: true,
+			avatarSubscriptionId: a.id,
+			tagIds: [],
+			overrides: { templates: { membership: { guard: shared } } },
+		};
+		await store.createSubscriptionGroup(group, [a.id, b.id]);
+		const templates = () =>
+			store.getSubscriptions("effective").map((s) => s.overrides.templates?.membership?.guard);
+		expect(templates()).toEqual([custom, shared]);
+		await store.dissolveSubscriptionGroup(group.id);
+		expect(templates()).toEqual([custom, shared]);
+	});
 	it("聚合编辑期间成员推送目标发生变化，拒绝旧草稿并明确提示重新加载目标", async () => {
 		const store = await open(),
 			account = sub("1");

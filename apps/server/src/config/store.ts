@@ -50,6 +50,7 @@ import {
 	settingsFieldsFromSchema,
 	type TargetReachability,
 } from "@bilibili-notify/internal";
+import { mergeMembershipTemplates } from "@bilibili-notify/internal/texts/builtin";
 import { atomicWriteJson } from "@bilibili-notify/storage";
 import {
 	findIdentityDuplicates,
@@ -510,11 +511,15 @@ interface GroupMemberEdits {
 function applyGroup(sub: Subscription, group: SubscriptionGroup | undefined): Subscription {
 	if (!sub.groupId) return sub;
 	if (!group) return { ...sub, enabled: false };
-	return {
-		...sub,
-		enabled: sub.enabled && group.enabled,
-		overrides: deepMerge(group.overrides, sub.overrides),
-	};
+	const overrides = deepMerge(group.overrides, sub.overrides);
+	const base = group.overrides.templates?.membership;
+	if (base && sub.overrides.templates?.membership && overrides.templates) {
+		overrides.templates.membership = mergeMembershipTemplates(
+			base,
+			sub.overrides.templates.membership,
+		);
+	}
+	return { ...sub, enabled: sub.enabled && group.enabled, overrides };
 }
 
 function detachMember(sub: Subscription, group: SubscriptionGroup): Subscription {
