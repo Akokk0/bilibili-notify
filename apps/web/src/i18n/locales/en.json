@@ -2131,6 +2131,7 @@
 	"panelUi.pages.backup.BackupSection.15": "Import backup",
 	"backup.groups.review": "Review subscription groups",
 	"backup.groups.confirm": "Confirm import",
+	"backup.groups.rulesChanged": "Account rules to overwrite: {names}",
 	"backup.groups.removed": "Groups and rules to remove: {names}",
 	"backup.groups.replaced": "Groups to update: {names}",
 	"backup.groups.resumed": "Notifications may resume for {names}",

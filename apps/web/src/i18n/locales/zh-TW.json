@@ -2086,6 +2086,7 @@
 	"panelUi.pages.backup.BackupSection.15": "匯入備份",
 	"backup.groups.review": "確認聚合訂閱的變更",
 	"backup.groups.confirm": "確認匯入",
+	"backup.groups.rulesChanged": "將覆寫帳號規則：{names}",
 	"backup.groups.removed": "將刪除聚合及其規則：{names}",
 	"backup.groups.replaced": "將更新聚合設定：{names}",
 	"backup.groups.resumed": "可能恢復推送：{names}",

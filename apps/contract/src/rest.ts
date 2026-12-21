@@ -1497,6 +1497,7 @@ export interface ImportResult {
 		replaced: string[];
 		conflicts: { id: string; identity: Identity; local?: string; incoming?: string }[];
 		changed: { identity: Identity; from?: string; to?: string }[];
+		rulesChanged: Identity[];
 		resumed: Identity[];
 	};
 	subscriptions: { upserted: number; deleted: number };

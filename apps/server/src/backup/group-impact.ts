@@ -19,6 +19,7 @@ export function groupImpact(
 		.map((group) => group.name);
 	const prior = new Map(current.subscriptions.map((sub) => [sub.id, sub]));
 	const resumed = [];
+	const rulesChanged = [];
 	const conflicts = plan.conflicts ?? [];
 	const changed = [];
 	for (const sub of next.subscriptions ?? []) {
@@ -31,6 +32,8 @@ export function groupImpact(
 				to: after.get(sub.groupId ?? "")?.name,
 			});
 		}
+		if (Object.keys(old.overrides).length && !isDeepStrictEqual(old.overrides, sub.overrides))
+			rulesChanged.push(sub.identity);
 		const wasActive = old.enabled && (!old.groupId || before.get(old.groupId)?.enabled);
 		if (!wasActive && sub.enabled && (!sub.groupId || after.get(sub.groupId)?.enabled))
 			resumed.push(sub.identity);
@@ -38,6 +41,7 @@ export function groupImpact(
 	if (
 		!removed.length &&
 		!replaced.length &&
+		!rulesChanged.length &&
 		!resumed.length &&
 		!changed.length &&
 		!conflicts.length
@@ -56,5 +60,5 @@ export function groupImpact(
 			]),
 		)
 		.digest("hex");
-	return { removed, replaced, resumed, revision, conflicts, changed };
+	return { removed, replaced, rulesChanged, resumed, revision, conflicts, changed };
 }

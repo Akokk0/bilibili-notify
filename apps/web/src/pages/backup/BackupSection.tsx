@@ -1,4 +1,7 @@
-import type { BackupExportPreviewResponse } from "@bilibili-notify/contract";
+import {
+	type BackupExportPreviewResponse,
+	subscriptionIdentityLabel,
+} from "@bilibili-notify/contract";
 import { Btn, CheckRow, ConfirmDialog, ErrorNote, GlassBox, Icon } from "@bilibili-notify/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,6 +9,7 @@ import { SECTION_ACCENT } from "../../config/section-accents";
 import { INVALID_SETTINGS_QUERY_PREFIX } from "../../hooks/useInvalidSettings";
 import { i18n, useT, useTextOptions } from "../../i18n";
 import { ApiError, api } from "../../services/api";
+import type { Identity } from "../../types/domain";
 import { type BackupKind, type BackupSectionSelection, backupFilename } from "./backup-file";
 import { BackupExportDialog } from "./BackupExportDialog";
 import { BackupImportDialog } from "./BackupImportDialog";
@@ -37,8 +41,8 @@ function GroupChanges({
 }) {
 	const tx = useT();
 	const separator = tx("panelUi.pages.backup.summary.listSeparator");
-	const label = ({ sourceKey, externalId }: { sourceKey: string; externalId: string }) =>
-		`${sourceKey} · ${externalId}`;
+	const label = (identity: Identity) =>
+		subscriptionIdentityLabel(identity, { label: identity.sourceKey });
 	const standalone = tx("backup.groups.independent");
 	return (
 		<div className="mt-2 max-h-[42vh] space-y-2 overflow-y-auto break-words">
@@ -69,6 +73,13 @@ function GroupChanges({
 			{impact.removed.length > 0 && (
 				<p className="font-bold text-bn-danger-text">
 					{tx("backup.groups.removed", { names: impact.removed.join(separator) })}
+				</p>
+			)}
+			{impact.rulesChanged.length > 0 && (
+				<p className="font-bold text-bn-danger-text">
+					{tx("backup.groups.rulesChanged", {
+						names: impact.rulesChanged.map(label).join(separator),
+					})}
 				</p>
 			)}
 			{impact.resumed.length > 0 && (

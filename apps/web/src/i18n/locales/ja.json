@@ -2086,6 +2086,7 @@
 	"panelUi.pages.backup.BackupSection.15": "バックアップをインポート",
 	"backup.groups.review": "購読グループの変更を確認",
 	"backup.groups.confirm": "インポートを確定",
+	"backup.groups.rulesChanged": "ルールが上書きされるアカウント：{names}",
 	"backup.groups.removed": "削除するグループとルール：{names}",
 	"backup.groups.replaced": "設定を変更するグループ：{names}",
 	"backup.groups.resumed": "通知が再開する可能性があります：{names}",

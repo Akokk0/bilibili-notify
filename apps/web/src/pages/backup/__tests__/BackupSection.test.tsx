@@ -105,6 +105,7 @@ describe("BackupSection", () => {
 			revision: "local",
 			removed: [],
 			replaced: [],
+			rulesChanged: [identity],
 			resumed: [],
 			changed: [],
 			conflicts: [
@@ -126,6 +127,7 @@ describe("BackupSection", () => {
 		await screen.findByText(/检测到：脱敏/);
 		fireEvent.click(screen.getByText("导入"));
 		const choice = await screen.findByRole("checkbox", { name: /998.*楚河/ });
+		expect(screen.getByText(/将覆盖账号规则.*998/)).toBeTruthy();
 		expect(screen.getByRole("checkbox", { name: /999.*本机.*独立订阅/ })).toBeTruthy();
 		expect(screen.getByRole("checkbox", { name: /111.*独立订阅.*楚河/ })).toBeTruthy();
 		expect(post).toHaveBeenCalledTimes(1);

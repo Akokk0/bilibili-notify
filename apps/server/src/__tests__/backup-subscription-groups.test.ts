@@ -119,6 +119,40 @@ describe("聚合订阅", () => {
 		).toThrow();
 	});
 
+	it("归属不变但成员的独立规则会被覆盖时也要求确认", async () => {
+		const store = await open();
+		const account = sub("998");
+		await store.upsertSubscription(account);
+		await store.createSubscriptionGroup(
+			{
+				id: randomUUID(),
+				name: "楚河",
+				enabled: true,
+				avatarSubscriptionId: account.id,
+				tagIds: [],
+				overrides: {},
+			},
+			[account.id],
+		);
+		const svc = createBackupService({
+			configStore: store,
+			integrationSecrets: fakeIntegrationSecrets(),
+		});
+		const envelope = await svc.exportBackup({
+			kind: "sanitized",
+			sections: { subscriptions: true },
+		});
+		const req = { envelope, mode: "merge" as const };
+		await store.patchSubscription(account.id, { overrides: { features: { post: false } } });
+		const preview = await svc.importBackup({ ...req, dryRun: true });
+		expect(preview.groupImpact?.rulesChanged).toEqual([account.identity]);
+		await expect(svc.importBackup(req)).rejects.toMatchObject({ code: "conflict" });
+		expect((await svc.importBackup({ ...req, dryRun: true })).groupImpact).toEqual(
+			preview.groupImpact,
+		);
+		await svc.importBackup({ ...req, confirmImpact: preview.groupImpact?.revision });
+		expect((await svc.importBackup({ ...req, dryRun: true })).groupImpact).toBeUndefined();
+	});
 	it("新版备份明确记录独立订阅，合并时可选拆出，预览提示恢复推送", async () => {
 		const store = await open();
 		const account = { ...sub("998"), enabled: true };
