@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
+import { i18n } from "../../i18n";
+import { makeEmptySubscription, type Subscription } from "../../types/domain";
+import { makeSource } from "../rules/__tests__/fixtures";
+import Subscriptions from "../Subscriptions";
+
+vi.mock("../../services/api", () => ({
+	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+	ApiError: class ApiError extends Error {},
+}));
+
+import { api } from "../../services/api";
+
+const named = (sub: Subscription, name: string): Subscription => ({
+	...sub,
+	cachedProfile: { name, followers: 0, refreshedAt: "t" },
+});
+
+const BILI = named(makeEmptySubscription({ sourceKey: "bilibili", externalId: "111" }), "UP甲");
+const EXT = named(makeEmptySubscription({ sourceKey: "douyin", externalId: "Sec-Abc" }), "抖音乙");
+
+beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
+afterEach(() => {
+	cleanup();
+	vi.resetAllMocks();
+});
+function renderPage() {
+	renderWithQueryClient(
+		<MemoryRouter initialEntries={["/subs"]}>
+			<Subscriptions />
+		</MemoryRouter>,
+		createTestQueryClient(),
+	);
+}
+async function renderGroup() {
+	const group = {
+		name: "楚河",
+		id: "group-1",
+		tagIds: [],
+		avatarSubscriptionId: BILI.id,
+		overrides: {},
+		enabled: false,
+	};
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions") return [BILI, EXT].map((s) => ({ ...s, groupId: group.id }));
+		if (path === "/api/subscriptions/groups") return [group];
+		if (path === "/api/sources") return { sources: [makeSource()] };
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	renderPage();
+	await screen.findByText("楚河");
+}
+
+it("列表直接创建聚合时可搜索已有账号，默认不选中成员", async () => {
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions") return [BILI, EXT];
+		if (path === "/api/sources") return { sources: [makeSource()] };
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	renderPage();
+	await screen.findByText("UP甲");
+	fireEvent.click(screen.getByText("创建聚合"));
+	const dialog = within(screen.getByRole("dialog"));
+	fireEvent.change(dialog.getByPlaceholderText("搜索已有订阅"), {
+		target: { value: "Sec-Abc" },
+	});
+	expect(dialog.queryByText("UP甲")).toBeNull();
+	expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: /抖音乙/ }).checked).toBe(false);
+	fireEvent.click(dialog.getByText("抖音乙"));
+	expect(dialog.getByText("当前头像")).toBeTruthy();
+});
+
+it("聚合资料未返回时不把成员展示为可独立操作的卡片", async () => {
+	let finish: () => void;
+	const result = new Promise<never[]>((resolve) => {
+		finish = () => resolve([]);
+	});
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions") return [{ ...BILI, groupId: "group-1" }, EXT];
+		if (path === "/api/subscriptions/groups") return result;
+		if (path === "/api/sources") return { sources: [makeSource()] };
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	renderPage();
+	await screen.findByText("抖音乙");
+	expect(screen.queryByText("UP甲")).toBeNull();
+	await act(() => finish());
+	await screen.findByText("暂时无法读取聚合信息。请刷新后重试。");
+	expect(screen.queryByText("UP甲")).toBeNull();
+});
+
+it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开关", async () => {
+	let group: Record<string, unknown> | undefined;
+	const entries = [BILI, EXT];
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions")
+			return entries.map((s) => (group ? { ...s, groupId: group.id } : s));
+		if (path === "/api/subscriptions/groups") return group ? [group] : [];
+		if (path === "/api/sources") return { sources: [makeSource()] };
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	vi.mocked(api.post).mockImplementation(async (_path, body) => {
+		const { memberIds, ...data } = body as Record<string, unknown>;
+		expect(memberIds).toEqual(entries.map((s) => s.id));
+		group = data;
+		return data;
+	});
+	vi.mocked(api.patch).mockImplementation(async (_path, body) => {
+		group = { ...group, ...(body as object) };
+		return group;
+	});
+	renderPage();
+	await screen.findByText("UP甲");
+	fireEvent.click(screen.getByText("全选当前结果"));
+	fireEvent.click(screen.getByText("创建聚合"));
+	fireEvent.change(screen.getByPlaceholderText("聚合名称"), { target: { value: "楚河" } });
+	fireEvent.click(screen.getByText("保存更改"));
+	await screen.findByText("楚河");
+	expect(api.post).toHaveBeenCalledWith(
+		"/api/subscriptions/groups",
+		expect.objectContaining({ name: "楚河", enabled: true, avatarSubscriptionId: BILI.id }),
+	);
+	expect(screen.queryByText("UP甲")).toBeNull();
+	fireEvent.change(screen.getByPlaceholderText("搜索订阅的名字或 id…"), {
+		target: { value: "Sec-Abc" },
+	});
+	expect(screen.getByText("楚河")).toBeTruthy();
+	expect(screen.getByText("抖音乙")).toBeTruthy();
+	expect(screen.getByText("UP甲")).toBeTruthy();
+	fireEvent.click(screen.getByLabelText("楚河 总开关"));
+	await screen.findByText("聚合已暂停，成员开关已保留。");
+	expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/" + group?.id, {
+		enabled: false,
+	});
+});
+
+it("移出头像成员时重选头像，保存失败可重试，未编辑的字段不回写", async () => {
+	await renderGroup();
+	vi.mocked(api.patch).mockRejectedValueOnce(new Error("归属已改变"));
+	fireEvent.click(screen.getByText("管理聚合"));
+	const dialog = within(screen.getByRole("dialog"));
+	fireEvent.click(dialog.getByText("UP甲"));
+	fireEvent.click(dialog.getByText("保存更改"));
+	await dialog.findByText("归属已改变");
+	expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+		memberIds: [EXT.id],
+		avatarSubscriptionId: EXT.id,
+	});
+	expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: /UP甲/ }).checked).toBe(false);
+	fireEvent.click(dialog.getByText("保存更改"));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("移出最后一名成员需确认解散，取消不写盘，解散只删除聚合", async () => {
+	await renderGroup();
+	fireEvent.click(screen.getByText("管理聚合"));
+	const dialog = within(screen.getByRole("dialog"));
+	fireEvent.click(dialog.getByText("UP甲"));
+	fireEvent.click(dialog.getByText("抖音乙"));
+	fireEvent.click(dialog.getByText("解散聚合"));
+	expect(api.delete).not.toHaveBeenCalled();
+	const confirm = () => {
+		const last = screen.getAllByRole("dialog").at(-1);
+		if (!last) throw new Error("缺少确认对话框");
+		return within(last);
+	};
+	fireEvent.click(confirm().getByText("取消"));
+	expect(api.delete).not.toHaveBeenCalled();
+	fireEvent.click(dialog.getByText("解散聚合"));
+	fireEvent.click(confirm().getByRole("button", { name: "解散聚合" }));
+	await waitFor(() =>
+		expect(api.delete).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/group-1"),
+	);
+});
+
+it("批量退订整组时明确列出聚合名称，确认信息随成员请求提交", async () => {
+	await renderGroup();
+	fireEvent.click(screen.getByText("全选当前结果"));
+	fireEvent.click(screen.getByText("批量删除"));
+	expect(screen.getByText(/聚合也会删除。楚河/)).toBeTruthy();
+	expect(api.delete).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByText("确认删除"));
+	await waitFor(() => expect(api.delete).toHaveBeenCalledTimes(2));
+	for (const s of [BILI, EXT])
+		expect(api.delete).toHaveBeenCalledWith(
+			"/api/subscriptions/" + s.id + "?confirmGroupId=group-1",
+		);
+});
