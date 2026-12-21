@@ -77,6 +77,7 @@ interface Subscription {
   id: string;                                         // uuid，运行期键
   identity: Identity;
   enabled: boolean;
+  groupId?: string;                                   // 所属聚合。缺省时为独立订阅
   tagIds: string[];                                   // SubscriptionTag id，见下
   routing: Record<FeatureKey, string[]>;              // 每把特性推到哪些目标（PushTarget id），⑬ 跟着特性键改键
   // 开没开在按订阅覆盖那一层的 features（Partial<Record<FeatureKey, boolean>>）；来源「支持哪些」是 descriptor.supportedFeatures
@@ -127,7 +128,8 @@ interface CreatorProfile {
   - 🔗 10-23（3b-24）：`displayNameOf()`、`subscriptionIdentityLabel()` 与 `externalIdNoun` 已在 contract 落成；女仆订阅视图、直播卡、互动卡、拓展作品与单人锐评已走这条链。面板的 `historyRowIdentity`、订阅卡裸 id 仍归第 4 期。
 - **身份挂在所有行上**：推送历史、统计、在播三种行都带 `identity`，盘上直接是新形状，不留读时映射。
 - 现在判「是不是拓展行」有四种写法：只看 `extensionId`（面板 `Dashboard.tsx`、服务端 `stats/roast-subject.ts`）；两格都要有（面板 `utils/up-display.ts`、internal `constants.ts` 的 `upColor`）；只看 `externalId`（`packages/ai/src/tools.ts`）；只有一格就判无效（`runtime/target-scope.ts`、`pages/up/subscription-lookup.ts`）。行带 `identity` 以后四种一律删掉，按 `identity.sourceKey` 判。🔗 10-23（3b-24）：服务端与首页粉丝卡的统一取色已是 `identityColor(identity)`，`upColor` / `UpColorIdentity` 已删；面板其余身份判断仍随第 4 期收。
-- **标签是一份单独的登记表，订阅只记 `tagIds`**（ADR-0034，issue 53）：改名只改登记表，没人挂的标签照样留着，删标签时所有订阅上的这个 id 一起去掉；面板上挑标签一律是同一个勾选组件（勾已有的 + 就地新建），没有自由文本框。标签只管面板上的整理（筛选、卡片角标），不参与推送与路由。标签表与订阅住同一个文件 `config/subscriptions.json`（`{ tags, subscriptions }`），读写口是 `GET` / `PUT /api/subscriptions/tags`（整张换；原 `/api/subs/tags`，㉚ 改路径）；订阅只许挂表里有的标签，写盘那一层核。恢复备份时标签先按 id、再按名字并（ADR-0034 决策 3 与后果下 10-02 的 🔗）。
+- **聚合订阅**见 [ADR-0059](../adr/0059-subscription-groups.md)。`groups` 存聚合的名称、头像所用的成员 ID、标签、总开关和规则。成员用 `groupId` 表达归属，来源、订阅 ID、投递目标、历史和进度各自保留。总开关和成员开关同时开启才启用该成员。规则按全局、聚合、成员依次覆盖。移出或解散时把生效的开关和覆盖值写回成员。
+- **标签是一份单独的登记表，订阅只记 `tagIds`**（ADR-0034，issue 53）：改名只改登记表，没人挂的标签照样留着，删标签时所有订阅上的这个 id 一起去掉；面板上挑标签一律是同一个勾选组件（勾已有的 + 就地新建），没有自由文本框。标签只管面板上的整理（筛选、卡片角标），不参与推送与路由。标签表与订阅住同一个文件 `config/subscriptions.json`（`{ tags, groups, subscriptions }`），读写口是 `GET` / `PUT /api/subscriptions/tags`（整张换；原 `/api/subs/tags`，㉚ 改路径）；订阅只许挂表里有的标签，写盘那一层核。恢复备份时标签先按 id、再按名字并（ADR-0034 决策 3 与后果下 10-02 的 🔗）。
 - **特别关注名单**叫 `specialViewers`（条目 `SpecialViewer`，比对文件 `live/special-viewers.ts`；原键 `specialUsers`），条目是 `{ id, note?, features }`，平台由所挂的订阅决定；`features` 装特性键、必填至少一个，死格 `template` 退役。来源在 `descriptor.supportedFeatures` 里声明了 `viewerChat` 或 `viewerEnter`（原 `specialDanmaku` / `specialUserEnter`，推翻 N3 记的「名不变」）才露出这项设置。迁移要有专门的测试钉住老键 `specialUsers` 上的名单一个不少地到新键。
 - **要不要监听直播间**：五把直播类开关任一开着，或（`viewerChat` 开着且名单上有人带 `viewerChat`），或（`viewerEnter` 开着且名单上有人带 `viewerEnter`）。看得见的变化：五把直播开关全关、名单上有人、特别关注开关也关着的订阅，升级后不再连直播间、首页说它「不会被监听」、统计不再记它的直播。迁移记账本那里留一份冻住的旧读法（0.x 那时是「名单有人就监听」）。
 - internal 里没人写的旧 `SubscriptionStateSchema`（`schema/subscriptions.ts`，连同它导出的同名旧类型 `SubscriptionState` 与测试里钉它「仍 export」的那条）在数据模型期删掉：它和上面的新 `SubscriptionState` 同名，不先删会撞守卫 4，也容易有人把新形状写进这份老 schema。
