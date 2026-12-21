@@ -388,6 +388,7 @@
 	"config.store.integrationLabel": "{value0} 的设置",
 	"config.store.pipelineNotReady": "推送链路还没起来，稍后再试",
 	"config.groups.notFound": "聚合订阅不存在或已解散。",
+	"config.groups.usage": "聚合「{name}」",
 	"config.groups.invalid": "请检查聚合订阅的成员、头像和标签，成员须存在且不能重复。",
 	"config.groups.conflict": "订阅归属有冲突，请在聚合订阅中调整成员。",
 	"config.groups.confirm": "这是最后一个成员，请确认同时删除聚合订阅。",

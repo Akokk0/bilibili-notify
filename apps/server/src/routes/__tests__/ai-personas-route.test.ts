@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,6 +111,34 @@ it("旧版本和同版本并发写入不能覆盖较新的资源", async () => {
 		).status,
 	).toBe(200);
 	expect((await catalog()).entries.find((entry) => entry.id === copy.id)?.label).toBe("改名成功");
+});
+
+it("聚合引用的人格即使已暂停且成员另有覆盖也不能删除，解除引用后才允许删除", async () => {
+	const before = await catalog();
+	const first = required(before.entries[0]);
+	const other = required(before.entries[1]);
+	const sub = makeExtensionSubscription();
+	sub.overrides.ai = { preset: first.id };
+	await runtime.configStore.upsertSubscription(sub);
+	const groupId = randomUUID();
+	await runtime.configStore.createSubscriptionGroup(
+		{
+			id: groupId,
+			name: "楚河",
+			avatarSubscriptionId: sub.id,
+			enabled: false,
+			tagIds: [],
+			overrides: { ai: { preset: other.id } },
+		},
+		[sub.id],
+	);
+	const req = { op: "remove", id: other.id, revision: before.revision };
+	expect((await write(req)).status).toBe(409);
+	expect((await catalog()).entries.find((p) => p.id === other.id)?.usedBy.join(" ")).toContain(
+		"楚河",
+	);
+	await runtime.configStore.patchSubscriptionGroup(groupId, { overrides: {} });
+	expect((await write(req)).status).toBe(200);
 });
 
 it("默认和订阅引用受到保护，解除引用后才允许删除；内置只读且可隐藏恢复", async () => {

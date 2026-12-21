@@ -76,6 +76,7 @@ let active: string;
 /** 各套皮肤拧过的旋钮,按皮肤 id 分层(globals.defaults.cardSkinKnobs 的活值)。 */
 let knobs: Record<string, Record<string, unknown>>;
 let subs: SubStub[];
+let groupSkin: string | undefined;
 /** 出图回落的账本(真实的那一份由 index.ts 建,这里直接摆一份现成的)。 */
 let fallbacks: CardSkinFallback[];
 /** 会员卡示例用的那一档(真实的由会员档位读口给,这里直接摆一档)。 */
@@ -90,6 +91,8 @@ function mount(): void {
 	});
 	const config = {
 		getGlobals: () => ({ defaults: { cardSkin: active, cardSkinKnobs: knobs } }),
+		getSubscriptionGroups: () =>
+			groupSkin ? [{ name: "楚河", overrides: { cardSkin: groupSkin } }] : [],
 		getSubscriptions: () =>
 			subs.map((s) => ({
 				identity:
@@ -117,6 +120,7 @@ beforeEach(async () => {
 	active = DEFAULT_CARD_SKIN_ID;
 	knobs = {};
 	subs = [];
+	groupSkin = undefined;
 	fallbacks = [];
 	sampleTier = {
 		key: "probe",
@@ -694,6 +698,13 @@ describe("DELETE /fallbacks —— 面板上那句「知道了」", () => {
 });
 
 describe("DELETE /:id —— 删一套", () => {
+	it("聚合指定的卡片皮肤不能删除", async () => {
+		groupSkin = await install();
+		const res = await app.request("/" + groupSkin, { method: "DELETE" });
+		expect(res.status).toBe(409);
+		expect(await res.text()).toContain("楚河");
+		expect(store.has(groupSkin)).toBe(true);
+	});
 	it("删得掉,盘上也没了", async () => {
 		const id = await install();
 		const res = await app.request(`/${id}`, { method: "DELETE" });

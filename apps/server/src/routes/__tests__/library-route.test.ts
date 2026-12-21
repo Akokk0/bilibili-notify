@@ -76,6 +76,7 @@ function depsWithDataDir(dataDir: string): RouteDeps {
 		store: {
 			getGlobals: () => ({ defaults: { cardSkin: "default", cardSkinKnobs: {} } }),
 			getSubscriptions: () => [],
+			getSubscriptionGroups: () => [],
 		},
 	} as unknown as RouteDeps;
 }
@@ -103,6 +104,7 @@ describe("library route — 图廊列表 GET /images", () => {
 
 describe("library route — 图廊删除 DELETE /images/:id", () => {
 	function depsWithStore(opts: {
+		groupImage?: string;
 		dataDir: string;
 		/** 全局直播封面列表(`cards.liveCoverImageIds`)—— 验证删除引用检查覆盖封面引用。 */
 		globalCover?: string[];
@@ -133,6 +135,10 @@ describe("library route — 图廊删除 DELETE /images/:id", () => {
 						cards: { enabled: true, liveCoverImageIds: opts.globalCover ?? [] },
 					},
 				}),
+				getSubscriptionGroups: () =>
+					opts.groupImage
+						? [{ name: "楚河", overrides: { cards: { liveCoverImageIds: [opts.groupImage] } } }]
+						: [],
 				getSubscriptions: () =>
 					(opts.subs ?? []).map((s) => ({
 						...("uid" in s
@@ -147,6 +153,19 @@ describe("library route — 图廊删除 DELETE /images/:id", () => {
 		} as unknown as RouteDeps;
 	}
 
+	it("聚合直播封面引用的图不能删除并点名引用方", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "bn-group-cover-"));
+		try {
+			const id = await saveCardBg(dir, PNG, "image/png");
+			const app = route({ deps: depsWithStore({ dataDir: dir, groupImage: id }), puppeteer: null });
+			const res = await app.request("/images/" + id, { method: "DELETE" });
+			expect(res.status).toBe(409);
+			expect(await res.text()).toContain("楚河");
+			expect(await listCardBg(dir)).toEqual([id]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
 	it("删除未被引用的背景图 → 200,文件移除", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "bn-del-route-"));
 		try {

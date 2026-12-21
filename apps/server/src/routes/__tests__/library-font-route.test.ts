@@ -90,6 +90,7 @@ it("字体预览与正式上传都拒绝超过原文件上限，不改变原件"
  * `knobFont` 摆的是**唯一算数**的那条引用:某套皮肤的字体旋钮选着它。
  */
 function makeDeps(opts: {
+	groupFont?: string;
 	dataDir: string;
 	/** 某套皮肤(`my-skin`)的字体旋钮选着这款字体。 */
 	knobFont?: string;
@@ -113,6 +114,19 @@ function makeDeps(opts: {
 						: {},
 				},
 			}),
+			getSubscriptionGroups: () =>
+				opts.groupFont
+					? [
+							{
+								name: "楚河",
+								overrides: {
+									cardSkinKnobs: {
+										"my-skin": { titleFont: CARD_SKIN_UPLOAD_PREFIX + opts.groupFont },
+									},
+								},
+							},
+						]
+					: [],
 			getSubscriptions: () =>
 				(opts.subs ?? []).map((s) => ({
 					identity: { sourceKey: "bilibili", externalId: s.uid },
@@ -293,6 +307,16 @@ describe("DELETE /fonts/:id —— 删除", () => {
 		});
 	});
 
+	it("聚合皮肤旋钮仍引用字体时不能删除", async () => {
+		await withDir(async (dir) => {
+			const id = await saveFontAsset(dir, WOFF2, "聚合.woff2");
+			const res = await route(makeDeps({ dataDir: dir, groupFont: id })).request("/fonts/" + id, {
+				method: "DELETE",
+			});
+			expect(res.status).toBe(409);
+			expect(await res.text()).toContain("楚河");
+		});
+	});
 	it("某套皮肤的字体旋钮选着它 → conflict(409) 拦下并在 message 里点名是哪套,文件仍在", async () => {
 		await withDir(async (dir) => {
 			const id = await saveFontAsset(dir, WOFF2, "在用.woff2");

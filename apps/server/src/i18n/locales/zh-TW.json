@@ -758,6 +758,7 @@
 	"config.store.integrationLabel": "{value0} 的設定",
 	"config.store.pipelineNotReady": "推播流程尚未啟動，請稍後再試。",
 	"config.groups.notFound": "聚合訂閱不存在或已解散。",
+	"config.groups.usage": "聚合「{name}」",
 	"config.groups.invalid": "請檢查聚合訂閱的成員、頭像和標籤，成員須存在且不能重複。",
 	"config.groups.conflict": "訂閱歸屬有衝突，請在聚合訂閱中調整成員。",
 	"config.groups.confirm": "這是最後一個成員，請確認同時刪除聚合訂閱。",
