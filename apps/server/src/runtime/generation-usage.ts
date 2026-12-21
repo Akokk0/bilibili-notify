@@ -68,8 +68,8 @@ function decide(
 	// 当前代的创建时刻是算 30 天的起点,读不到就没法判:全部锁住,不猜。
 	const createdAt = current?.file ? Date.parse(current.file.createdAt) : Number.NaN;
 	if (!current?.file || Number.isNaN(createdAt)) return lock("current-age-unknown");
-	// 来源代:当前代从哪一代迁来。今天只记来源种类,`zero` 就是第 0 代;`empty` 没有来源代。
-	const isSource = current.file.source.kind === "zero" && entry.seq === 0;
+	const isSource =
+		current.file.upgradedFrom === entry.seq || (entry.zero && current.file.source.kind === "zero");
 	// 上一代:序号比当前代小的、最靠近它的那一代(写到一半的占着号但不算代)。
 	const previousSeq = Math.max(
 		-1,

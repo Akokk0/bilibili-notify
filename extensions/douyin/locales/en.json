@@ -65,5 +65,5 @@
 	},
 	"api.private": "This creator’s Douyin account is private.",
 	"auth.prepareFailed": "Could not initialize the Douyin sign-in session. Please try again later.",
-	"marketplace.notes": "With website QR sign-in, you can now request an SMS code, enter it and submit it directly on Douyin’s page in BN."
+	"marketplace.notes": "Check your Douyin sign-in even if the QR code is still visible. Finish any remaining steps in the same window."
 }

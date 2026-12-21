@@ -31,6 +31,7 @@ import type {
 	SourceAccount,
 	SourceDescriptor,
 	Subscription,
+	SubscriptionGroup,
 	SubscriptionTag,
 } from "@bilibili-notify/internal";
 /**
@@ -61,6 +62,7 @@ export type {
 	PushMessageRole,
 	PushStatus,
 	SilenceReason,
+	SubscriptionGroup,
 	// `/api/subscriptions/tags` 的一格(ADR-0034):`GET` 回整张、`PUT` 收整张。
 	SubscriptionTag,
 };
@@ -608,6 +610,19 @@ export interface MarketplaceInstallRequest {
 }
 
 // ---- /api/subscriptions ------------------------------------------------------------
+
+type MemberDelivery = Pick<Subscription, "routing" | "extraTargets">;
+export interface SubscriptionGroupDelivery {
+	id: string;
+	before: MemberDelivery;
+	after: MemberDelivery;
+}
+export type SubscriptionGroupCreateRequest = SubscriptionGroup & {
+	memberIds: string[];
+	deliveries?: SubscriptionGroupDelivery[];
+	newMembers?: Pick<SubscriptionCreateRequest, "id" | "identity" | "cachedProfile">[];
+};
+export type SubscriptionGroupPatchRequest = Partial<Omit<SubscriptionGroupCreateRequest, "id">>;
 
 /**
  * `Subscription` 的 wire 形状:internal 域模型 + 服务端 SubscriptionStateStore join
@@ -1475,6 +1490,16 @@ export interface ProblemsResponse {
 
 /** What an import did — or, under `dryRun`, what it *would* do. */
 export interface ImportResult {
+	/** 归属或有效开关变化时需先预演，确认时带回同一版影响。 */
+	groupImpact?: {
+		revision: string;
+		removed: string[];
+		replaced: string[];
+		conflicts: { id: string; identity: Identity; local?: string; incoming?: string }[];
+		changed: { identity: Identity; from?: string; to?: string }[];
+		rulesChanged: Identity[];
+		resumed: Identity[];
+	};
 	subscriptions: { upserted: number; deleted: number };
 	connections: { upserted: number; deleted: number };
 	targets: { upserted: number; deleted: number };

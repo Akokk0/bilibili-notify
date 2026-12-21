@@ -203,7 +203,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		const id = content?.subscriptionId;
 		return id === undefined
 			? undefined
-			: opts.deps.store.getSubscriptions().find((sub) => sub.id === id);
+			: opts.deps.store.getSubscriptions("effective").find((sub) => sub.id === id);
 	}
 
 	// 自动探测本机 Chrome —— dashboard「自动探测」按钮。未配 chromePath 时一键找到

@@ -28,11 +28,11 @@ export function bindSubscriptionStore(
 	opts: BindSubscriptionStoreOptions,
 ): SubscriptionStoreBinding {
 	const store = createSubscriptionStore(opts.bus);
-	store.replaceAll(opts.configStore.getSubscriptions());
+	store.replaceAll(opts.configStore.getSubscriptions("effective"));
 
 	const sub = opts.configStore.onChange((scope) => {
 		if (scope !== "subscriptions") return;
-		store.replaceAll(opts.configStore.getSubscriptions());
+		store.replaceAll(opts.configStore.getSubscriptions("effective"));
 	});
 
 	return {

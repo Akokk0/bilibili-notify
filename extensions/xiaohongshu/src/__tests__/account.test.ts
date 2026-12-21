@@ -9,28 +9,38 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 });
-it("面板官网扫码等待同一个连接完成，核验前不共享二维码", async () => {
+function websiteSession(app: ReturnType<typeof host>, session = "session-fixture") {
+	const jar = app.ctx.createCookieSession();
+	for (const cookie of ["a1=browser-fixture", `web_session=${session}`])
+		jar.ingest("https://www.xiaohongshu.com/", `${cookie}; Domain=xiaohongshu.com; Path=/; Secure`);
+	return jar.snapshot();
+}
+
+it("官网手动核验允许访客在原窗口继续，确认本人后只保存核验过的会话", async () => {
 	const attempt = { signal: new AbortController().signal };
-	let captured: unknown;
-	const app = host(login, undefined, undefined, undefined, async (_, __, owner) => {
-		captured = owner;
-		const jar = app.ctx.createCookieSession();
-		for (const cookie of ["a1=browser-fixture", "web_session=session-fixture"])
-			jar.ingest(
-				"https://www.xiaohongshu.com/",
-				`${cookie}; Domain=xiaohongshu.com; Path=/; Secure`,
-			);
-		return ok({
-			qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
-			completion: Promise.resolve(ok({ cookieSnapshot: jar.snapshot() })),
+	const app = host(login);
+	app.ctx.beginInteractiveLogin = async ({ checkSession }, signal, initiator) => {
+		expect(initiator).toBe(attempt);
+		expect(app.fetch).not.toHaveBeenCalled();
+		if (!checkSession) throw Error("missing manual check");
+		expect(await checkSession(websiteSession(app, "visitor"), signal)).toMatchObject({
+			ok: false,
+			code: "unauthorized",
 		});
-	});
+		expect(app.auth.state().status).toBe("confirming");
+		expect(app.secrets.size).toBe(0);
+		const cookieSnapshot = websiteSession(app);
+		expect(await checkSession(cookieSnapshot, signal)).toEqual(ok());
+		expect(app.auth.account?.()).toBeNull();
+		expect(app.secrets.size).toBe(0);
+		return ok({ completion: Promise.resolve(ok({ cookieSnapshot })) });
+	};
 	const states: string[] = [];
 	app.auth.onChange(() => states.push(JSON.stringify(app.auth.state())));
 	expect(await app.auth.beginLogin(attempt)).toEqual(ok());
-	expect(captured).toBe(attempt);
+	expect(app.fetch).toHaveBeenCalledTimes(2);
 	expect(app.auth.account?.()?.name).toBe("阿青");
-	expect(states.join("")).not.toContain("private");
+	expect(states.join("")).not.toMatch(/data:image|web_session|session-fixture|visitor/);
 	expect(app.auth.browserLogin?.preferred).toBe(true);
 	app.dispose();
 	const restored = host(login, app.secrets);
@@ -38,35 +48,49 @@ it("面板官网扫码等待同一个连接完成，核验前不共享二维码"
 	expect(restored.auth.account?.()?.name).toBe("阿青");
 	restored.dispose();
 });
-it("仅为发起官网扫码的面板声明短信验证，验证中断后不保存会话", async () => {
+it("官网核验后切换的会话不能沿用上一个账号的核验结果", async () => {
+	const app = host(login);
+	app.ctx.beginInteractiveLogin = async ({ checkSession }, signal) => {
+		expect(await checkSession?.(websiteSession(app), signal)).toEqual(ok());
+		const cookieSnapshot = websiteSession(app, "another");
+		return ok({ completion: Promise.resolve(ok({ cookieSnapshot })) });
+	};
+	expect(await app.auth.beginLogin({ signal: new AbortController().signal })).toMatchObject({
+		ok: false,
+		code: "unauthorized",
+	});
+	expect(app.fetch).toHaveBeenCalledOnce();
+	expect(app.auth.account?.()).toBeNull();
+	expect(app.secrets.size).toBe(0);
+	app.dispose();
+});
+it("官网扫码只向发起面板提供交互，不提取二维码或代发短信", async () => {
 	const attempt = { signal: new AbortController().signal };
-	const open = vi.fn<ExtensionContext["beginBrowserLogin"]>(async () =>
+	const open = vi.fn<ExtensionContext["beginInteractiveLogin"]>(async () =>
 		fail("indeterminate", "cancelled"),
 	);
-	const app = host(login, undefined, undefined, undefined, open);
+	const app = host(login);
+	app.ctx.beginInteractiveLogin = open;
 	try {
 		await app.auth.beginLogin(attempt);
 		const [options, , initiator] = open.mock.calls[0];
 		expect(initiator).toBe(attempt);
-		expect(options.sms).toMatchObject({
-			phone: expect.any(String),
-			input: expect.any(String),
-			send: expect.any(String),
-			submit: expect.any(String),
-			error: expect.any(String),
-		});
+		expect(options.url).toBe("https://www.xiaohongshu.com/explore");
+		expect(options.sessionCookieNames).toEqual(["web_session"]);
+		expect(options.checkSession).toBeTypeOf("function");
+		expect(options).not.toHaveProperty("sms");
+		expect(options).not.toHaveProperty("qrSelector");
 		expect(options.verificationOrigins).toEqual(["https://www.xiaohongshu.com"]);
 		expect(app.secrets.size).toBe(0);
 		expect(app.fetch).not.toHaveBeenCalled();
-		await app.auth.beginLogin();
-		expect(open.mock.calls[1]?.[0].sms).toBeUndefined();
 	} finally {
 		app.dispose();
 	}
 });
 it("普通扫码只走 HTTP，指定官网时不悄悄改用 HTTP", async () => {
 	const open = vi.fn(async () => fail("not_configured", "unavailable"));
-	const app = host(login, undefined, undefined, undefined, open);
+	const app = host(login);
+	app.ctx.beginInteractiveLogin = open;
 	expect((await app.auth.beginLogin({ signal: new AbortController().signal })).ok).toBe(false);
 	expect(app.fetch).not.toHaveBeenCalled();
 	expect(await app.auth.beginLogin("http")).toEqual(ok());
@@ -450,18 +474,12 @@ it.each([true, false])(
 	"cleans up an interrupted save and reports persistent storage errors (temporary failure: %s)",
 	async (temporary) => {
 		const owner = new AbortController();
-		const app = host(login, undefined, undefined, undefined, async () => {
-			const jar = app.ctx.createCookieSession();
-			for (const cookie of ["a1=browser-fixture", "web_session=session-fixture"])
-				jar.ingest(
-					"https://www.xiaohongshu.com/",
-					`${cookie}; Domain=xiaohongshu.com; Path=/; Secure`,
-				);
-			return ok({
-				qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
-				completion: Promise.resolve(ok({ cookieSnapshot: jar.snapshot() })),
-			});
-		});
+		const app = host(login);
+		app.ctx.beginInteractiveLogin = async ({ checkSession }, signal) => {
+			const cookieSnapshot = websiteSession(app);
+			expect(await checkSession?.(cookieSnapshot, signal)).toEqual(ok());
+			return ok({ completion: Promise.resolve(ok({ cookieSnapshot })) });
+		};
 		const save = app.ctx.secrets.set;
 		vi.spyOn(app.ctx.secrets, "set").mockImplementation(async (key, value) => {
 			owner.abort();
@@ -494,12 +512,11 @@ it.each([true, false])(
 it.each(["timeout", "rate_limited"] as const)(
 	"preserves %s on browser completion without exposing upstream details",
 	async (code) => {
-		const app = host(login, undefined, undefined, undefined, async () =>
+		const app = host(login);
+		app.ctx.beginInteractiveLogin = async () =>
 			ok({
-				qr: { dataUrl: "private", expiresAt: new Date(Date.now() + 60000).toISOString() },
 				completion: Promise.resolve(fail(code, "private failure details")),
-			}),
-		);
+			});
 		const result = await app.auth.beginLogin({ signal: new AbortController().signal });
 		expect(result).toMatchObject({ ok: false, code });
 		expect(JSON.stringify(result)).not.toContain("private failure details");

@@ -9,6 +9,7 @@
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderWithQueryClient } from "../../__tests__/test-query";
 import { i18n } from "../../i18n";
@@ -66,12 +67,17 @@ function mockApi(
 	entries: HistoryEntryView[],
 	subs: Subscription[] = [],
 	extensions: ExtensionEntryView[] = [],
+	groups: { id: string; name: string }[] = [],
+	groupEntries?: HistoryEntryView[],
 ) {
 	(api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => {
+		if (path === "/api/history?limit=200&subscriptionGroupId=g" && groupEntries)
+			return Promise.resolve({ entries: groupEntries });
 		if (path.startsWith("/api/history")) return Promise.resolve({ entries });
 		if (path === "/api/targets")
 			return Promise.resolve([{ id: T1, name: "测试群", platform: "onebot", enabled: true }]);
 		if (path === "/api/subscriptions") return Promise.resolve(subs);
+		if (path === "/api/subscriptions/groups") return Promise.resolve(groups);
 		if (path === "/api/ext") return Promise.resolve({ extensions });
 		// 来源表照装着的拓展列。
 		if (path === "/api/sources") {
@@ -87,7 +93,11 @@ function mockApi(
 }
 
 function renderHistory() {
-	return renderWithQueryClient(<History />);
+	return renderWithQueryClient(
+		<MemoryRouter>
+			<History />
+		</MemoryRouter>,
+	);
 }
 
 beforeEach(() => mockApi([row()]));
@@ -277,6 +287,53 @@ function biliSub(id: string, uid: string, name: string): Subscription {
  * B 站订阅 —— 与服务端重推同一条规矩。
  */
 describe("推送历史 · 行对到哪条订阅", () => {
+	it("从聚合直接查历史，切回所有订阅不复用该聚合的记录", async () => {
+		mockApi(
+			[row({ nameSnapshot: "所有订阅的最近记录" })],
+			[{ ...biliSub("s1", "u1", "现在的名字"), subscriptionGroupId: "g" }],
+			[],
+			[{ id: "g", name: "楚河" }],
+			[row({ nameSnapshot: "加入聚合前的名字" })],
+		);
+		renderWithQueryClient(
+			<MemoryRouter initialEntries={["/history?subscriptionGroupId=g"]}>
+				<History />
+			</MemoryRouter>,
+		);
+		await screen.findByText(/加入聚合前的名字/);
+		expect(screen.queryByText(/所有订阅的最近记录/)).toBeNull();
+		await userEvent.click(screen.getByRole("combobox", { name: "聚合订阅" }));
+		await userEvent.click(screen.getByText("所有订阅"));
+		await screen.findByText(/所有订阅的最近记录/);
+		expect(screen.queryByText(/加入聚合前的名字/)).toBeNull();
+	});
+
+	it("按当前聚合名称能搜到加入聚合前的记录，保留推送时的快照", async () => {
+		mockApi(
+			[
+				row({ nameSnapshot: "原来的作者" }),
+				row({
+					id: "h2",
+					subscriptionId: "s2",
+					identity: { sourceKey: "bilibili", externalId: "u2" },
+					messages: [{ text: "其他动态", kind: "text", role: "main", ok: true }],
+				}),
+			],
+			[
+				{ ...biliSub("s1", "u1", "现在的名字"), subscriptionGroupId: "g" },
+				biliSub("s2", "u2", "其他账号"),
+			],
+			[],
+			[{ id: "g", name: "楚河" }],
+		);
+		renderHistory();
+		await screen.findByText("其他动态");
+		await userEvent.type(screen.getByPlaceholderText(/搜索/), "楚河");
+		expect(screen.queryByText("其他动态")).toBeNull();
+		expect(screen.getByText("下播了")).toBeTruthy();
+		expect(screen.getByText(/原来的作者/)).toBeTruthy();
+	});
+
 	it("行的订阅删了、同 uid 又加了一条 → 按现在那条的名字搜得到", async () => {
 		mockApi(
 			[row({ subscriptionId: "s-gone", nameSnapshot: "当时的名字" })],

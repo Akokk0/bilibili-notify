@@ -68,6 +68,7 @@ import { createStorageUsage } from "./runtime/storage-usage.js";
 import { pruneOrphanSubscriptionState } from "./runtime/subscription-state-store.js";
 import { bindSubscriptionStore } from "./runtime/subscription-store.js";
 import { createSystemNoticeStore } from "./runtime/system-notices.js";
+import { upgradeSubscriptionFile, upgradeGeneration } from "./runtime/upgrade-generation.js";
 import { sourceSubscriptionViews } from "./subscriptions/source-subscriptions.js";
 import { readReleaseNotes } from "./update/release-notes.js";
 import { readFailedVersions } from "./update/select-version-for-boot.js";
@@ -189,7 +190,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 			: undefined;
 	// 空的一代(新装、全新开始)当场开:什么都不用搬,不必等到 listen 之后。
 	const opened =
-		selection.kind === "create" && selection.source.kind === "empty"
+		selection.kind === "create" && !selection.upgradeFrom && selection.source.kind === "empty"
 			? await openEmptyGeneration(selection)
 			: { generation: selection };
 	const generation: GenerationSelection = opened.generation;
@@ -320,12 +321,17 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 					migrationRevision: MIGRATION_REVISION,
 					createdBy: APP_VERSION,
 					fill: async (partialDir) => {
+						if (generation.upgradeFrom) {
+							await upgradeGeneration(generation.upgradeFrom.dir, partialDir);
+							return;
+						}
 						report = await migrateZeroGeneration({
 							zeroRoot: hostRoot,
 							targetDir: partialDir,
 							passphrase: bootstrap.cookieEncryptionKey,
 							onProgress: http.reportMigration,
 						});
+						await upgradeSubscriptionFile(partialDir);
 					},
 				});
 			} catch (error) {
@@ -361,16 +367,17 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 					skipped: report.skipped,
 				});
 			}
-			await createSystemNoticeStore({
-				dir: generation.dir,
-				runningVersion: APP_VERSION,
-				releaseNotes,
-			}).append({
-				kind: "migrated",
-				cardSkinsDropped: report?.skipped.some((s) => s.path === "card-skins") ?? false,
-				masterTargetCleared:
-					report?.skipped.some((s) => s.path === MASTER_TARGET_SKIPPED_PATH) ?? false,
-			});
+			if (report)
+				await createSystemNoticeStore({
+					dir: generation.dir,
+					runningVersion: APP_VERSION,
+					releaseNotes,
+				}).append({
+					kind: "migrated",
+					cardSkinsDropped: report.skipped.some((s) => s.path === "card-skins") ?? false,
+					masterTargetCleared:
+						report.skipped.some((s) => s.path === MASTER_TARGET_SKIPPED_PATH) ?? false,
+				});
 		}
 
 		// 开机之后要告诉主人的事(⑧)记在用着的那一代里。启动器判死过比我新的版本,各记一条「X 起不来」;

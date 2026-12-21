@@ -180,6 +180,40 @@ describe("数据代接在开机路径上 e2e", () => {
 		await rm(dataDir, { recursive: true, force: true });
 	});
 
+	it("升级格式 1 时保留原代、标签与运行数据，重启只用格式 2", async () => {
+		const old = join(generationsDir(), "1");
+		const next = join(generationsDir(), "2");
+		await mkdir(join(old, "config"), { recursive: true });
+		const metadata = JSON.stringify({
+			formatVersion: 1,
+			migrationRevision: 53,
+			source: { kind: "empty" },
+			createdAt: "2026-12-01",
+			lastActiveAt: "2026-12-01",
+			createdBy: "test",
+		});
+		await writeFile(join(old, GENERATION_FILE), metadata);
+		const oldFile = {
+			tags: [{ id: "00000000-0000-4000-8000-000000000001", name: "直播" }],
+			subscriptions: [],
+		};
+		const file = join("config", "subscriptions.json");
+		await writeFile(join(old, file), JSON.stringify(oldFile));
+		await mkdir(join(old, "history"));
+		await writeFile(join(old, "history", "marker"), "saved");
+		handle = await start();
+		expect(JSON.parse(await readFile(join(next, file), "utf8"))).toEqual({
+			...oldFile,
+			groups: [],
+		});
+		expect(await readFile(join(next, "history", "marker"), "utf8")).toBe("saved");
+		expect(await readFile(join(old, file), "utf8")).toBe(JSON.stringify(oldFile));
+		expect(await readFile(join(old, GENERATION_FILE), "utf8")).toBe(metadata);
+		await handle.close("restart");
+		handle = await start();
+		expect((await readdir(generationsDir())).sort()).toEqual(["1", "2"]);
+	});
+
 	it("搬家详情从等待回调到真实第一步,迁完才交运行详情", async () => {
 		await placeZeroGeneration();
 		let releaseMigration!: () => void;
@@ -264,7 +298,7 @@ describe("数据代接在开机路径上 e2e", () => {
 			await readFile(join(generation, GENERATION_FILE), "utf8"),
 		) as GenerationFile;
 		expect(file).toMatchObject({
-			formatVersion: 1,
+			formatVersion: 2,
 			migrationRevision: MIGRATION_REVISION,
 			source: { kind: "zero" },
 		});

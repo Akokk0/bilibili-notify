@@ -9,6 +9,7 @@ import {
 	type BuiltinTemplates,
 	type EffectiveMembershipTemplate,
 	type EffectiveTemplates,
+	mergeMembershipTemplates,
 	withMembershipDefaults,
 	withTemplateDefaults,
 } from "../texts/builtin";
@@ -125,8 +126,7 @@ export function resolveTemplates(
 	const { membership: _own, ...ownText } = own ?? {};
 	// 关着的覆盖等于没覆盖:整份回落全局那份,别把全局的自定义文案吞掉。体系 id 来自盘上,
 	// 用展开与 fromEntries 定义属性(不走赋值),`__proto__` 这样的键也只是一格普通数据。
-	const enabledOwn = Object.entries(own?.membership ?? {}).filter(([, bundle]) => bundle.enabled);
-	const membershipStored = { ...defaults.templates.membership, ...Object.fromEntries(enabledOwn) };
+	const membershipStored = mergeMembershipTemplates(defaults.templates.membership, own?.membership);
 	const merged = withTemplateDefaults(
 		{ ...merge(text, ownText), membership: membershipStored },
 		factory,

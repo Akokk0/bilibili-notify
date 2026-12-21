@@ -35,6 +35,7 @@ import {
  *     `"qq"` 算而 `"QQ 官方机器人"` 不算,看着像判据写错了,不是。别把它「修」成两边都算或两边都不算。
  *   - **CQ 码**:字符串、模板、正则字面量的文字里出现 `[CQ:`(正则里写成 `\[CQ:` 也算),分大小写。
  * - `user_id` / `group_id` 按段拼接,所以驼峰的 `userId` / `groupId` 也算(主人 10-12 定:认)。**同名不同物**:
+ *   聚合订阅的归属和解散确认仅按完整字段名豁免 `group_id`，不豁免前后缀或其他地址词。
  *   `packages/internal/src/post.ts` 里作品正文「@某人」片段的 `userId` 是来源那边的用户,不是推送平台的,语法上分不开,
  *   如实记在棘轮表里。`webhook` **不在词表**(主人 10-12 定:通用技术词;核心按适配器种类分叉那一类归推送守卫③)。
  * - `transport`、`openid` 是词表里最容易撞上别的意思的两个词(HTTP 传输、OpenID Connect),判据分不开。今天核心里 `transport`
@@ -78,7 +79,7 @@ export const ALLOWLIST = {
 
 /** 报错后面带的那句:越界怎么办。 */
 export const ADVICE =
-	"若是越界(核心里不许出现推送平台专有词):走中立的适配器描述与能力,不要起别的名字躲;若确是同名不同物(`userId` / `groupId` / `transport` / `openid` 在别的语境里是别的意思,如 `pino.transport`)或这道守卫的判据打不准:去问主人,由主人定是加上限还是改判据(这道没有排除表,同名不同物只能如实记在棘轮表里),不要自己加;数降了就当场把这一格调低";
+	"若是越界(核心里不许出现推送平台专有词):走中立的适配器描述与能力,不要起别的名字躲;若确是同名不同物(`userId` / `groupId` / `transport` / `openid` 在别的语境里是别的意思,如 `pino.transport`)或这道守卫的判据打不准:去问主人,由主人定是加上限还是改判据,不要自己加;数降了就当场把这一格调低";
 
 /**
  * 按段拼接组:紧凑写法(去掉 `-` 与 `_`、小写)正好等于某几段连续的段。
@@ -136,14 +137,17 @@ function hasRun(segments, compact) {
 }
 
 /** 一串段命中的按段拼接词。 */
-function segmentWordsOf(segments) {
-	return SEGMENT_WORDS.filter((word) => hasRun(segments, compactOf(word)));
+function segmentWordsOf(run, segments) {
+	const subscriptionRef = run === "subscriptionGroupId" || run === "confirmSubscriptionGroupId";
+	return SEGMENT_WORDS.filter(
+		(word) => !(subscriptionRef && word === "group_id") && hasRun(segments, compactOf(word)),
+	);
 }
 
 /** 一个名字(标识符)命中了词表里的哪些词,按词表顺序;没有给 `[]`。 */
 export function wordsInIdentifier(name) {
 	const segments = identifierSegments(name.replace(/^#/, ""));
-	const words = segmentWordsOf(segments);
+	const words = segmentWordsOf(name, segments);
 	if (segments.includes(QQ_WORD)) words.push(QQ_WORD);
 	return words;
 }
@@ -154,7 +158,7 @@ export function wordsInText(text) {
 	const words = new Set();
 	for (const run of text.match(TEXT_RUN) ?? []) {
 		const segments = run.split("-").flatMap((part) => identifierSegments(part));
-		for (const word of segmentWordsOf(segments)) words.add(word);
+		for (const word of segmentWordsOf(run, segments)) words.add(word);
 	}
 	const hits = SEGMENT_WORDS.filter((word) => words.has(word));
 	if (QQ_TEXT_PATTERN.test(text)) hits.push(QQ_WORD);
@@ -246,6 +250,30 @@ describe("推送守卫②的判据:算", () => {
 			expect(wordsInIdentifier(name), name).not.toEqual([]);
 		}
 		expect(wordsIn("const o = { userId: 1, group_id: 2 };")).toEqual(["user_id", "group_id"]);
+	});
+
+	it("订阅聚合只放行两个完整字段名，群地址和同一段文字中的其他平台词仍拦截", () => {
+		expect(
+			wordsIn(
+				'const ref = { subscriptionGroupId, confirmSubscriptionGroupId: query("confirmSubscriptionGroupId") };',
+			),
+		).toEqual([]);
+		for (const key of [
+			"groupId",
+			"group_id",
+			"chatGroupId",
+			"confirmGroupId",
+			"otherSubscriptionGroupId",
+			"subscriptionGroupIdSuffix",
+			"subscription_group_id",
+		]) {
+			expect(wordsInIdentifier(key), key).toContain("group_id");
+		}
+		expect(wordsInText("subscriptionGroupId=1&groupId=2&user_id=3")).toEqual([
+			"user_id",
+			"group_id",
+		]);
+		expect(wordsInText("subscriptionGroupId=1&user_id=3")).toEqual(["user_id"]);
 	});
 
 	it("连续段拼接而不是「有一段等于」:`miniAppCard`、`oneBotAdapter`、`C2C` 都是几段拼起来的", () => {

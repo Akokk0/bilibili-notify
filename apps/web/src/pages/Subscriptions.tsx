@@ -7,9 +7,11 @@ import {
 	creatorSearchHint,
 	type SourceEntry,
 	type SubscriptionCreateRequest,
+	type SubscriptionGroup,
 } from "@bilibili-notify/contract";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { colorFromSeed } from "@bilibili-notify/internal/identity";
+import { DEFAULT_LIVE_START } from "@bilibili-notify/internal/live-monitor";
 import {
 	AddCard,
 	Avatar,
@@ -49,8 +51,14 @@ import {
 	subscriptionIdentityOf,
 } from "../types/domain";
 import { copyToClipboard } from "../utils/clipboard";
-import { displayName } from "./subscriptions/helpers";
 import { computeMenuPosition } from "./subscriptions/menu-position";
+import {
+	accountMatches,
+	GROUPS_PATH,
+	inheritedFeatures,
+	subscriptionItems,
+	useSubscriptionGroups,
+} from "./subscriptions/subscription-groups";
 import {
 	registeredSources,
 	type SubscriptionPlatform,
@@ -59,6 +67,11 @@ import {
 import { SUBSCRIPTION_CARD_MIN_HEIGHT, SubscriptionCard } from "./subscriptions/SubscriptionCard";
 import { SubscriptionCardMenu } from "./subscriptions/SubscriptionCardMenu";
 import { SubscriptionDialog } from "./subscriptions/SubscriptionDialog";
+import { SubscriptionGroupCard } from "./subscriptions/SubscriptionGroupCard";
+import {
+	SubscriptionGroupDialog,
+	type SubscriptionGroupDraft,
+} from "./subscriptions/SubscriptionGroupDialog";
 import { TagEditDialog } from "./subscriptions/TagEditDialog";
 import { TagManagerDialog } from "./subscriptions/TagManagerDialog";
 
@@ -69,7 +82,7 @@ type FilterId = "all" | "enabled" | "disabled";
 
 interface FilterDef {
 	id: FilterId;
-	matches: (s: Subscription) => boolean;
+	matches: (s: { enabled: boolean }) => boolean;
 }
 
 /** 胶囊上的字在组件里按 `id` 取(画的时候才取,换了语言跟着变)。 */
@@ -138,6 +151,7 @@ type ExistingIdentities = ReadonlyMap<SourceKey, ReadonlySet<string>>;
  * 订阅过的(同一来源 + 同一外部 id)标「已订阅」、挑不了 —— 绝不跨来源。
  */
 function NewSubDialog({
+	forGroup,
 	onPick,
 	onCancel,
 	pending,
@@ -145,6 +159,7 @@ function NewSubDialog({
 	existing,
 	sources,
 }: {
+	forGroup?: boolean;
 	onPick: (source: SourceEntry, candidate: CreatorCandidateView) => void;
 	onCancel: () => void;
 	pending: boolean;
@@ -233,8 +248,12 @@ function NewSubDialog({
 			onCancel={onCancel}
 			width={420}
 			bodyClassName="p-5"
-			title={t("subs.new.title")}
-			description={t("subs.new.description", { label: descriptor?.label ?? "" })}
+			title={forGroup ? t("subs.groups.add") : t("subs.new.title")}
+			description={
+				forGroup
+					? t("subs.groups.addHint")
+					: t("subs.new.description", { label: descriptor?.label ?? "" })
+			}
 		>
 			{sources.length > 1 ? (
 				// 与推送目标页「新建连接」那一排平台同一个样子:名字与标识色都取来源表里的描述符。
@@ -517,6 +536,15 @@ export default function Subscriptions() {
 	const tagsQuery = useSubscriptionTags();
 	const tags = tagsQuery.data;
 	const subs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
+	const groupsQuery = useSubscriptionGroups(subs);
+	const items = useMemo(() => subscriptionItems(subs, groupsQuery.byId), [subs, groupsQuery.byId]);
+	const [groupDraft, setGroupDraft] = useState<SubscriptionGroupDraft | null>(null);
+	const groupToggle = useMutation({
+		mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+			api.patch<SubscriptionGroup>(GROUPS_PATH + "/" + id, { enabled }),
+		onError: (err) => setError(err.message),
+		onSettled: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
+	});
 	const targets = targetsQuery.data ?? [];
 	// 拓展列表只是锦上添花(平台选择、拓展订阅的平台与「没开」),拿不到就不重试 —— 同推送目标页。
 	/** 没回来(还在读 / 读失败)时是 `undefined`:那时不下「拓展没在跑」的结论。 */
@@ -566,7 +594,10 @@ export default function Subscriptions() {
 	/** 右键 / 长按打开的快捷菜单:目标订阅 + 触发点坐标。 */
 	const [menuAt, setMenuAt] = useState<{ subId: string; x: number; y: number } | null>(null);
 	/** 待二次确认的删除(单个来自右键 / 抽屉,多个来自批量)。 */
-	const [pendingDelete, setPendingDelete] = useState<{ ids: string[] } | null>(null);
+	const [pendingDelete, setPendingDelete] = useState<{
+		ids: string[];
+		groups: SubscriptionGroup[];
+	} | null>(null);
 	/** 标签表管理与单条订阅挑标签分别拥有自己的弹窗。 */
 	const [managingTags, setManagingTags] = useState(false);
 	const [tagEditId, setTagEditId] = useState<string | null>(null);
@@ -595,7 +626,7 @@ export default function Subscriptions() {
 	const tagStats = useMemo(() => {
 		const counts = new Map<string, number>();
 		let untagged = 0;
-		for (const s of subs) {
+		for (const s of items) {
 			if (s.tagIds.length === 0) {
 				untagged++;
 			} else {
@@ -603,7 +634,7 @@ export default function Subscriptions() {
 			}
 		}
 		return { counts, untagged };
-	}, [subs]);
+	}, [items]);
 	// 选着的那个标签被别处删掉了(标签表重取之后它不在了):退回「全部」,别留一个看不见也点不掉的筛选。
 	const activeTagFilter =
 		tagFilter === null || tagFilter === UNTAGGED || tagTable.some((tag) => tag.id === tagFilter)
@@ -611,33 +642,46 @@ export default function Subscriptions() {
 			: null;
 
 	const filtered = useMemo(() => {
-		const ql = q.trim().toLowerCase();
-		return subs.filter((s) => {
-			if (!filterDef.matches(s)) return false;
-			if (activeTagFilter === UNTAGGED && s.tagIds.length > 0) return false;
-			if (activeTagFilter && activeTagFilter !== UNTAGGED && !s.tagIds.includes(activeTagFilter)) {
-				return false;
-			}
-			if (!ql) return true;
-			return (
-				// 按身份里的外部 id 或可读展示账号搜:B 站就是 uid,抖音也可按抖音号搜。
-				subscriptionIdentityOf(s).externalId.toLowerCase().includes(ql) ||
-				(s.cachedProfile?.displayId ?? "").toLowerCase().includes(ql) ||
-				displayName(s, subscriptionPlatformOf(subscriptionIdentityOf(s), sourceTable))
-					.toLowerCase()
-					.includes(ql) ||
-				(s.notes ?? "").toLowerCase().includes(ql)
-			);
+		const query = q.trim().toLowerCase();
+		return items.flatMap((item) => {
+			if (!filterDef.matches(item)) return [];
+			if (activeTagFilter === UNTAGGED && item.tagIds.length > 0) return [];
+			if (activeTagFilter && activeTagFilter !== UNTAGGED && !item.tagIds.includes(activeTagFilter))
+				return [];
+			const groupMatch =
+				item.group &&
+				(item.group.name.toLowerCase().includes(query) ||
+					item.group.id.includes(query) ||
+					tagTable.some(
+						(tag) => item.group?.tagIds.includes(tag.id) && tag.name.toLowerCase().includes(query),
+					));
+			const matchIds = item.members
+				.filter(
+					(sub) =>
+						(query &&
+							accountMatches(
+								sub,
+								query,
+								subscriptionPlatformOf(sub.identity, sourceTable),
+								tagTable,
+							)) ||
+						(!query && activeTagFilter && sub.tagIds.includes(activeTagFilter)),
+				)
+				.map((s) => s.id);
+			return query && !groupMatch && !matchIds.length ? [] : [{ ...item, matchIds }];
 		});
-	}, [subs, filterDef, q, activeTagFilter, sourceTable]);
+	}, [items, filterDef, q, activeTagFilter, sourceTable, tagTable]);
 
 	const filterCounts: Record<FilterId, number> = {
-		all: subs.length,
-		enabled: subs.filter((s) => s.enabled).length,
-		disabled: subs.filter((s) => !s.enabled).length,
+		all: items.length,
+		enabled: items.filter((s) => s.enabled).length,
+		disabled: items.filter((s) => !s.enabled).length,
 	};
 
 	const drawerSub = drawerSubId ? (subs.find((s) => s.id === drawerSubId) ?? null) : null;
+	const drawerGroup = drawerSub?.subscriptionGroupId
+		? groupsQuery.byId.get(drawerSub.subscriptionGroupId)
+		: undefined;
 	const menuSub = menuAt ? (subs.find((s) => s.id === menuAt.subId) ?? null) : null;
 	const tagSub = tagEditId ? (subs.find((s) => s.id === tagEditId) ?? null) : null;
 	const menuPos =
@@ -718,25 +762,51 @@ export default function Subscriptions() {
 		setSelection(new Set());
 	}
 
+	/** 确认范围固定在打开弹窗时。期间成员有变，服务器仍会复核最后一人。 */
+	function requestDelete(ids: string[]) {
+		const chosen = new Set(ids);
+		const members = subs.filter(
+			(sub) =>
+				chosen.has(sub.id) ||
+				(sub.subscriptionGroupId && chosen.has("groups/" + sub.subscriptionGroupId)),
+		);
+		const deleted = new Set(members.map((s) => s.id));
+		const groups = [...groupsQuery.byId.values()].filter(
+			(group) =>
+				members.some((m) => m.subscriptionGroupId === group.id) &&
+				!subs.some((m) => m.subscriptionGroupId === group.id && !deleted.has(m.id)),
+		);
+		if (members.length) setPendingDelete({ ids: [...deleted], groups });
+	}
 	/** 统一执行删除(单个 / 批量),由确认框确认后触发。 */
 	function confirmDelete(): void {
 		const target = pendingDelete;
 		if (!target) return;
-		void Promise.allSettled(target.ids.map((id) => api.delete(`/api/subscriptions/${id}`))).then(
-			(results) => {
-				qc.invalidateQueries({ queryKey: ["subscriptions"] });
-				const failed = results.filter((r) => r.status === "rejected").length;
-				if (failed > 0) {
-					setError(t("subs.error.deleteFailed", { failed, total: target.ids.length }));
-				}
-				setSelection((sel) => {
-					const next = new Set(sel);
-					for (const id of target.ids) next.delete(id);
-					return next;
-				});
-				if (drawerSubId && target.ids.includes(drawerSubId)) setDrawerSubId(null);
-			},
-		);
+		void Promise.allSettled(
+			target.ids.map((id) => {
+				const subscriptionGroupId = subs.find((s) => s.id === id)?.subscriptionGroupId;
+				const confirmed =
+					subscriptionGroupId && target.groups.some((g) => g.id === subscriptionGroupId);
+				return api.delete(
+					"/api/subscriptions/" +
+						id +
+						(confirmed ? "?confirmSubscriptionGroupId=" + subscriptionGroupId : ""),
+				);
+			}),
+		).then((results) => {
+			qc.invalidateQueries({ queryKey: ["subscriptions"] });
+			const failed = results.filter((r) => r.status === "rejected").length;
+			if (failed > 0) {
+				setError(t("subs.error.deleteFailed", { failed, total: target.ids.length }));
+			}
+			setSelection((sel) => {
+				const next = new Set(sel);
+				for (const id of target.ids) next.delete(id);
+				for (const group of target.groups) next.delete("groups/" + group.id);
+				return next;
+			});
+			if (drawerSubId && target.ids.includes(drawerSubId)) setDrawerSubId(null);
+		});
 		setPendingDelete(null);
 	}
 
@@ -756,22 +826,46 @@ export default function Subscriptions() {
 		setShowNewDialog(false);
 	}
 
-	const cards = filtered.map((sub) => (
-		<SubscriptionCard
-			key={sub.id}
-			sub={sub}
-			selected={selection.has(sub.id)}
-			togglePending={patchSub.isPending && patchSub.variables?.id === sub.id}
-			onClick={() => setDrawerSubId(sub.id)}
-			onToggleSelect={() => toggleSelect(sub.id)}
-			onToggleEnabled={(on) => patchSub.mutate({ id: sub.id, patch: { enabled: on } })}
-			onRequestMenu={(pos) => setMenuAt({ subId: sub.id, x: pos.x, y: pos.y })}
-			platform={platformOf(sub)}
-			extensionSettings={<ExtensionSettingsButton id={subscriptionIdentityOf(sub).sourceKey} />}
-			tags={tags}
-			globalFeatures={globalFeatures}
-		/>
-	));
+	const cards = filtered.map(({ id, group, members, matchIds }) => {
+		if (group)
+			return (
+				<SubscriptionGroupCard
+					key={`${id}:${matchIds.join(",")}`}
+					group={group}
+					members={members}
+					sources={sourceTable}
+					tags={tagTable}
+					selected={selection.has(id)}
+					onSelect={() => toggleSelect(id)}
+					matchIds={matchIds}
+					globalFeatures={globalFeatures}
+					onEdit={() => setGroupDraft({ group, memberIds: members.map((s) => s.id) })}
+					onOpen={(sub) => setDrawerSubId(sub.id)}
+					onToggle={(enabled) => groupToggle.mutate({ id: group.id, enabled })}
+					onMemberToggle={(sub, enabled) => patchSub.mutate({ id: sub.id, patch: { enabled } })}
+					memberBusy={patchSub.isPending ? patchSub.variables?.id : undefined}
+					groupBusy={groupToggle.isPending}
+				/>
+			);
+		const sub = members[0];
+		if (!sub) return null;
+		return (
+			<SubscriptionCard
+				key={sub.id}
+				sub={sub}
+				selected={selection.has(sub.id)}
+				togglePending={patchSub.isPending && patchSub.variables?.id === sub.id}
+				onClick={() => setDrawerSubId(sub.id)}
+				onToggleSelect={() => toggleSelect(sub.id)}
+				onToggleEnabled={(on) => patchSub.mutate({ id: sub.id, patch: { enabled: on } })}
+				onRequestMenu={(pos) => setMenuAt({ subId: sub.id, x: pos.x, y: pos.y })}
+				platform={platformOf(sub)}
+				extensionSettings={<ExtensionSettingsButton id={subscriptionIdentityOf(sub).sourceKey} />}
+				tags={tags}
+				globalFeatures={globalFeatures}
+			/>
+		);
+	});
 	if (!q.trim() && filterId === "all" && !activeTagFilter) {
 		cards.push(
 			<AddCard
@@ -855,6 +949,12 @@ export default function Subscriptions() {
 				>
 					{t("subs.selection.clear")}
 				</Btn>
+				{selection.size === 0 &&
+					(sources.length > 0 || subs.some((s) => !s.subscriptionGroupId)) && (
+						<Btn size="sm" variant="outline" onClick={() => setGroupDraft({ memberIds: [] })}>
+							{t("subs.groups.create")}
+						</Btn>
+					)}
 				{selection.size > 0 ? (
 					// 状态条不是「选中的某一项」,不吃整句选中语汇 —— 只吃那块不透明粉底
 					// (旧 bg-bn-pink/12 的纱在壁纸皮肤下会隐形,同标签胶囊踩过的雷)。
@@ -864,17 +964,24 @@ export default function Subscriptions() {
 						<span className="whitespace-nowrap">
 							{t("subs.selection.count", { count: selection.size })}
 						</span>
+						{[...selection].every((id) =>
+							subs.some((s) => s.id === id && !s.subscriptionGroupId),
+						) && (
+							<Btn
+								size="sm"
+								variant="primary"
+								onClick={() => setGroupDraft({ memberIds: [...selection] })}
+							>
+								{t("subs.groups.create")}
+							</Btn>
+						)}
 						<Btn size="sm" variant="ghost" onClick={() => void bulkSetEnabled(true)}>
 							{t("subs.selection.enable")}
 						</Btn>
 						<Btn size="sm" variant="ghost" onClick={() => void bulkSetEnabled(false)}>
 							{t("subs.selection.disable")}
 						</Btn>
-						<Btn
-							size="sm"
-							variant="danger"
-							onClick={() => setPendingDelete({ ids: [...selection] })}
-						>
+						<Btn size="sm" variant="danger" onClick={() => requestDelete([...selection])}>
 							{t("subs.selection.delete")}
 						</Btn>
 					</div>
@@ -901,7 +1008,7 @@ export default function Subscriptions() {
 				</span>
 				<TagChip
 					label={t("subs.tags.all")}
-					count={subs.length}
+					count={items.length}
 					active={activeTagFilter === null}
 					onClick={() => setTagFilter(null)}
 				/>
@@ -935,12 +1042,13 @@ export default function Subscriptions() {
 				</div>
 			</div>
 
+			{groupsQuery.error && <ErrorNote>{t("subs.groups.missing")}</ErrorNote>}
 			{invalidSubscriptions.map((problem) => (
 				<WarnNote key={`${problem.reporter}:${problem.code}`}>{problem.message}</WarnNote>
 			))}
 			{error ? <ErrorNote>{error}</ErrorNote> : null}
 
-			{subsQuery.isLoading ? (
+			{subsQuery.isLoading || groupsQuery.loading ? (
 				<LoadingBlock label={t("subs.list.loading")} hint={t("subs.list.loadingHint")} />
 			) : null}
 			{subsQuery.error ? (
@@ -949,6 +1057,8 @@ export default function Subscriptions() {
 				</ErrorNote>
 			) : null}
 			{subsQuery.data &&
+			!groupsQuery.loading &&
+			!groupsQuery.error &&
 			filtered.length === 0 &&
 			(q.trim() || filterId !== "all" || activeTagFilter) ? (
 				<EmptyNote>
@@ -973,6 +1083,55 @@ export default function Subscriptions() {
 				))}
 			</div>
 
+			{groupDraft && (
+				<SubscriptionGroupDialog
+					draft={groupDraft}
+					inputs={{
+						targets,
+						connections: connectionsQuery.data,
+						capabilities: capabilitiesQuery.data,
+						globalFeatures,
+					}}
+					renderLookup={
+						sources.length
+							? (pending, onPick, onCancel) => {
+									const taken = new Map(existing);
+									for (const s of pending) {
+										const { sourceKey, externalId } = s.identity;
+										taken.set(sourceKey, new Set([...(taken.get(sourceKey) ?? []), externalId]));
+									}
+									return (
+										<NewSubDialog
+											forGroup
+											onPick={(source, candidate) =>
+												onPick(
+													makeEmptySubscription({
+														sourceKey: source.key,
+														externalId: candidate.externalId,
+													}),
+													candidateProfile(candidate),
+												)
+											}
+											onCancel={onCancel}
+											pending={false}
+											error={null}
+											existing={taken}
+											sources={sources}
+										/>
+									);
+								}
+							: undefined
+					}
+					subs={subs}
+					tags={tags}
+					sources={sourceTable}
+					onClose={() => setGroupDraft(null)}
+					onSaved={() => {
+						setGroupDraft(null);
+						setSelection(new Set());
+					}}
+				/>
+			)}
 			{newDraft ? (
 				<SubscriptionDialog
 					sub={newDraft.subscription}
@@ -1009,8 +1168,11 @@ export default function Subscriptions() {
 					capabilities={capabilitiesQuery.data}
 					platform={platformOf(drawerSub)}
 					tags={tags}
-					globalFeatures={globalFeatures}
-					globalLiveStart={globalsQuery.data?.defaults?.liveStart}
+					globalFeatures={inheritedFeatures(drawerGroup, globalFeatures)}
+					globalLiveStart={{
+						...(globalsQuery.data?.defaults.liveStart ?? DEFAULT_LIVE_START),
+						...drawerGroup?.overrides.liveStart,
+					}}
 					focusSection={drawerFocus}
 					onClose={() => {
 						setDrawerSubId(null);
@@ -1025,7 +1187,7 @@ export default function Subscriptions() {
 							},
 						});
 					}}
-					onDelete={() => setPendingDelete({ ids: [drawerSub.id] })}
+					onDelete={() => requestDelete([drawerSub.id])}
 				/>
 			) : null}
 
@@ -1062,13 +1224,15 @@ export default function Subscriptions() {
 						);
 					}}
 					onEditTags={() => setTagEditId(menuSub.id)}
-					onDelete={() => setPendingDelete({ ids: [menuSub.id] })}
+					onDelete={() => requestDelete([menuSub.id])}
 				/>
 			) : null}
 
 			{managingTags ? (
 				<TagManagerDialog
-					subscriptions={subsQuery.isError ? undefined : subsQuery.data}
+					subscriptions={
+						subsQuery.isSuccess && !groupsQuery.error && !groupsQuery.loading ? items : undefined
+					}
 					onClose={() => setManagingTags(false)}
 				/>
 			) : null}
@@ -1093,7 +1257,18 @@ export default function Subscriptions() {
 							? t("subs.delete.titleMany", { count: pendingDelete.ids.length })
 							: t("subs.delete.titleOne")
 					}
-					message={t("subs.delete.message")}
+					message={
+						<>
+							{t("subs.delete.message")}
+							{pendingDelete.groups.length > 0 && (
+								<p>
+									{t("subs.groups.last", {
+										names: pendingDelete.groups.map((g) => g.name).join(" · "),
+									})}
+								</p>
+							)}
+						</>
+					}
 					confirmLabel={t("subs.delete.confirm")}
 					danger
 					onConfirm={confirmDelete}

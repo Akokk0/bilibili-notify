@@ -176,6 +176,7 @@ function start(): void {
 		}),
 	} as unknown as ImageRenderer;
 	handle = bindLivePush({
+		initialSubscriptions: subs.values(),
 		bus,
 		logger,
 		sessions,
@@ -943,6 +944,25 @@ describe("拉取式的周期「正在直播」(fetchLiveStatus)", () => {
 });
 
 describe("重启补报", () => {
+	it.each([true, false])(
+		"聚合暂停后恢复不补推已在播场次（启动时已暂停 %s）",
+		async (pausedAtBoot) => {
+			settings = baseSettings({ catchUpOnBoot: true });
+			const member = { ...SUB, subscriptionGroupId: "g" };
+			subs.set(SUB.id, { ...member, enabled: !pausedAtBoot });
+			start();
+			const toggle = (enabled: boolean) => {
+				const sub = { ...member, enabled };
+				subs.set(sub.id, sub);
+				bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+			};
+			if (!pausedAtBoot) toggle(false);
+			toggle(true);
+			liveStatus({ startedAt: isoOf(T0 - 30 * MINUTE) });
+			await settle();
+			expect(sent).toHaveLength(0);
+		},
+	);
 	it("BN 起来后第一次收到在播、没见过这一场的开播:补报一张「正在直播」(推送类型 CatchUp,走开播的路由),之后的状态不再补", async () => {
 		settings = baseSettings({ catchUpOnBoot: true });
 		start();

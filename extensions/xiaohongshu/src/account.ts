@@ -28,34 +28,15 @@ import {
 const SECRET = "login.session";
 // A cancelled save may survive a failed delete. Only a confirmed session can be restored.
 const pendingPrefix = "pending:";
-// 官网的普通手机号登录和二维码并排。只有安全验证弹窗里的输入框才属于扫码后的二次验证。
 const challenge =
 	":is(#captcha_container, #captcha-container, .captcha-container, .verify-container, .r-captcha-modal, .captcha-modal, .fe-captcha-app:has(.captcha-modal__header, .sms-code-get-text))";
-// 验证层可能只有子元素占位，容器本身没有可用的截图区域。按钮也需单独限定范围。
-const inChallenge = (...selectors: string[]) =>
-	selectors.map((selector) => `${challenge} ${selector}`).join(", ");
-const smsVerification = {
-	verificationOrigins: ["https://www.xiaohongshu.com"],
-	sms: {
-		phone: `${challenge} input:is([placeholder*="手机号"], [autocomplete="tel"]):not([readonly])`,
-		input: `${challenge} input:is([placeholder*="验证码"], [autocomplete="one-time-code"])`,
-		send: inChallenge(
-			".sms-code-get-text",
-			".resend-box > .text-default",
-			"::-p-text(获取验证码)",
-			"::-p-text(重新发送)",
-			"::-p-text(发送验证码)",
-		),
-		submit: inChallenge(
-			".btn.btn-block:not(.btn-disabled)",
-			"::-p-aria(确认)",
-			"::-p-aria(提交)",
-			"::-p-aria(验证)",
-			"::-p-aria(下一步)",
-		),
-		error: inChallenge(".error-box span", "[role=alert]"),
-	},
+const website = {
+	url: "https://www.xiaohongshu.com/explore",
+	resourceDomains: ["xiaohongshu.com", "xhscdn.com"],
+	verificationSelector: `${challenge}, iframe[src*="/captcha/"]`,
+	errorCodeParam: "error_code",
 };
+type Profile = { uid: string; name: string; avatarUrl: string | undefined };
 type Session = { web: WebSession; uid: string; name: string; avatar?: ImageRef };
 export function createAccount(ctx: ExtensionContext) {
 	const { request, cancelled, unavailable, cooldown, cooldownMs, pause } = createClient(ctx);
@@ -112,38 +93,48 @@ export function createAccount(ctx: ExtensionContext) {
 			return ctx.secrets.set(SECRET, value);
 		});
 	}
-	async function verify(
-		web: WebSession,
-		s: AbortSignal,
-		expected?: string,
-		interactive = false,
-	): Promise<Result> {
+	async function inspect(web: WebSession, s: AbortSignal): Promise<Result<Profile>> {
 		const me = await request(web, { op: "v2/user/me" }, s);
 		if (s.aborted) return cancelled();
-		function rejected(reason: Failure) {
-			if (reason.code === "unauthorized") {
+		if (!me.ok) return me;
+		// 小红书也会给游客发 web_session，必须从账号接口确认身份。
+		if (me.data.guest === true || !webSessionId(web))
+			return fail("unauthorized", ctx.i18n.t("auth.failed"));
+		const uid = id(me.data.user_id),
+			name = str(me.data.nickname);
+		if (!uid || !name) return unavailable();
+		return ok({ uid, name, avatarUrl: mediaUrl(me.data.images ?? me.data.imageb) });
+	}
+	async function verify(web: WebSession, s: AbortSignal, expected?: string): Promise<Result> {
+		const profile = await inspect(web, s);
+		if (s.aborted) return cancelled();
+		if (!profile.ok) {
+			if (profile.code === "unauthorized") {
 				const message = ctx.i18n.t(expected ? "auth.expired" : "auth.failed");
 				publish({ status: expected ? "expired" : "error", message });
-				return fail(reason.code, message, { upstreamCode: reason.upstreamCode });
+				return fail(profile.code, message, { upstreamCode: profile.upstreamCode });
 			}
-			error(reason.message);
+			error(profile.message);
 			if (expected && !s.aborted) {
 				const delay = cooldownMs() || 60000;
 				timer = ctx.setTimeout(() => verify(web, s, expected), Math.min(delay, 2_147_483_647));
 			}
-			return reason;
+			return profile;
 		}
-		if (!me.ok) return rejected(me);
-		const uid = id(me.data.user_id),
-			name = str(me.data.nickname);
-		if (me.data.guest === true || !webSessionId(web))
-			return rejected(fail("unauthorized", ctx.i18n.t("auth.failed")));
-		if (!uid || !name) return rejected(unavailable());
-		if (expected && expected !== uid) {
+		if (expected && expected !== profile.uid) {
 			const message = ctx.i18n.t("auth.changed");
 			error(message);
 			return fail("conflict", message);
 		}
+		return saveAccount(web, profile, s, false);
+	}
+	async function saveAccount(
+		web: WebSession,
+		profile: Profile,
+		s: AbortSignal,
+		interactive: boolean,
+	): Promise<Result> {
+		const { uid, name, avatarUrl } = profile;
 		const saved = await saveSession(web, uid, s, interactive);
 		if (s.aborted) return cancelled();
 		if (!saved.ok) {
@@ -159,7 +150,7 @@ export function createAccount(ctx: ExtensionContext) {
 			if (s.aborted) return cancelled();
 			if (!committed.ok) ctx.logger.warn(ctx.i18n.t("auth.storage"), { code: committed.code });
 		}
-		const avatar = await image(ctx, mediaUrl(me.data.images ?? me.data.imageb), s);
+		const avatar = await image(ctx, avatarUrl, s);
 		if (avatar && !s.aborted && session === current) {
 			current.avatar = avatar;
 			publish(state);
@@ -236,10 +227,11 @@ export function createAccount(ctx: ExtensionContext) {
 	async function browserFailure(result: Failure, s: AbortSignal, waiting = false) {
 		const reason =
 			result.code === "rate_limited"
-				? await pause(
+				? (cooldown() ??
+					(await pause(
 						result.upstreamCode === 300012 ? "auth.ipRisk" : "auth.verify",
 						result.upstreamCode,
-					)
+					)))
 				: fail(
 						result.code,
 						ctx.i18n.t(waiting && result.code === "timeout" ? "auth.qrExpired" : "auth.browser"),
@@ -248,34 +240,27 @@ export function createAccount(ctx: ExtensionContext) {
 		error(reason.message);
 		return reason;
 	}
-	async function loginInBrowser(s: AbortSignal, owner?: BrowserLoginRequest) {
+	async function loginInBrowser(s: AbortSignal) {
 		const started = await ctx.beginBrowserLogin(
 			{
-				url: "https://www.xiaohongshu.com/explore",
-				resourceDomains: ["xiaohongshu.com", "xhscdn.com"],
+				...website,
 				qrSelector: ".login-container img.qrcode-img",
 				successSelector: ".main-container .user .link-wrapper .channel",
-				verificationSelector: `${challenge}, iframe[src*="/captcha/"]`,
-				...(owner && smsVerification),
-				errorPaths: owner
-					? ["/website-login/error"]
-					: ["/website-login/error", "/website-login/captcha"],
-				errorCodeParam: "error_code",
+				errorPaths: ["/website-login/error", "/website-login/captcha"],
 			},
 			s,
-			owner,
 		);
 		if (s.aborted) return cancelled();
 		if (!started.ok) {
-			if (!owner && started.code === "not_configured") return;
+			if (started.code === "not_configured") return;
 			return browserFailure(started, s);
 		}
-		if (!owner) publish({ status: "awaiting-scan", qr: started.qr });
-		const finished = started.completion
+		publish({ status: "awaiting-scan", qr: started.qr });
+		void started.completion
 			.then(async (result) => {
 				if (s.aborted) return cancelled();
 				if (!result.ok) return browserFailure(result, s, true);
-				if (!owner && !(Date.now() < Date.parse(started.qr.expiresAt))) {
+				if (!(Date.now() < Date.parse(started.qr.expiresAt))) {
 					const message = ctx.i18n.t("auth.qrExpired");
 					error(message);
 					return fail("timeout", message);
@@ -287,7 +272,7 @@ export function createAccount(ctx: ExtensionContext) {
 					return fail("unauthorized", message);
 				}
 				publish({ status: "confirming", message: ctx.i18n.t("auth.checking") });
-				return verify(web, s, undefined, !!owner);
+				return verify(web, s);
 			})
 			.catch(() => {
 				if (s.aborted) return cancelled();
@@ -295,7 +280,7 @@ export function createAccount(ctx: ExtensionContext) {
 				error(reason.message);
 				return reason;
 			});
-		return owner ? finished : ok();
+		return ok();
 	}
 	async function interactive(s: AbortSignal, owner: BrowserLoginRequest) {
 		let cleanup: Promise<Result> | undefined;
@@ -303,9 +288,39 @@ export function createAccount(ctx: ExtensionContext) {
 			if (!s.aborted && !session) cleanup = auth.logout();
 		};
 		owner.signal.addEventListener("abort", cancel, { once: true });
+		let checked: { snapshot: string; web: WebSession; profile: Profile } | undefined;
 		try {
-			const result = await loginInBrowser(s, owner);
-			return result ?? unavailable();
+			const started = await ctx.beginInteractiveLogin(
+				{
+					...website,
+					verificationOrigins: ["https://www.xiaohongshu.com"],
+					dialogSelector: ".login-container",
+					errorPaths: ["/website-login/error"],
+					sessionCookieNames: ["web_session"],
+					async checkSession(snapshot, checking) {
+						if (s.aborted || checking.aborted) return cancelled();
+						const web = restoreSession(ctx, snapshot);
+						if (!webSessionId(web)) return fail("unauthorized", ctx.i18n.t("auth.failed"));
+						const profile = await inspect(web, checking);
+						if (s.aborted || checking.aborted) return cancelled();
+						if (!profile.ok) return profile;
+						checked = { snapshot, web, profile };
+						return ok();
+					},
+				},
+				s,
+				owner,
+			);
+			const result = started.ok ? await started.completion : started;
+			if (s.aborted) return cancelled();
+			if (!result.ok) return await browserFailure(result, s, started.ok);
+			if (!checked || checked.snapshot !== result.cookieSnapshot) {
+				const message = ctx.i18n.t("auth.failed");
+				error(message);
+				return fail("unauthorized", message);
+			}
+			publish({ status: "confirming", message: ctx.i18n.t("auth.checking") });
+			return await saveAccount(checked.web, checked.profile, s, true);
 		} catch {
 			if (s.aborted) return cancelled();
 			const result = fail("unavailable", ctx.i18n.t("auth.browser"));

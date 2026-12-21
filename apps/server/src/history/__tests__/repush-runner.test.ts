@@ -47,6 +47,7 @@ import { createRepushRunner, type RepushRunner } from "../repush-runner.js";
 import { createRepushStore, type RepushStore } from "../repush-store.js";
 import { createHistoryStore, type HistoryStore } from "../store.js";
 
+let groupLifetime: AbortController | undefined;
 let dataDir: string;
 let history: HistoryStore;
 let repush: RepushStore;
@@ -72,6 +73,7 @@ let enabled: boolean;
 const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() });
 
 beforeEach(async () => {
+	groupLifetime = undefined;
 	dataDir = await mkdtemp(join(tmpdir(), "bn-runner-"));
 	log = logger();
 	const images = makeHistoryImages(dataDir);
@@ -96,6 +98,7 @@ beforeEach(async () => {
 	enabled = true;
 	ctx = makeTrackingContext();
 	runner = createRepushRunner({
+		groupSignal: () => groupLifetime?.signal,
 		history,
 		repush,
 		send: recordingSend,
@@ -196,6 +199,26 @@ describe("start — 立刻回", () => {
 });
 
 describe("补哪几条", () => {
+	it("暂停的聚合成员提示暂停，保留路由不提示已移除", async () => {
+		const entry = await seedPartial();
+		groupLifetime = new AbortController();
+		groupLifetime.abort();
+		routed = [];
+		expect((await runner.canRepush(entry))?.message).toContain("暂停");
+	});
+	it("补发首条发送期间暂停后又恢复，保留已送达结果但不继续发送后面的分条", async () => {
+		const entry = await seedPartial();
+		groupLifetime = new AbortController();
+		gate = () => {};
+		expect(started(await runner.start(entry.id, entry.createdAt, "missing"))).toBe(2);
+		groupLifetime.abort();
+		groupLifetime = new AbortController();
+		gate();
+		gate = null;
+		const row = await settled(entry);
+		expect(sent.map((s) => s.text)).toEqual(["词云"]);
+		expect(row.messages.at(-1)?.repushOf).toBe(1);
+	});
 	it("missing:只补没到的两条,已经送达的那条一次都不重发", async () => {
 		const entry = await seedPartial();
 		expect(started(await runner.start(entry.id, entry.createdAt, "missing"))).toBe(2);
@@ -296,6 +319,7 @@ describe("结果不明时拒绝再次重推", () => {
 		async (kind) => {
 			const entry = await seedPartial();
 			const active = createRepushRunner({
+				groupSignal: () => groupLifetime?.signal,
 				history,
 				repush,
 				serviceCtx: ctx,
@@ -326,6 +350,7 @@ describe("结果不明时拒绝再次重推", () => {
 			if (!row) throw new Error("row gone");
 			const restartedCtx = makeTrackingContext();
 			const restarted = createRepushRunner({
+				groupSignal: () => groupLifetime?.signal,
 				history: reopened,
 				repush,
 				serviceCtx: restartedCtx,
@@ -515,6 +540,7 @@ describe("重推认的是哪一条订阅", () => {
 	function runnerOver(subscriptions: Subscription[]): RepushRunner {
 		const table = resolveTargetScope({ subscriptions, targets: [], connections: [] });
 		return createRepushRunner({
+			groupSignal: () => groupLifetime?.signal,
 			history,
 			repush,
 			send: recordingSend,
@@ -626,6 +652,7 @@ describe("路由按行上的特性键查", () => {
 			connections: [],
 		});
 		return createRepushRunner({
+			groupSignal: () => groupLifetime?.signal,
 			history,
 			repush,
 			send: recordingSend,
@@ -786,6 +813,7 @@ describe("关停", () => {
 		const log = logger();
 		const localCtx = makeTrackingContext();
 		const local = createRepushRunner({
+			groupSignal: () => groupLifetime?.signal,
 			history,
 			repush,
 			send: recordingSend,
@@ -905,6 +933,7 @@ describe("补发被静音 / 免扰挡下的行", () => {
 		// 重启之后:新的一趟,只补还没发的那两条。
 		const restartedCtx = makeTrackingContext();
 		const restarted = createRepushRunner({
+			groupSignal: () => groupLifetime?.signal,
 			history,
 			repush,
 			send: recordingSend,
@@ -942,6 +971,7 @@ describe("补发被静音 / 免扰挡下的行", () => {
 
 		const restartedCtx = makeTrackingContext();
 		const restarted = createRepushRunner({
+			groupSignal: () => groupLifetime?.signal,
 			history,
 			repush,
 			send: recordingSend,

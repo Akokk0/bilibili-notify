@@ -26,7 +26,11 @@ import type {
 	PushTarget,
 	Subscription,
 } from "@bilibili-notify/internal";
-import { isTargetPaused, subscriptionIdentityOf } from "@bilibili-notify/internal";
+import {
+	isPausedGroupMember,
+	isTargetPaused,
+	subscriptionIdentityOf,
+} from "@bilibili-notify/internal";
 import type { ConfigStore } from "../config/store.js";
 
 /** 折好的一张答案表。几问都是 O(1) 查表,不含任何深拷贝。 */
@@ -69,13 +73,14 @@ export function resolveTargetScope({
 	connections,
 }: ResolveTargetScopeOptions): TargetScopeTable {
 	// 路由按订阅自己的 id 收**全部**订阅(ADR-0019 决策 50):同一个 UP 的两条订阅各有各的路由。
-	const routing = new Map<string, Subscription["routing"]>();
+	const routing = new Map<string, Subscription["routing"] | undefined>();
 	// 身份那一问按「来源键 → 外部 id」两层查(不拼成一串:外部 id 是来源给的不透明字符串,拼就得选
 	// 分隔符)。两格一起比,外部 id 恰好是同一串数字也不是同一个人。同一个人两条时**先出现的那条
 	// 说了算** —— 与从前按 uid 找订阅的口径一致。
 	const byIdentity = new Map<string, Map<string, string>>();
 	for (const sub of subscriptions) {
-		routing.set(sub.id, sub.routing);
+		// 仍保留 id，避免按来源身份误选同一账号的其他订阅。
+		routing.set(sub.id, isPausedGroupMember(sub) ? undefined : sub.routing);
 		const { sourceKey, externalId } = subscriptionIdentityOf(sub);
 		let ofSource = byIdentity.get(sourceKey);
 		if (!ofSource) {
@@ -119,7 +124,7 @@ export function createTargetScope(opts: CreateTargetScopeOptions): TargetScope {
 	});
 	const current = (): TargetScopeTable => {
 		table ??= resolveTargetScope({
-			subscriptions: opts.configStore.getSubscriptions(),
+			subscriptions: opts.configStore.getSubscriptions("effective"),
 			targets: opts.configStore.getTargets(),
 			connections: opts.configStore.getConnections(),
 		});

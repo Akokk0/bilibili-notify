@@ -1,8 +1,9 @@
 import { AI_CREATOR_PROMPT_MAX } from "@bilibili-notify/internal/ai";
 import { GlassBox, Icon } from "@bilibili-notify/ui";
+import { useContext } from "react";
 import { Field, Picker, TArea } from "../../components/forms";
 import { InheritNote } from "../../components/inherit-note";
-import { OverrideBox } from "../../components/override-box";
+import { InheritanceNoteContext, OverrideBox } from "../../components/override-box";
 import { AI_PURPLE } from "../../config/colors";
 import { useT } from "../../i18n";
 import type { AiOverrides } from "../../types/domain";
@@ -116,6 +117,7 @@ export function CreatorPromptMemoryBox({
 	globalMemoryEnabled: boolean;
 }) {
 	const tx = useT();
+	const grouped = useContext(InheritanceNoteContext) !== undefined;
 	const mode: MemoryOverrideMode =
 		value?.memoryEnabled === undefined ? "inherit" : value.memoryEnabled ? "on" : "off";
 
@@ -155,9 +157,13 @@ export function CreatorPromptMemoryBox({
 					options={[
 						{
 							value: "inherit",
-							label: globalMemoryEnabled
-								? tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOn")
-								: tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOff"),
+							label: grouped
+								? globalMemoryEnabled
+									? tx("subs.groups.memoryOn")
+									: tx("subs.groups.memoryOff")
+								: globalMemoryEnabled
+									? tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOn")
+									: tx("sourceUi.pages.rules.PerUpEditor.CreatorPromptMemoryBox.inheritOff"),
 						},
 						{
 							value: "on",

@@ -1,4 +1,4 @@
-import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
+import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
 import { displayNameOf } from "@bilibili-notify/contract";
 import { formatAgo, formatCount } from "@bilibili-notify/internal/format";
 import { needsLiveMonitor } from "@bilibili-notify/internal/live-monitor";
@@ -62,6 +62,11 @@ import { historyRowAvatarUrl, historyRowColor, historyRowIdentity } from "../uti
 import { headlineOf, messageCountOf } from "../utils/push-row";
 import { DeltaTag, Sparkline } from "./stats/charts";
 import { displayName, profileAvatarUrl, subscribedFeatures } from "./subscriptions/helpers";
+import {
+	inheritedFeatures,
+	subscriptionItems,
+	useSubscriptionGroups,
+} from "./subscriptions/subscription-groups";
 import {
 	createSubscriptionLookup,
 	type SubscriptionLookup,
@@ -134,6 +139,7 @@ export function LiveNowPanel({
 	live,
 	liveStatus = "success",
 	countStatus = "success",
+	groups,
 	subs,
 	sources,
 	extensions,
@@ -142,6 +148,7 @@ export function LiveNowPanel({
 	live: LiveListeningEntry[];
 	liveStatus?: "pending" | "error" | "success";
 	countStatus?: "pending" | "error" | "success";
+	groups?: ReadonlyMap<string, SubscriptionGroup>;
 	subs: Subscription[];
 	/** 来源表 —— 拓展订阅那几行的平台徽章照描述符画(取自清单)。没回来时徽章退拓展名或拓展 id。 */
 	sources?: readonly SourceEntry[];
@@ -159,9 +166,14 @@ export function LiveNowPanel({
 	const unmonitoredCount = useMemo(
 		() =>
 			countStatus === "success"
-				? subs.filter((s) => s.enabled && !isLiveMonitored(s, globalFeatures)).length
+				? subs.filter((s) => {
+						if (!s.enabled) return false;
+						if (!s.subscriptionGroupId) return !isLiveMonitored(s, globalFeatures);
+						const group = groups?.get(s.subscriptionGroupId);
+						return group?.enabled && !isLiveMonitored(s, inheritedFeatures(group, globalFeatures));
+					}).length
 				: undefined,
-		[subs, globalFeatures, countStatus],
+		[subs, globalFeatures, countStatus, groups],
 	);
 	return (
 		<GlassPanel
@@ -706,15 +718,18 @@ export default function Overview() {
 	const subs = subsQuery.data ?? [];
 	const targets = targetsQuery.data ?? [];
 	const live = liveQuery.data ?? [];
-	const countStatus = !subsQuery.isSuccess
-		? subsQuery.status
-		: subs.length === 0
-			? "success"
-			: !globalsQuery.isSuccess
-				? globalsQuery.status
-				: globalsQuery.data?.defaults?.features
-					? "success"
-					: "error";
+	const groups = useSubscriptionGroups(subs);
+	const subStatus = groups.loading ? "pending" : groups.error ? "error" : subsQuery.status;
+	const countStatus =
+		subStatus !== "success"
+			? subStatus
+			: subs.length === 0
+				? "success"
+				: !globalsQuery.isSuccess
+					? globalsQuery.status
+					: globalsQuery.data?.defaults?.features
+						? "success"
+						: "error";
 	// 小贴士说谁:优先挑支持直播回顾的在播来源，其余按快照顺序。
 	const tipLive =
 		live.find((r) =>
@@ -722,7 +737,11 @@ export default function Overview() {
 		) ?? live[0];
 	const history = historyQuery.data?.entries ?? [];
 
-	const enabledSubs = subs.filter((s) => s.enabled).length;
+	const items = useMemo(
+		() => subscriptionItems(subsQuery.data ?? [], groups.byId),
+		[subsQuery.data, groups.byId],
+	);
+	const subCountsReady = subStatus === "success";
 	// 「今日」= 按日聚合窗口的最后一个桶(客户端时区口径,后端聚合)。此前用
 	// limit=100 的 listing 在前端数,单日推送超 100 条就会低估。
 	const daily = dailyQuery.data?.days ?? [];
@@ -780,8 +799,15 @@ export default function Overview() {
 				/>
 				<GlassStatCard
 					label={tx("sourceUi.pages.Dashboard.label.62")}
-					value={enabledSubs}
-					suffix={`/ ${subs.length}`}
+					value={subCountsReady ? items.filter((item) => item.enabled).length : "—"}
+					suffix={`/ ${subCountsReady ? items.length : "—"}`}
+					footer={
+						subCountsReady && items.some((item) => item.group) ? (
+							<span className="text-bn-xs text-bn-text-secondary">
+								{tx("subs.groups.overview", { count: subs.length })}
+							</span>
+						) : undefined
+					}
 					color="var(--color-bn-blue)"
 				/>
 				<GlassStatCard
@@ -821,6 +847,7 @@ export default function Overview() {
 					live={live}
 					liveStatus={liveQuery.status}
 					countStatus={countStatus}
+					groups={groups.byId}
 					subs={subs}
 					sources={sources}
 					extensions={extensionsQuery.data?.extensions}

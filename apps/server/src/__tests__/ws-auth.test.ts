@@ -162,6 +162,7 @@ describe("WS upgrade gate", () => {
 			owner.ws.send(JSON.stringify({ type: "send", view: 1, phone: "13000000000" }));
 			owner.ws.send(JSON.stringify({ type: "key", view: 1, key: "0" }));
 			owner.ws.send(JSON.stringify({ type: "key", view: 1, key: "Backspace" }));
+			owner.ws.send(JSON.stringify({ type: "check", view: 1 }));
 			await new Promise<void>((resolve, reject) => {
 				owner.ws.once("pong", () => resolve());
 				owner.ws.once("close", () => reject(new Error("owner disconnected")));

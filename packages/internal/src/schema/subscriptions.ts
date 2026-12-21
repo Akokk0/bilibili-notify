@@ -161,6 +161,17 @@ export const SubscriptionOverridesSchema = z.object({
 });
 export type SubscriptionOverrides = z.infer<typeof SubscriptionOverridesSchema>;
 
+/** 聚合只持有公共设置。成员沿用各自的订阅身份、开关和路由（ADR-0059）。 */
+export const SubscriptionGroupSchema = z.strictObject({
+	id: z.uuid(),
+	name: z.string().trim().min(1).max(80),
+	avatarSubscriptionId: z.uuid(),
+	enabled: z.boolean(),
+	tagIds: z.array(z.uuid()).default([]),
+	overrides: SubscriptionOverridesSchema.default({}),
+});
+export type SubscriptionGroup = z.infer<typeof SubscriptionGroupSchema>;
+
 /**
  * 决策 3:每把附加项的目标必须是它那把主特性目标的子集 —— 遍历注册表,加一把附加项
  * 不用来这儿补一条 refine。
@@ -278,6 +289,7 @@ export const SubscriptionSchema = z
 	.object({
 		id: z.uuid(),
 		identity: IdentitySchema,
+		subscriptionGroupId: z.uuid().optional(),
 		enabled: z.boolean(),
 		/** 挂的标签,`SubscriptionTag` 的 id(ADR-0034);只许挂标签表里有的,写盘那一层核。 */
 		tagIds: z.array(z.uuid()).default([]),
@@ -300,6 +312,11 @@ export const SubscriptionSchema = z
 	})
 	.superRefine(refineExtraTargetsWithinRouting);
 export type Subscription = z.infer<typeof SubscriptionSchema>;
+
+/** 传入已经合并总开关的订阅。独立订阅原有的手动重推和定时锐评不受开关限制。 */
+export function isPausedGroupMember(sub: Subscription | undefined): boolean {
+	return Boolean(sub?.subscriptionGroupId && !sub.enabled);
+}
 
 /** 工厂:创建一个完全继承全局默认的空订阅(routing 全空、overrides 全 undefined)。 */
 export function makeEmptySubscription(opts: {

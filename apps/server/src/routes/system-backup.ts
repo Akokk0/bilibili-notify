@@ -70,8 +70,21 @@ export function createSystemBackupRoute(opts: { service: BackupService }): Hono 
 	app.post("/import", async (c) => {
 		const read = await readJsonObject(c);
 		if (!read.ok) return respondFailure(c, read);
-		const body = read.body as { backup?: unknown; pin?: unknown; mode?: unknown; dryRun?: unknown };
+		const body = read.body as {
+			backup?: unknown;
+			pin?: unknown;
+			mode?: unknown;
+			dryRun?: unknown;
+			confirmImpact?: unknown;
+			useBackupGroupFor?: unknown;
+		};
 		const mode = body.mode;
+		const selection = body.useBackupGroupFor;
+		if (
+			selection !== undefined &&
+			(!Array.isArray(selection) || !selection.every((id) => typeof id === "string"))
+		)
+			return respondFailure(c, fail("invalid", t("config.groups.invalid")));
 		if (mode !== "overwrite" && mode !== "merge") {
 			return respondFailure(c, fail("invalid", t("backup.invalidMode")));
 		}
@@ -92,6 +105,8 @@ export function createSystemBackupRoute(opts: { service: BackupService }): Hono 
 				pin,
 				mode: mode as ImportMode,
 				dryRun: body.dryRun === true,
+				useBackupGroupFor: selection,
+				confirmImpact: typeof body.confirmImpact === "string" ? body.confirmImpact : undefined,
 			});
 			return c.json(result);
 		} catch (err) {

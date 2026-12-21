@@ -263,23 +263,18 @@ function compactFeatures(f: FeaturesOverride): FeaturesOverride | undefined {
 }
 
 /**
- * A target is in "custom" mode when its routing is **incomplete** —— 该 target 已被
- * 至少从一个 feature 的 routing 里手动剔除。完整(9 features 全在)= follow-mode。
- *
- * 注:features 总开关跟 routing **完全解耦**(由 runtime gate 兜底),所以这个判断
- * 跟 effFeature 无关。只看 routing 自己的「完整 / 残缺」即可。
- *
- * 不在任何 routing 里的 target 视为「未被订阅引用」,inferCustomSet 不收(单独由
- * sessionAttached 跟踪)。
+ * 路由不全或单独指定了附加项都属于自定义。显式关闭同样是覆盖。
+ * 没有关联任何内容的目标由 sessionAttached 跟踪。
  */
-function inferCustomSet(sub: Subscription | null, targets: PushTarget[]): Set<string> {
+export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]): Set<string> {
 	if (!sub) return new Set();
 	const out = new Set<string>();
 	for (const t of targets) {
 		const referenced = FEATURE_KEYS.some((k) => sub.routing[k].includes(t.id));
 		if (!referenced) continue;
 		const incomplete = FEATURE_KEYS.some((k) => !sub.routing[k].includes(t.id));
-		if (incomplete) out.add(t.id);
+		if (incomplete || EXTRA_KEYS.some((k) => Object.hasOwn(sub.extraTargets[k], t.id)))
+			out.add(t.id);
 	}
 	return out;
 }
@@ -296,6 +291,81 @@ export function detachTargetFromDraft(d: Subscription, targetId: string): Subscr
 			extraTargets = { ...extraTargets, [k]: rest };
 		}
 	}
+	return { ...d, routing, extraTargets };
+}
+
+function setMemberRoute(
+	d: Subscription,
+	targetId: string,
+	k: FeatureKey,
+	on: boolean,
+): Subscription {
+	const list = d.routing[k];
+	const has = list.includes(targetId);
+	const next =
+		on && !has ? [...list, targetId] : !on && has ? list.filter((id) => id !== targetId) : list;
+	const routing = { ...d.routing, [k]: next };
+	let extraTargets = d.extraTargets;
+	if (!on) {
+		for (const ek of extrasUnder(k)) {
+			if (!(targetId in extraTargets[ek])) continue;
+			const { [targetId]: _gone, ...rest } = extraTargets[ek];
+			extraTargets = { ...extraTargets, [ek]: rest };
+		}
+	}
+	return { ...d, routing, extraTargets };
+}
+
+function setMemberExtra(
+	d: Subscription,
+	targetId: string,
+	extraKey: ExtraKey,
+	explicit: boolean | undefined,
+): Subscription {
+	const feature = PUSH_EXTRAS[extraKey].feature;
+	if (explicit !== undefined && !d.routing[feature].includes(targetId)) return d;
+	const map = d.extraTargets[extraKey];
+	if (explicit === undefined) {
+		if (!(targetId in map)) return d;
+		const { [targetId]: _gone, ...rest } = map;
+		return { ...d, extraTargets: { ...d.extraTargets, [extraKey]: rest } };
+	}
+	return {
+		...d,
+		extraTargets: { ...d.extraTargets, [extraKey]: { ...map, [targetId]: explicit } },
+	};
+}
+
+export function setMemberMode(
+	d: Subscription,
+	targetId: string,
+	toCustom: boolean,
+	globalFeatures: FeatureFlagValues,
+): Subscription {
+	let extraTargets = d.extraTargets;
+	const clearExtras = (feature: FeatureKey): void => {
+		for (const ek of extrasUnder(feature)) {
+			if (!(targetId in extraTargets[ek])) continue;
+			const { [targetId]: _gone, ...rest } = extraTargets[ek];
+			extraTargets = { ...extraTargets, [ek]: rest };
+		}
+	};
+	if (toCustom) {
+		const routing = routingAlignedToFeatures(d, targetId, globalFeatures);
+		// 对齐时若把 target 移出某把主特性,它名下附加项的显式覆写一并作废。
+		for (const k of FEATURE_KEYS) {
+			if (!routing[k].includes(targetId)) clearExtras(k);
+		}
+		return { ...d, routing, extraTargets };
+	}
+	let routing = d.routing;
+	for (const k of FEATURE_KEYS) {
+		if (!routing[k].includes(targetId)) {
+			routing = { ...routing, [k]: [...routing[k], targetId] };
+		}
+	}
+	// 切回 follow:per-target 的附加项显式覆写清掉,回归「跟订阅默认走」。
+	for (const k of FEATURE_KEYS) clearExtras(k);
 	return { ...d, routing, extraTargets };
 }
 
@@ -524,23 +594,7 @@ export function SubscriptionDialog({
 	 * ——schema 强制「附加项的 key ⊆ 主特性目标」,留着会 parse 失败。
 	 */
 	function toggleRouteForTarget(targetId: string, k: FeatureKey, on: boolean): void {
-		setDraft((d) => {
-			if (!d) return d;
-			const list = d.routing[k];
-			const has = list.includes(targetId);
-			const next =
-				on && !has ? [...list, targetId] : !on && has ? list.filter((id) => id !== targetId) : list;
-			const routing = { ...d.routing, [k]: next };
-			let extraTargets = d.extraTargets;
-			if (!on) {
-				for (const ek of extrasUnder(k)) {
-					if (!(targetId in extraTargets[ek])) continue;
-					const { [targetId]: _gone, ...rest } = extraTargets[ek];
-					extraTargets = { ...extraTargets, [ek]: rest };
-				}
-			}
-			return { ...d, routing, extraTargets };
-		});
+		setDraft((d) => (d ? setMemberRoute(d, targetId, k, on) : d));
 	}
 
 	/**
@@ -553,28 +607,14 @@ export function SubscriptionDialog({
 		extraKey: ExtraKey,
 		explicit: boolean | undefined,
 	): void {
-		setDraft((d) => {
-			if (!d) return d;
-			const feature = PUSH_EXTRAS[extraKey].feature;
-			if (explicit !== undefined && !d.routing[feature].includes(targetId)) return d;
-			const map = d.extraTargets[extraKey];
-			if (explicit === undefined) {
-				if (!(targetId in map)) return d;
-				const { [targetId]: _gone, ...rest } = map;
-				return { ...d, extraTargets: { ...d.extraTargets, [extraKey]: rest } };
-			}
-			return {
-				...d,
-				extraTargets: { ...d.extraTargets, [extraKey]: { ...map, [targetId]: explicit } },
-			};
-		});
+		setDraft((d) => (d ? setMemberExtra(d, targetId, extraKey, explicit) : d));
 	}
 
 	/**
 	 * Flip a target between follow and custom mode.
 	 * - To custom: routing 对齐订阅项生效特性(routingAlignedToFeatures)——「从跟随
 	 *   订阅项现状起步」再由用户在矩阵里微调,而非默认全 9 项全开。
-	 * - To follow: 把 target 加回所有 9 个 features 的 routing(完整 = follow 的标志);
+	 * - To follow: 把 target 加回所有主特性的 routing，
 	 *   per-target 的附加项显式覆写一并清掉,回归「跟订阅默认走」。
 	 */
 	function switchTargetMode(targetId: string, toCustom: boolean): void {
@@ -584,34 +624,7 @@ export function SubscriptionDialog({
 			else next.delete(targetId);
 			return next;
 		});
-		setDraft((d) => {
-			if (!d) return d;
-			let extraTargets = d.extraTargets;
-			const clearExtras = (feature: FeatureKey): void => {
-				for (const ek of extrasUnder(feature)) {
-					if (!(targetId in extraTargets[ek])) continue;
-					const { [targetId]: _gone, ...rest } = extraTargets[ek];
-					extraTargets = { ...extraTargets, [ek]: rest };
-				}
-			};
-			if (toCustom) {
-				const routing = routingAlignedToFeatures(d, targetId, globalFeatures);
-				// 对齐时若把 target 移出某把主特性,它名下附加项的显式覆写一并作废。
-				for (const k of FEATURE_KEYS) {
-					if (!routing[k].includes(targetId)) clearExtras(k);
-				}
-				return { ...d, routing, extraTargets };
-			}
-			let routing = d.routing;
-			for (const k of FEATURE_KEYS) {
-				if (!routing[k].includes(targetId)) {
-					routing = { ...routing, [k]: [...routing[k], targetId] };
-				}
-			}
-			// 切回 follow:per-target 的附加项显式覆写清掉,回归「跟订阅默认走」。
-			for (const k of FEATURE_KEYS) clearExtras(k);
-			return { ...d, routing, extraTargets };
-		});
+		setDraft((d) => (d ? setMemberMode(d, targetId, toCustom, globalFeatures) : d));
 	}
 
 	function removeStaleId(id: string): void {
@@ -1264,7 +1277,50 @@ const missingConnectionAtAllNoteOf = () => i18n.t("sourceUi.pages.up.UpDialog.te
 
 // ── Target routing card (master switch + collapsed details) ──────────────────
 
+export function GroupMemberTarget({
+	sub,
+	target,
+	platform,
+	connections,
+	capabilities,
+	globalFeatures,
+	custom,
+	onChange,
+}: Pick<SubscriptionDialogProps, "platform" | "connections" | "capabilities"> & {
+	sub: Subscription;
+	target: PushTarget;
+	globalFeatures: FeatureFlagValues;
+	custom: boolean;
+	onChange: (next: Subscription, custom: boolean) => void;
+}) {
+	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, platform);
+	return (
+		<TargetRoutingCard
+			memberName={displayName(sub, platform)}
+			target={target}
+			platform={platformOfTarget(target, connections ?? [])}
+			connections={connections ?? []}
+			connectionsLoaded={connections !== undefined}
+			atAll={capabilities?.[target.connectionId]?.atAll}
+			isCustom={custom}
+			sub={sub}
+			globalFeatures={globalFeatures}
+			features={platform.features}
+			groups={featureGroupsFor(platform, platform.features, labelOf)}
+			labelOf={labelOf}
+			extrasFor={(feature) =>
+				extrasUnder(feature).filter((key) => platform.supportedExtras.includes(key))
+			}
+			onToggleMode={(mode) => onChange(setMemberMode(sub, target.id, mode, globalFeatures), mode)}
+			onToggleRoute={(k, on) => onChange(setMemberRoute(sub, target.id, k, on), true)}
+			onSetExtra={(key, value) => onChange(setMemberExtra(sub, target.id, key, value), true)}
+			onDetach={() => onChange(detachTargetFromDraft(sub, target.id), false)}
+		/>
+	);
+}
+
 function TargetRoutingCard({
+	memberName,
 	target,
 	connections,
 	platform,
@@ -1282,6 +1338,7 @@ function TargetRoutingCard({
 	onSetExtra,
 	onDetach,
 }: {
+	memberName?: string;
 	target: PushTarget;
 	connections: readonly Connection[];
 	/** 目标的平台,取自它挂着的连接;连接不在(或还没加载回来)是 `undefined`。 */
@@ -1315,7 +1372,7 @@ function TargetRoutingCard({
 			<div className="flex items-center gap-2.5 px-3 py-2.5">
 				<div className="min-w-0 flex-1">
 					<div className="truncate text-bn-sm font-semibold text-bn-text-primary">
-						<TargetLabel target={target} connections={connections} />
+						{memberName ?? <TargetLabel target={target} connections={connections} />}
 					</div>
 					<div className="mt-0.5 text-bn-xs text-bn-text-secondary">
 						{isCustom
@@ -1328,10 +1385,19 @@ function TargetRoutingCard({
 						{enabledCount}/{features.length}
 					</span>
 				) : null}
-				<Toggle value={isCustom} onChange={onToggleMode} size="sm" />
+				<Toggle
+					value={isCustom}
+					onChange={onToggleMode}
+					ariaLabel={memberName ? tx("subs.groups.custom", { name: memberName }) : undefined}
+					size="sm"
+				/>
 				<IconButton
 					icon={<Icon.close size={11} />}
-					label={tx("sourceUi.pages.up.UpDialog.label.47")}
+					label={
+						memberName
+							? tx("subs.groups.removeRoute", { name: memberName })
+							: tx("sourceUi.pages.up.UpDialog.label.47")
+					}
 					size="md"
 					tone="danger"
 					shape="pill"

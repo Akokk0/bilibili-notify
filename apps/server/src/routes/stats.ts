@@ -166,7 +166,7 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 		const now = new Date();
 		// 两支订阅都列(ADR-0020):停用的照样列 —— 统计页看的是「他这段时间做了什么」;拓展没在跑的
 		// 也照样列,它仍是一条订阅。行的顺序跟着订阅列表走。
-		const subs = deps.store.getSubscriptions();
+		const subs = deps.store.getSubscriptions("effective");
 		// 以下是**内存快照**,不经 jsonl —— 也就是说它们跟 TTL 没有半点关系,
 		// 必须自己进 key(见下方 key 的说明)。放在缓存查询之前取。
 		//

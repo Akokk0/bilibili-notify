@@ -13,6 +13,7 @@ import {
 	type GlobalSettings,
 	ok,
 	type Subscription,
+	type SubscriptionGroup,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { Hono } from "hono";
@@ -46,7 +47,8 @@ import { uploadBodyLimit } from "./upload-limit.js";
  * 引用列表里怎么称呼一条订阅:身份标签(平台名与外部 id 叫法按来源现取,B 站是「UID 12345」),主人认得出是哪一个。
  * 拼法在 contract,路由不认识任何平台(4-14 去掉了这里的 B 站分支)。
  */
-type SubscriptionLabeler = (s: Subscription) => string;
+type OverrideOwner = Subscription | SubscriptionGroup;
+type OwnerLabeler = (s: OverrideOwner) => string;
 
 /**
  * 旋钮覆盖里哪些层还选着某个资产 —— **全局那份**(按皮肤 id)与**每位 UP 那份**
@@ -58,9 +60,9 @@ type SubscriptionLabeler = (s: Subscription) => string;
  */
 function knobReferences(
 	globals: GlobalSettings,
-	subs: Subscription[],
+	owners: OverrideOwner[],
 	hit: (value: unknown) => boolean,
-	labelOf: SubscriptionLabeler,
+	labelOf: OwnerLabeler,
 ): string[] {
 	const refs: string[] = [];
 	const scan = (
@@ -72,7 +74,7 @@ function knobReferences(
 		}
 	};
 	scan(globals.defaults.cardSkinKnobs, (skinId) => t("cards.references.skin", { skinId }));
-	for (const s of subs) {
+	for (const s of owners) {
 		scan(s.overrides.cardSkinKnobs, (skinId) =>
 			t("cards.references.subscriptionSkin", { subscription: labelOf(s), skinId }),
 		);
@@ -98,20 +100,20 @@ function knobReferences(
  */
 function cardBgReferences(
 	globals: GlobalSettings,
-	subs: Subscription[],
+	owners: OverrideOwner[],
 	id: string,
-	labelOf: SubscriptionLabeler,
+	labelOf: OwnerLabeler,
 ): string[] {
 	const inCards = (cards?: { liveCoverImageIds?: string[] }): boolean =>
 		cards?.liveCoverImageIds?.includes(id) ?? false;
 
 	// 旋钮值是「一串 id」(图片旋钮)。
-	const refs = knobReferences(globals, subs, (v) => Array.isArray(v) && v.includes(id), labelOf);
+	const refs = knobReferences(globals, owners, (v) => Array.isArray(v) && v.includes(id), labelOf);
 	if (inCards(globals.defaults.cards)) {
 		refs.push(t("cards.references.globalDefault"));
 	}
 	// 两支订阅都算(ADR-0019 决策 47):漏看拓展订阅,它引用的图会被当成「没人用」删掉。
-	for (const s of subs) {
+	for (const s of owners) {
 		if (inCards(s.overrides.cards)) {
 			refs.push(labelOf(s));
 		}
@@ -136,25 +138,28 @@ function cardBgReferences(
  */
 function fontAssetReferences(
 	globals: GlobalSettings,
-	subs: Subscription[],
+	owners: OverrideOwner[],
 	id: string,
-	labelOf: SubscriptionLabeler,
+	labelOf: OwnerLabeler,
 ): string[] {
 	const asKnob = `${CARD_SKIN_UPLOAD_PREFIX}${id}`;
-	return knobReferences(globals, subs, (v) => v === asKnob, labelOf);
+	return knobReferences(globals, owners, (v) => v === asKnob, labelOf);
 }
 
 export function createLibraryRoute(deps: RouteDeps): Hono {
 	const app = new Hono();
 	/** 删前查引用时怎么称呼一条订阅(优先展示账号,缺失时回落身份标签,按在册来源现取)。 */
-	const subscriptionLabelOf: SubscriptionLabeler = (s) =>
-		creatorAccountLabelOf(
-			subscriptionIdentityOf(s),
-			{
-				sources: deps.runtime.sourceRegistry,
-			},
-			deps.runtime.subscriptionStateStore?.get(s.id)?.cachedProfile?.displayId,
-		);
+	const owners = () => [...deps.store.getSubscriptions(), ...deps.store.getSubscriptionGroups()];
+	const labelOf: OwnerLabeler = (s) =>
+		!("identity" in s)
+			? t("config.groups.usage", { name: s.name })
+			: creatorAccountLabelOf(
+					subscriptionIdentityOf(s),
+					{
+						sources: deps.runtime.sourceRegistry,
+					},
+					deps.runtime.subscriptionStateStore?.get(s.id)?.cachedProfile?.displayId,
+				);
 
 	app.post(
 		"/images/import-preview",
@@ -251,12 +256,7 @@ export function createLibraryRoute(deps: RouteDeps): Hono {
 	app.delete("/images/:id", async (c) => {
 		const id = c.req.param("id");
 		if (!isValidCardBgId(id)) return respondFailure(c, fail("invalid", t("cards.asset.invalidId")));
-		const referencedBy = cardBgReferences(
-			deps.store.getGlobals(),
-			deps.store.getSubscriptions(),
-			id,
-			subscriptionLabelOf,
-		);
+		const referencedBy = cardBgReferences(deps.store.getGlobals(), owners(), id, labelOf);
 		if (referencedBy.length > 0) {
 			return respondFailure(
 				c,
@@ -334,12 +334,7 @@ export function createLibraryRoute(deps: RouteDeps): Hono {
 		const id = c.req.param("id");
 		if (!isValidFontAssetId(id))
 			return respondFailure(c, fail("invalid", t("cards.asset.invalidId")));
-		const referencedBy = fontAssetReferences(
-			deps.store.getGlobals(),
-			deps.store.getSubscriptions(),
-			id,
-			subscriptionLabelOf,
-		);
+		const referencedBy = fontAssetReferences(deps.store.getGlobals(), owners(), id, labelOf);
 		if (referencedBy.length > 0) {
 			return respondFailure(
 				c,

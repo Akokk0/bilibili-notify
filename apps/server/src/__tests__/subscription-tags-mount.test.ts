@@ -5,9 +5,11 @@
  * 而订阅照常能存 —— 不报错。
  */
 
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makeEmptySubscription } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createApp, createCardSkinStore } from "../app.js";
 import { settingsSegment } from "../bilibili/settings.js";
@@ -23,15 +25,137 @@ afterEach(async () => {
 	await rm(dataDir, { recursive: true, force: true });
 });
 
-describe("/api/subscriptions/tags 挂载", () => {
+async function setup() {
+	const runtime = createAppRuntime(
+		{ server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "silent" },
+		{ dataRoot: dataDir },
+		{ integrationSettings: [settingsSegment] },
+	);
+	await runtime.configStore.load();
+	const app = createApp(runtime, { cardSkins: { store: createCardSkinStore(runtime.dataRoot) } });
+	return { app, runtime };
+}
+
+describe("/api/subscriptions", () => {
+	it("创建聚合、单独暂停、编辑成员、移出、解散以及确认退订最后一人", async () => {
+		const { app, runtime } = await setup();
+		try {
+			const base = "/api/subscriptions/groups";
+			const write = (url: string, method: string, body?: unknown) =>
+				app.request(url, {
+					method,
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+				});
+			const a = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "huya", externalId: "998" },
+			});
+			const b = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "weibo", externalId: "5710620661" },
+			});
+			for (const sub of [a, b]) await runtime.configStore.upsertSubscription(sub);
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				enabled: true,
+				avatarSubscriptionId: a.id,
+				tagIds: [],
+				overrides: {},
+			};
+			const url = base + "/" + group.id;
+			const create = { ...group, memberIds: [a.id, b.id] };
+			expect((await write(base, "POST", create)).status).toBe(201);
+			expect((await write(base, "POST", create)).status).toBe(409);
+			expect(await (await app.request(base)).json()).toEqual([group]);
+			expect((await write(url, "PATCH", { memberIds: [] })).status).toBe(400);
+			expect((await write(url, "PATCH", { enabled: false })).status).toBe(200);
+			expect((await write(url, "PATCH", { name: "楚河直播" })).status).toBe(200);
+			expect(runtime.configStore.getSubscriptionGroups()[0]).toMatchObject({
+				enabled: false,
+				name: "楚河直播",
+			});
+			expect(
+				(await write(url, "PATCH", { memberIds: [b.id], avatarSubscriptionId: b.id })).status,
+			).toBe(200);
+			expect(runtime.configStore.getSubscription(a.id)).toMatchObject({ enabled: false });
+			expect((await write(url, "DELETE")).status).toBe(204);
+			expect(runtime.configStore.getSubscriptions().map((s) => s.subscriptionGroupId)).toEqual([
+				undefined,
+				undefined,
+			]);
+			await write(base, "POST", { ...group, memberIds: [a.id] });
+			const unsub = "/api/subscriptions/" + a.id;
+			expect((await write(unsub, "DELETE")).status).toBe(409);
+			expect(
+				(await write(unsub + "?confirmSubscriptionGroupId=" + group.id, "DELETE")).status,
+			).toBe(204);
+			expect(runtime.configStore.getSubscriptionGroups()).toEqual([]);
+		} finally {
+			await runtime.dispose();
+		}
+	});
+
+	it("聚合一次保存成员路由和附加项，目标失效、跨组或路由已变时全部拒绝", async () => {
+		const { app, runtime } = await setup();
+		try {
+			const store = runtime.configStore;
+			const a = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "huya", externalId: "998" },
+			});
+			const b = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "weibo", externalId: "998" },
+			});
+			const target = randomUUID();
+			a.routing.liveStart = [target];
+			for (const sub of [a, b]) await store.upsertSubscription(sub);
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				enabled: true,
+				avatarSubscriptionId: a.id,
+				tagIds: [],
+				overrides: {},
+			};
+			await store.createSubscriptionGroup(group, [a.id]);
+			const send = (deliveries: unknown[]) =>
+				app.request("/api/subscriptions/groups/" + group.id, {
+					method: "PATCH",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ deliveries, name: "主播" }),
+				});
+			const before = { routing: a.routing, extraTargets: a.extraTargets };
+			const change = {
+				id: a.id,
+				before,
+				after: {
+					...before,
+					extraTargets: { ...a.extraTargets, atAllLiveStart: { [target]: true } },
+				},
+			};
+			expect((await send([change, { ...change, id: b.id }])).status).toBe(409);
+			expect(
+				(
+					await send([
+						{ ...change, after: { ...before, routing: { ...a.routing, post: [randomUUID()] } } },
+					])
+				).status,
+			).toBe(409);
+			expect(store.getSubscriptionGroups()[0]?.name).toBe("楚河");
+			await store.patchSubscription(a.id, { notes: "keep" });
+			expect((await send([change])).status).toBe(200);
+			expect(store.getSubscription(a.id)).toMatchObject({ ...change.after, notes: "keep" });
+			expect((await send([change])).status).toBe(409);
+		} finally {
+			await runtime.dispose();
+		}
+	});
+
 	it("PUT 存下、GET 读回,走的是配置仓里那张表", async () => {
-		const runtime = createAppRuntime(
-			{ server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "silent" },
-			{ dataRoot: dataDir },
-			{ integrationSettings: [settingsSegment] },
-		);
-		await runtime.configStore.load();
-		const app = createApp(runtime, { cardSkins: { store: createCardSkinStore(runtime.dataRoot) } });
+		const { app, runtime } = await setup();
 		const tag = { id: "11111111-1111-4111-8111-111111111111", name: "游戏" };
 
 		const put = await app.request("/api/subscriptions/tags", {

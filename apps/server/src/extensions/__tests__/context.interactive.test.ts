@@ -1,6 +1,9 @@
 import type { LoginPanelEvent } from "@bilibili-notify/contract";
+import { fail, ok, type Result } from "@bilibili-notify/internal";
+import type { InteractiveLoginOptions } from "@bilibili-notify/internal/extension";
 import type { Page } from "puppeteer-core";
 import { expect, it, vi } from "vite-plus/test";
+import { deferred } from "../../__tests__/support/track-context.js";
 import { createLoginPanel } from "../login-panel.js";
 import { makeRuntime } from "./context-fixture.js";
 
@@ -96,13 +99,182 @@ function fixture(revision = 12) {
 			region = value;
 		},
 		reload: () => navigate?.(child),
-		start: (options = site) => h.ctx.beginInteractiveLogin(options, h.ctx.signal, panel.request),
+		start: (options: InteractiveLoginOptions = site) =>
+			h.ctx.beginInteractiveLogin(options, h.ctx.signal, panel.request),
 		dispose: async () => {
 			controller.abort();
 			await h.runtime.dispose();
 		},
 	};
 }
+
+it("手动核验只由发起者触发，访客可继续同一窗口，重复和过时的检查不生效", async () => {
+	const s = fixture(13);
+	const first = deferred<Result>();
+	const checkSession = vi
+		.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>()
+		.mockReturnValueOnce(first.promise)
+		.mockResolvedValue(ok());
+	try {
+		const started = await s.start({ ...site, checkSession });
+		if (!started.ok) throw Error(started.code);
+		s.cookie.value = "renewed-visitor";
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				image: "data:image/jpeg;base64,BBBB",
+				check: { view: 1, status: "ready" },
+			}),
+		);
+		expect(checkSession).not.toHaveBeenCalled();
+		s.panel.input({ type: "check", view: 1 });
+		s.panel.input({ type: "check", view: 1 });
+		await vi.waitFor(() => expect(checkSession).toHaveBeenCalledOnce());
+		expect(s.events.at(-1)).toMatchObject({ type: "waiting", check: { status: "checking" } });
+		expect(checkSession.mock.calls[0]?.[0]).toContain("renewed-visitor");
+		first.resolve(fail("unauthorized", "private error"));
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				check: { view: 2, status: "incomplete" },
+			}),
+		);
+		expect(s.close).not.toHaveBeenCalled();
+		s.cookie.value = "signed-in";
+		s.panel.input({ type: "check", view: 1 });
+		s.panel.input({ type: "check", view: 2 });
+		expect(await started.completion).toMatchObject({
+			ok: true,
+			cookieSnapshot: expect.stringContaining("signed-in"),
+		});
+		expect(checkSession).toHaveBeenCalledTimes(2);
+		expect(s.close).toHaveBeenCalledOnce();
+		expect(JSON.stringify(s.events)).not.toMatch(/signed-in|visitor|private error/);
+	} finally {
+		first.resolve(ok());
+		await s.dispose();
+	}
+});
+
+it("还没取得登录标记时不请求账号，手动重试中断开则取消核验并丢弃迟到的结果", async () => {
+	const s = fixture(13);
+	const checked = deferred<Result>();
+	const checkSession = vi.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>(
+		() => checked.promise,
+	);
+	try {
+		s.cookie.value = "";
+		const started = await s.start({ ...site, checkSession });
+		if (!started.ok) throw Error(started.code);
+		s.panel.input({ type: "check", view: 1 });
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				check: { view: 2, status: "incomplete" },
+			}),
+		);
+		expect(checkSession).not.toHaveBeenCalled();
+		s.cookie.value = "session";
+		s.panel.input({ type: "check", view: 2 });
+		await vi.waitFor(() => expect(checkSession).toHaveBeenCalledOnce());
+		s.controller.abort();
+		expect(checkSession.mock.calls[0]?.[1].aborted).toBe(true);
+		checked.resolve(ok());
+		expect((await started.completion).ok).toBe(false);
+		expect(s.close).toHaveBeenCalledOnce();
+	} finally {
+		checked.resolve(ok());
+		await s.dispose();
+	}
+});
+
+it("画面尚未恢复时也能收到检查结果，并能在原窗口再次检查，不保存后来轮换的会话", async () => {
+	const s = fixture(13);
+	const stalled = deferred<unknown[]>();
+	const checkSession = vi
+		.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>()
+		.mockResolvedValueOnce(fail("unavailable", "private response"))
+		.mockImplementationOnce(async () => {
+			s.cookie.value = "late";
+			return ok();
+		});
+	try {
+		const started = await s.start({ ...site, checkSession });
+		if (!started.ok) throw Error(started.code);
+		vi.spyOn(s.page, "$$").mockReturnValue(stalled.promise);
+		s.panel.input({ type: "check", view: 1 });
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "waiting",
+				check: { view: 2, status: "retry" },
+			}),
+		);
+		s.cookie.value = "accepted";
+		s.panel.input({ type: "check", view: 2 });
+		expect(await started.completion).toMatchObject({
+			ok: true,
+			cookieSnapshot: expect.stringContaining("accepted"),
+		});
+	} finally {
+		stalled.resolve([]);
+		await s.dispose();
+	}
+});
+
+it("单次账号检查卡住时允许在原窗口重试，不再代点登录或采纳迟到的结果", async () => {
+	const s = fixture(13);
+	const late = deferred<Result>();
+	const deadline = new AbortController();
+	const checkSession = vi
+		.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>()
+		.mockReturnValueOnce(late.promise)
+		.mockResolvedValue(ok());
+	const query = vi.spyOn(s.page, "$$");
+	const timeout = vi.spyOn(AbortSignal, "timeout");
+	try {
+		const started = await s.start({ ...site, openSelector: "#open", checkSession });
+		if (!started.ok) throw Error(started.code);
+		expect(query).toHaveBeenCalledWith("#open");
+		query.mockClear();
+		timeout.mockReturnValueOnce(deadline.signal);
+		s.panel.input({ type: "check", view: 1 });
+		await vi.waitFor(() => expect(checkSession).toHaveBeenCalledOnce());
+		deadline.abort();
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				check: { view: 2, status: "retry" },
+			}),
+		);
+		expect(checkSession.mock.calls[0]?.[1].aborted).toBe(true);
+		expect(query).not.toHaveBeenCalledWith("#open");
+		late.resolve(ok());
+		s.cookie.value = "second";
+		s.panel.input({ type: "check", view: 2 });
+		expect(await started.completion).toMatchObject({
+			ok: true,
+			cookieSnapshot: expect.stringContaining("second"),
+		});
+	} finally {
+		timeout.mockRestore();
+		late.resolve(ok());
+		await s.dispose();
+	}
+});
+
+it("声明修订 12 的拓展不能申请手动核验", async () => {
+	const s = fixture(12);
+	try {
+		expect(await s.start({ ...site, checkSession: async () => ok() })).toMatchObject({
+			ok: false,
+			code: "unsupported",
+		});
+		expect(s.events).toEqual([]);
+	} finally {
+		await s.dispose();
+	}
+});
 
 it("没有出码标记也能显示官网，登录标记变化后停止投屏并只交回会话", async () => {
 	const s = fixture();
@@ -120,6 +292,65 @@ it("没有出码标记也能显示官网，登录标记变化后停止投屏并�
 		expect(s.close).toHaveBeenCalledOnce();
 		// HTTP 还在核验账号时，先从发起面板清掉最后一张验证画面。
 		expect(s.events.slice(1)).toEqual([{ type: "waiting" }]);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("扫码后验证子页还在加载时撤掉旧图，子页就绪后只接受新画面的点击", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.child.url = () => "about:blank";
+		s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+		await vi.waitFor(() => expect(s.events.at(-1)).toEqual({ type: "waiting" }));
+		expect(s.capture).toHaveBeenCalledOnce();
+		s.child.url = () => site.verificationOrigins[0];
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				view: 2,
+				image: "data:image/jpeg;base64,BBBB",
+			}),
+		);
+		for (const view of [1, 2])
+			for (const phase of ["down", "up"] as const)
+				s.panel.input({ type: "pointer", view, phase, x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		expect(s.page.mouse.down).toHaveBeenCalledOnce();
+		expect(s.page.mouse.move).toHaveBeenCalledWith(300, 125);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("验证层有亚像素抖动时仍能出图、完成点击，真正移位后旧点击失效", async () => {
+	const s = fixture();
+	const box = { x: 100, y: 50, width: 400, height: 300 };
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.setRegion(box);
+		s.capture.mockImplementation(async () => {
+			s.setRegion({ ...box, x: box.x + 0.125 });
+			return { data: "BBBB" };
+		});
+		await vi.waitFor(() => expect(s.events.at(-1)).toMatchObject({ type: "frame", view: 2 }));
+		const click = () => {
+			for (const phase of ["down", "up"] as const)
+				s.panel.input({ type: "pointer", view: 2, phase, x: 0.5, y: 0.25 });
+		};
+		s.setRegion(box);
+		s.page.mouse.down.mockImplementation(() => s.setRegion({ ...box, y: 50.25 }));
+		click();
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		s.capture.mockResolvedValue({ data: "CCCC" });
+		s.setRegion({ ...box, x: 200 });
+		click();
+		await vi.waitFor(() => expect(s.events.at(-1)).toMatchObject({ type: "frame", view: 3 }));
+		expect(s.page.mouse.down).toHaveBeenCalledOnce();
 	} finally {
 		await s.dispose();
 	}
@@ -150,6 +381,30 @@ it("用户在验证子页自行点按和拖动，重载后旧画面和代发短�
 		expect((await started.completion).ok).toBe(false);
 		expect(s.close).toHaveBeenCalledOnce();
 	} finally {
+		await s.dispose();
+	}
+});
+
+it("验证页切换时，上一页还在等待的操作不会堵住新页面的点击", async () => {
+	const s = fixture();
+	const stalled = deferred<boolean>();
+	s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.focused.mockReturnValueOnce(stalled.promise);
+		s.panel.input({ type: "key", view: 1, key: "1" });
+		await vi.waitFor(() => expect(s.focused).toHaveBeenCalledOnce());
+		s.reload();
+		await vi.waitFor(() => expect(s.events.at(-1)).toMatchObject({ type: "frame", view: 2 }));
+		for (const phase of ["down", "up"] as const)
+			s.panel.input({ type: "pointer", view: 2, phase, x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		stalled.resolve(true);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		expect(s.page.keyboard.press).not.toHaveBeenCalled();
+	} finally {
+		stalled.resolve(false);
 		await s.dispose();
 	}
 });
@@ -204,6 +459,98 @@ it("投屏只保留原登录窗口，点击站外链接打开的新窗口立即�
 		expect(s.popup).toHaveBeenCalledOnce();
 		expect(s.close).not.toHaveBeenCalled();
 	} finally {
+		await s.dispose();
+	}
+});
+
+it("旧文档的控件查询没有返回时，仍能显示重载后的验证页", async () => {
+	const s = fixture();
+	const stalled = deferred<unknown[]>();
+	s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const query = vi.spyOn(s.page, "$$").mockReturnValueOnce(stalled.promise);
+		await vi.waitFor(() => expect(query).toHaveBeenCalled());
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		s.reload();
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				view: 2,
+				image: "data:image/jpeg;base64,BBBB",
+			}),
+		);
+		stalled.resolve([]);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		expect(s.events.map((e) => e.type)).toEqual(["frame", "waiting", "frame"]);
+	} finally {
+		stalled.resolve([]);
+		await s.dispose();
+	}
+});
+
+it("官网在同一文档内切换验证时读图卡住，撤掉失效二维码并重新取图", async () => {
+	const s = fixture();
+	const stalled = deferred<unknown[]>();
+	const clock = vi.spyOn(Date, "now");
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const query = vi.spyOn(s.page, "$$").mockReturnValueOnce(stalled.promise);
+		await vi.waitFor(() => expect(query).toHaveBeenCalled());
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		clock.mockReturnValue(Date.now() + 6000);
+		await vi.waitFor(() => expect(s.events.at(-1)).toMatchObject({ type: "frame", view: 2 }));
+		expect(s.events.map((e) => e.type)).toEqual(["frame", "waiting", "frame"]);
+	} finally {
+		clock.mockRestore();
+		stalled.resolve([]);
+		await s.dispose();
+	}
+});
+
+it("验证子页一直无法安全显示时结束等待，不转发未授权画面和点击", async () => {
+	const s = fixture();
+	const clock = vi.spyOn(Date, "now");
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.child.url = () => "https://other.example.com/";
+		s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+		await vi.waitFor(() => expect(s.events.at(-1)).toEqual({ type: "waiting" }));
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.4, y: 0.5 });
+		clock.mockReturnValue(Date.now() + 30_000);
+		await vi.waitFor(() => expect(s.close).toHaveBeenCalledOnce());
+		expect(await started.completion).toMatchObject({ ok: false, code: "unavailable" });
+		expect(s.capture).toHaveBeenCalledOnce();
+		expect(s.page.mouse.down).not.toHaveBeenCalled();
+	} finally {
+		clock.mockRestore();
+		await s.dispose();
+	}
+});
+
+it("手机确认时官网的控件查询尚未返回，仍能停止投屏并交回新会话", async () => {
+	const s = fixture();
+	const stalled = deferred<unknown[]>();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const query = vi.spyOn(s.page, "$$").mockReturnValue(stalled.promise);
+		await vi.waitFor(() => expect(query).toHaveBeenCalled());
+		s.cookie.value = "confirmed";
+		await vi.waitFor(() => expect(s.close).toHaveBeenCalledOnce());
+		expect(await started.completion).toMatchObject({
+			ok: true,
+			cookieSnapshot: expect.stringContaining("confirmed"),
+		});
+		stalled.resolve([]);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		expect(s.events.map((e) => e.type)).toEqual(["frame", "waiting"]);
+		expect(s.capture).toHaveBeenCalledOnce();
+	} finally {
+		stalled.resolve([]);
 		await s.dispose();
 	}
 });

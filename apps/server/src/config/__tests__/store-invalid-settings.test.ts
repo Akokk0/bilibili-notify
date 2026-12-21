@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createTestConfigStore, makeServiceCtx } from "../../__tests__/support/config-store.js";
 import { testDataDir } from "../../__tests__/support/test-data-dir.js";
+import { BACKUP_SCHEMA_VERSION } from "../../backup/envelope.js";
 import type { InvalidSettingEntry } from "../core-settings.js";
 import { createSecretStore, type SecretStore } from "../secret-store.js";
 import {
@@ -1298,7 +1299,7 @@ describe("search scene rename preserves the raw ledger and search secrets", () =
 				integrationSecrets: fakeIntegrationSecrets(),
 			});
 			const env = await service.exportBackup({ kind, pin: "123456" });
-			expect(env.schemaVersion).toBe(23);
+			expect(env.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
 			expect(env.sections.globals?.ai.search.scenes).toEqual({
 				post: true,
 				live: false,

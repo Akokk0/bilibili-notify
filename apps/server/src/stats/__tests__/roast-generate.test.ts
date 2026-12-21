@@ -350,6 +350,32 @@ describe("generateBoardRoast — 失败得说得清是哪一种(码 + 话)", () 
 });
 
 describe("generateSoloRoast — 单人特有的两道闸", () => {
+	it("单人锐评使用从聚合继承的创作者提示词", async () => {
+		const deps = makeDeps(["1"]);
+		const rows = deps.store.getSubscriptions();
+		deps.store.getSubscriptions = (mode) =>
+			rows.map((sub) => ({
+				...sub,
+				subscriptionGroupId: "group",
+				overrides: mode === "effective" ? { ai: { prompt: "这是一位游戏主播" } } : {},
+			}));
+		comment.mockResolvedValueOnce(
+			JSON.stringify({
+				verdict: "还行",
+				score: 60,
+				highlights: [{ label: "更新", comment: "挺勤快" }],
+			}),
+		);
+		await generateSoloRoast(deps, {
+			subscriptionId: biliId("1"),
+			days: 7,
+			tz: 0,
+			fetchOverview: overviewOf(["1"]),
+		});
+		expect(comment.mock.calls[0]?.[3]).toMatchObject({
+			creatorContext: { prompt: "这是一位游戏主播" },
+		});
+	});
 	it("订阅 id 对不上任何订阅 → not_found(不拿空数据去烧 token)", async () => {
 		const fetchOverview = vi.fn(overviewOf(["1"]));
 		const r = await generateSoloRoast(makeDeps(["1"]), {

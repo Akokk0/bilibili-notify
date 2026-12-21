@@ -13,12 +13,16 @@
  * 失败一律是平铺的 `{ code, message }`,不再有 `{ ok: false, err }`。
  */
 
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Failure, fail } from "@bilibili-notify/internal";
+import { type Failure, fail, makeEmptySubscription } from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { makeHistoryImages } from "../../__tests__/support/history-images.js";
+import { createHistoryStore } from "../../history/store.js";
 import { i18n } from "../../i18n/index.js";
+import { createNodeMessageBus } from "../../runtime/message-bus.js";
 import { createHistoryRoute } from "../history.js";
 import type { RouteDeps } from "../types.js";
 
@@ -48,6 +52,54 @@ function makeApp(repushResult: unknown = { ok: true, count: 2 }) {
 	} as unknown as RouteDeps;
 	return createHistoryRoute(deps);
 }
+
+it("按聚合先筛当前成员再取最近记录，含旧订阅快照，不串同 ID 的另一来源", async () => {
+	const dataRoot = mkdtempSync(join(tmpdir(), "bn-group-history-"));
+	const historyStore = createHistoryStore({
+		dataRoot,
+		images: makeHistoryImages(dataRoot).historyImages,
+		bus: createNodeMessageBus(),
+		logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+	});
+	const subscriptionGroupId = randomUUID();
+	const member = {
+		...makeEmptySubscription({
+			id: randomUUID(),
+			identity: { sourceKey: "alpha", externalId: "same" },
+		}),
+		subscriptionGroupId,
+		enabled: false,
+	};
+	const another = makeEmptySubscription({
+		id: randomUUID(),
+		identity: { sourceKey: "beta", externalId: "same" },
+	});
+	const app = createHistoryRoute({
+		store: { getSubscriptions: () => [member, another] },
+		runtime: { dataRoot, historyStore },
+	} as unknown as RouteDeps);
+	const record = (subscriptionId: string, identity: typeof member.identity) =>
+		historyStore.record({
+			subscriptionId,
+			identity,
+			pushId: randomUUID(),
+			feature: "post",
+			targetId: null,
+			messages: [{ role: "main", payload: { kind: "text", text: "旧内容" } }],
+			nameSnapshot: "旧名字",
+		});
+	const old = await record(randomUUID(), member.identity);
+	const current = await record(member.id, member.identity);
+	await record(another.id, another.identity);
+	await record(randomUUID(), another.identity);
+	const res = await app.request("/?limit=2&subscriptionGroupId=" + subscriptionGroupId);
+	expect(res.status).toBe(200);
+	expect(await res.json()).toMatchObject({
+		entries: [{ id: current.id }, { id: old.id, nameSnapshot: "旧名字" }],
+	});
+	expect((await app.request("/?subscriptionGroupId=" + randomUUID())).status).toBe(404);
+	expect((await app.request("/?subscriptionGroupId=")).status).toBe(400);
+});
 
 const ROW = "11111111-1111-4111-8111-111111111111";
 const TS = "2026-09-20T08:00:00.000Z";

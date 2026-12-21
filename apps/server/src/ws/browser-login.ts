@@ -9,6 +9,7 @@ const start = z.strictObject({ type: z.literal("start"), sourceKey: z.string().m
 const view = z.number().int().positive(),
 	unit = z.number().min(0).max(1);
 const controls: z.ZodType<LoginPanelInput> = z.discriminatedUnion("type", [
+	z.strictObject({ type: z.literal("check"), view }),
 	z.strictObject({
 		type: z.literal("key"),
 		view,

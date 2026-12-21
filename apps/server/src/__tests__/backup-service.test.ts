@@ -96,6 +96,7 @@ function makeFakeStore(
 		getAllExtensionSettings: () => extensionSettings,
 		getSubscriptions: () => subs,
 		getSubscriptionTags: () => subscriptionTags,
+		getSubscriptionGroups: () => [],
 		getConnections: () => connections,
 		getTargets: () => targets,
 		// 恢复是**一次整体替换**,不是一串编辑 —— 所以这个替身也只认终态,断言跟着看
@@ -584,19 +585,20 @@ describe("BackupService × 订阅一节里的两种来源", () => {
 		async (kind) => {
 			const store = makeFakeStore({ subscriptions: [sub("1"), ext("e1")] });
 			const env = await service(store).exportBackup({ kind, pin: "123456" });
-			expect(env.schemaVersion).toBe(23);
+			expect(env.schemaVersion).toBe(24);
 			const sections = kind === "full" ? openFullBackup(env, "123456").sections : env.sections;
 			expect(sections.subscriptions?.map((s) => s.id)).toEqual(["1", "e1"]);
 			expect(sections.subscriptions?.map((s) => s.identity.sourceKey)).toEqual([
 				"bilibili",
 				"douyin",
 			]);
-			// 节就这七个:订阅只有一节,没有按来源再拆出第二节(标签表跟订阅同一个勾选,ADR-0034);各集成、各拓展的设置跟「设置」同一个勾选。
+			// 标签和聚合表随订阅进出:订阅只有一节,没有按来源再拆出第二节(标签表跟订阅同一个勾选,ADR-0034);各集成、各拓展的设置跟「设置」同一个勾选。
 			expect(Object.keys(sections).sort()).toEqual([
 				"connections",
 				"extensionSettings",
 				"globals",
 				"integrations",
+				"subscriptionGroups",
 				"subscriptionTags",
 				"subscriptions",
 				"targets",
@@ -613,6 +615,7 @@ describe("BackupService × 订阅一节里的两种来源", () => {
 			"extensionSettings",
 			"globals",
 			"integrations",
+			"subscriptionGroups",
 			"subscriptionTags",
 			"subscriptions",
 			"targets",

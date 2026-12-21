@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "Follow Xiaohongshu photo and video posts. Sign in by QR code, find creators by name or RedNote ID and preview shared links in chats.",
+	"marketplace.notes": "Complete Xiaohongshu verification in BN. After confirming on your phone, check your sign-in in the same window.",
 	"auth.required": "Sign in to Xiaohongshu first.",
 	"auth.preparing": "Getting the Xiaohongshu login QR code.",
 	"auth.qr": "Could not get a valid QR code. Try again later.",

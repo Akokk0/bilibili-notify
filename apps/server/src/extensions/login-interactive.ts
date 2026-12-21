@@ -1,14 +1,30 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { LoginPanelEvent } from "@bilibili-notify/contract";
+import type { Result } from "@bilibili-notify/internal";
 import type { InteractiveLoginOptions } from "@bilibili-notify/internal/extension";
 import type { Frame, Page } from "puppeteer-core";
-import { type Box, capture, equal, visible } from "./login-page.js";
+import { type Box, capture, visible } from "./login-page.js";
 import { applyPointer, type LoginPanel } from "./login-panel.js";
 
 type Region = { area: Box; target: Frame; kind: "challenge" | "dialog" | "viewport" };
 type View = Region & { view: number; held: boolean };
+type Check = NonNullable<Extract<LoginPanelEvent, { type: "frame" }>["check"]>;
+type Confirmation =
+	| { changed: () => Promise<boolean>; check?: never }
+	| { changed?: never; check: () => Promise<Result<{ cookieSnapshot: string }>> };
 
 function same(a: Region | undefined, b: Region | undefined) {
-	return !!a && !!b && a.target === b.target && a.kind === b.kind && equal(a.area, b.area);
+	if (!a || !b || a.target !== b.target || a.kind !== b.kind) return false;
+	// Layout reports fractional CSS pixels. Tiny changes during a capture or
+	// press must not discard a frame or swallow the corresponding release.
+	const left = a.area.x - b.area.x;
+	const top = a.area.y - b.area.y;
+	return (
+		Math.abs(left) < 1 &&
+		Math.abs(top) < 1 &&
+		Math.abs(left + a.area.width - b.area.width) < 1 &&
+		Math.abs(top + a.area.height - b.area.height) < 1
+	);
 }
 
 // Selectors improve framing only. A new site layout must not leave the user waiting for a QR.
@@ -106,24 +122,32 @@ export async function runInteractiveLogin(
 	page: Page,
 	options: InteractiveLoginOptions,
 	panel: LoginPanel,
-	signal: AbortSignal,
-	sessionChanged: () => Promise<boolean>,
+	caller: AbortSignal,
+	confirmation: Confirmation,
 	ready: () => void,
 ) {
 	const session = await page.createCDPSession();
+	const done = new AbortController();
+	const signal = AbortSignal.any([caller, done.signal]);
 	let generation = 0;
+	let interrupt: (() => void) | undefined;
 	let view = 0;
 	let previous: string | undefined;
-	let lastSent = 0;
+	let lastSent = Date.now();
 	let screen: View | undefined;
+	let check: Check | undefined;
 	let nextOpen = 0;
 	let lastInput = 0;
 	const valid = () =>
 		!signal.aborted && !page.isClosed() && URL.parse(page.url())?.origin === panel.origin;
-	function invalidate() {
+	function invalidate(notify = true) {
 		generation++;
+		interrupt?.();
 		previous = undefined;
 		panel.handle = undefined;
+		// The previous image can no longer accept input. Do not leave a dead QR
+		// on the panel while a verification frame is changing documents.
+		if (notify && screen && valid()) panel.send({ type: "waiting", check });
 		if (screen?.held) void page.mouse.up().catch(() => {});
 		screen = undefined;
 	}
@@ -131,9 +155,10 @@ export async function runInteractiveLogin(
 		if (frame === page.mainFrame() || frame === screen?.target) invalidate();
 	}
 	function present(region: Region) {
-		invalidate();
-		const step: View = { ...region, view: ++view, held: false };
+		view = Math.max(view + 1, check?.view ?? 0);
+		const step: View = { ...region, view, held: false };
 		screen = step;
+		if (confirmation.check) check = { view, status: check?.status ?? "ready" };
 		const current = () => screen === step && valid();
 		panel.handle = async (event) => {
 			if (
@@ -143,7 +168,11 @@ export async function runInteractiveLogin(
 			)
 				return;
 			lastInput = Date.now();
-			if (!same(step, await locate(page, options)) || (await sessionChanged()) || !current())
+			if (
+				!same(step, await locate(page, options)) ||
+				(await confirmation.changed?.()) ||
+				!current()
+			)
 				return;
 			if (event.type === "key") {
 				if ((await hasNumberTarget(page, step, options)) && current())
@@ -155,8 +184,17 @@ export async function runInteractiveLogin(
 	}
 	page.on("framenavigated", navigated);
 	page.on("framedetached", navigated);
+	if (confirmation.check) {
+		panel.check = (requested) => {
+			if (!check || requested !== check.view || check.status === "checking" || !valid()) return;
+			lastInput = Date.now();
+			check = { view: requested, status: "checking" };
+			invalidate(false);
+			panel.send({ type: "waiting", check });
+		};
+	}
 	async function poll() {
-		if (view && (await sessionChanged())) return true;
+		if (check?.status === "checking") return false;
 		const id = generation;
 		const current = () => id === generation && valid();
 		const region = await locate(page, options);
@@ -184,8 +222,8 @@ export async function runInteractiveLogin(
 			!same(region, await locate(page, options))
 		)
 			return false;
-		// Do not publish the first authenticated page, even if login completed during capture.
-		if (await sessionChanged()) return true;
+		// Automatic mode stops even if login completed during capture.
+		if (await confirmation.changed?.()) return true;
 		if (!current()) return false;
 		// A backlogged socket may drop images. Refresh even static content occasionally.
 		if (screen && previous === data && Date.now() - lastSent < 3000) return false;
@@ -193,18 +231,25 @@ export async function runInteractiveLogin(
 		if (!screen) present(region);
 		previous = data;
 		lastSent = Date.now();
-		panel.send({ type: "frame", interactive: true, view, image: "data:image/jpeg;base64," + data });
+		panel.send({
+			type: "frame",
+			interactive: true,
+			view,
+			image: "data:image/jpeg;base64," + data,
+			check,
+		});
 		if (first) ready();
 		return false;
 	}
-	try {
+	async function render() {
 		while (valid()) {
+			// A navigation invalidates the old read even when its promise is
+			// still pending. The generation check also rejects late results.
+			const changed = new Promise<false>((resolve) => {
+				interrupt = () => resolve(false);
+			});
 			try {
-				if (await poll()) {
-					if (!view || !valid()) return false;
-					panel.send({ type: "waiting" });
-					return true;
-				}
+				if (await Promise.race([poll(), changed])) return true;
 			} catch (error) {
 				if (
 					!valid() ||
@@ -215,12 +260,51 @@ export async function runInteractiveLogin(
 				)
 					throw error;
 				invalidate();
+			} finally {
+				interrupt = undefined;
 			}
 			await delay(Date.now() - lastInput < 1500 ? 100 : 300, undefined, { signal });
 		}
 		return false;
+	}
+	// Cookie reads use the browser context, independent of the renderer. A
+	// stale document can block a selector query even after phone confirmation.
+	async function monitor() {
+		while (valid()) {
+			await delay(400, undefined, { signal });
+			if (view && (await confirmation.changed?.())) return true;
+			if (confirmation.check && check?.status === "checking") {
+				const result = await confirmation.check();
+				if (!valid()) return false;
+				if (result.ok || !["unauthorized", "unavailable", "timeout"].includes(result.code))
+					return result;
+				// A new check must remain possible even if the next render is
+				// blocked on a document which is still changing.
+				check = {
+					view: check.view + 1,
+					status: result.code === "unauthorized" ? "incomplete" : "retry",
+				};
+				panel.send({ type: "waiting", check });
+				lastSent = Date.now();
+				continue;
+			}
+			// Even a static screen is retransmitted every three seconds. If
+			// the site swaps controls without navigating, retire the stuck read.
+			const silent = Date.now() - lastSent;
+			if (screen && silent >= 5000) invalidate();
+			if (silent >= 30_000) throw new Error("Login screen unavailable");
+		}
+		return false;
+	}
+	try {
+		const verified = await Promise.race([render(), monitor()]);
+		if (!verified || !view || !valid()) return false;
+		panel.send({ type: "waiting" });
+		return verified;
 	} finally {
-		invalidate();
+		done.abort();
+		panel.check = undefined;
+		invalidate(false);
 		page.off("framenavigated", navigated);
 		page.off("framedetached", navigated);
 		void session.detach().catch(() => {});

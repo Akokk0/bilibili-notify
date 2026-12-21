@@ -109,8 +109,12 @@ async function dashboardShell(
 	const { keyProvider } = runtime;
 	const sessionKeyMaterial = async (): Promise<Buffer> => {
 		if (generation.kind === "use") return keyProvider.getKey();
-		const zeroKey = await readZeroGenerationKey(runtime.hostRoot, bootstrap.cookieEncryptionKey);
-		if (zeroKey.kind === "ok") return zeroKey.key;
+		// 格式升级时要用正在复制的那一代的密钥，宿主根可能还有另一份 0.x 的密钥。
+		const sourceKey = await readZeroGenerationKey(
+			generation.upgradeFrom?.dir ?? runtime.hostRoot,
+			bootstrap.cookieEncryptionKey,
+		);
+		if (sourceKey.kind === "ok") return sourceKey.key;
 		return createKeyProvider({
 			passphrase: bootstrap.cookieEncryptionKey,
 			keyPath: dataPath(generation.partialDir, "secrets", "master.key"),

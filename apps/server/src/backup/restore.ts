@@ -1,8 +1,10 @@
+import type { ImportResult } from "@bilibili-notify/contract";
 import {
 	type Connection,
 	type GlobalSettings,
 	type PushTarget,
 	type Subscription,
+	type SubscriptionGroup,
 	type SubscriptionTag,
 	sameIdentity,
 } from "@bilibili-notify/internal";
@@ -34,6 +36,7 @@ export interface CurrentState {
 	globals: GlobalSettings;
 	subscriptions: Subscription[];
 	subscriptionTags: SubscriptionTag[];
+	subscriptionGroups?: SubscriptionGroup[];
 	connections: Connection[];
 	targets: PushTarget[];
 }
@@ -49,6 +52,7 @@ interface ScopePlan<T> {
 }
 
 export interface ImportPlan {
+	conflicts?: NonNullable<ImportResult["groupImpact"]>["conflicts"];
 	setGlobals?: GlobalSettings;
 	/** 覆盖模式下备份带着的各集成的设置(整份换)。 */
 	setIntegrations?: Record<string, unknown>;
@@ -57,6 +61,7 @@ export interface ImportPlan {
 	subscriptions: ScopePlan<Subscription>;
 	/** 备份带着标签表时,恢复后的整张标签表(终态);没带就是 `undefined`,标签表不动。 */
 	subscriptionTags?: SubscriptionTag[];
+	subscriptionGroups?: SubscriptionGroup[];
 	connections: ScopePlan<Connection>;
 	targets: ScopePlan<PushTarget>;
 }
@@ -129,22 +134,47 @@ function planTags(
 }
 
 /** 备份订阅上挂的标签换成落地的 id;几个落到同一个上的只挂一次。 */
-function remapTagIds(
-	subs: readonly Subscription[],
+function remapTagIds<T extends { tagIds: string[] }>(
+	subs: readonly T[],
 	idMap: ReadonlyMap<string, string>,
-): Subscription[] {
+): T[] {
 	return subs.map((sub) => ({
 		...sub,
 		tagIds: [...new Set((sub.tagIds ?? []).map((id) => idMap.get(id) ?? id))],
 	}));
 }
 
+/** 按实际写入的成员重选头像。导出时隔离坏行、合并时保留本机归属，都可能让聚合失去部分或全部成员。 */
+export function groupsForMembers(
+	groups: Iterable<SubscriptionGroup>,
+	members: Iterable<Subscription>,
+): SubscriptionGroup[] {
+	const first = new Map<string, string>();
+	const membership = new Map<string, string>();
+	for (const row of members) {
+		if (!row.subscriptionGroupId) continue;
+		membership.set(row.id, row.subscriptionGroupId);
+		if (!first.has(row.subscriptionGroupId)) first.set(row.subscriptionGroupId, row.id);
+	}
+	const result: SubscriptionGroup[] = [];
+	for (const group of groups) {
+		if (membership.get(group.avatarSubscriptionId) === group.id) result.push(group);
+		else {
+			const avatarSubscriptionId = first.get(group.id);
+			if (avatarSubscriptionId) result.push({ ...group, avatarSubscriptionId });
+		}
+	}
+	return result;
+}
+
 export function planImport(
 	current: CurrentState,
 	incoming: ImportSections,
 	mode: ImportMode,
+	useBackupGroupFor: readonly string[] | "preserve-local" = [],
 ): ImportPlan {
 	const tagPlan =
+		incoming.subscriptions &&
 		incoming.subscriptionTags &&
 		planTags(current.subscriptionTags, incoming.subscriptionTags, mode);
 	const incomingSubs =
@@ -152,7 +182,53 @@ export function planImport(
 			? remapTagIds(incoming.subscriptions, tagPlan.idMap)
 			: incoming.subscriptions;
 	const subscriptions = incomingSubs && adoptLocalIds(current.subscriptions, incomingSubs);
+	let subscriptionGroups: SubscriptionGroup[] | undefined;
+	const conflicts: NonNullable<ImportPlan["conflicts"]> = [];
+	if (subscriptions && incomingSubs) {
+		const ids = new Map(incomingSubs.map((row, i) => [row.id, subscriptions[i]?.id ?? row.id]));
+		const groups = new Map(
+			(mode === "merge" ? (current.subscriptionGroups ?? []) : []).map((group) => [
+				group.id,
+				group,
+			]),
+		);
+		const imported = incoming.subscriptionGroups ?? [];
+		for (const group of tagPlan ? remapTagIds(imported, tagPlan.idMap) : imported) {
+			if (!groups.has(group.id))
+				groups.set(group.id, {
+					...group,
+					avatarSubscriptionId: ids.get(group.avatarSubscriptionId) ?? group.avatarSubscriptionId,
+				});
+		}
+		if (mode === "merge") {
+			// 旧档没有表达归属的能力；新版的独立订阅则是可以选择恢复的状态。
+			const preferIncoming =
+				useBackupGroupFor === "preserve-local" ? undefined : new Set(useBackupGroupFor);
+			const local = new Map(current.subscriptions.map((sub) => [sub.id, sub]));
+			for (const [i, sub] of subscriptions.entries()) {
+				const existing = local.get(sub.id);
+				if (!existing || existing.subscriptionGroupId === sub.subscriptionGroupId) continue;
+				const localId = existing.subscriptionGroupId;
+				if (preferIncoming) {
+					conflicts.push({
+						id: sub.id,
+						identity: sub.identity,
+						local: localId ? groups.get(localId)?.name : undefined,
+						incoming: sub.subscriptionGroupId
+							? groups.get(sub.subscriptionGroupId)?.name
+							: undefined,
+					});
+					if (preferIncoming.has(sub.id)) continue;
+				}
+				subscriptions[i] = { ...sub, subscriptionGroupId: localId };
+			}
+			for (const row of subscriptions) local.set(row.id, row);
+			subscriptionGroups = groupsForMembers(groups.values(), local.values());
+		} else subscriptionGroups = [...groups.values()];
+	}
 	const plan: ImportPlan = {
+		...(conflicts.length && { conflicts }),
+		subscriptionGroups,
 		subscriptions: planScope(current.subscriptions, subscriptions, mode),
 		subscriptionTags: tagPlan?.tags,
 		connections: planScope(current.connections, incoming.connections, mode),
@@ -205,6 +281,7 @@ export function foldPlan(current: CurrentState, plan: ImportPlan): FoldedSection
 		extensionSettings: plan.setExtensionSettings,
 		subscriptions: applyScope(current.subscriptions, plan.subscriptions),
 		subscriptionTags: plan.subscriptionTags,
+		subscriptionGroups: plan.subscriptionGroups,
 		connections: applyScope(current.connections, plan.connections),
 		targets: applyScope(current.targets, plan.targets),
 	};

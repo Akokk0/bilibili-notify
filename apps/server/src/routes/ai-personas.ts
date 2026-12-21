@@ -74,13 +74,18 @@ function entriesOf(globals: GlobalSettings, store: ConfigStore): PersonaEntry[] 
 	const active = list.some((p) => p.id === globals.ai.activePreset)
 		? globals.ai.activePreset
 		: list[0]?.id;
+	// 只读一次原始配置。即使所有成员当前都有自己的覆盖，聚合仍持有引用。
+	const groups = store.getSubscriptionGroups();
+	const subscriptions = store.getSubscriptions();
 	return list.map((p) => ({
 		...p,
 		builtin: builtins.some((b) => b.id === p.id),
 		usedBy: [
 			...(p.id === active ? [t("personas.usage.default")] : []),
-			...store
-				.getSubscriptions()
+			...groups
+				.filter((g) => g.overrides.ai?.preset === p.id)
+				.map((g) => t("config.groups.usage", { name: g.name })),
+			...subscriptions
 				.filter((sub) => sub.overrides.ai?.preset === p.id)
 				.map((sub) => t("personas.usage.subscription", { id: sub.id })),
 		],

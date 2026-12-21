@@ -59,6 +59,7 @@ function emptyConfigStore(): BackupStore {
 		getAllExtensionSettings: () => ({}),
 		getSubscriptions: () => [],
 		getSubscriptionTags: () => [],
+		getSubscriptionGroups: () => [],
 		getConnections: () => [],
 		getTargets: () => [],
 		replaceSections: async (replacement, options) => {

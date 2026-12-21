@@ -79,8 +79,6 @@ export function SubscriptionCard({
 	const color = subscriptionColor(sub, platform);
 	const identity = subscriptionIdentityOf(sub);
 	const ext = platform;
-	const visible = visibleFeaturesOf(sub, ext);
-	const features = subscribedFeatures(sub, globalFeatures).filter((k) => visible.includes(k));
 	const paused = ext.absent === true || (ext.status !== "running" && ext.status !== "unknown");
 	const fans = sub.cachedProfile?.followers;
 	const accountLabel = creatorAccountLabel(identity, ext, sub.cachedProfile?.displayId);
@@ -232,19 +230,7 @@ export function SubscriptionCard({
 							{problem.message}
 						</ErrorNote>
 					))}
-				<div className="flex flex-wrap items-center gap-1">
-					{features.length === 0 ? (
-						<span className="text-bn-2xs text-bn-text-secondary">
-							{tx("sourceUi.pages.up.UpCard.UpCard.6")}
-						</span>
-					) : (
-						features.map((f) => (
-							<Pill key={f} color={FEATURE_TONE[f] ?? "var(--color-bn-inactive)"} subtle size="sm">
-								{featureLabelOf(f, ext)}
-							</Pill>
-						))
-					)}
-				</div>
+				<SubscriptionFeatures sub={sub} platform={ext} globalFeatures={globalFeatures} />
 				{sub.notes ? (
 					<div className="mt-2 truncate text-bn-xs italic text-bn-text-secondary" title={sub.notes}>
 						{sub.notes}
@@ -282,6 +268,31 @@ export function SubscriptionCard({
 					<RelativeTime at={sub.cachedProfile?.refreshedAt} />
 				</div>
 			</div>
+		</div>
+	);
+}
+
+export function SubscriptionFeatures({
+	sub,
+	platform: ext,
+	globalFeatures,
+}: Pick<SubscriptionCardProps, "sub" | "platform" | "globalFeatures">) {
+	const tx = useT();
+	const visible = visibleFeaturesOf(sub, ext);
+	const features = subscribedFeatures(sub, globalFeatures).filter((k) => visible.includes(k));
+	return (
+		<div className="flex flex-wrap items-center gap-1">
+			{features.length === 0 ? (
+				<span className="text-bn-2xs text-bn-text-secondary">
+					{tx("sourceUi.pages.up.UpCard.UpCard.6")}
+				</span>
+			) : (
+				features.map((f) => (
+					<Pill key={f} color={FEATURE_TONE[f] ?? "var(--color-bn-inactive)"} subtle size="sm">
+						{featureLabelOf(f, ext)}
+					</Pill>
+				))
+			)}
 		</div>
 	);
 }

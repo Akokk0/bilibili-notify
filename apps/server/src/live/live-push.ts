@@ -3,8 +3,9 @@ import type {
 	LiveSession,
 	LiveSessionChange,
 	MessageBus,
+	Subscription,
 } from "@bilibili-notify/internal";
-import { subscriptionIdentityOf } from "@bilibili-notify/internal";
+import { isPausedGroupMember, subscriptionIdentityOf } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import { createLiveCardDelivery, type LiveCardDeliveryOptions } from "./live-card-delivery.js";
 import type { LiveSessionEngine } from "./live-sessions.js";
@@ -13,6 +14,7 @@ import { LivePushKind } from "./live-types.js";
 
 export interface BindLivePushOptions extends LiveCardDeliveryOptions {
 	bus: MessageBus;
+	initialSubscriptions: Iterable<Subscription>;
 	sessions: Pick<LiveSessionEngine, "onChange">;
 }
 
@@ -42,6 +44,11 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 	 * 就是在播」(决策 57);拓展停了,它名下的一并作废。
 	 */
 	const seen = new Map<string, string>();
+	// 恢复聚合或成员后的第一份状态只用于接续，不能算作重启补报。真正的开播事件仍照常推。
+	const paused = new Set<string>();
+	for (const sub of opts.initialSubscriptions) {
+		if (isPausedGroupMember(sub)) paused.add(sub.id);
+	}
 
 	/** 推送这头放下这一场。这一场本身在场次那边,不归这里收。 */
 	function dropRun(id: string, why: string): void {
@@ -134,7 +141,7 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		}
 
 		// 首份状态不在播也算见过，以后报在播时就不会先补报、紧跟着再发一张开播卡。
-		const first = !seen.has(id);
+		const first = !paused.delete(id) && !seen.has(id);
 		seen.set(id, subscriptionIdentityOf(sub).sourceKey);
 		if (change.kind === "start" && change.trigger === "start-signal") {
 			dropRun(id, "new-session");
@@ -177,10 +184,12 @@ export function bindLivePush(opts: BindLivePushOptions): Disposable {
 		}),
 		opts.bus.on("subscription-changed", ({ ops }) => {
 			for (const op of ops) {
+				if (isPausedGroupMember(op.sub)) paused.add(op.sub.id);
 				if (op.kind === "remove") {
 					dropRun(op.sub.id, "subscription-removed");
 					delivery.cancel(op.sub.id);
 					seen.delete(op.sub.id);
+					paused.delete(op.sub.id);
 				} else if (op.kind === "update") {
 					if (!op.sub.enabled) {
 						dropRun(op.sub.id, "subscription-disabled");

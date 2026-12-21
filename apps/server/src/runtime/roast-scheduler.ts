@@ -1,5 +1,6 @@
 import {
 	type FailureCode,
+	isPausedGroupMember,
 	isTargetPaused,
 	type Logger,
 	type NotificationPayload,
@@ -167,6 +168,10 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 			return { kind: "no-targets" };
 		}
 
+		const signal = subscriptionId
+			? deps.runtime.pipeline?.push.groupSignal(subscriptionId)
+			: undefined;
+		if (signal?.aborted) return paused();
 		const gen =
 			kind === "board"
 				? await generateBoardRoast(deps, {
@@ -181,6 +186,8 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 						fetchOverview,
 					});
 
+		if (signal?.aborted || (subscriptionId && isPausedGroupMember(findSub(subscriptionId))))
+			return paused();
 		if (!gen.ok) {
 			// 失败自带给人看的话(码与话在 roast-generate.ts 产生的地方定好);这里只取话。
 			logger.warn(logText("log.roast.generationFailed"), {
@@ -205,6 +212,10 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				targets: cfg.targets,
 				result: gen.result,
 			});
+			if (signal?.aborted) {
+				await drafts.take(draft.id);
+				return paused();
+			}
 			logger.info(logText("log.roast.awaitingApproval"), {
 				kind,
 				subscriptionId,
@@ -219,6 +230,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				result: gen.result as BoardLike | SoloLike,
 				days: cfg.days,
 			});
+			if (signal?.aborted) return paused();
 			const guide = t("roastScheduler.approvalGuide", { label, draftId: draft.id });
 			await tellPayload(
 				preview.payload.kind === "image"
@@ -247,6 +259,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 	): Promise<RoastRunResult> {
 		const out = await deliverRoast(deps, {
 			scheduled: true,
+			scheduledSubscriptionId: subscriptionId,
 			kind,
 			result,
 			days: cfg.days,
@@ -324,6 +337,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 		result: unknown;
 	}): Promise<void> {
 		const sub = draft.kind === "solo" ? findSub(draft.subscriptionId ?? "") : undefined;
+		if (isPausedGroupMember(sub)) return;
 		const cfg = draft.kind === "board" ? boardConfig() : sub?.roastSchedule;
 		await deliverAndReport(
 			draft.kind,
@@ -350,7 +364,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 
 	/** 单人锐评两支订阅都有(ADR-0020 决策 14),按订阅 id 认。 */
 	function findSub(subscriptionId: string): Subscription | undefined {
-		return deps.store.getSubscriptions().find((s) => s.id === subscriptionId);
+		return deps.store.getSubscriptions("effective").find((s) => s.id === subscriptionId);
 	}
 
 	/**
@@ -386,7 +400,9 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 	 * `run` 的返回值这里**故意丢掉**(`Promise<unknown>`)—— 结论是给「试一次」按钮
 	 * 看的,cron 到点自动跑时没人在场,该说的话已经落进日志与私聊了。
 	 */
-	function desired(): Map<string, { cron: string; run: () => Promise<unknown> }> {
+	function desired(
+		subscriptions: readonly Subscription[],
+	): Map<string, { cron: string; run: () => Promise<unknown> }> {
 		const out = new Map<string, { cron: string; run: () => Promise<unknown> }>();
 		const board = deps.store.getGlobals().roastSchedule;
 		if (board?.enabled) {
@@ -395,9 +411,9 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				run: runBoardOnce,
 			});
 		}
-		for (const sub of deps.store.getSubscriptions()) {
+		for (const sub of subscriptions) {
 			const s = sub.roastSchedule;
-			if (!s?.enabled) continue;
+			if (!s?.enabled || isPausedGroupMember(sub)) continue;
 			out.set(sub.id, {
 				cron: s.cron,
 				run: () => runSoloOnce(sub.id),
@@ -417,6 +433,10 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 		);
 	}
 
+	function paused(): RoastRunResult {
+		return { kind: "gen-failed", code: "unavailable", message: t("roastScheduler.groupPaused") };
+	}
+
 	async function runSoloOnce(subscriptionId: string): Promise<RoastRunResult> {
 		const sub = findSub(subscriptionId);
 		if (!sub) {
@@ -428,12 +448,30 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				message: t("roastScheduler.subscriptionMissing"),
 			};
 		}
+		if (isPausedGroupMember(sub)) return paused();
 		return await runOnce("solo", sub.roastSchedule, soloLabel(sub), sub.id);
 	}
 
 	function reconcile(): void {
 		if (stopped) return;
-		const want = desired();
+		const subscriptions = deps.store.getSubscriptions("effective");
+		const want = desired(subscriptions);
+		// 审批草稿会跨重启保留，暂停时从持久化的待审列表撤销。恢复只允许新任务。
+		const pausedIds = new Set(subscriptions.filter(isPausedGroupMember).map((s) => s.id));
+		if (pausedIds.size) {
+			for (const draft of drafts.list()) {
+				if (draft.kind !== "solo" || !draft.subscriptionId || !pausedIds.has(draft.subscriptionId))
+					continue;
+				deps.runtime.serviceCtx.track(
+					drafts
+						.take(draft.id)
+						.then(() => undefined)
+						.catch((error) => {
+							logger.warn(logText("log.host.draftSweepFailed"), { error });
+						}),
+				);
+			}
+		}
 		// 撤掉已经不该存在的,以及 cron 变了的(变了的下面会重建)。
 		for (const [key, cur] of jobs) {
 			const next = want.get(key);

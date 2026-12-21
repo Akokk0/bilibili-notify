@@ -482,7 +482,7 @@ export function createAppRuntime(
 		// 读的是配置仓,开机时它在推送链路发出第一条事件之前就载好了。
 		subscriptions: () => {
 			const { defaults } = configStore.getGlobals();
-			return configStore.getSubscriptions().map((sub) => {
+			return configStore.getSubscriptions("effective").map((sub) => {
 				const switches = recordingSwitches(resolve(sub, defaults).features, sub.specialViewers);
 				return {
 					id: sub.id,
@@ -539,7 +539,7 @@ export function createAppRuntime(
 		bus,
 		subscriptionState: subscriptionStateStore,
 		images: profileImages,
-		subscription: (id) => configStore.getSubscription(id),
+		subscription: (id) => configStore.getSubscription(id, "effective"),
 		logger: serviceCtx.logger,
 	});
 	// 🔴 顺序承重:它往图库与资料缓存仓写,所以这条必须登记在那两家的 close 之后 —— 同段后登记的先跑,
@@ -550,7 +550,7 @@ export function createAppRuntime(
 	// 还没建好时面板还没有快照,什么都不用做。
 	const profileReports = createProfileReportHandler({
 		profileCache,
-		subscription: (id) => configStore.getSubscription(id),
+		subscription: (id) => configStore.getSubscription(id, "effective"),
 		recorder: statsRecorder,
 		profileRefreshCron: () => configStore.getGlobals().profileRefreshCron,
 		refreshReportedEntries: async (ids) => {
@@ -653,6 +653,7 @@ export function createAppRuntime(
 		},
 		routedTargets: (subscriptionId, feature) => targetScope.routedTargets(subscriptionId, feature),
 		currentSubscriptionOf: (row) => targetScope.currentSubscriptionOf(row),
+		groupSignal: (id) => pipeline?.push.groupSignal(id),
 		targetEnabled: (targetId) => targetScope.targetEnabled(targetId),
 		logger: serviceCtx.logger,
 		serviceCtx,

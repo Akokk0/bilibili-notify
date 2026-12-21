@@ -165,6 +165,36 @@ async function search(dialog: ReturnType<typeof within>, placeholder: string, qu
 	fireEvent.click(dialog.getByRole("button", { name: "搜索" }));
 }
 
+it("在聚合中搜索新账号，保存前只保留草稿，提交一次同时建立订阅与归属", async () => {
+	renderSubs();
+	fireEvent.click(await screen.findByText("创建聚合"));
+	fireEvent.change(screen.getByPlaceholderText("聚合名称"), { target: { value: "我的聚合" } });
+	fireEvent.click(screen.getByText("从来源添加账号"));
+	const modal = screen.getAllByRole("dialog").at(-1);
+	if (!modal) throw new Error("缺少搜索弹窗");
+	const dialog = within(modal);
+	fireEvent.click(await dialog.findByRole("button", { name: "抖音" }));
+	await search(dialog, "主页链接", "乙");
+	fireEvent.click(await dialog.findByRole("button", { name: /抖音乙/ }));
+	expect(api.post).not.toHaveBeenCalled();
+	expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /抖音乙/ }).checked).toBe(true);
+	fireEvent.click(screen.getByText("保存更改"));
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledExactlyOnceWith(
+			"/api/subscriptions/groups",
+			expect.objectContaining({
+				name: "我的聚合",
+				newMembers: [
+					expect.objectContaining({
+						identity: { sourceKey: "douyin", externalId: "sec-2" },
+						cachedProfile: { name: "抖音乙" },
+					}),
+				],
+			}),
+		),
+	);
+});
+
 describe("平台一排", () => {
 	it.each([
 		[

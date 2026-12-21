@@ -165,7 +165,7 @@ describe("ConfigStore", () => {
 		const subsRaw = await readFile(join(stateDir, "subscriptions.json"), "utf8");
 		const tgtsRaw = await readFile(join(stateDir, "targets.json"), "utf8");
 		expect(JSON.parse(globalsRaw)).toEqual(makeDefaultGlobalSettings());
-		expect(JSON.parse(subsRaw)).toEqual({ tags: [], subscriptions: [] });
+		expect(JSON.parse(subsRaw)).toEqual({ tags: [], groups: [], subscriptions: [] });
 		expect(JSON.parse(tgtsRaw)).toEqual([]);
 		expect(store.getGlobals()).toEqual(makeDefaultGlobalSettings());
 	});
@@ -463,7 +463,7 @@ describe("ConfigStore", () => {
 			ConfigValidationError,
 		);
 		const onDisk = JSON.parse(await readFile(join(stateDir, "subscriptions.json"), "utf8"));
-		expect(onDisk).toEqual({ tags: [], subscriptions: [] });
+		expect(onDisk).toEqual({ tags: [], groups: [], subscriptions: [] });
 	});
 
 	it("emits 'config-changed' exactly once per successful write with correct scope", async () => {

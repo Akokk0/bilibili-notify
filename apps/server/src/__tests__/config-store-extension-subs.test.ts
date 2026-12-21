@@ -197,7 +197,7 @@ describe("写:一个文件、一次原子写", () => {
 		const sub = biliSub("42");
 		await store.upsertSubscription(sub);
 		expect(await readFile(subsFile, "utf8")).toBe(
-			`${JSON.stringify({ tags: [], subscriptions: [sub] }, null, 2)}\n`,
+			`${JSON.stringify({ tags: [], groups: [], subscriptions: [sub] }, null, 2)}\n`,
 		);
 		const [row] = await rowsOnDisk();
 		for (const key of ["kind", "uid", "extensionId"]) expect(row, key).not.toHaveProperty(key);

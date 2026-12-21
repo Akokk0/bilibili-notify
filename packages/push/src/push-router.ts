@@ -19,6 +19,7 @@ import type {
 import {
 	aiWritingFor,
 	fail,
+	isPausedGroupMember,
 	isPrivateTarget,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
@@ -629,6 +630,15 @@ export class PushRouter {
 			.map((outcome) => ({ ...outcome, role: ctx.role }));
 	}
 
+	/** 一次人工补发或单人定时锐评从准备到最后一条共享同一启用周期。独立订阅沿用原行为。 */
+	groupSignal(id: string): AbortSignal | undefined {
+		const sub = this.store.findById(id);
+		if (!sub?.subscriptionGroupId) return undefined;
+		return isPausedGroupMember(sub)
+			? AbortSignal.abort()
+			: (this.store.activeSignal(id) ?? AbortSignal.abort());
+	}
+
 	/** 把一个目标这一段的结果交给 onSend。target 由 dispatcher 反解 id 得到,反解不到就静默跳过。 */
 	private emit(ctx: SendMeta, targetId: string, messages: PushMessageResult[]): void {
 		if (!this.onSend) return;
@@ -661,10 +671,17 @@ export class PushRouter {
 	async sendToTarget(
 		targetId: string,
 		payload: NotificationPayload,
-		opts?: { routing?: { subscriptionId: string; feature: FeatureKey } },
+		opts?: {
+			routing?: { subscriptionId: string; feature: FeatureKey };
+			scheduledSubscriptionId?: string;
+		},
 	): Promise<DeliveryResult> {
+		// 人工重推和单人定时锐评也要绑定聚合成员本次启用的生命周期。
+		const id = opts?.routing?.subscriptionId ?? opts?.scheduledSubscriptionId;
+		const active = id ? this.groupSignal(id) : undefined;
+		const signal = active ? AbortSignal.any([this.lifetime.signal, active]) : this.lifetime.signal;
 		return (
-			(await this.deliverToTarget(targetId, payload, this.lifetime.signal, opts?.routing)) ??
+			(await this.deliverToTarget(targetId, payload, signal, opts?.routing)) ??
 			fail("unavailable", this.lifetime.signal.aborted ? "disposed" : "superseded")
 		);
 	}
@@ -732,7 +749,7 @@ export class PushRouter {
 	/** `targetId` 当前是否仍在这条订阅该 feature 的 routing 里。查不到订阅视为不再路由。 */
 	private isStillRouted(subscriptionId: string, feature: FeatureKey, targetId: string): boolean {
 		const sub = this.store.findById(subscriptionId);
-		return (sub?.routing[feature] ?? []).includes(targetId);
+		return !isPausedGroupMember(sub) && (sub?.routing[feature] ?? []).includes(targetId);
 	}
 
 	/** 日志用:订阅还在就出可读标签,不在了只剩 `sub=<id>`。 */

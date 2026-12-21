@@ -9,6 +9,7 @@
  */
 
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderWithQueryClient } from "../../__tests__/test-query";
 import type { HistoryEntryView } from "../../services/overview";
@@ -81,7 +82,11 @@ describe("挂在页面上的相对时间会走", () => {
 			if (path === "/api/subscriptions") return [];
 			return { history: { retentionDays: 30 } };
 		});
-		renderWithQueryClient(<History />);
+		renderWithQueryClient(
+			<MemoryRouter>
+				<History />
+			</MemoryRouter>,
+		);
 		await settle();
 		expect(screen.getByText("刚刚")).toBeTruthy();
 		advance(60_000);

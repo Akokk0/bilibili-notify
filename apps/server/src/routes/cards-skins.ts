@@ -267,10 +267,15 @@ export function createCardsSkinsRoute(deps: {
 			.getSubscriptions()
 			.filter((s) => s.overrides?.cardSkin === id)
 			.map((s) => subscriptionIdentityOf(s).externalId);
-		if (global || subscriptions.length > 0) {
+		const groups = config
+			.getSubscriptionGroups()
+			.filter((group) => group.overrides.cardSkin === id)
+			.map((group) => serverText("config.groups.usage", { name: group.name }));
+		if (global || subscriptions.length > 0 || groups.length > 0) {
 			// 用家点名并进 `message`(不另占一格 `usedBy`):订阅多了只列前几个,后面报个数。
 			const who = [
 				...(global ? [serverText("service.routes.cards-skins.text.9")] : []),
+				...(groups.length ? [listUsers(groups)] : []),
 				...(subscriptions.length > 0
 					? [serverText("service.routes.cards-skins.text.10", { value0: listUsers(subscriptions) })]
 					: []),

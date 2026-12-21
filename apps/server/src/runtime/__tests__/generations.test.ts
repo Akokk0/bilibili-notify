@@ -13,7 +13,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -27,6 +27,7 @@ import {
 	takePendingGeneration,
 	writePendingGeneration,
 } from "../generations.js";
+import { upgradeGeneration } from "../upgrade-generation.js";
 
 let hostRoot: string;
 let generations: string;
@@ -63,21 +64,61 @@ async function placeGeneration(
 const select = (zeroGenerationExists: boolean) =>
 	selectGeneration({ hostRoot, formatVersion: 1, migrationRevision: 7, zeroGenerationExists });
 
+it("升级不能沿软链改写旧配置，纠正后可重试，旧行默认独立且不抹掉隔离数据", async () => {
+	const from = await placeGeneration(1);
+	const oldConfig = join(hostRoot, "legacy");
+	await mkdir(oldConfig);
+	const raw = JSON.stringify({
+		tags: [],
+		subscriptions: [{ notes: "保留", subscriptionGroupId: "之前的未知字段" }, null],
+	});
+	await writeFile(join(oldConfig, "subscriptions.json"), raw);
+	const config = join(from, "config");
+	await symlink(oldConfig, config, "dir");
+	const options = { hostRoot, formatVersion: 2, migrationRevision: 7, zeroGenerationExists: true };
+	const start = async () => {
+		const selection = await selectGeneration(options);
+		if (selection.kind !== "create" || !selection.upgradeFrom) throw new Error("未选中升级");
+		const source = selection.upgradeFrom;
+		await createGeneration(selection, {
+			...options,
+			createdBy: "test",
+			fill: (dir) => upgradeGeneration(source.dir, dir),
+		});
+	};
+	await expect(start()).rejects.toThrow();
+	expect(await readFile(join(oldConfig, "subscriptions.json"), "utf8")).toBe(raw);
+	expect(await readdir(generations)).toEqual(["1"]);
+	await rm(config);
+	await mkdir(config);
+	await writeFile(join(config, "subscriptions.json"), "{");
+	await expect(start()).rejects.toThrow();
+	expect(await readdir(generations)).toEqual(["1"]);
+	await writeFile(join(config, "subscriptions.json"), raw);
+	await start();
+	expect(
+		JSON.parse(await readFile(join(generations, "2", "config", "subscriptions.json"), "utf8")),
+	).toEqual({ tags: [], groups: [], subscriptions: [{ notes: "保留" }, null] });
+	expect(await readFile(join(config, "subscriptions.json"), "utf8")).toBe(raw);
+	await placeGeneration(3);
+	expect(await selectGeneration(options)).toMatchObject({ kind: "use", seq: 2 });
+});
+
 describe("selectGeneration", () => {
 	it.each([
 		[
 			"en",
-			"Generation 1 uses data format version 1, which is older than this version’s 2. Migration between generations is not implemented.",
+			"Generation 1 uses data format version 1, which is older than this version’s 3. Migration between generations is not implemented.",
 			"Generation 1 already exists and cannot be created again: ",
 		],
 		[
 			"ja",
-			"第1世代のデータ形式バージョンは1で、このバージョンの2より古くなっています。世代間の移行は未実装です。",
+			"第1世代のデータ形式バージョンは1で、このバージョンの3より古くなっています。世代間の移行は未実装です。",
 			"第1世代はすでに存在するため、再作成できません：",
 		],
 		[
 			"zh-TW",
-			"第 1 代的資料格式版本為 1，比目前版本的 2 舊，尚未實作資料代之間的遷移。",
+			"第 1 代的資料格式版本為 1，比目前版本的 3 舊，尚未實作資料代之間的遷移。",
 			"第 1 代已存在，無法再次建立：",
 		],
 	] as const)(
@@ -91,7 +132,7 @@ describe("selectGeneration", () => {
 			await expect(
 				selectGeneration({
 					hostRoot,
-					formatVersion: 2,
+					formatVersion: 3,
 					migrationRevision: 7,
 					zeroGenerationExists: false,
 				}),

@@ -844,7 +844,8 @@ export function createExtensionContext(opts: CreateExtensionContextOptions): Ext
 	const login = createBrowserLogin(opts.launchLoginBrowser, integration.ctx);
 	const ctx: ExtensionContext = {
 		async beginInteractiveLogin(options, signal, request) {
-			if (!opts.manifest.contributes.subscription || (opts.manifest.apiRevision ?? 0) < 12)
+			const minimum = options.checkSession === undefined ? 12 : 13;
+			if (!opts.manifest.contributes.subscription || (opts.manifest.apiRevision ?? 0) < minimum)
 				return fail("unsupported", t("sources.auth.unsupported"));
 			return login.beginInteractiveLogin(options, signal, request);
 		},

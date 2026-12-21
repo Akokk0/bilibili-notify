@@ -19,9 +19,11 @@ import {
 	type BackupKind,
 	type BackupSections,
 	buildBackup,
+	upgradeBackupSections,
 } from "./envelope.js";
+import { groupImpact } from "./group-impact.js";
 import { BackupRejectedError, backupPinRequiredMessage } from "./rejected-error.js";
-import { foldPlan, type ImportMode, planImport } from "./restore.js";
+import { foldPlan, groupsForMembers, type ImportMode, planImport } from "./restore.js";
 import { redactBackupSections } from "./sanitize.js";
 
 /**
@@ -48,6 +50,7 @@ export interface BackupStore {
 	getAllExtensionSettings(): Record<string, unknown>;
 	getSubscriptions(): Subscription[];
 	getSubscriptionTags(): SubscriptionTag[];
+	getSubscriptionGroups: ConfigStore["getSubscriptionGroups"];
 	getConnections(): Connection[];
 	getTargets(): PushTarget[];
 	replaceSections: ConfigStore["replaceSections"];
@@ -108,6 +111,8 @@ interface ImportOptions {
 	 * a single config write has happened.
 	 */
 	dryRun?: boolean;
+	confirmImpact?: string;
+	useBackupGroupFor?: string[];
 }
 
 // ImportResult 在 @bilibili-notify/contract(web 同源消费)。
@@ -159,6 +164,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 		}
 		if (sel.subscriptions) {
 			picked.subscriptions = deps.configStore.getSubscriptions();
+			picked.subscriptionGroups = groupsForMembers(
+				deps.configStore.getSubscriptionGroups(),
+				picked.subscriptions,
+			);
 			// 标签表跟订阅同进同出(ADR-0034):订阅上挂的 tagIds 离了它就是一串认不出的 id。
 			picked.subscriptionTags = deps.configStore.getSubscriptionTags();
 		}
@@ -176,6 +185,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 					extensionSettings: picked.extensionSettings,
 					subscriptions: picked.subscriptions,
 					subscriptionTags: picked.subscriptionTags,
+					subscriptionGroups: picked.subscriptionGroups,
 					connections: picked.connections,
 					targets: picked.targets,
 					integrationSecrets,
@@ -204,6 +214,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 			sections = opts.envelope.sections;
 		}
 
+		sections = upgradeBackupSections(opts.envelope.schemaVersion, sections);
+		let impact: ImportResult["groupImpact"];
+
 		// 按 UUID 并入计划之前先验原始两行，避免后面的设置覆盖前一条。
 		const ids = new Set<string>();
 		for (const [index, row] of (sections.subscriptions ?? []).entries()) {
@@ -226,11 +239,21 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 					globals: deps.configStore.getGlobals(),
 					subscriptions: deps.configStore.getSubscriptions(),
 					subscriptionTags: deps.configStore.getSubscriptionTags(),
+					subscriptionGroups: deps.configStore.getSubscriptionGroups(),
 					connections: deps.configStore.getConnections(),
 					targets: deps.configStore.getTargets(),
 				};
-				plan = planImport(current, sections, opts.mode);
+				plan = planImport(
+					current,
+					sections,
+					opts.mode,
+					opts.envelope.schemaVersion === 23 ? "preserve-local" : opts.useBackupGroupFor,
+				);
 				const folded = foldPlan(current, plan);
+				impact = groupImpact(current, folded, plan);
+				if (!opts.dryRun && impact?.revision !== opts.confirmImpact) {
+					throw new BackupRejectedError("conflict", t("backup.groupReview"));
+				}
 				validateIdentities = () =>
 					assertNoDuplicateInBackup(current.subscriptions, folded.subscriptions);
 				return folded;
@@ -245,6 +268,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 			: await restoreIntegrationSecrets(integrationSecrets);
 
 		return {
+			...(impact && { groupImpact: impact }),
 			subscriptions: {
 				upserted: plan.subscriptions.upsert.length,
 				deleted: plan.subscriptions.delete.length,

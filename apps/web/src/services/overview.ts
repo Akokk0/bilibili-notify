@@ -32,6 +32,10 @@ export type {
  */
 export const HISTORY_QUERY_LIMITS = [100, 200] as const;
 export const historyQueryKey = (limit: number) => ["history", { limit }] as const;
+// 更改归属后重新取该聚合的历史，避免旧成员的记录留在页面上。
+export const GROUP_HISTORY_PREFIX = ["history", "group"] as const;
+export const groupHistoryKey = (subscriptionGroupId: string, memberIds: readonly string[]) =>
+	[...GROUP_HISTORY_PREFIX, subscriptionGroupId, memberIds] as const;
 
 /**
  * 粉丝快照(`GET /api/stats/followers`)的缓存键。首页粉丝面板读它,WS `followers-refreshed` 整体覆盖它 ——

@@ -7,9 +7,12 @@ import { GlassBox, Toggle } from "@bilibili-notify/ui";
  * 开/关时**如何从 baseline 填字段、如何清覆盖**是每张卡自己的业务,全留在
  * `onToggle` 的调用方闭包里 —— 模具只管壳子的长相。
  */
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { InheritNote } from "./inherit-note";
+
+/** 嵌套规则可指定更近的继承来源，具体生效值仍由各项展示。 */
+export const InheritanceNoteContext = createContext<string | undefined>(undefined);
 
 export interface OverrideBoxProps {
 	title: string;
@@ -21,6 +24,7 @@ export interface OverrideBoxProps {
 	onToggle: (on: boolean) => void;
 	/** 关闭(继承)时那句「未启用 · …」的后半句。 */
 	inheritNote: ReactNode;
+	inheritDetail?: ReactNode;
 	/** 开启时的字段区。 */
 	children: ReactNode;
 }
@@ -33,9 +37,11 @@ export function OverrideBox({
 	enabled,
 	onToggle,
 	inheritNote,
+	inheritDetail,
 	children,
 }: OverrideBoxProps) {
 	const tx = useT();
+	const parentNote = useContext(InheritanceNoteContext);
 
 	return (
 		<GlassBox
@@ -54,7 +60,14 @@ export function OverrideBox({
 				/>
 			}
 		>
-			{enabled ? children : <InheritNote>{inheritNote}</InheritNote>}
+			{enabled ? (
+				children
+			) : (
+				<InheritNote>
+					{parentNote ?? inheritNote}
+					{inheritDetail}
+				</InheritNote>
+			)}
 		</GlassBox>
 	);
 }

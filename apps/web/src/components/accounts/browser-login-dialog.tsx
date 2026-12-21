@@ -14,31 +14,21 @@ const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
 
 function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 	const tx = useT();
-	const active = useRef<{ id: number; pan: boolean; x: number; y: number } | null>(null);
+	const activePointer = useRef<number | null>(null);
 	const surface = useRef<HTMLButtonElement>(null);
 	const [keypad, setKeypad] = useState(false);
-	const [zoom, setZoom] = useState(false);
 	function press(key: Extract<LoginPanelInput, { type: "key" }>["key"]) {
 		send({ type: "key", view: frame.view, key });
 	}
 	function handle(e: PointerEvent<HTMLImageElement>, phase: Phase) {
 		if (phase === "down") {
-			if (active.current !== null || e.button !== 0) return;
+			if (activePointer.current !== null || e.button !== 0) return;
 			if (frame.interactive) surface.current?.focus({ preventScroll: true });
-			active.current = {
-				id: e.pointerId,
-				pan: zoom && e.pointerType === "touch",
-				x: e.clientX,
-				y: e.clientY,
-			};
+			activePointer.current = e.pointerId;
 			e.currentTarget.setPointerCapture?.(e.pointerId);
 		}
-		const start = active.current;
-		if (!start || e.pointerId !== start.id) return;
-		if (phase === "up" || phase === "cancel") active.current = null;
-		// 放大后由触屏负责滚动。直到确认是轻点才将整次点击送到官网。
-		if (start.pan && (phase !== "up" || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8))
-			return;
+		if (e.pointerId !== activePointer.current) return;
+		if (phase === "up" || phase === "cancel") activePointer.current = null;
 		const box = e.currentTarget.getBoundingClientRect();
 		if (!box.width || !box.height) return;
 		const unit = (n: number) => Math.min(1, Math.max(0, n));
@@ -46,7 +36,6 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 			x: unit((e.clientX - box.left) / box.width),
 			y: unit((e.clientY - box.top) / box.height),
 		};
-		if (start.pan) send({ type: "pointer", view: frame.view, phase: "down", ...point });
 		send({ type: "pointer", view: frame.view, phase, ...point });
 	}
 	return (
@@ -79,11 +68,7 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 						alt={frame.interactive ? tx("accounts.websiteScreen") : tx("accounts.websiteCheck")}
 						src={frame.image}
 						draggable={false}
-						className={
-							zoom
-								? "mx-auto h-auto w-[200%] max-w-none touch-pan-x touch-pan-y select-none rounded-md"
-								: "mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
-						}
+						className="mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
 						onPointerDown={(e) => handle(e, "down")}
 						onPointerMove={(e) => handle(e, "move")}
 						onPointerUp={(e) => handle(e, "up")}
@@ -94,10 +79,7 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 			</div>
 			{frame.interactive && (
 				<>
-					<div className="flex flex-wrap justify-end gap-2">
-						<Btn variant="outline" size="sm" onClick={() => setZoom(!zoom)}>
-							{zoom ? tx("accounts.websiteFit") : tx("accounts.websiteZoom")}
-						</Btn>
+					<div className="justify-self-end">
 						<Btn
 							variant="outline"
 							size="sm"
@@ -242,6 +224,14 @@ function WebsiteSession({
 								return disconnect();
 						}
 						setStep((current) => {
+							// A frame already in transit must not re-enable the same check.
+							if (
+								current.type === "waiting" &&
+								current.check?.status === "checking" &&
+								(next.type === "frame" || next.type === "waiting") &&
+								next.check?.view === current.check.view
+							)
+								return current;
 							// 旧宿主只通知页面切换，保留仍在等待官网反馈的请求。
 							if (
 								next.type === "waiting" &&
@@ -263,6 +253,8 @@ function WebsiteSession({
 	const send: Send = (input) => {
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
+		if (input.type === "check")
+			setStep({ type: "waiting", check: { view: input.view, status: "checking" } });
 		if (input.type === "pointer" && input.phase === "move" && ws.bufferedAmount > 8192) return;
 		if (input.type !== "pointer" && step.type === "sms" && input.view === step.view)
 			setStep({
@@ -276,6 +268,40 @@ function WebsiteSession({
 		sendState === "unconfirmed"
 			? tx("accounts.websiteSendUnconfirmed")
 			: tx("accounts.websiteWaiting");
+	if ((step.type === "frame" || step.type === "waiting") && step.check) {
+		const { view, status } = step.check;
+		if (status === "checking")
+			return (
+				<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
+					{tx("accounts.websiteChecking")}
+				</p>
+			);
+		const hint =
+			status === "incomplete"
+				? tx("accounts.websiteIncomplete")
+				: status === "retry"
+					? tx("accounts.websiteCheckRetry")
+					: tx("accounts.websiteCheckHint");
+		return (
+			<div className="grid min-w-0 gap-3">
+				<div className="flex flex-wrap items-center justify-end gap-3">
+					<p role="status" className="min-w-0 flex-1 basis-52 text-bn-sm text-bn-text-secondary">
+						{hint}
+					</p>
+					<Btn onClick={() => send({ type: "check", view })}>
+						{tx("accounts.websiteCheckAccount")}
+					</Btn>
+				</div>
+				{step.type === "frame" ? (
+					<Challenge frame={step} key={step.view} send={send} />
+				) : (
+					<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
+						{waitingText}
+					</p>
+				)}
+			</div>
+		);
+	}
 	switch (step.type) {
 		case "error":
 			return <ErrorNote>{step.message || tx("accounts.websiteDisconnected")}</ErrorNote>;

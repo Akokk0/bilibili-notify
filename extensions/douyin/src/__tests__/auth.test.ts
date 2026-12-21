@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import type { ExtensionContext, FetchOptions, SourceDef } from "@bilibili-notify/extension";
+import {
+	type ExtensionContext,
+	type FetchOptions,
+	ok,
+	type SourceDef,
+} from "@bilibili-notify/extension";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { activate } from "../index";
 import { testCookieSession } from "./support/cookie-session";
@@ -226,19 +231,23 @@ function fixture(
 	};
 }
 
-function storedSession() {
+function storedSession(value = "sample") {
 	const jar = testCookieSession();
-	jar.ingest("https://www.douyin.com", "sessionid=sample; Domain=douyin.com; Path=/; Secure");
+	jar.ingest("https://www.douyin.com", `sessionid=${value}; Domain=douyin.com; Path=/; Secure`);
 	return jar.snapshot();
 }
+
+const checkWebsite: ExtensionContext["beginInteractiveLogin"] = async (options, signal) => {
+	if (!options.checkSession) throw Error("missing manual check");
+	const cookieSnapshot = storedSession();
+	const result = await options.checkSession(cookieSnapshot, signal);
+	return ok({ completion: Promise.resolve(result.ok ? ok({ cookieSnapshot }) : result) });
+};
 
 describe("source account", () => {
 	it("reports failed cleanup after cancelling the login during credential storage", async () => {
 		const owner = new AbortController();
-		const f = fixture(undefined, undefined, undefined, {}, async () => ({
-			ok: true,
-			completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
-		}));
+		const f = fixture(undefined, undefined, undefined, {}, checkWebsite);
 		const save = f.store.set;
 		vi.spyOn(f.store, "set").mockImplementation(async (key, value) => {
 			vi.spyOn(f.store, "delete").mockResolvedValue({
@@ -281,9 +290,9 @@ describe("source account", () => {
 		},
 	);
 
-	it("官网扫码由发起者直接操作，不代发短信，HTTP 核对本人后才保存", async () => {
+	it("官网扫码由发起者手动检查账号，不代发短信，HTTP 核对一次且确认后才保存", async () => {
 		const owner = { signal: new AbortController().signal };
-		const f = fixture(undefined, undefined, undefined, {}, async (options, _, request) => {
+		const f = fixture(undefined, undefined, undefined, {}, async (options, signal, request) => {
 			expect(options.url).toBe("https://www.douyin.com/");
 			expect(options.sessionCookieNames).toEqual(["sessionid", "sessionid_ss"]);
 			const fixtureDomains = [
@@ -311,10 +320,11 @@ describe("source account", () => {
 			expect(options).not.toHaveProperty("sms");
 			expect(options).not.toHaveProperty("qrSelector");
 			expect(request).toBe(owner);
-			return {
-				ok: true,
-				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
-			};
+			expect(f.requests).toHaveLength(0);
+			const result = await checkWebsite(options, signal, request);
+			expect(f.auth.account()).toBeNull();
+			expect(f.secrets.size).toBe(0);
+			return result;
 		});
 		const states: string[] = [];
 		f.auth.onChange(() => states.push(JSON.stringify(f.auth.state())));
@@ -328,14 +338,22 @@ describe("source account", () => {
 		await vi.waitFor(() => expect(restored.auth.account()?.name).toBe("Douyin tester"));
 		restored.dispose();
 	});
+	it("官网核验结果只能用于同一份会话，切换后不保存", async () => {
+		const f = fixture(undefined, undefined, undefined, {}, async ({ checkSession }, signal) => {
+			const snapshot = storedSession();
+			expect(await checkSession?.(snapshot, signal)).toEqual(ok());
+			const cookieSnapshot = storedSession("another");
+			return ok({ completion: Promise.resolve(ok({ cookieSnapshot })) });
+		});
+		expect((await f.auth.beginLogin({ signal: new AbortController().signal })).ok).toBe(false);
+		expect(f.requests).toHaveLength(1);
+		expect(f.auth.account()).toBeNull();
+		expect(f.secrets.size).toBe(0);
+		f.dispose();
+	});
 	it("官网确认后 HTTP 仍是游客时拒绝保存，取消时不再核验", async () => {
 		const attempt = new AbortController();
-		const f = fixture(undefined, { is_visitor_account: true }, undefined, {}, async () => {
-			return {
-				ok: true,
-				completion: Promise.resolve({ ok: true, cookieSnapshot: storedSession() }),
-			};
-		});
+		const f = fixture(undefined, { is_visitor_account: true }, undefined, {}, checkWebsite);
 		expect(await f.auth.beginLogin({ signal: attempt.signal })).toMatchObject({
 			ok: false,
 			code: "unauthorized",

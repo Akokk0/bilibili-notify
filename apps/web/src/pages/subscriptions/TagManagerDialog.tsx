@@ -37,7 +37,7 @@ export function TagManagerDialog({
 	subscriptions,
 	onClose,
 }: {
-	subscriptions?: readonly Subscription[];
+	subscriptions?: readonly Pick<Subscription, "tagIds">[];
 	onClose: () => void;
 }) {
 	const tx = useT();
@@ -310,9 +310,7 @@ export function TagManagerDialog({
 												: names.filter((n) => n === name).length > 1
 													? tx("subscriptionTags.duplicate")
 													: null;
-											const count = subscriptions?.filter((sub) =>
-												sub.tagIds.includes(tag.id),
-											).length;
+											const count = usedBy(tag.id);
 											return (
 												<fieldset
 													key={tag.id}

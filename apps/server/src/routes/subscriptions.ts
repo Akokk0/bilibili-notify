@@ -25,6 +25,7 @@ import {
 import { readJsonBody, readJsonObject } from "./request-body.js";
 import { respondFailure } from "./respond-failure.js";
 import { checkApprovalReachable } from "./roast-approval-guard.js";
+import { createSubscriptionGroupsRoute } from "./subscription-groups.js";
 import { createSubscriptionTagsRoute } from "./subscription-tags.js";
 import type { RouteDeps } from "./types.js";
 
@@ -156,7 +157,7 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 	 * 图库、种资料缓存 —— 这两步是展示用的缓存,失败只记一句,不让新建失败。没带资料就只建订阅、不当场去取:
 	 * 等来源自己报或定时刷新(4-15 主人定只种不刷;面板新建一律带候选资料)。
 	 */
-	async function createSubscription(c: Context, body: Record<string, unknown>): Promise<Response> {
+	function prepareSubscription(c: Context, body: Record<string, unknown>) {
 		const { cachedProfile: rawProfile, ...subBody } = body;
 		const parsed = SubscriptionSchema.safeParse(subBody);
 		if (!parsed.success) {
@@ -205,15 +206,25 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 			if (refusal) return respondFailure(c, refusal);
 		}
 
+		return {
+			sub,
+			seed: async () => {
+				if (seed) await seedProfile(sub, seed, avatarBytes);
+			},
+		};
+	}
+
+	async function createSubscription(c: Context, body: Record<string, unknown>): Promise<Response> {
+		const result = prepareSubscription(c, body);
+		if (result instanceof Response) return result;
 		try {
-			// 形状由 schema 核、同一个人订第二条(身份判重)由 store 拒 —— 都在写盘那一层,所有来源同一道。
-			await deps.store.upsertSubscription(subBody as never);
+			await deps.store.upsertSubscription(result.sub);
 		} catch (err) {
 			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
 			log.error(logText("log.http.operationFailed"), { operation: "POST /api/subscriptions" }, err);
 			throw err;
 		}
-		if (seed) await seedProfile(sub, seed, avatarBytes);
+		await result.seed();
 		return c.json(subscriptionViews(), 200);
 	}
 
@@ -263,6 +274,16 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 	// 标签表(ADR-0034):这一摊底下的固定子路径。这一摊没有 `GET /:id` / `PUT /:id`,
 	// 撞不上;挂在 `/:id` 那几条前面,以后真加了也先认它。
 	app.route("/tags", createSubscriptionTagsRoute(deps));
+	app.route(
+		"/groups",
+		createSubscriptionGroupsRoute(deps, (c, sub) => {
+			const refusal = externalIdRefusal(
+				externalIdSpecOf(sub.identity.sourceKey),
+				sub.identity.externalId,
+			);
+			return refusal ? respondFailure(c, refusal) : prepareSubscription(c, sub);
+		}),
+	);
 
 	app.post("/", async (c) => {
 		const read = await readJsonBody(c);
@@ -352,7 +373,13 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 
 	app.delete("/:id", async (c) => {
 		const id = c.req.param("id");
-		const removed = await deps.store.deleteSubscription(id);
+		let removed: boolean;
+		try {
+			removed = await deps.store.deleteSubscription(id, c.req.query("confirmSubscriptionGroupId"));
+		} catch (err) {
+			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
+			throw err;
+		}
 		if (!removed) return respondFailure(c, fail("not_found", t("subscriptions.notFound")));
 		return c.body(null, 204);
 	});
