@@ -22,7 +22,10 @@ export type Handler = (url: URL, options: FetchOptions) => Reply | Promise<Reply
 interface TestHost {
 	source: SourceDef;
 	auth: SourceAuth;
-	ctx: Pick<ExtensionContext, "reportProblem" | "resolveProblem" | "createCookieSession"> & {
+	ctx: Pick<
+		ExtensionContext,
+		"reportProblem" | "resolveProblem" | "createCookieSession" | "beginInteractiveLogin"
+	> & {
 		secrets: {
 			set: (key: string, value: string) => Promise<Result>;
 			delete: (key: string) => Promise<Result>;
@@ -66,6 +69,7 @@ export function host(
 	});
 	const ctx = {
 		beginBrowserLogin,
+		beginInteractiveLogin: async () => fail("not_configured", "no browser"),
 		signal: life.signal,
 		http: { fetch },
 		state: {

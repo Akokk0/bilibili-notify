@@ -66,6 +66,6 @@
 	},
 	"version": "0.1.0-alpha.1",
 	"apiVersion": 1,
-	"apiRevision": 10,
+	"apiRevision": 13,
 	"icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><path fill=\"currentColor\" d=\"M8 9h48a6 6 0 0 1 6 6v34a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V15a6 6 0 0 1 6-6Z M11 25H8L6 38h3Zm5-5h-4v19h-2v4h4q2 0 2-2Zm4 5h-3l2 13h3Zm10-5h-4l-4 10h5l-4 7h8v-3h-3l5-10h-4l-1 3h-1Zm1 18-9 2v4l9-2Zm10-15h-9v4h3v12h-4v4h11v-4h-3V27h2Zm9-3h-4v3h-4v4h4v4h-4v4h4v9h4v-9h5v4h-3v4h4q3 0 3-3v-6q0-3-3-3h-1v-5q0-3-3-3h-2Zm0 7h2v4h-2Zm7-6a2 2 0 1 0 0 4 2 2 0 1 0 0-4Z\" fill-rule=\"evenodd\"/></svg>"
 }
