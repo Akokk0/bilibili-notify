@@ -92,6 +92,62 @@ describe("BackupSection", () => {
 		);
 	});
 
+	it("没有删除订阅也要看聚合冲突，改选备份后重新预演再确认", async () => {
+		const identity = { sourceKey: "live", externalId: "998" };
+		const result = {
+			subscriptions: { deleted: 0, upserted: 1 },
+			targets: { deleted: 0, upserted: 0 },
+			connections: { deleted: 0, upserted: 0 },
+			restoredIntegrations: [],
+			unrestoredIntegrations: [],
+		};
+		const impact = {
+			revision: "local",
+			removed: [],
+			replaced: [],
+			resumed: [],
+			changed: [],
+			conflicts: [{ id: "member", identity, local: "本机", incoming: "楚河" }],
+		};
+		post
+			.mockResolvedValueOnce({ ...result, groupImpact: impact })
+			.mockResolvedValueOnce({
+				...result,
+				groupImpact: { ...impact, removed: ["本机"], resumed: [identity], revision: "backup" },
+			})
+			.mockResolvedValueOnce(result);
+		renderSection();
+		fireEvent.click(screen.getByText("导入备份"));
+		pickFile("sanitized");
+		await screen.findByText(/检测到：脱敏/);
+		fireEvent.click(screen.getByText("导入"));
+		const choice = await screen.findByRole("checkbox", { name: /998.*楚河/ });
+		expect(post).toHaveBeenCalledTimes(1);
+		fireEvent.click(choice);
+		await screen.findByText(/可能恢复推送.*998/);
+		expect(post).toHaveBeenLastCalledWith(
+			"/api/system/backup/import",
+			expect.objectContaining({ dryRun: true, useBackupGroupFor: ["member"] }),
+		);
+		const confirm = screen.getByRole("button", { name: "确认导入" });
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		fireEvent.pointerDown(confirm, { pointerType: "mouse", button: 0 });
+		act(() => {
+			vi.advanceTimersByTime(1500);
+		});
+		vi.useRealTimers();
+		await waitFor(() =>
+			expect(post).toHaveBeenLastCalledWith(
+				"/api/system/backup/import",
+				expect.objectContaining({
+					dryRun: false,
+					confirmImpact: "backup",
+					useBackupGroupFor: ["member"],
+				}),
+			),
+		);
+	});
+
 	it("imports a merge backup straight through (nothing gets deleted, so no confirmation)", async () => {
 		post.mockResolvedValue({
 			subscriptions: { upserted: 3, deleted: 0 },

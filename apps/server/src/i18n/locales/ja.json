@@ -1169,6 +1169,7 @@
 	"service.backup.assemble.text.3": "この完全バックアップには暗号化された秘密情報のセクションがありません。ファイルが変更された可能性があります。",
 	"service.backup.crypto.text.1": "バックアップのPINが正しくないか、ファイルが破損しています。",
 	"backup.invalidKind": "kindにはfullまたはsanitizedを指定してください。",
+	"backup.groupReview": "復元前に購読グループの変更をもう一度確認してください。",
 	"backup.invalidMode": "modeにはoverwriteまたはmergeを指定してください。",
 	"service.backup.rejected-error.text.1": "完全バックアップにはPINが必要です。",
 	"backup.configInvalid": "バックアップ内の設定が検証に失敗したため、何も復元していません：{message}",

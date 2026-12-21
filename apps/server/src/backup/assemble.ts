@@ -69,6 +69,7 @@ export function assembleFullBackup(
 		extensionSettings: input.extensionSettings,
 		subscriptions: input.subscriptions,
 		subscriptionTags: input.subscriptionTags,
+		subscriptionGroups: input.subscriptionGroups,
 		connections: input.connections,
 		targets: input.targets,
 	};

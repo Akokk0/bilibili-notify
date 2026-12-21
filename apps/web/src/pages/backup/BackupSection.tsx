@@ -1,5 +1,5 @@
 import type { BackupExportPreviewResponse } from "@bilibili-notify/contract";
-import { Btn, ConfirmDialog, ErrorNote, GlassBox, Icon } from "@bilibili-notify/ui";
+import { Btn, CheckRow, ConfirmDialog, ErrorNote, GlassBox, Icon } from "@bilibili-notify/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { SECTION_ACCENT } from "../../config/section-accents";
@@ -23,6 +23,61 @@ interface ImportRequest {
 	backup: unknown;
 	mode: "overwrite" | "merge";
 	pin?: string;
+	useBackupGroupFor?: string[];
+}
+
+function GroupChanges({
+	impact,
+	selected,
+	onChange,
+}: {
+	impact: NonNullable<ImportResult["groupImpact"]>;
+	selected: string[];
+	onChange: (ids: string[]) => void;
+}) {
+	const tx = useT();
+	const separator = tx("panelUi.pages.backup.summary.listSeparator");
+	const label = ({ sourceKey, externalId }: { sourceKey: string; externalId: string }) =>
+		`${sourceKey} · ${externalId}`;
+	const standalone = tx("backup.groups.independent");
+	return (
+		<div className="mt-2 max-h-[42vh] space-y-2 overflow-y-auto break-words">
+			<p>{tx("backup.groups.note")}</p>
+			{impact.conflicts.map((item) => (
+				<CheckRow
+					key={item.id}
+					checked={selected.includes(item.id)}
+					onChange={(checked) =>
+						onChange(checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))
+					}
+				>
+					{tx("backup.groups.pick", {
+						account: label(item.identity),
+						local: item.local,
+						incoming: item.incoming,
+					})}
+				</CheckRow>
+			))}
+			{impact.changed.map((item) => (
+				<p key={label(item.identity)}>
+					{label(item.identity)} · {item.from ?? standalone} → {item.to ?? standalone}
+				</p>
+			))}
+			{impact.replaced.length > 0 && (
+				<p>{tx("backup.groups.replaced", { names: impact.replaced.join(separator) })}</p>
+			)}
+			{impact.removed.length > 0 && (
+				<p className="font-bold text-bn-danger-text">
+					{tx("backup.groups.removed", { names: impact.removed.join(separator) })}
+				</p>
+			)}
+			{impact.resumed.length > 0 && (
+				<p className="font-bold text-bn-danger-text">
+					{tx("backup.groups.resumed", { names: impact.resumed.map(label).join(separator) })}
+				</p>
+			)}
+		</div>
+	);
 }
 
 /** 信封自报的档次。脱敏档要在回执里多交代一句「凭据是空的」——见 summarizeImport。 */
@@ -99,9 +154,10 @@ export function BackupSection() {
 	/**
 	 * 导入分两拍。第一拍 dryRun:后端算出计划但不写,顺带在写任何东西之前把 PIN 错
 	 * 暴露出来。计划里若有删除(只可能是覆盖模式),必须先拿真实数字向主人确认 ——
-	 * 删除不可撤销。没有删除就直接落地,不拿多余的弹框烦主人。
+	 * 归属改变、规则覆盖与解除暂停也必须确认。改选归属时只刷新预演。
 	 */
-	async function doImport(req: ImportRequest): Promise<void> {
+	async function doImport(req: ImportRequest, review = false): Promise<void> {
+		if (busy) return;
 		setBusy(true);
 		setError(null);
 		setNotice(null);
@@ -110,7 +166,7 @@ export function BackupSection() {
 				...req,
 				dryRun: true,
 			});
-			if (deletions(plan).length > 0) {
+			if (review || plan.groupImpact || deletions(plan).length > 0) {
 				setPending({ req, plan });
 				return;
 			}
@@ -123,12 +179,14 @@ export function BackupSection() {
 	}
 
 	/** Second beat: actually write. */
-	async function apply(req: ImportRequest): Promise<void> {
+	async function apply(req: ImportRequest, confirmImpact?: string): Promise<void> {
+		if (busy) return;
 		setBusy(true);
 		setError(null);
 		try {
 			const result = await api.post<ImportResult>("/api/system/backup/import", {
 				...req,
+				...(confirmImpact && { confirmImpact }),
 				dryRun: false,
 			});
 			setPending(null);
@@ -201,23 +259,45 @@ export function BackupSection() {
 					onImport={(opts) => void doImport(opts)}
 				/>
 			) : null}
-			{pending ? (
+			{pending && !busy ? (
 				<ConfirmDialog
+					key={pending.plan.groupImpact?.revision}
 					danger
 					holdMs={1500}
-					title={tx("panelUi.pages.backup.BackupSection.16")}
+					title={
+						pending.plan.groupImpact
+							? tx("backup.groups.review")
+							: tx("panelUi.pages.backup.BackupSection.16")
+					}
 					message={
 						<>
-							{tx("panelUi.pages.backup.BackupSection.17")}
-							<span className="font-bold text-bn-danger-text">
-								{deletions(pending.plan).join(tx("panelUi.pages.backup.summary.listSeparator"))}
-							</span>
-							{tx("panelUi.pages.backup.BackupSection.18")}
+							{deletions(pending.plan).length > 0 && (
+								<p>
+									{tx("panelUi.pages.backup.BackupSection.17")}
+									<span className="font-bold text-bn-danger-text">
+										{deletions(pending.plan).join(tx("panelUi.pages.backup.summary.listSeparator"))}
+									</span>
+									{tx("panelUi.pages.backup.BackupSection.18")}
+								</p>
+							)}
+							{pending.plan.groupImpact && (
+								<GroupChanges
+									impact={pending.plan.groupImpact}
+									selected={pending.req.useBackupGroupFor ?? []}
+									onChange={(ids) =>
+										void doImport({ ...pending.req, useBackupGroupFor: ids }, true)
+									}
+								/>
+							)}
 						</>
 					}
-					confirmLabel={tx("panelUi.pages.backup.BackupSection.19")}
+					confirmLabel={
+						pending.plan.groupImpact
+							? tx("backup.groups.confirm")
+							: tx("panelUi.pages.backup.BackupSection.19")
+					}
 					cancelLabel={tx("panelUi.pages.backup.BackupSection.20")}
-					onConfirm={() => void apply(pending.req)}
+					onConfirm={() => void apply(pending.req, pending.plan.groupImpact?.revision)}
 					onCancel={() => setPending(null)}
 				/>
 			) : null}

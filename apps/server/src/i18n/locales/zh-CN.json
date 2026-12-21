@@ -330,6 +330,7 @@
 	"extension.settings.validatorFailed": "拓展 {id} 的设置校验代码出错：{reason}",
 	"backup.configInvalid": "备份里的配置没通过校验，整份没有恢复：{message}",
 	"backup.invalidKind": "kind 只能是 full 或 sanitized",
+	"backup.groupReview": "聚合订阅的恢复影响尚未确认或已变化，请重新预览后确认。",
 	"backup.invalidMode": "mode 只能是 overwrite 或 merge",
 	"backup.duplicateSubscription": "备份里同一身份有不止一条订阅：{identity}。整份没有恢复。请在原机器删除多余订阅后重新导出。",
 	"backup.integrationNotRunning": "这个集成现在没在运行",

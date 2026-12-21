@@ -3,9 +3,10 @@ import type {
 	GlobalSettings,
 	PushTarget,
 	Subscription,
+	SubscriptionGroup,
 	SubscriptionTag,
 } from "@bilibili-notify/internal";
-import { IdentitySchema } from "@bilibili-notify/internal";
+import { IdentitySchema, SubscriptionGroupSchema } from "@bilibili-notify/internal";
 import { isGcmBlob } from "@bilibili-notify/storage";
 import { z } from "zod";
 import { t } from "../i18n/index.js";
@@ -31,6 +32,7 @@ import { BackupRejectedError } from "./rejected-error.js";
 
 export const BACKUP_FORMAT = "bilibili-notify-backup" as const;
 /**
+ * 24 = 订阅附带聚合表，成员以 groupId 引用。上一版由导入入口转换（ADR-0059）。
  * 23 = 联网搜索开关改为 `ai.search.scenes.{post,live,roast}` 以后导出的备份；旧 `engines.dynamic` 不再由现代schema读取。
  * 22 = 文字模板只存改过的以后导出的备份(设置 `defaults.templates` 里没改过的文字格不在,读时按当前语言取出厂;
  * 老备份里整份存着的默认原文会被当成「主人改过的」,不再跟语言,所以整份拒收)；内置人格也只记删了哪几份
@@ -86,7 +88,7 @@ export const BACKUP_FORMAT = "bilibili-notify-backup" as const;
  * 1.0 之前(0.x 导出的 1)与开发期的旧版本一律拒收(ADR-0022 决策 6):要恢复就先装 0.12 恢复,再升级到 1.0 走迁移 ——
  * 0.x 的形状只有迁移器认得。
  */
-export const BACKUP_SCHEMA_VERSION = 23 as const;
+export const BACKUP_SCHEMA_VERSION = 24 as const;
 
 /** 0.x 导出的备份的格式版本(0.12 最后一版也是它)。拒收时只有它配得上「先装 0.12 恢复再升级」那句话。 */
 const ZERO_BACKUP_SCHEMA_VERSION = 1;
@@ -107,6 +109,7 @@ export interface BackupSections {
 	subscriptions?: Subscription[];
 	/** 订阅标签表(ADR-0034):跟订阅同一个勾选、同进同出;订阅上挂的 `tagIds` 指的就是它。 */
 	subscriptionTags?: SubscriptionTag[];
+	subscriptionGroups?: SubscriptionGroup[];
 	connections?: Connection[];
 	targets?: PushTarget[];
 }
@@ -152,8 +155,15 @@ const content = z.object({
 		integrations: objectSection.optional(),
 		extensionSettings: objectSection.optional(),
 		subscriptions: z
-			.array(row.extend({ identity: IdentitySchema, tagIds: z.array(z.string()).optional() }))
+			.array(
+				row.extend({
+					identity: IdentitySchema,
+					groupId: z.uuid().optional(),
+					tagIds: z.array(z.string()).optional(),
+				}),
+			)
 			.optional(),
+		subscriptionGroups: SubscriptionGroupSchema.array().optional(),
 		subscriptionTags: z.array(row.extend({ name: z.string() })).optional(),
 		connections: z.array(row).optional(),
 		targets: z.array(row).optional(),
@@ -176,7 +186,7 @@ const encrypted = z.object({
  *   - `schemaVersion` newer than {@link BACKUP_SCHEMA_VERSION} → refuse (a newer
  *     export may carry fields/semantics this build cannot safely apply; never
  *     silently down-migrate).
- *   - `schemaVersion` older → refuse too: a pre-1.0 backup carries 0.x shapes
+ *   - Only version 23 has an upgrade path. A pre-1.0 backup carries 0.x shapes
  *     only the migrator understands (ADR-0022 决策 6).
  *
  * Use this on the JSON body of an import request (already parsed by the HTTP
@@ -206,7 +216,7 @@ export function validateBackup(raw: unknown): BackupEnvelope {
 		throw new BackupRejectedError("unsupported", t("backup.envelope.zeroVersion"));
 	}
 	// 比当前旧、又不是 0.x 导出的(开发期的版本,或以后抬了版本以后的旧备份):装 0.12 救不了它,别指那条路。
-	if (o.schemaVersion < BACKUP_SCHEMA_VERSION) {
+	if (o.schemaVersion !== BACKUP_SCHEMA_VERSION && o.schemaVersion !== 23) {
 		throw new BackupRejectedError(
 			"unsupported",
 			t("backup.envelope.olderVersion", {
@@ -226,7 +236,42 @@ export function validateBackup(raw: unknown): BackupEnvelope {
 			t("backup.envelope.invalidContent", { field: "secrets" }),
 		);
 	}
+	assertGroupSections(o.schemaVersion, checked.data.sections);
 	return o as BackupEnvelope;
+}
+
+function assertGroupSections(
+	version: number,
+	sections: {
+		subscriptions?: { id: string; groupId?: string }[];
+		subscriptionGroups?: SubscriptionGroup[];
+	},
+) {
+	const groups = sections.subscriptionGroups;
+	const subs = sections.subscriptions;
+	if (!groups && !subs?.some((sub) => sub.groupId)) return;
+	const groupIds = new Set(groups?.map((group) => group.id));
+	const membership = new Map(subs?.map((sub) => [sub.id, sub.groupId]));
+	if (
+		version === 23 ||
+		!subs ||
+		!groups ||
+		groups.length !== groupIds.size ||
+		groups.some((group) => membership.get(group.avatarSubscriptionId) !== group.id) ||
+		subs.some((sub) => sub.groupId && !groupIds.has(sub.groupId))
+	) {
+		throw new BackupRejectedError(
+			"invalid",
+			t("backup.envelope.invalidContent", { field: "sections.subscriptionGroups" }),
+		);
+	}
+}
+
+/** 只转换已解密的业务数据。缺订阅与显式空订阅在覆盖时含义不同。 */
+export function upgradeBackupSections(version: number, sections: BackupSections): BackupSections {
+	assertGroupSections(version, sections);
+	if (version === 23 && sections.subscriptions) return { ...sections, subscriptionGroups: [] };
+	return sections;
 }
 
 /** Parse a backup document from JSON text, then {@link validateBackup} it. */

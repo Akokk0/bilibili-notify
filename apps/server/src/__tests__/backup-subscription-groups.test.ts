@@ -1,0 +1,211 @@
+import { randomUUID } from "node:crypto";
+import { makeEmptySubscription, type Subscription } from "@bilibili-notify/internal";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { validateBackup } from "../backup/envelope.js";
+import { createBackupService } from "../backup/service.js";
+import { fakeIntegrationSecrets } from "./support/backup-integration-secrets.js";
+import { createTestConfigStore } from "./support/config-store.js";
+import { testDataDir } from "./support/test-data-dir.js";
+
+function sub(uid: string, tagIds: string[] = []): Subscription {
+	return {
+		...makeEmptySubscription({
+			id: randomUUID(),
+			identity: { sourceKey: "bilibili", externalId: uid },
+		}),
+		tagIds,
+	};
+}
+
+let dataDir: string;
+beforeEach(async () => {
+	dataDir = await testDataDir("bn-backup-groups-");
+});
+async function open() {
+	const store = createTestConfigStore(dataDir);
+	await store.load();
+	return store;
+}
+describe("聚合订阅", () => {
+	it("旧档缺订阅分区不改变聚合，也不能借既有 ID 把历史和归属交给另一账号", async () => {
+		const store = await open();
+		const label = { id: randomUUID(), name: "直播" };
+		await store.replaceSubscriptionTags([label]);
+		const a = sub("998", [label.id]);
+		await store.upsertSubscription(a);
+		const group = {
+			id: randomUUID(),
+			name: "楚河",
+			avatarSubscriptionId: a.id,
+			enabled: false,
+			overrides: {},
+			tagIds: [label.id],
+		};
+		await store.createSubscriptionGroup(group, [a.id]);
+		const svc = createBackupService({
+			configStore: store,
+			integrationSecrets: fakeIntegrationSecrets(),
+		});
+		const backup = await svc.exportBackup({
+			kind: "sanitized",
+			sections: { subscriptions: false },
+		});
+		backup.schemaVersion = 23;
+		backup.sections.subscriptionTags = [];
+		for (const mode of ["merge", "overwrite"] as const) {
+			await svc.importBackup({ envelope: validateBackup(backup), mode });
+			expect(store.getSubscriptionTags()).toEqual([label]);
+			expect(store.getSubscription(a.id)?.tagIds).toEqual([label.id]);
+			expect(store.getSubscriptionGroups()).toEqual([group]);
+			expect(store.getSubscription(a.id)?.groupId).toBe(group.id);
+		}
+		const forged = { ...backup, sections: { subscriptions: [{ ...sub("123"), id: a.id }] } };
+		await expect(
+			svc.importBackup({ envelope: validateBackup(forged), mode: "merge", dryRun: true }),
+		).rejects.toMatchObject({ code: "invalid" });
+		expect(store.getSubscription(a.id)?.identity).toEqual(a.identity);
+		expect(() =>
+			validateBackup({
+				...backup,
+				sections: { subscriptions: [{ ...a, groupId: group.id }], subscriptionGroups: [group] },
+			}),
+		).toThrow();
+	});
+
+	it("合并冲突默认保留本机，用户改选备份后须按最新影响确认", async () => {
+		const store = await open();
+		const a = sub("1"),
+			b = sub("2");
+		for (const s of [a, b]) await store.upsertSubscription(s);
+		const incoming = {
+			id: randomUUID(),
+			name: "备份",
+			avatarSubscriptionId: a.id,
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+		};
+		const local = { ...incoming, id: randomUUID(), name: "本机", enabled: false };
+		const svc = createBackupService({
+			configStore: store,
+			integrationSecrets: fakeIntegrationSecrets(),
+		});
+		await store.createSubscriptionGroup(incoming, [a.id, b.id]);
+		const envelope = await svc.exportBackup({
+			kind: "sanitized",
+			sections: { subscriptions: true },
+		});
+		await store.dissolveSubscriptionGroup(incoming.id);
+		await store.createSubscriptionGroup(local, [a.id]);
+		const req = { envelope, mode: "merge" as const };
+		const preview = await svc.importBackup({ ...req, dryRun: true });
+		expect(preview.groupImpact?.conflicts).toMatchObject([
+			{ id: a.id, local: "本机", incoming: "备份" },
+		]);
+		await svc.importBackup({ ...req, confirmImpact: preview.groupImpact?.revision });
+		expect(store.getSubscription(a.id)?.groupId).toBe(local.id);
+		expect(
+			store.getSubscriptionGroups().find((g) => g.id === incoming.id)?.avatarSubscriptionId,
+		).toBe(b.id);
+		const take = { ...req, useBackupGroupFor: [a.id] };
+		const updated = await svc.importBackup({ ...take, dryRun: true });
+		await store.patchSubscription(a.id, { notes: "changed" });
+		await expect(
+			svc.importBackup({ ...take, confirmImpact: updated.groupImpact?.revision }),
+		).rejects.toMatchObject({ code: "conflict" });
+		const fresh = await svc.importBackup({ ...take, dryRun: true });
+		await svc.importBackup({ ...take, confirmImpact: fresh.groupImpact?.revision });
+		expect(store.getSubscription(a.id)?.groupId).toBe(incoming.id);
+		expect(store.getSubscriptionGroups().map((g) => g.id)).toEqual([incoming.id]);
+	});
+
+	it.each(["sanitized", "full"] as const)(
+		"格式 23 的 %s 档可直接合并，保留本机聚合，覆盖须确认解除暂停",
+		async (kind) => {
+			const store = await open();
+			const account = { ...sub("998"), enabled: true };
+			await store.upsertSubscription(account);
+			const svc = createBackupService({
+				configStore: store,
+				integrationSecrets: fakeIntegrationSecrets(),
+			});
+			const pin = "123456";
+			const original = await svc.exportBackup({ kind, pin, sections: { subscriptions: true } });
+			delete original.sections.subscriptionGroups;
+			original.schemaVersion = 23;
+			const raw = JSON.stringify(original);
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				avatarSubscriptionId: account.id,
+				enabled: false,
+				tagIds: [],
+				overrides: {},
+			};
+			await store.createSubscriptionGroup(group, [account.id]);
+			await store.patchSubscription(account.id, { enabled: false });
+			const envelope = validateBackup(JSON.parse(raw));
+			await svc.importBackup({ envelope, pin, mode: "merge" });
+			expect(store.getSubscription(account.id)).toMatchObject({ enabled: true, groupId: group.id });
+			expect(store.getSubscription(account.id, "effective")?.enabled).toBe(false);
+			const req = { envelope, pin, mode: "overwrite" as const };
+			const preview = await svc.importBackup({ ...req, dryRun: true });
+			expect(preview.subscriptions.deleted).toBe(0);
+			expect(preview.groupImpact).toMatchObject({ removed: ["楚河"], resumed: [account.identity] });
+			await expect(svc.importBackup(req)).rejects.toMatchObject({ code: "conflict" });
+			expect(store.getSubscriptionGroups()).toEqual([group]);
+			await svc.importBackup({ ...req, confirmImpact: preview.groupImpact?.revision });
+			expect(store.getSubscriptionGroups()).toEqual([]);
+			expect(store.getSubscription(account.id, "effective")?.enabled).toBe(true);
+			expect(JSON.stringify(envelope)).toBe(raw);
+		},
+	);
+
+	it.each(["full", "sanitized"] as const)(
+		"%s 备份恢复聚合并把头像映射到本机订阅 ID",
+		async (kind) => {
+			const store = await open();
+			const account = sub("998");
+			await store.upsertSubscription(account);
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				avatarSubscriptionId: account.id,
+				enabled: false,
+				tagIds: [],
+				overrides: {},
+			};
+			await store.createSubscriptionGroup(group, [account.id]);
+			const svc = createBackupService({
+				configStore: store,
+				integrationSecrets: fakeIntegrationSecrets(),
+			});
+			const pin = "123456";
+			const envelope = validateBackup(
+				JSON.parse(
+					JSON.stringify(await svc.exportBackup({ kind, pin, sections: { subscriptions: true } })),
+				),
+			);
+			expect(envelope.schemaVersion).toBe(24);
+			expect(envelope.sections.subscriptionGroups).toEqual([group]);
+			await store.deleteSubscription(account.id, group.id);
+			const local = sub("998");
+			await store.upsertSubscription(local);
+			const plan = await svc.importBackup({ envelope, mode: "merge", pin, dryRun: true });
+			expect(plan.groupImpact?.changed).toMatchObject([
+				{ identity: local.identity, to: group.name },
+			]);
+			await svc.importBackup({
+				envelope,
+				mode: "merge",
+				pin,
+				confirmImpact: plan.groupImpact?.revision,
+			});
+			const reopened = await open();
+			expect(reopened.getSubscriptionGroups()).toEqual([
+				{ ...group, avatarSubscriptionId: local.id },
+			]);
+			expect(reopened.getSubscription(local.id)?.groupId).toEqual(group.id);
+		},
+	);
+});

@@ -1480,6 +1480,15 @@ export interface ProblemsResponse {
 
 /** What an import did — or, under `dryRun`, what it *would* do. */
 export interface ImportResult {
+	/** 归属或有效开关变化时需先预演，确认时带回同一版影响。 */
+	groupImpact?: {
+		revision: string;
+		removed: string[];
+		replaced: string[];
+		conflicts: { id: string; identity: Identity; local: string; incoming: string }[];
+		changed: { identity: Identity; from?: string; to?: string }[];
+		resumed: Identity[];
+	};
 	subscriptions: { upserted: number; deleted: number };
 	connections: { upserted: number; deleted: number };
 	targets: { upserted: number; deleted: number };

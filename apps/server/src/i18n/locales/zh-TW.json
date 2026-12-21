@@ -1169,6 +1169,7 @@
 	"service.backup.assemble.text.3": "此完整備份缺少加密的機密資料區段，檔案可能已被修改。",
 	"service.backup.crypto.text.1": "備份 PIN 不正確，或檔案已損毀。",
 	"backup.invalidKind": "kind 只能是 full 或 sanitized。",
+	"backup.groupReview": "聚合訂閱的還原影響尚未確認或已變更，請重新預覽後確認。",
 	"backup.invalidMode": "mode 只能是 overwrite 或 merge。",
 	"service.backup.rejected-error.text.1": "完整備份必須設定 PIN。",
 	"backup.configInvalid": "備份中的設定未通過驗證，未還原任何資料：{message}",

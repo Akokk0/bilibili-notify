@@ -2,14 +2,14 @@ import { type Failure, type FailureCode, fail } from "@bilibili-notify/internal"
 import { t as serverText } from "../i18n/index.js";
 
 /**
- * 备份被拒的原因,只有这两种(标准码表的子集,规矩见 docs/agents/conventions/failure-results.md):
+ * 备份被拒的原因,含预演影响变化 conflict(标准码表的子集,规矩见 docs/agents/conventions/failure-results.md):
  * `invalid` 这份东西不合规矩(不是我们的备份、内容被改坏、PIN 不对),`unsupported` 这个版本认不得
  * (备份来自更新的版本)。
  *
  * 注意 PIN 不对是 `invalid` 而**不是** `unauthorized`:`unauthorized` 对应 HTTP 403,而面板只把
  * 看板自己的 401 当成会话过期踢回登录框 —— 这里说的是「备份的 PIN」,跟看板的登录没有关系。
  */
-export type BackupRejectionCode = Extract<FailureCode, "invalid" | "unsupported">;
+export type BackupRejectionCode = Extract<FailureCode, "invalid" | "unsupported" | "conflict">;
 
 /** 完整备份必须有 PIN —— 路由的闸与服务里的兜底说同一句话。 */
 export const backupPinRequiredMessage = () => serverText("service.backup.rejected-error.text.1");

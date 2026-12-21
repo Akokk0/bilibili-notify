@@ -1175,6 +1175,7 @@
 	"service.backup.assemble.text.3": "This full backup is missing its encrypted secrets section; the file may have been modified.",
 	"service.backup.crypto.text.1": "The backup PIN is incorrect, or the file is corrupted.",
 	"backup.invalidKind": "kind must be full or sanitized.",
+	"backup.groupReview": "Review and confirm the current subscription group changes before restoring.",
 	"backup.invalidMode": "mode must be overwrite or merge.",
 	"service.backup.rejected-error.text.1": "A full backup requires a PIN.",
 	"backup.configInvalid": "The backup configuration failed validation; nothing was restored: {message}",
