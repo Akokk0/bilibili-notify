@@ -69,7 +69,7 @@ function decide(
 	const createdAt = current?.file ? Date.parse(current.file.createdAt) : Number.NaN;
 	if (!current?.file || Number.isNaN(createdAt)) return lock("current-age-unknown");
 	const isSource =
-		(current.file.upgradedFrom ?? (current.file.source.kind === "zero" ? 0 : null)) === entry.seq;
+		current.file.upgradedFrom === entry.seq || (entry.zero && current.file.source.kind === "zero");
 	// 上一代:序号比当前代小的、最靠近它的那一代(写到一半的占着号但不算代)。
 	const previousSeq = Math.max(
 		-1,

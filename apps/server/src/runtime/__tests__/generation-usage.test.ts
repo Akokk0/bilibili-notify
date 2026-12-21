@@ -33,6 +33,7 @@ afterEach(async () => {
 
 interface GenSpec {
 	formatVersion?: number;
+	upgradedFrom?: number;
 	createdAt?: string;
 	lastActiveAt?: string;
 	createdBy?: string;
@@ -51,6 +52,7 @@ async function makeGen(name: string, spec: GenSpec = {}): Promise<string> {
 		spec.raw ??
 		JSON.stringify({
 			formatVersion: spec.formatVersion ?? 1,
+			upgradedFrom: spec.upgradedFrom,
 			migrationRevision: 1,
 			createdAt: spec.createdAt ?? iso(CREATED),
 			createdBy: spec.createdBy ?? "1.0.0",
@@ -75,6 +77,23 @@ function summary(list: GenerationView[]) {
 }
 
 describe("列出所有代与能不能删(规则表)", () => {
+	it("从 0.x 迁移后再升级格式，原始数据和直接升级来源都保护 30 天", async () => {
+		await makeZero();
+		await makeGen("1", { source: { kind: "zero" }, createdAt: iso(CREATED - 40 * DAY) });
+		await makeGen("2", { formatVersion: 2, source: { kind: "zero" }, upgradedFrom: 1 });
+		const early = { ...opts(2, CREATED + DAY), formatVersion: 2 };
+		expect(summary(await listGenerationUsage(early)).slice(0, 2)).toEqual([
+			[0, "", "protected-source", iso(CREATED + 30 * DAY)],
+			[1, "", "protected-source", iso(CREATED + 30 * DAY)],
+		]);
+		expect(await removeGeneration({ ...early, track: vi.fn() }, 0)).toEqual({
+			kind: "locked",
+			reason: "protected-source",
+		});
+		expect(existsSync(join(host, "state", "globals.json"))).toBe(true);
+		const full = await listGenerationUsage({ ...early, now: () => CREATED + 30 * DAY });
+		expect(full.map((row) => row.deletable)).toEqual([true, true, false]);
+	});
 	it("只有当前代:它自己,不许删,原因 current", async () => {
 		await makeGen("1");
 		const list = await listGenerationUsage(opts(1, CREATED + 99 * DAY));
