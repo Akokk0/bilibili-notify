@@ -24,7 +24,7 @@ const rerunPath = `${repoPath}/actions/jobs/456/rerun`;
 const firstRun = {
 	id: 123,
 	path: ".github/workflows/npm-release.yml",
-	event: "push",
+	event: "workflow_dispatch",
 	head_branch: "v1.0.0-alpha.4",
 	head_sha: "1234567890abcdef1234567890abcdef12345678",
 	repository: { full_name: repo },
@@ -90,8 +90,10 @@ async function githubRequests({
 	}
 }
 
-it("首次 macOS 构建机分配失败只请求重跑该作业", async () => {
-	const requests = await githubRequests();
+it("手动补发时 macOS 构建机分配失败只重跑该作业，跳过的 Docker 不参与", async () => {
+	const requests = await githubRequests({
+		jobs: [unassignedJob, { name: "Docker", conclusion: "skipped" }],
+	});
 	expect(requests).toEqual(
 		[`GET ${jobsPath}`, `GET ${annotationsPath}`, `GET ${runPath}`, `POST ${rerunPath}`].map(
 			(line) => ({ line, auth: "Bearer fixture-token" }),
@@ -117,6 +119,7 @@ it("恢复工作流监听本体发行并从默认分支执行入口", async () =
 		workflow("retry-app-release"),
 	]);
 	expect(retry.on.workflow_run).toEqual({ workflows: [release.name], types: ["completed"] });
+	expect(retry.jobs.retry.if).toContain("github.event.workflow_run.event == 'workflow_dispatch'");
 	expect(
 		`${release.jobs.desktop.name} / ${desktop.jobs.build.name.replace(`\${{ matrix.id }}`, "mac-arm64")}`,
 	).toBe(unassignedJob.name);
@@ -155,6 +158,8 @@ it.each([
 });
 
 it.each([
+	["自动推送载荷", { event: "push" }],
+	["其他手动分支", { head_branch: "feat/wip" }],
 	["第二次运行已失败", { run_attempt: 2 }],
 	["整条发行被取消", { conclusion: "cancelled" }],
 	["来源是其他仓库", { head_repository: { full_name: "fork/bilibili-notify" } }],

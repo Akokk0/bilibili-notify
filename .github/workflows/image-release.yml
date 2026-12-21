@@ -19,10 +19,7 @@ on:
       DOCKERHUB_TOKEN:
         required: false
 
-# 串行化 image-release —— 同 ref 上的并发 run 一律排队,避免两个 push 同时跑
-# 让 Docker tag 与 git tag / GitHub Release 失同步。cancel-in-progress: false
-# 因为发版有副作用(已 push 的 Docker layer / manifest)不该半途打断 —— 串行
-# 等更安全。
+# 同一版本的重复补发串行执行，避免中断已开始上传的镜像层和清单。
 concurrency:
   group: image-release-${{ github.ref }}
   cancel-in-progress: false
@@ -52,10 +49,10 @@ jobs:
   # ---------------------------------------------------------------------------
   build:
     name: Build (${{ matrix.platform.arch }})
-    # ref guard:正式发布只接受 v* tag;手动 dispatch 只允许 dev dry-run。
     if: |
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.dry_run)
+      github.event_name == 'workflow_dispatch' &&
+      ((startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run) ||
+       (github.ref == 'refs/heads/dev' && inputs.dry_run))
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -195,7 +192,7 @@ jobs:
     name: Merge & publish manifest
     runs-on: ubuntu-latest
     needs: [build]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run
 
     steps:
       - name: Checkout
@@ -246,12 +243,12 @@ jobs:
         id: commit
         run: echo "short=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
 
-      # image-release 推 Docker :v<VERSION> 前只校验同名 tag 必须已存在且指向
-      # 当前 checkout commit;不等待 Desktop Release / assets,避免桌面端阻塞 Docker 镜像发布。
+      # 发布镜像标签前再次核对版本提交和载荷，不依赖桌面产物。
       - name: Assert version tag compatibility
         env:
           VERSION: ${{ steps.ver.outputs.value }}
-          REQUIRE_EXISTING_TAG: "1"
+          REQUIRE_GITHUB_RELEASE: "1"
+          GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/shared/assert-version-tag-compatible.sh
 
       # 每 registry × variant(full / -slim)算一遍 tag 元数据、拼一次 manifest list 推出去。

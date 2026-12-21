@@ -20,7 +20,7 @@ CI、本体、开发工具和官方拓展发行都调用 `.github/workflows/gate
 | workflow | 结构 |
 | --- | --- |
 | `ci.yml` | `gate` |
-| `npm-release.yml`（本体） | 一次 `gate`，通过后并行构建 Docker、Desktop、npm 和应用内更新 |
+| `npm-release.yml`（本体） | 标签推送走 `gate` → 应用内更新。手动补发按同一标签的门禁结果执行所选产物 |
 | `tooling-release.yml`(SDK 与创建器) | 手动触发，`gate` → `build` → 按需 `publish` |
 | `extension-release.yml`（官方拓展） | `gate` → 构建 ZIP → 发布版本资产 → 发布签名索引 |
 | `revoke-update.yml`(撤回坏版本) | **不过门禁** —— 它一行代码都不发,只把渠道清单指回一个**已经发布过**的载荷(那次发版已经过过门禁)。给一件几十秒的急事加十几分钟没有意义,而且门禁红了也不说明这次撤回有问题。 |
@@ -82,24 +82,34 @@ workflow 与 composite action 里的 `run:` 只留一两行(`\` 折行的一条�
 
 ### 四种发行产物的触发
 
-推送 `v<VERSION>` tag 后，`npm-release.yml` 运行一次全量门禁。通过后并行构建并发布四种产物。
+推送 `v<VERSION>` 后，`npm-release.yml` 通过共享门禁，默认只调用 `update-payload.yml`。它创建 GitHub Release，先上传 `bilibili-notify-payload-<VERSION>.zip` 和 `manifest.sig.json`，再更新 `update-channel`。预发布更新 `alpha`，正式版更新 `stable` 和 `alpha`。载荷正式发行需要 `BN_RELEASE_SIGNING_KEY`。[应用内更新](./self-update.md)
 
-- `.github/workflows/image-release.yml` —— Docker Hub `docker.io/akokk0/bilibili-notify` 与 GHCR `ghcr.io/akokk0/bilibili-notify`。
-- `.github/workflows/desktop-release.yml` —— macOS / Windows Desktop 产物与 GitHub Release assets。
-- `.github/workflows/npm-release.yml` —— 构建并校验自带双宿主的`@bilibili-notify/bn`，上传可审阅tgz，随后通过可信发布写入npm并推进渠道。
-- `.github/workflows/update-payload.yml` —— 应用内更新的载荷 zip 与签名清单,挂到同一个 release,并覆盖滚动 tag `update-channel` 上的渠道清单。清单的 `notes` 是从 `apps/CHANGELOG.md` 该版本段抽的概述(`scripts/changelog-section.mjs`,构建前就抽,找不到 / 为空 / 超 120 字直接红)。**没配 `BN_RELEASE_SIGNING_KEY` 时整条跳过并打 warning**,不让发版红着。详见 [self-update.md](./self-update.md)。
+发布页正文以 `apps/CHANGELOG.md` 对应版本的整段内容开头，清单的 `notes` 取该段第一段概述。没有对应版本、概述为空或超过 120 字会在构建前报错。
 
-GitHub Release 的正文由 `create-app-github-release.sh` 拼(desktop-release 与 update-payload 共用,谁先到谁建):开头是同一个脚本抽出的 CHANGELOG **整段**,后面才是产物清单与 compare 链接;CHANGELOG 里没有这一版就红。所以 **tag 必须指向已含 CHANGELOG 段的 commit**。
+需要补发时，打开 Actions → **bilibili-notify — app release** → **Run workflow**，选择 `dev`，填写已经发布载荷的版本，取消 `dry_run` 并至少勾选一项。所选产物可并行构建。补发不会重新签名、上传载荷或更新应用内渠道。
 
-各产物都校验 tag commit 可从 `origin/dev` 到达，再从 tag 读取版本并运行 `sync-app-version.sh`。发行作业失败时，只重跑失败作业及其依赖方，复用已通过的门禁和其他产物。
+| 选项 | 发行内容 |
+| --- | --- |
+| `docker` | `image-release.yml` 发布 Docker Hub 和 GHCR 的 amd64、arm64 镜像，含 slim 变体 |
+| `desktop` | `desktop-release.yml` 向已有版本页追加 macOS 和 Windows 安装包 |
+| `npm` | `npm-release.yml` 校验 `@bilibili-notify/bn` 的完整 tgz，再通过可信发布上传并推进 npm 渠道 |
 
-`retry-app-release.yml` 在默认分支生效。首次本体发行或预检结束后，若唯一失败是 GitHub 未分配 macOS 构建机，它会重跑该作业一次。它以 GitHub 的分配失败注解为准。构建步骤报错、其他作业也失败或第二次仍失败时，保留原发行运行的失败结果。
+从 `dev` 发起时，`Dispatch` 只核对版本并启动标签上的 `Publish` 运行，**验收看后者**。两次都核对标签提交、公开发布页及载荷文件。只有转交作业需要 `actions: write`，它不检出代码。直接在标签上发起可省去转交。以下命令只补发 Docker 和桌面端，`VERSION` 为不带 `v` 的版本号。
+
+```bash
+gh workflow run npm-release.yml --ref "v$VERSION" -f version="$VERSION" \
+  -f dry_run=false -f docker=true -f desktop=true
+```
+
+构建、共享门禁和发布作业均使用标签指向的提交，提交须可从 `origin/dev` 到达。有同一 SHA 的有效门禁记录时复用。旧标签沿用各自提交中的工作流定义，新增选项从包含这次改动的版本开始可用。
+
+失败时只重跑实际构建运行中的失败作业及其依赖方。`retry-app-release.yml` 在默认分支生效。手动预检或补发时，若首次运行唯一失败是 GitHub 未给 macOS 作业分配构建机，且有对应分配失败注解，它会重跑该作业一次。
 
 拓展与本体分开发布(ADR-0013):
 
 - `.github/workflows/extension-release.yml` —— tag `extension/<id>@<version>` 触发:构建那个拓展、打成拓展包(`scripts/pack-extension.mjs`,必装 `extension.json` + `index.mjs`,另收可选的 `README.md` / `CHANGELOG.md`,打包可复现)、挂到同名的不可变 release 上,再把这一条并进官方索引(`scripts/marketplace-index.mjs`,同一把 `BN_RELEASE_SIGNING_KEY`)、覆盖到滚动 tag `extensions` 上的 `marketplace.json`(旧的 `extension-marketplace` 是 0.12 读的,已冻结)。tag 与 `extensions/<id>/extension.json` 的 `version` 对不上直接红;条目的 `notes` 从 `extensions/<id>/CHANGELOG.md` 抽。详见 [extension-marketplace.md](./extension-marketplace.md)。
 
-不由 tag 触发、只手动跑的还有一条:
+撤回已发布的更新也需要手动操作。
 
 - `.github/workflows/revoke-update.yml` —— **撤回一个已经发出去的坏版本**。重签渠道清单把它列进 `revoked`,并把用户指向该在的那一版。与 `update-payload` 共用一个 concurrency 组(两者都在改 `update-channel` 上那两份清单)。默认 dry-run,不跑门禁。用法见 [self-update.md](./self-update.md)。
 
@@ -108,7 +118,7 @@ GitHub Release 的正文由 `create-app-github-release.sh` 拼(desktop-release �
 用户点名预检，或本版改动本体发行工作流、载荷装配、桌面资源准备或 npm 打包时，打 tag 前在 `dev` 手动运行两项预检。两项都传 `version=<VERSION>` 和 `dry_run=true`。
 
 - `version-tag.yml` 校验 tag 格式及兼容性。
-- `npm-release.yml` 跑一次全量门禁并构建四种产物。桌面与 npm 生成 Actions 审阅产物，应用内载荷验证打包与签名，Docker 验证双架构构建。正式发布端点只接受 tag push。
+- `npm-release.yml` 默认只预演载荷。勾选其他产物后，仅预演勾选项。桌面与 npm 生成 Actions 审阅产物，Docker 验证双架构构建。需要同时预演载荷和其他产物时分两次运行，两次复用同一提交的门禁。
 
 预检使用 CHANGELOG 中已有的版本和 120 字以内的概述。
 
@@ -157,12 +167,12 @@ Desktop dry-run 的 CI smoke 覆盖 artifact 内容、GUI subsystem、packaged N
 | `:vX.Y.Z[-alpha.N]` | 不可变版本 tag,跟 git tag `v<VERSION>` 走 |
 | `:<short-sha>` | 每个构建 —— 不可变,用于回滚 / 精确 pin |
 
-每个发布同时产出 **`-slim` 变体**(Dockerfile `--target runtime-slim`,无 chromium,
+每次手动发布镜像同时产出 **`-slim` 变体**(Dockerfile `--target runtime-slim`,无 chromium,
 卡片渲染走 `BN_CHROME_ENDPOINT` 远程浏览器):上表四类 tag 各有对应的 slim 形态
 `:slim` / `:alpha-slim` / `:vX.Y.Z[-alpha.N]-slim` / `:<short-sha>-slim`,由同一个
 image-release run 在相同 build job 里顺带构建(同 buildx 实例复用 builder 层)。
 
-发 alpha:在目标 commit 上创建并推送 `vX.Y.Z-alpha.N`。发正式版:创建并推送 `vX.Y.Z`。
+仅推送版本标签时，Docker Hub 和 GHCR 保持原有镜像。手动补发会写入版本、提交和渠道标签。
 
 ## Docker 镜像(独立端)
 
@@ -190,7 +200,7 @@ docker build -f apps/Dockerfile -t bilibili-notify:dev .
 
 `vp run build:bn-package`生成完整tgz，包含正式/开发两种宿主和面板，首次运行直接解包，不访问GitHub。源码构建壳不能代替此包；发布前应核对包版本、两种用途、字节数和SHA256。持久数据位于npm缓存之外；web沿既有应用内更新，dev通过更新npm包升级。使用方式见[启动器README](../../tools/bn-cli/README.md)。
 
-`npm-release.yml`从主程序tag读版本，沿共享门禁、分支守卫和版本同步构建；构建作业只读，只有tag的push发布作业获得`id-token: write`。手动dispatch仅允许dev上的dry-run，不能发布。版本包先用`bn-release-<VERSION>`标签上传，复验registry摘要后才推进预发布`alpha`或正式`latest`；发布作业跨tag串行，晋升前重读渠道。较旧tag可补齐自己的包，不倒退渠道。
+手动勾选 `npm` 后，`npm-release.yml` 从本体标签读版本，沿共享门禁、分支守卫和版本同步构建。构建作业只读，只有标签上的手动发布作业获得 `id-token: write`。版本包先用`bn-release-<VERSION>`标签上传，复验registry摘要后才推进预发布`alpha`或正式`latest`；发布作业跨tag串行，晋升前重读渠道。较旧tag可补齐自己的包，不倒退渠道。
 
 发行命令默认dry-run：`vp run release:bn-package --directory <候选目录> --tag v<VERSION> --dry-run`，会检查实际tgz、宿主用途/版本/入口和校验清单，不写registry。只有明确`--publish`才上传。同版本重跑先比SHA512，一致就复用，冲突拒绝覆盖；请求失败不自动重传。只重跑失败的publish作业可复用原Actions候选；重新构建若字节改变，同号将被拒绝，应使用新版本。
 
@@ -200,7 +210,7 @@ docker build -f apps/Dockerfile -t bilibili-notify:dev .
 
 实际发行前由主人确认版本、组织权限和账号授权。本机registry夹具不证明真实npm权限。首次包尚未建立时，应在获批的首发中先建立实际包，再配置可信发布；npm的trust管理要求包已存在，见[官方前置条件](https://github.com/npm/cli/blob/latest/docs/lib/content/commands/npm-trust.md#prerequisites)。不能把0.0.0-dev构建壳发布出去。
 
-首发可按主人批准的暂存方式执行：发行前将仓库 Actions 变量 `BN_NPM_BOOTSTRAP_TAG` 精确设为本次 `v<VERSION>`，并核对 `NPM_TOKEN` 具备该包的暂存权限。只有匹配 tag 的发布步骤读取该凭据，沿同一实际 tgz 校验后暂存；其他 tag 仍使用可信发布，手动 dispatch 仍只能预检。npm 会额外生成公开的 `0.0.0-stage` 占位版，这项额外公开内容须在首发决定中确认。
+首发可按主人批准的暂存方式执行：发行前将仓库 Actions 变量 `BN_NPM_BOOTSTRAP_TAG` 精确设为本次 `v<VERSION>`，并核对 `NPM_TOKEN` 具备该包的暂存权限。只有匹配 tag 的发布步骤读取该凭据，沿同一实际 tgz 校验后暂存；其他标签使用可信发布。预演不会上传或暂存。npm 会额外生成公开的 `0.0.0-stage` 占位版，这项额外公开内容须在首发决定中确认。
 
 作业输出 `awaitingApproval: true` 时，下载暂存归档与原 Actions 候选核对，再请主人在 npm 的 **Staged Packages** 批准。重跑原发布作业复用同一归档；待批准时不重复提交，公开摘要匹配后才推进渠道。同号的公开或暂存内容冲突均拒绝覆盖。
 

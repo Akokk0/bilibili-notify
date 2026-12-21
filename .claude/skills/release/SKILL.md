@@ -9,7 +9,7 @@ description: 发布 BN 本体、SDK、创建器、官方拓展或 Docker 基座�
 
 | 发行对象 | 流程 |
 | --- | --- |
-| BN 本体，含 `@bilibili-notify/bn` | [本体发行](release-standalone.md)，tag 为 `v<VERSION>`，驱动 Docker、Desktop、npm 与应用内更新载荷 |
+| BN 本体 | [本体发行](release-standalone.md)，推送 `v<VERSION>` 默认只发应用内更新载荷和签名清单。Docker、桌面安装包和 `@bilibili-notify/bn` 按主人指定的范围手动补发 |
 | SDK `@bilibili-notify/extension`、创建器 `create-bn-ext` | [手动 Actions 工具发行](release-tooling.md)，分别选择包及其版本 |
 | `extensions/<id>/` 中的官方拓展 | [官方拓展发行](../../../docs/agents/extension-marketplace.md#官方的怎么发)，tag 为 `extension/<id>@<VERSION>`，驱动 `extension-release.yml`；先核对清单版本、更新记录和实际 ZIP，独立维护其市场条目 |
 | Docker Chromium 基座镜像 | [基座镜像流程](../../../docs/agents/build-release.md#dockerfile)，手动运行 `base-image.yml`，使用独立的递增 `b<N>` tag；先推送基座，再更新 `BN_BASE_IMAGE`，不创建本体版本 tag |
@@ -22,7 +22,7 @@ description: 发布 BN 本体、SDK、创建器、官方拓展或 Docker 基座�
 
 ## 合并发布快照
 
-本仓每次实际发布（含预发布），在本次所有发行对象的产物和渠道验收通过后，按以下步骤更新 `main`。只做 dry-run 时，验收预演结果即结束。
+本仓每次实际发布（含预发布），在本次所有发行对象的产物和渠道验收通过后，按以下步骤更新 `main`。只做 dry-run 时，验收预演结果即结束。仅补发已合入 `main` 的标签产物时，验收所选产物后结束，不把之后的开发改动带进发布快照。
 
 1. 在原仓从 `dev` 向 `main` 提交 PR（`gh pr create --base main --head dev`）。已有同向的开放 PR 时复用它。在 PR 说明中列明发行对象、版本和发行提交。
 2. 审阅 PR 的完整差异，确认包含发行提交，核对发行后进入 `dev` 的改动是否属于本次快照。等该 PR 的 CI 门禁通过并满足仓库的检查和审查要求，再合并已检查的 `dev` 头提交。用 `gh pr merge` 时传入 `--match-head-commit` 指定该 SHA。若等待期间 `dev` 有更新，复核新增改动和新一轮检查结果。

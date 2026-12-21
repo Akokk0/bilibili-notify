@@ -27,8 +27,9 @@ jobs:
   build:
     name: Build ${{ matrix.id }}
     if: |
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.dry_run)
+      github.event_name == 'workflow_dispatch' &&
+      ((startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run) ||
+       (github.ref == 'refs/heads/dev' && inputs.dry_run))
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -142,10 +143,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish GitHub Release
+    name: Upload desktop installers
     needs: [build]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') && !inputs.dry_run
 
     steps:
       - name: Checkout
@@ -156,12 +157,6 @@ jobs:
 
       - name: Assert release commit is on dev
         run: bash .github/scripts/shared/assert-release-ref-on-dev.sh
-
-      # release 正文经 scripts/changelog-section.mjs 抽 CHANGELOG 段,要 node;不装依赖。
-      - name: Setup Vite+ (vp) + Node
-        uses: voidzero-dev/setup-vp@v1.21.1
-        with:
-          node-version-file: .node-version
 
       - name: Validate release token
         env:
@@ -182,16 +177,9 @@ jobs:
       - name: Assert version tag compatibility
         env:
           VERSION: ${{ steps.ver.outputs.value }}
-          REQUIRE_EXISTING_TAG: "1"
+          REQUIRE_GITHUB_RELEASE: "1"
+          GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/shared/assert-version-tag-compatible.sh
-
-      - name: Create GitHub release
-        env:
-          VERSION: ${{ steps.ver.outputs.value }}
-          PRERELEASE: ${{ steps.ver.outputs.prerelease }}
-          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
-          REPO: ${{ github.repository }}
-        run: bash .github/scripts/shared/create-app-github-release.sh
 
       - name: Upload release assets
         env:

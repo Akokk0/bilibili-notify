@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
-# 校验 v<VERSION> tag 与当前 commit 一致。Docker 与 Desktop release 在发布前
-# 都只校验这个共同版本锚点,避免产物与 git tag 失同步。
+# 校验 v<VERSION> 与当前 commit 一致。手动补发还要确认对应版本的载荷已经公开。
 #
 # 必需 env:
 #   VERSION     release version without leading 'v'
@@ -13,7 +12,6 @@
 #   REQUIRE_EXISTING_TAG     设为 1 时 tag 不存在也视为错误
 #   REQUIRE_GITHUB_RELEASE   设为 1 时还要等待 GitHub Release 与必需 assets
 #   WAIT_FOR_TAG_SECONDS     等待 tag/release 就绪的总秒数,默认 0
-#   REQUIRED_RELEASE_ASSETS  REQUIRE_GITHUB_RELEASE=1 时逐行列出必需 asset 名
 
 set -euo pipefail
 
@@ -36,6 +34,7 @@ case "$wait_seconds" in
 	;;
 esac
 if [ "$require_release" = "1" ]; then
+	require_existing=1
 	: "${GH_TOKEN:?GH_TOKEN env 必填(用于读取 GitHub Release)}"
 fi
 
@@ -75,33 +74,27 @@ if [ "$require_release" != "1" ]; then
 	exit 0
 fi
 
-repo_args=()
 if [ -n "${GITHUB_REPOSITORY:-}" ]; then
-	repo_args=(--repo "$GITHUB_REPOSITORY")
+	export GH_REPO="$GITHUB_REPOSITORY"
 fi
 
 release_assets_ready() {
-	local assets required
-	if ! assets=$(gh release view "$tag" "${repo_args[@]}" --json assets --jq '.assets[].name' 2>/dev/null); then
+	local assets
+	if ! assets=$(gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' 2>/dev/null); then
 		return 1
 	fi
-	while IFS= read -r required; do
-		[ -z "$required" ] && continue
-		if ! grep -Fxq -- "$required" <<<"$assets"; then
-			return 1
-		fi
-	done <<<"${REQUIRED_RELEASE_ASSETS:-}"
-	return 0
+	grep -Fxq -- "bilibili-notify-payload-${VERSION}.zip" <<<"$assets" &&
+		grep -Fxq -- "manifest.sig.json" <<<"$assets"
 }
 
 while true; do
 	if release_assets_ready; then
-		echo "release $tag and required desktop assets are ready"
+		echo "release $tag and required assets are ready"
 		exit 0
 	fi
 	if [ "$SECONDS" -ge "$deadline" ]; then
-		echo "::error::release $tag 或其必需桌面 assets 尚未就绪"
-		gh release view "$tag" "${repo_args[@]}" --json assets --jq '.assets[].name' || true
+		echo "::error::release $tag 尚未公开或缺少必需的发行文件"
+		gh release view "$tag" --json assets --jq '.assets[].name' || true
 		exit 1
 	fi
 	sleep 15

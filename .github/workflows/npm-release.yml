@@ -1,4 +1,9 @@
 name: bilibili-notify — app release
+run-name: >-
+  ${{ github.event_name == 'push' && 'Payload' || inputs.dry_run && 'Preview' ||
+      github.ref == 'refs/heads/dev' && 'Dispatch' || 'Publish' }}
+  ${{ github.ref == 'refs/heads/dev' && inputs.version || github.ref_name }}
+  ${{ inputs.docker && 'Docker' || '' }} ${{ inputs.desktop && 'Desktop' || '' }} ${{ inputs.npm && 'npm' || '' }}
 
 on:
   push:
@@ -7,13 +12,25 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Build and verify only; never publish on manual dispatch"
+        description: "在 dev 预演（不勾选产物时只验载荷）。取消预演后按已发布的版本补发所选产物"
         type: boolean
         default: true
       version:
-        description: "App version for dry-run builds"
+        description: "本体版本，如 1.0.0-alpha.18"
         type: string
         required: true
+      docker:
+        description: "Docker Hub + GHCR (amd64, arm64)"
+        type: boolean
+        default: false
+      desktop:
+        description: "Desktop (macOS, Windows)"
+        type: boolean
+        default: false
+      npm:
+        description: "npm (@bilibili-notify/bn)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,24 +40,76 @@ env:
   NPM_REGISTRY: https://registry.npmjs.org/
 
 jobs:
-  # npm 的可信发布绑定调用入口 npm-release.yml。所有本体产物共用同一轮 gate。
+  # npm 的可信发布绑定此入口。实际构建和门禁始终在同一提交上运行。
   gate:
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.dry_run)
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.dry_run) ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') &&
+       !inputs.dry_run && (inputs.docker || inputs.desktop || inputs.npm))
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/gate.yml
 
+  products:
+    name: Check selected products and version
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (github.ref != 'refs/heads/dev' || !inputs.dry_run || inputs.docker || inputs.desktop || inputs.npm)
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Check app release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DOCKER: ${{ inputs.docker }}
+          DESKTOP: ${{ inputs.desktop }}
+          NPM: ${{ inputs.npm }}
+        run: bash .github/scripts/npm-release/prepare-products.sh
+
+  # 从 Actions 的 dev 表单转到对应的版本标签。只有转交作业能发起运行，不检出代码。
+  dispatch:
+    name: Start selected builds on the release tag
+    needs: [products]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch app release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.products.outputs.tag }}
+          DOCKER: ${{ inputs.docker }}
+          DESKTOP: ${{ inputs.desktop }}
+          NPM: ${{ inputs.npm }}
+        run: |
+          gh workflow run npm-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" \
+            -f version="$TAG" -f dry_run=false \
+            -f docker="$DOCKER" -f desktop="$DESKTOP" -f npm="$NPM"
+
   docker:
     name: Docker
-    needs: [gate]
+    needs: [gate, products]
+    if: github.event_name == 'workflow_dispatch' && inputs.docker
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/image-release.yml
     with:
-      dry_run: ${{ github.event_name == 'workflow_dispatch' }}
-      version: ${{ inputs.version || '' }}
+      dry_run: ${{ inputs.dry_run }}
+      version: ${{ inputs.dry_run && inputs.version || '' }}
     secrets:
       AFDIAN_USER_ID: ${{ secrets.AFDIAN_USER_ID }}
       AFDIAN_TOKEN: ${{ secrets.AFDIAN_TOKEN }}
@@ -48,11 +117,12 @@ jobs:
 
   desktop:
     name: Desktop
-    needs: [gate]
+    needs: [gate, products]
+    if: github.event_name == 'workflow_dispatch' && inputs.desktop
     uses: ./.github/workflows/desktop-release.yml
     with:
-      dry_run: ${{ github.event_name == 'workflow_dispatch' }}
-      version: ${{ inputs.version || '' }}
+      dry_run: ${{ inputs.dry_run }}
+      version: ${{ inputs.dry_run && inputs.version || '' }}
     secrets:
       AFDIAN_USER_ID: ${{ secrets.AFDIAN_USER_ID }}
       AFDIAN_TOKEN: ${{ secrets.AFDIAN_TOKEN }}
@@ -61,6 +131,7 @@ jobs:
   update:
     name: In-app update
     needs: [gate]
+    if: github.event_name == 'push' || (inputs.dry_run && !inputs.docker && !inputs.desktop && !inputs.npm)
     uses: ./.github/workflows/update-payload.yml
     with:
       dry_run: ${{ github.event_name == 'workflow_dispatch' }}
@@ -74,9 +145,9 @@ jobs:
 
   build:
     name: Build npm package
-    needs: [gate]
+    needs: [gate, products]
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.dry_run)
+    if: github.event_name == 'workflow_dispatch' && inputs.npm
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -85,11 +156,11 @@ jobs:
           persist-credentials: false
 
       - name: Assert app tag format
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/tags/v')
         run: bash .github/scripts/shared/assert-ref-matches-app-version.sh
 
       - name: Assert release commit is on dev
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/tags/v')
         run: bash .github/scripts/shared/assert-release-ref-on-dev.sh
 
       - name: Setup Vite+ (vp) + Node
@@ -101,7 +172,7 @@ jobs:
       - name: Read app version
         id: version
         env:
-          VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+          VERSION: ${{ inputs.dry_run && inputs.version || '' }}
         run: bash .github/scripts/shared/read-app-version.sh
 
       - name: Read release summary from CHANGELOG
@@ -146,7 +217,7 @@ jobs:
     name: Publish npm package
     needs: [build]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') && inputs.npm && !inputs.dry_run
     permissions:
       contents: read
       id-token: write
@@ -175,6 +246,12 @@ jobs:
         with:
           name: bn-npm-package
           path: dist/bn-npm
+
+      - name: Assert version tag compatibility
+        env:
+          REQUIRE_GITHUB_RELEASE: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: VERSION="${GITHUB_REF_NAME#v}" bash .github/scripts/shared/assert-version-tag-compatible.sh
 
       - name: Publish immutable version then advance channel
         id: publish

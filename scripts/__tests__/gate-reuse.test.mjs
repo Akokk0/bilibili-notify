@@ -76,6 +76,12 @@ it("已完成的真实门禁可复用，即使后续发行作业仍在运行", a
 			head_branch: "v1.0.0",
 			status: "in_progress",
 		},
+		{
+			...ci,
+			path: ".github/workflows/npm-release.yml",
+			head_branch: "v1.0.0-alpha.1",
+			event: "workflow_dispatch",
+		},
 		{ ...ci, path: ".github/workflows/tooling-release.yml", event: "workflow_dispatch" },
 		{
 			...ci,
@@ -109,6 +115,7 @@ it("只信当前 SHA、本仓、允许的工作流和触发来源，排除自身
 		{ head_repository: { full_name: "fork/bn" } },
 		{ repository: { full_name: "fork/bn" } },
 		{ path: ".github/workflows/tooling-release.yml", event: "push" },
+		{ path: ".github/workflows/npm-release.yml", event: "workflow_dispatch", head_branch: "topic" },
 	];
 	expect(
 		await lookup(

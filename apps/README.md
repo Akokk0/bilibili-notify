@@ -2,7 +2,7 @@
 
 BN 自带 Web 控制台，可通过 Docker、macOS / Windows 桌面应用或 npm 运行。
 
-Docker 和桌面应用默认使用最新正式版。各版本的功能与配置请查阅对应发行标签下的文档。
+Docker 和桌面应用建议使用各自最新的正式版。镜像、安装包和 npm 包按需发布，日常更新可在「系统 → 维护」中获取。各版本的功能与配置请查阅对应发行标签下的文档。
 
 ## Docker
 
@@ -61,7 +61,7 @@ docker pull ghcr.io/akokk0/bilibili-notify:latest
 
 ## 桌面应用
 
-桌面应用与 Docker 同版本发布，可在最新正式版的发行页下载。[下载正式版桌面应用](https://github.com/Akokk0/bilibili-notify/releases/latest)
+从[发行列表](https://github.com/Akokk0/bilibili-notify/releases)选择最近一个带有下列文件的正式版。若当前版本只有 `payload` 更新包和签名清单，请继续向前查找安装包。
 
 | 平台 | 产物 |
 |---|---|

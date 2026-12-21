@@ -1,6 +1,6 @@
 # 发版：SDK与拓展创建器
 
-SDK与`create-bn-ext`通过`tooling-release.yml`在GitHub Actions手动发行，版本各自来自源码清单；本体`@bilibili-notify/bn`另随主程序tag发行。版本与实际发行须有主人授权，当前决定与验收状态见[第6期计划](../../../docs/1.0/phase-6-plan.md)。
+SDK 与 `create-bn-ext` 通过 `tooling-release.yml` 在 GitHub Actions 手动发行，版本各自来自源码清单。本体包 `@bilibili-notify/bn` 从[已发布的本体标签手动补发](release-standalone.md#按需补发)。版本与实际发行须有主人授权，当前决定与验收状态见[第6期计划](../../../docs/1.0/phase-6-plan.md)。
 
 1. 按已授权范围选择 `package=sdk`、`creator` 或 `both`，核对相应源码版本及创建器默认 SDK 版本，先构建真实 tgz 并完成全量门禁。完成条件：清单是主人确定的版本，归档通过实际仓外消费及发行测试；`0.0.0-dev`不可发行。单包发行不连带发布或升级另一个包。
 2. 核对远端`dev`是否含待发代码、默认分支是否已登记工作流。推送范围有额外变化时先做精确清单，给主人核对。完成条件：Actions能在`dev`选择手动入口，源码与待发提交一致。

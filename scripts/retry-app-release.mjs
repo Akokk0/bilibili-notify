@@ -19,8 +19,8 @@ function eligibleRun(run, repo) {
 		return false;
 	}
 	return (
-		(run.event === "push" && /^v\d+\./.test(run.head_branch)) ||
-		(run.event === "workflow_dispatch" && run.head_branch === "dev")
+		run.event === "workflow_dispatch" &&
+		(run.head_branch === "dev" || /^v\d+\./.test(run.head_branch))
 	);
 }
 
