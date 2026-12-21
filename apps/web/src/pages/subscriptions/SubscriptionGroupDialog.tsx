@@ -1,6 +1,7 @@
 import type {
 	SubscriptionGroup,
 	SubscriptionGroupCreate,
+	SubscriptionCreateRequest,
 	SubscriptionGroupPatch,
 	SubscriptionTag,
 } from "@bilibili-notify/contract";
@@ -12,16 +13,24 @@ import {
 	ErrorNote,
 	Input,
 	ModalShell,
+	Picker,
 } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { newId, type Subscription } from "../../types/domain";
+import { GroupTargets, groupDeliveries, useGroupTargets, type TargetInputs } from "./GroupTargets";
 import { displayName, profileAvatarUrl, subscriptionColor } from "./helpers";
-import { accountMatches, GROUPS_PATH, type PlatformOf } from "./subscription-groups";
+import {
+	inheritedFeatures,
+	accountMatches,
+	GROUPS_PATH,
+	type PlatformOf,
+} from "./subscription-groups";
 import { toggleTagId } from "./tag-edit";
 
+type Profile = NonNullable<SubscriptionCreateRequest["cachedProfile"]>;
 export interface SubscriptionGroupDraft {
 	group?: SubscriptionGroup;
 	memberIds: string[];
@@ -29,6 +38,8 @@ export interface SubscriptionGroupDraft {
 
 export function SubscriptionGroupDialog({
 	draft,
+	renderLookup,
+	inputs,
 	subs,
 	platformOf,
 	tags,
@@ -36,6 +47,12 @@ export function SubscriptionGroupDialog({
 	onSaved,
 }: {
 	draft: SubscriptionGroupDraft;
+	inputs: TargetInputs;
+	renderLookup?: (
+		pending: Subscription[],
+		onPick: (sub: Subscription, profile: Profile) => void,
+		onClose: () => void,
+	) => ReactNode;
 	subs: Subscription[];
 	platformOf: PlatformOf;
 	tags: readonly SubscriptionTag[];
@@ -52,7 +69,17 @@ export function SubscriptionGroupDialog({
 	const [tagIds, setTagIds] = useState(group?.tagIds ?? []);
 	const [search, setSearch] = useState("");
 	const [confirm, setConfirm] = useState(false);
-	const candidates = subs.filter((s) => !s.groupId || s.groupId === id);
+	const [tab, setTab] = useState<"members" | "targets">("members");
+	const [routes, setRoutes] = useGroupTargets();
+	const [lookup, setLookup] = useState(false);
+	const [added, setAdded] = useState<{ sub: Subscription; profile: Profile }[]>([]);
+	const candidates = [
+		...subs.filter((s) => !s.groupId || s.groupId === id),
+		...added.map((a) => a.sub),
+	];
+	const newMembers = added
+		.filter((a) => ids.includes(a.sub.id))
+		.map(({ sub, profile }) => ({ id: sub.id, identity: sub.identity, cachedProfile: profile }));
 	const avatarSubscriptionId = avatar && ids.includes(avatar) ? avatar : ids[0];
 	const canSave =
 		name.trim().length > 0 &&
@@ -63,14 +90,19 @@ export function SubscriptionGroupDialog({
 		mutationFn: async (dissolve: boolean) => {
 			if (dissolve) return api.delete(GROUPS_PATH + "/" + id);
 			if (!canSave || !avatarSubscriptionId) return;
+			const deliveries = groupDeliveries(routes, ids);
 			const fields = {
+				...(deliveries.length ? { deliveries } : {}),
 				name: name.trim(),
 				avatarSubscriptionId,
 				tagIds,
 				memberIds: ids,
+				...(newMembers.length ? { newMembers } : {}),
 			};
 			if (group) {
 				const changes: SubscriptionGroupPatch = {};
+				if (newMembers.length) changes.newMembers = newMembers;
+				if (deliveries.length) changes.deliveries = deliveries;
 				if (name.trim() !== group.name) changes.name = name.trim();
 				if (avatarSubscriptionId !== group.avatarSubscriptionId)
 					changes.avatarSubscriptionId = avatarSubscriptionId;
@@ -99,88 +131,146 @@ export function SubscriptionGroupDialog({
 			onCancel={() => {
 				if (!busy) onClose();
 			}}
-			width={480}
+			width={620}
 			bodyClassName="space-y-3 p-5"
 		>
-			<label className="flex flex-col gap-1 text-bn-sm font-semibold">
-				{t("subs.groups.name")}
+			<Picker
+				value={tab}
+				onChange={setTab}
+				options={[
+					{ value: "members", label: t("subs.groups.members") },
+					{ value: "targets", label: t("stats.push.target") },
+				]}
+			/>
+			<div hidden={tab !== "members"} className="space-y-3">
+				<label className="flex flex-col gap-1 text-bn-sm font-semibold">
+					{t("subs.groups.name")}
+					<Input
+						full
+						value={name}
+						onChange={(v) => setName(v.slice(0, 80))}
+						placeholder={t("subs.groups.name")}
+					/>
+				</label>
+				<p className="text-bn-xs text-bn-text-secondary">{t("subs.groups.hint")}</p>
+				<div className="flex items-center justify-between gap-2">
+					<h3 className="text-bn-sm font-semibold">
+						{t("subs.groups.accounts")} · {ids.length}
+					</h3>
+					{renderLookup && (
+						<Btn variant="outline" size="sm" disabled={busy} onClick={() => setLookup(true)}>
+							{t("subs.groups.add")}
+						</Btn>
+					)}
+				</div>
+				{lookup &&
+					renderLookup?.(
+						added.map((a) => a.sub),
+						(sub, profile) => {
+							setAdded((prev) => [
+								...prev,
+								{
+									sub: {
+										...sub,
+										cachedProfile: {
+											name: profile.name,
+											displayId: profile.displayId,
+											followers: profile.followers,
+											refreshedAt: "",
+										},
+									},
+									profile,
+								},
+							]);
+							setIds((prev) => [...prev, sub.id]);
+							setSearch("");
+							setLookup(false);
+						},
+						() => setLookup(false),
+					)}
+				{newMembers.length > 0 && (
+					<p className="text-bn-xs text-bn-text-secondary">{t("subs.groups.addHint")}</p>
+				)}
 				<Input
 					full
-					value={name}
-					onChange={(v) => setName(v.slice(0, 80))}
-					placeholder={t("subs.groups.name")}
+					size="sm"
+					value={search}
+					onChange={setSearch}
+					placeholder={t("subs.groups.search")}
 				/>
-			</label>
-			<p className="text-bn-xs text-bn-text-secondary">{t("subs.groups.hint")}</p>
-			<h3 className="text-bn-sm font-semibold">
-				{t("subs.groups.accounts")} · {ids.length}
-			</h3>
-			<Input
-				full
-				size="sm"
-				value={search}
-				onChange={setSearch}
-				placeholder={t("subs.groups.search")}
-			/>
-			<div className="max-h-64 divide-y divide-bn-border overflow-y-auto">
-				{candidates.map((sub) => {
-					const platform = platformOf(sub);
-					if (q && !accountMatches(sub, q, platform, tags)) return null;
-					const selected = ids.includes(sub.id);
-					const chosen = avatarSubscriptionId === sub.id;
-					const title = displayName(sub, platform);
-					return (
-						<div key={sub.id} className="flex items-center justify-between gap-2 py-2">
-							<div className="min-w-0">
-								<CheckRow
-									checked={selected}
-									onChange={() => setIds((rows) => toggleTagId(rows, sub.id))}
-								>
-									<span className="flex items-center gap-2">
-										<Avatar
-											name={title}
-											color={subscriptionColor(sub, platform)}
-											url={profileAvatarUrl(sub.cachedProfile)}
-											size={30}
-										/>
-										<span className="min-w-0 text-left">
-											<span className="block truncate font-semibold">{title}</span>
-											<span className="block truncate text-bn-xs text-bn-text-secondary">
-												{platform.label} · {sub.identity.externalId}
+				<div className="max-h-64 divide-y divide-bn-border overflow-y-auto">
+					{candidates.map((sub) => {
+						const platform = platformOf(sub);
+						if (q && !accountMatches(sub, q, platform, tags)) return null;
+						const selected = ids.includes(sub.id);
+						const chosen = avatarSubscriptionId === sub.id;
+						const title = displayName(sub, platform);
+						return (
+							<div key={sub.id} className="flex items-center justify-between gap-2 py-2">
+								<div className="min-w-0">
+									<CheckRow
+										checked={selected}
+										onChange={() => setIds((rows) => toggleTagId(rows, sub.id))}
+									>
+										<span className="flex items-center gap-2">
+											<Avatar
+												name={title}
+												color={subscriptionColor(sub, platform)}
+												url={
+													added.find((a) => a.sub.id === sub.id)?.profile.avatarUrl ??
+													profileAvatarUrl(sub.cachedProfile)
+												}
+												size={30}
+											/>
+											<span className="min-w-0 text-left">
+												<span className="block truncate font-semibold">{title}</span>
+												<span className="block truncate text-bn-xs text-bn-text-secondary">
+													{platform.label} · {sub.identity.externalId}
+												</span>
 											</span>
 										</span>
-									</span>
-								</CheckRow>
+									</CheckRow>
+								</div>
+								{selected && (
+									<Btn
+										size="sm"
+										variant={chosen ? "outline" : "ghost"}
+										disabled={chosen || busy}
+										onClick={() => setAvatar(sub.id)}
+									>
+										{t(chosen ? "subs.groups.selectedAvatar" : "subs.groups.avatar")}
+									</Btn>
+								)}
 							</div>
-							{selected && (
-								<Btn
-									size="sm"
-									variant={chosen ? "outline" : "ghost"}
-									disabled={chosen || busy}
-									onClick={() => setAvatar(sub.id)}
-								>
-									{t(chosen ? "subs.groups.selectedAvatar" : "subs.groups.avatar")}
-								</Btn>
-							)}
-						</div>
-					);
-				})}
-			</div>
-			{tags.length > 0 && (
-				<div className="flex flex-wrap items-center gap-2 text-bn-sm">
-					<span className="font-semibold">{t("subs.tags.title")}</span>
-					{tags.map((tag) => (
-						<CheckRow
-							key={tag.id}
-							checked={tagIds.includes(tag.id)}
-							onChange={() => setTagIds((rows) => toggleTagId(rows, tag.id))}
-						>
-							{tag.name}
-						</CheckRow>
-					))}
+						);
+					})}
 				</div>
-			)}
-			{group && <p className="text-bn-xs text-bn-text-secondary">{t("subs.groups.detach")}</p>}
+				{tags.length > 0 && (
+					<div className="flex flex-wrap items-center gap-2 text-bn-sm">
+						<span className="font-semibold">{t("subs.tags.title")}</span>
+						{tags.map((tag) => (
+							<CheckRow
+								key={tag.id}
+								checked={tagIds.includes(tag.id)}
+								onChange={() => setTagIds((rows) => toggleTagId(rows, tag.id))}
+							>
+								{tag.name}
+							</CheckRow>
+						))}
+					</div>
+				)}
+				{group && <p className="text-bn-xs text-bn-text-secondary">{t("subs.groups.detach")}</p>}
+			</div>
+			<div hidden={tab !== "targets"}>
+				<GroupTargets
+					inputs={inputs}
+					members={candidates.filter((s) => ids.includes(s.id))}
+					drafts={routes}
+					onChange={setRoutes}
+					platformOf={platformOf}
+					features={inheritedFeatures(group, inputs.globalFeatures)}
+				/>
+			</div>
 			{save.error && <ErrorNote>{save.error.message}</ErrorNote>}
 			<div data-bn="modal-footer" className="flex flex-wrap justify-end gap-2">
 				{group && ids.length > 0 && (

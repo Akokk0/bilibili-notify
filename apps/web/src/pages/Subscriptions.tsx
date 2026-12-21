@@ -151,6 +151,7 @@ type ExistingIdentities = ReadonlyMap<SourceKey, ReadonlySet<string>>;
  * 订阅过的(同一来源 + 同一外部 id)标「已订阅」、挑不了 —— 绝不跨来源。
  */
 function NewSubDialog({
+	forGroup,
 	onPick,
 	onCancel,
 	pending,
@@ -158,6 +159,7 @@ function NewSubDialog({
 	existing,
 	sources,
 }: {
+	forGroup?: boolean;
 	onPick: (source: SourceEntry, candidate: CreatorCandidateView) => void;
 	onCancel: () => void;
 	pending: boolean;
@@ -246,8 +248,12 @@ function NewSubDialog({
 			onCancel={onCancel}
 			width={420}
 			bodyClassName="p-5"
-			title={t("subs.new.title")}
-			description={t("subs.new.description", { label: descriptor?.label ?? "" })}
+			title={t(forGroup ? "subs.groups.add" : "subs.new.title")}
+			description={
+				forGroup
+					? t("subs.groups.addHint")
+					: t("subs.new.description", { label: descriptor?.label ?? "" })
+			}
 		>
 			{sources.length > 1 ? (
 				// 与推送目标页「新建连接」那一排平台同一个样子:名字与标识色都取来源表里的描述符。
@@ -936,7 +942,7 @@ export default function Subscriptions() {
 				>
 					{t("subs.selection.clear")}
 				</Btn>
-				{selection.size === 0 && subs.some((s) => !s.groupId) && (
+				{selection.size === 0 && (sources.length > 0 || subs.some((s) => !s.groupId)) && (
 					<Btn size="sm" variant="outline" onClick={() => setGroupDraft({ memberIds: [] })}>
 						{t("subs.groups.create")}
 					</Btn>
@@ -1070,6 +1076,42 @@ export default function Subscriptions() {
 			{groupDraft && (
 				<SubscriptionGroupDialog
 					draft={groupDraft}
+					inputs={{
+						targets,
+						connections: connectionsQuery.data,
+						capabilities: capabilitiesQuery.data,
+						globalFeatures,
+					}}
+					renderLookup={
+						sources.length
+							? (pending, onPick, onCancel) => {
+									const taken = new Map(existing);
+									for (const s of pending) {
+										const { sourceKey, externalId } = s.identity;
+										taken.set(sourceKey, new Set([...(taken.get(sourceKey) ?? []), externalId]));
+									}
+									return (
+										<NewSubDialog
+											forGroup
+											onPick={(source, candidate) =>
+												onPick(
+													makeEmptySubscription({
+														sourceKey: source.key,
+														externalId: candidate.externalId,
+													}),
+													candidateProfile(candidate),
+												)
+											}
+											onCancel={onCancel}
+											pending={false}
+											error={null}
+											existing={taken}
+											sources={sources}
+										/>
+									);
+								}
+							: undefined
+					}
 					subs={subs}
 					tags={tagTable}
 					platformOf={platformOf}

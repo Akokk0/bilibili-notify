@@ -37,7 +37,7 @@ function renderPage() {
 		createTestQueryClient(),
 	);
 }
-async function renderGroup() {
+async function renderGroup(withTarget = false) {
 	const group = {
 		name: "楚河",
 		id: "group-1",
@@ -49,6 +49,34 @@ async function renderGroup() {
 	vi.mocked(api.get).mockImplementation(async (path) => {
 		if (path === "/api/subscriptions") return [BILI, EXT].map((s) => ({ ...s, groupId: group.id }));
 		if (path === "/api/subscriptions/groups") return [group];
+		if (path === "/api/connections" && withTarget)
+			return [{ id: "conn", platform: "onebot", name: "测试连接" }];
+		if (path === "/api/targets" && withTarget)
+			return [
+				{
+					id: "target",
+					name: "测试群",
+					kind: "session",
+					scope: "group",
+					address: "123",
+					connectionId: "conn",
+					enabled: true,
+				},
+			];
+		if (path === "/api/sources" && withTarget)
+			return {
+				sources: [
+					makeSource(),
+					makeSource({
+						key: "douyin",
+						descriptor: {
+							label: "抖音",
+							supportedFeatures: ["post"],
+							supportedExtras: ["atAllPost"],
+						},
+					}),
+				],
+			};
 		if (path === "/api/sources") return { sources: [makeSource()] };
 		if (path === "/api/problems") return { problems: [] };
 		return [];
@@ -141,6 +169,34 @@ it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开�
 	expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/" + group?.id, {
 		enabled: false,
 	});
+});
+
+it("按目标分别选择成员和内容，取消成员不影响另一位，切换页签保留选择", async () => {
+	await renderGroup(true);
+	fireEvent.click(screen.getByText("管理聚合"));
+	const d = within(screen.getByRole("dialog"));
+	fireEvent.click(d.getByText("推送目标"));
+	fireEvent.click(d.getByText("添加到全部成员"));
+	fireEvent.click(d.getByLabelText("移除 UP甲 的目标"));
+	fireEvent.click(d.getByLabelText("自定义 抖音乙 的推送内容"));
+	expect(d.queryByText("开播")).toBeNull();
+	fireEvent.click(d.getByLabelText(/@全体 · 测试群/));
+	fireEvent.click(d.getByText("成员"));
+	fireEvent.click(d.getByText("保存更改"));
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [
+				{
+					id: EXT.id,
+					before: { routing: EXT.routing, extraTargets: EXT.extraTargets },
+					after: expect.objectContaining({
+						routing: expect.objectContaining({ post: ["target"] }),
+						extraTargets: expect.objectContaining({ atAllPost: { target: true } }),
+					}),
+				},
+			],
+		}),
+	);
 });
 
 it("移出头像成员时重选头像，保存失败可重试，未编辑的字段不回写", async () => {
