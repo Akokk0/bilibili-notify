@@ -617,12 +617,12 @@ export interface SubscriptionGroupDelivery {
 	before: MemberDelivery;
 	after: MemberDelivery;
 }
-export type SubscriptionGroupCreate = SubscriptionGroup & {
+export type SubscriptionGroupCreateRequest = SubscriptionGroup & {
 	memberIds: string[];
 	deliveries?: SubscriptionGroupDelivery[];
 	newMembers?: Pick<SubscriptionCreateRequest, "id" | "identity" | "cachedProfile">[];
 };
-export type SubscriptionGroupPatch = Partial<Omit<SubscriptionGroupCreate, "id">>;
+export type SubscriptionGroupPatchRequest = Partial<Omit<SubscriptionGroupCreateRequest, "id">>;
 
 /**
  * `Subscription` 的 wire 形状:internal 域模型 + 服务端 SubscriptionStateStore join

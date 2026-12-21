@@ -1,9 +1,9 @@
 import {
 	creatorAccountLabel,
 	type SubscriptionGroup,
-	type SubscriptionGroupCreate,
+	type SubscriptionGroupCreateRequest,
 	type SubscriptionCreateRequest,
-	type SubscriptionGroupPatch,
+	type SubscriptionGroupPatchRequest,
 	type SubscriptionTag,
 } from "@bilibili-notify/contract";
 import {
@@ -107,7 +107,7 @@ export function SubscriptionGroupDialog({
 				...(newMembers.length ? { newMembers } : {}),
 			};
 			if (group) {
-				const changes: SubscriptionGroupPatch = {};
+				const changes: SubscriptionGroupPatchRequest = {};
 				if (overrides !== group.overrides) changes.overrides = overrides;
 				if (newMembers.length) changes.newMembers = newMembers;
 				if (deliveries.length) changes.deliveries = deliveries;
@@ -123,7 +123,7 @@ export function SubscriptionGroupDialog({
 				id,
 				enabled: true,
 				overrides,
-			} satisfies SubscriptionGroupCreate);
+			} satisfies SubscriptionGroupCreateRequest);
 		},
 		onSuccess: async () => {
 			await qc.invalidateQueries({ queryKey: ["subscriptions"] });
