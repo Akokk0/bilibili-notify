@@ -141,6 +141,7 @@ export function createLiveRuntime(options: LiveRuntimeOptions): LiveRuntime {
 		logger,
 	});
 	const bindPush = bindLivePush({
+		initialSubscriptions: options.subscriptionStore.list(),
 		bus: options.bus,
 		logger,
 		serviceCtx: options.serviceCtx,

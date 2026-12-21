@@ -131,6 +131,7 @@ describe("拓展订阅的开播卡:per-UP 那层一路画进卡里", () => {
 		});
 		disposers.push(
 			bindLivePush({
+				initialSubscriptions: [sub],
 				bus,
 				logger: SERVICE_CTX.logger,
 				sessions,
