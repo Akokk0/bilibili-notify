@@ -4,12 +4,19 @@ import type {
 	HistoryRepushResponse,
 	HistoryResponse,
 } from "@bilibili-notify/contract";
-import { type FeatureKey, FeatureKeySchema, fail, ok } from "@bilibili-notify/internal";
+import {
+	type FeatureKey,
+	type HistoryRowIdentity,
+	FeatureKeySchema,
+	fail,
+	ok,
+} from "@bilibili-notify/internal";
 import { Hono } from "hono";
 import { z } from "zod";
 import { readClearedThrough } from "../history/retention.js";
 import { toHistoryView } from "../history/view.js";
 import { t as serverText } from "../i18n/index.js";
+import { resolveTargetScope } from "../runtime/target-scope.js";
 import { respondFailure } from "./respond-failure.js";
 import type { RouteDeps } from "./types.js";
 
@@ -23,6 +30,7 @@ import type { RouteDeps } from "./types.js";
  * Query parameters for the listing endpoint:
  *   - limit:  int        (default 100, capped 500)
  *   - since:  ISO ts     (only entries strictly after this)
+ *   - groupId: 按聚合的当前成员匹配历史行，保留推送时的快照。
  *   - feature: 特性键('post' | 'liveStart' | 'liveEnd' | …);不是特性键回 400。老参数 `kind` 已经不认,也回 400
  *
  * Query parameters for the daily endpoint:
@@ -77,7 +85,28 @@ export function createHistoryRoute(deps: RouteDeps): Hono {
 		}
 		const feature = featureParam as FeatureKey | undefined;
 
+		const groupId = c.req.query("groupId");
+		let matchesSubscription: ((row: HistoryRowIdentity) => boolean) | undefined;
+		if (groupId !== undefined) {
+			if (!z.uuid().safeParse(groupId).success)
+				return respondFailure(c, fail("invalid", serverText("config.groups.invalid")));
+			const subscriptions = deps.store.getSubscriptions();
+			const members = new Set(subscriptions.filter((s) => s.groupId === groupId).map((s) => s.id));
+			if (!members.size)
+				return respondFailure(c, fail("not_found", serverText("config.groups.notFound")));
+			// 先按订阅 ID，再按来源和外部 ID 回找，与重推相同。停用不影响历史查询。
+			const { currentSubscriptionOf } = resolveTargetScope({
+				subscriptions,
+				targets: [],
+				connections: [],
+			});
+			matchesSubscription = (row) => {
+				const id = currentSubscriptionOf(row);
+				return id !== undefined && members.has(id);
+			};
+		}
 		const entries = await deps.runtime.historyStore.query({
+			...(matchesSubscription ? { matchesSubscription } : {}),
 			limit,
 			since,
 			feature,

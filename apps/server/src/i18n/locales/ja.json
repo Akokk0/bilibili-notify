@@ -757,6 +757,7 @@
 	"config.store.coreReserved": "連携の設定キーに「core」は使えません。コア設定用の予約キーです。",
 	"config.store.integrationLabel": "{value0}の設定",
 	"config.store.pipelineNotReady": "通知の送信処理がまだ起動していません。しばらくしてからやり直してください。",
+	"config.groups.notFound": "購読グループが存在しないか、すでに解除されています。",
 	"config.groups.invalid": "購読グループのメンバー、アイコン、タグを確認してください。存在しないメンバーや重複は指定できません。",
 	"config.groups.conflict": "所属が競合しています。購読グループでメンバーを変更してください。",
 	"config.groups.confirm": "最後のメンバーを削除すると購読グループも削除されます。確認してください。",

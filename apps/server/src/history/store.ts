@@ -8,6 +8,7 @@ import type {
 	DeliveryResult,
 	FeatureKey,
 	HistoryEntry,
+	HistoryRowIdentity,
 	HistoryMessage,
 	HistoryPayload,
 	Identity,
@@ -102,6 +103,7 @@ interface HistoryQuery {
 	limit?: number;
 	since?: string;
 	feature?: FeatureKey;
+	matchesSubscription?: (row: HistoryRowIdentity) => boolean;
 }
 
 interface DailyAggregateOptions {
@@ -626,22 +628,27 @@ export function createHistoryStore(opts: CreateHistoryStoreOptions): HistoryStor
 			return [];
 		}
 
-		// feature 的合格行可能散在整份文件里,拿尾巴不成立 —— 那条路只好照旧
-		// 全量解析。前端两个调用点(Dashboard limit=100 / History limit=200)都不带
-		// 这个参数,也就是说热路径永远走便宜的那条。
-		const needsFullScan = q.feature !== undefined;
+		// 条件可能命中日文件的任意位置。先筛选，再截取剩余条数。
+		const matches = q.matchesSubscription;
+		const filter =
+			matches || q.feature
+				? (row: HistoryEntry) =>
+						(!q.feature || row.feature === q.feature) &&
+						(!matches || matches(row)) &&
+						(!q.since || Date.parse(row.createdAt) > sinceMs)
+				: undefined;
 
 		for (const file of files) {
 			const path = join(root, file);
-			const collected = needsFullScan
-				? await readJsonl(path)
+			const collected = filter
+				? await readFilteredTail(path, limit - out.length, filter)
 				: await readTailEntries(path, limit - out.length);
 			// In-file is chronological (append-only); reverse so newest first per day.
 			for (let i = collected.length - 1; i >= 0; i--) {
 				const entry = collected[i];
 				if (!entry) continue;
 				if (Date.parse(entry.createdAt) <= sinceMs) continue;
-				if (q.feature && entry.feature !== q.feature) continue;
+
 				out.push(entry);
 				if (out.length >= limit) return out;
 			}
@@ -708,27 +715,62 @@ export function createHistoryStore(opts: CreateHistoryStoreOptions): HistoryStor
 		const byId = new Map<string, HistoryEntry>();
 		const order: HistoryEntry[] = [];
 		for (const line of lines) {
-			try {
-				const json = JSON.parse(line);
-				if (isPatchLine(line)) {
-					const r = HistoryPatchSchema.safeParse(json);
-					const base = r.success ? byId.get(r.data.rowId) : undefined;
-					if (r.success && base) {
-						base.messages.push(...r.data.messages);
-						base.status = r.data.status;
-					}
-					continue;
-				}
-				const r = HistoryEntrySchema.safeParse(json);
-				if (r.success) {
-					byId.set(r.data.id, r.data);
-					order.push(r.data);
-				}
-			} catch {
-				// skip malformed line
-			}
+			const entry = parseLine(line, byId);
+			if (!entry) continue;
+			byId.set(entry.id, entry);
+			order.push(entry);
 		}
 		return order;
+	}
+
+	function parseLine(
+		line: string,
+		byId: ReadonlyMap<string, HistoryEntry>,
+	): HistoryEntry | undefined {
+		let json: unknown;
+		try {
+			json = JSON.parse(line);
+		} catch {
+			return;
+		}
+		if (isPatchLine(line)) {
+			const r = HistoryPatchSchema.safeParse(json);
+			const base = r.success ? byId.get(r.data.rowId) : undefined;
+			if (r.success && base) {
+				base.messages.push(...r.data.messages);
+				base.status = r.data.status;
+			}
+			return;
+		}
+		const r = HistoryEntrySchema.safeParse(json);
+		return r.success ? r.data : undefined;
+	}
+
+	// 流式保留最后 limit 条命中行，补丁只更新窗口内的本体，不占用名额。
+	async function readFilteredTail(
+		path: string,
+		limit: number,
+		matches: (row: HistoryEntry) => boolean,
+	): Promise<HistoryEntry[]> {
+		const kept = new Map<string, HistoryEntry>();
+		try {
+			const stream = createReadStream(path, { encoding: "utf8" });
+			for await (const line of createInterface({
+				input: stream,
+				crlfDelay: Number.POSITIVE_INFINITY,
+			})) {
+				const entry = parseLine(line, kept);
+				if (!entry || !matches(entry)) continue;
+				kept.set(entry.id, entry);
+				if (kept.size > limit) {
+					const first = kept.keys().next();
+					if (!first.done) kept.delete(first.value);
+				}
+			}
+		} catch {
+			return [];
+		}
+		return [...kept.values()];
 	}
 
 	/**
