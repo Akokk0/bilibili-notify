@@ -95,6 +95,63 @@ describe("/api/subscriptions", () => {
 		}
 	});
 
+	it("聚合一次保存成员路由和附加项，目标失效、跨组或路由已变时全部拒绝", async () => {
+		const { app, runtime } = await setup();
+		try {
+			const store = runtime.configStore;
+			const a = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "huya", externalId: "998" },
+			});
+			const b = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "weibo", externalId: "998" },
+			});
+			const target = randomUUID();
+			a.routing.liveStart = [target];
+			for (const sub of [a, b]) await store.upsertSubscription(sub);
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				enabled: true,
+				avatarSubscriptionId: a.id,
+				tagIds: [],
+				overrides: {},
+			};
+			await store.createSubscriptionGroup(group, [a.id]);
+			const send = (deliveries: unknown[]) =>
+				app.request("/api/subscriptions/groups/" + group.id, {
+					method: "PATCH",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ deliveries, name: "主播" }),
+				});
+			const before = { routing: a.routing, extraTargets: a.extraTargets };
+			const change = {
+				id: a.id,
+				before,
+				after: {
+					...before,
+					extraTargets: { ...a.extraTargets, atAllLiveStart: { [target]: true } },
+				},
+			};
+			expect((await send([change, { ...change, id: b.id }])).status).toBe(409);
+			expect(
+				(
+					await send([
+						{ ...change, after: { ...before, routing: { ...a.routing, post: [randomUUID()] } } },
+					])
+				).status,
+			).toBe(409);
+			expect(store.getSubscriptionGroups()[0]?.name).toBe("楚河");
+			await store.patchSubscription(a.id, { notes: "keep" });
+			expect((await send([change])).status).toBe(200);
+			expect(store.getSubscription(a.id)).toMatchObject({ ...change.after, notes: "keep" });
+			expect((await send([change])).status).toBe(409);
+		} finally {
+			await runtime.dispose();
+		}
+	});
+
 	it("PUT 存下、GET 读回,走的是配置仓里那张表", async () => {
 		const { app, runtime } = await setup();
 		const tag = { id: "11111111-1111-4111-8111-111111111111", name: "游戏" };

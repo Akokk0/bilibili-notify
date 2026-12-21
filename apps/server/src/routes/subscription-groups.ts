@@ -1,12 +1,35 @@
-import { SubscriptionGroupSchema } from "@bilibili-notify/internal";
-import { Hono } from "hono";
+import {
+	makeEmptySubscription,
+	type Subscription,
+	SubscriptionGroupSchema,
+	SubscriptionSchema,
+} from "@bilibili-notify/internal";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { ConfigValidationError } from "../config/store.js";
 import { readJsonObject } from "./request-body.js";
 import { respondFailure } from "./respond-failure.js";
 import type { RouteDeps } from "./types.js";
 
-const create = SubscriptionGroupSchema.extend({ memberIds: z.array(z.uuid()).min(1) });
+const delivery = z.strictObject({
+	routing: SubscriptionSchema.shape.routing,
+	extraTargets: SubscriptionSchema.shape.extraTargets.removeDefault(),
+});
+const create = SubscriptionGroupSchema.extend({
+	memberIds: z.array(z.uuid()).min(1),
+	newMembers: z
+		.array(
+			z.strictObject({
+				id: z.uuid(),
+				identity: SubscriptionSchema.shape.identity,
+				cachedProfile: z.unknown().optional(),
+			}),
+		)
+		.optional(),
+	deliveries: z
+		.array(z.strictObject({ id: z.uuid(), before: delivery, after: delivery }))
+		.optional(),
+});
 // PATCH 缺省字段一律沿用当前值。去掉默认值，避免暂停时重置标签和规则。
 const patch = create
 	.omit({ id: true })
@@ -17,7 +40,29 @@ const patch = create
 	.partial();
 
 /** 成员归属只在本路由调整，普通订阅写口不能直接设置 groupId。 */
-export function createSubscriptionGroupsRoute({ store }: RouteDeps): Hono {
+export function createSubscriptionGroupsRoute(
+	{ store }: RouteDeps,
+	prepare: (
+		c: Context,
+		sub: Subscription & { cachedProfile?: unknown },
+	) => Response | { sub: Subscription; seed: () => Promise<void> },
+): Hono {
+	function additionsFor(c: Context, members: z.infer<typeof create>["newMembers"]) {
+		const additions: Subscription[] = [];
+		const seeds: (() => Promise<void>)[] = [];
+		for (const { id, identity, cachedProfile } of members ?? []) {
+			const result = prepare(c, { ...makeEmptySubscription({ id, identity }), cachedProfile });
+			if (result instanceof Response) return result;
+			additions.push(result.sub);
+			seeds.push(result.seed);
+		}
+		return {
+			additions,
+			async seed() {
+				for (const seed of seeds) await seed();
+			},
+		};
+	}
 	const app = new Hono();
 	app.onError((err, c) => {
 		if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
@@ -29,16 +74,30 @@ export function createSubscriptionGroupsRoute({ store }: RouteDeps): Hono {
 		if (!read.ok) return respondFailure(c, read);
 		const parsed = create.safeParse(read.body);
 		if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
-		const { memberIds, ...group } = parsed.data;
-		return c.json(await store.createSubscriptionGroup(group, memberIds), 201);
+		const { memberIds, deliveries, newMembers, ...group } = parsed.data;
+		const pending = additionsFor(c, newMembers);
+		if (pending instanceof Response) return pending;
+		const saved = await store.createSubscriptionGroup(group, memberIds, {
+			deliveries,
+			additions: pending.additions,
+		});
+		await pending.seed();
+		return c.json(saved, 201);
 	});
 	app.patch("/:id", async (c) => {
 		const read = await readJsonObject(c);
 		if (!read.ok) return respondFailure(c, read);
 		const parsed = patch.safeParse(read.body);
 		if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
-		const { memberIds, ...changes } = parsed.data;
-		return c.json(await store.patchSubscriptionGroup(c.req.param("id"), changes, memberIds));
+		const { memberIds, deliveries, newMembers, ...changes } = parsed.data;
+		const pending = additionsFor(c, newMembers);
+		if (pending instanceof Response) return pending;
+		const saved = await store.patchSubscriptionGroup(c.req.param("id"), changes, memberIds, {
+			deliveries,
+			additions: pending.additions,
+		});
+		await pending.seed();
+		return c.json(saved);
 	});
 	app.delete("/:id", async (c) => {
 		await store.dissolveSubscriptionGroup(c.req.param("id"));

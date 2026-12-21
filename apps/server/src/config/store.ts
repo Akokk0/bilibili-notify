@@ -1,7 +1,9 @@
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type {
 	ConfigScopeMeta,
+	SubscriptionGroupDelivery,
 	IntegrationSettingsDescriptor,
 	InvalidSettingView,
 } from "@bilibili-notify/contract";
@@ -233,11 +235,13 @@ export interface ConfigStore {
 	createSubscriptionGroup(
 		group: SubscriptionGroup,
 		memberIds: string[],
+		edits?: GroupMemberEdits,
 	): Promise<SubscriptionGroup>;
 	patchSubscriptionGroup(
 		id: string,
 		patch: Partial<Omit<SubscriptionGroup, "id">>,
 		memberIds?: string[],
+		edits?: GroupMemberEdits,
 	): Promise<SubscriptionGroup>;
 	dissolveSubscriptionGroup(id: string): Promise<void>;
 	/** Cache retention includes UUIDs belonging to isolated entries. */
@@ -498,6 +502,11 @@ interface SubscriptionFile {
 }
 
 /** 只合并两层局部覆盖，全局默认值留给 resolve()，拆分后仍能跟随全局。 */
+interface GroupMemberEdits {
+	deliveries?: SubscriptionGroupDelivery[];
+	additions?: Subscription[];
+}
+
 function applyGroup(sub: Subscription, group: SubscriptionGroup | undefined): Subscription {
 	if (!sub.groupId) return sub;
 	if (!group) return { ...sub, enabled: false };
@@ -1733,16 +1742,17 @@ class NodeConfigStore implements ConfigStore {
 		);
 	}
 
-	createSubscriptionGroup(group: SubscriptionGroup, memberIds: string[]) {
-		return this.changeGroup(group.id, group, memberIds, true);
+	createSubscriptionGroup(group: SubscriptionGroup, memberIds: string[], edits?: GroupMemberEdits) {
+		return this.changeGroup(group.id, group, memberIds, true, edits);
 	}
 
 	patchSubscriptionGroup(
 		id: string,
 		patch: Partial<Omit<SubscriptionGroup, "id">>,
 		memberIds?: string[],
+		edits?: GroupMemberEdits,
 	) {
-		return this.changeGroup(id, patch, memberIds, false);
+		return this.changeGroup(id, patch, memberIds, false, edits);
 	}
 
 	private async changeGroup(
@@ -1750,6 +1760,7 @@ class NodeConfigStore implements ConfigStore {
 		patch: Partial<SubscriptionGroup>,
 		memberIds: string[] | undefined,
 		creating: boolean,
+		{ deliveries = [], additions = [] }: GroupMemberEdits = {},
 	): Promise<SubscriptionGroup> {
 		const saved = await this.runScoped("subscriptions", async () => {
 			const previous = this.subscriptionGroups.find((item) => item.id === id);
@@ -1761,9 +1772,14 @@ class NodeConfigStore implements ConfigStore {
 				memberIds ?? this.subscriptions.filter((sub) => sub.groupId === id).map((sub) => sub.id);
 			const ids = new Set(members);
 			if (
+				additions.some((sub) => !ids.has(sub.id) || this.subscriptions.some((s) => s.id === sub.id))
+			)
+				throw groupConflict();
+			const accounts = [...this.subscriptions, ...additions];
+			if (
 				!ids.has(parsed.data.avatarSubscriptionId) ||
 				ids.size !== members.length ||
-				this.subscriptions.filter((sub) => ids.has(sub.id)).length !== ids.size
+				accounts.filter((sub) => ids.has(sub.id)).length !== ids.size
 			)
 				throw invalidGroup();
 			if (
@@ -1772,7 +1788,29 @@ class NodeConfigStore implements ConfigStore {
 				)
 			)
 				throw groupConflict();
-			const next = this.subscriptions.map((sub) => {
+			const changes = new Map(deliveries.map((item) => [item.id, item]));
+			if (changes.size !== deliveries.length || deliveries.some((d) => !ids.has(d.id)))
+				throw groupConflict();
+			const next = accounts.map((sub) => {
+				const change = changes.get(sub.id);
+				if (change) {
+					if (
+						!isDeepStrictEqual(change.before, {
+							routing: sub.routing,
+							extraTargets: sub.extraTargets,
+						})
+					)
+						throw groupConflict();
+					const updated = SubscriptionSchema.safeParse({
+						...sub,
+						groupId: id,
+						routing: change.after.routing,
+						extraTargets: change.after.extraTargets,
+					});
+					if (!updated.success) throw ConfigValidationError.fromZod("subscriptions", updated.error);
+					assertNewRoutesExist(sub, updated.data, this.targets);
+					return updated.data;
+				}
 				if (ids.has(sub.id)) return { ...sub, groupId: parsed.data.id };
 				return previous && sub.groupId === previous.id ? detachMember(sub, previous) : sub;
 			});

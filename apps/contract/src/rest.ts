@@ -611,7 +611,17 @@ export interface MarketplaceInstallRequest {
 
 // ---- /api/subscriptions ------------------------------------------------------------
 
-export type SubscriptionGroupCreate = SubscriptionGroup & { memberIds: string[] };
+type MemberDelivery = Pick<Subscription, "routing" | "extraTargets">;
+export interface SubscriptionGroupDelivery {
+	id: string;
+	before: MemberDelivery;
+	after: MemberDelivery;
+}
+export type SubscriptionGroupCreate = SubscriptionGroup & {
+	memberIds: string[];
+	deliveries?: SubscriptionGroupDelivery[];
+	newMembers?: Pick<SubscriptionCreateRequest, "id" | "identity" | "cachedProfile">[];
+};
 export type SubscriptionGroupPatch = Partial<Omit<SubscriptionGroupCreate, "id">>;
 
 /**

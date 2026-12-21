@@ -181,6 +181,47 @@ async function exists(path: string): Promise<boolean> {
 }
 
 describe("新建拓展订阅", () => {
+	it("聚合直接添加候选先校验全部来源和头像，失败不留独立订阅，成功后才种资料", async () => {
+		const id = "e1000000-0000-4000-8000-000000000003";
+		const one = {
+			id: SUB_ID,
+			identity: extSub().identity,
+			cachedProfile: { name: "甲", followers: 0, avatarUrl: avatarDataUrl("png", PNG_BYTES) },
+		};
+		const other = { id: OTHER_ID, identity: { sourceKey: "bilibili", externalId: "42" } };
+		const create = (second: unknown) =>
+			app.request("/api/subscriptions/groups", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					id,
+					name: "同一主播",
+					enabled: false,
+					avatarSubscriptionId: SUB_ID,
+					memberIds: [SUB_ID, OTHER_ID],
+					newMembers: [one, second],
+				}),
+			});
+		expect(
+			(await create({ ...other, identity: { sourceKey: "bilibili", externalId: "oops" } })).status,
+		).toBe(400);
+		expect(
+			(await create({ ...other, identity: { sourceKey: "missing", externalId: "123" } })).status,
+		).toBe(404);
+		expect(
+			(await create({ ...other, cachedProfile: { name: "乙", avatarUrl: "invalid" } })).status,
+		).toBe(400);
+		expect((await create({ ...other, identity: one.identity })).status).toBe(409);
+		expect(await listed()).toEqual([]);
+		expect(await imageFiles()).toEqual([]);
+		expect((await create(other)).status).toBe(201);
+		expect(await listed()).toMatchObject([
+			{ id: SUB_ID, groupId: id, cachedProfile: { name: "甲", followers: 0 } },
+			{ id: OTHER_ID, groupId: id },
+		]);
+		expect(runtime.configStore.getSubscriptions("effective").every((s) => !s.enabled)).toBe(true);
+		expect(await imageFiles()).toHaveLength(1);
+	});
 	it("候选的资料种进缓存、头像存进图库;资料里是图库引用,读口拿回原样的字节", async () => {
 		const before = Date.now();
 		const res = await post({
