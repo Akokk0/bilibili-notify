@@ -28,7 +28,8 @@ import {
 	GROUPS_PATH,
 	type PlatformOf,
 } from "./subscription-groups";
-import { toggleTagId } from "./tag-edit";
+import { resolveTagNames, toggleTagId } from "./tag-edit";
+import { TagEditDialog } from "./TagEditDialog";
 
 const GroupRules = lazy(() => import("./GroupRules"));
 type Profile = NonNullable<SubscriptionCreateRequest["cachedProfile"]>;
@@ -56,7 +57,7 @@ export function SubscriptionGroupDialog({
 	) => ReactNode;
 	subs: Subscription[];
 	platformOf: PlatformOf;
-	tags: readonly SubscriptionTag[];
+	tags?: readonly SubscriptionTag[];
 	onClose: () => void;
 	onSaved: () => void;
 }) {
@@ -68,6 +69,8 @@ export function SubscriptionGroupDialog({
 	const [ids, setIds] = useState(draft.memberIds);
 	const [avatar, setAvatar] = useState(group?.avatarSubscriptionId ?? ids[0]);
 	const [tagIds, setTagIds] = useState(group?.tagIds ?? []);
+	const [editingTags, setEditingTags] = useState(false);
+	const tagNames = resolveTagNames(tagIds, tags ?? []);
 	const [search, setSearch] = useState("");
 	const [confirm, setConfirm] = useState(false);
 	const [tab, setTab] = useState<"members" | "targets" | "rules">("members");
@@ -133,7 +136,7 @@ export function SubscriptionGroupDialog({
 		<ModalShell
 			title={t(group ? "subs.groups.manage" : "subs.groups.create")}
 			onCancel={() => {
-				if (!busy) onClose();
+				if (!busy && !editingTags) onClose();
 			}}
 			width={tab === "rules" ? 820 : 620}
 			bodyClassName="space-y-3 p-5"
@@ -206,7 +209,7 @@ export function SubscriptionGroupDialog({
 				<div className="max-h-64 divide-y divide-bn-border overflow-y-auto">
 					{candidates.map((sub) => {
 						const platform = platformOf(sub);
-						if (q && !accountMatches(sub, q, platform, tags)) return null;
+						if (q && !accountMatches(sub, q, platform, tags ?? [])) return null;
 						const selected = ids.includes(sub.id);
 						const chosen = avatarSubscriptionId === sub.id;
 						const title = displayName(sub, platform);
@@ -250,20 +253,21 @@ export function SubscriptionGroupDialog({
 						);
 					})}
 				</div>
-				{tags.length > 0 && (
-					<div className="flex flex-wrap items-center gap-2 text-bn-sm">
-						<span className="font-semibold">{t("subs.tags.title")}</span>
-						{tags.map((tag) => (
-							<CheckRow
-								key={tag.id}
-								checked={tagIds.includes(tag.id)}
-								onChange={() => setTagIds((rows) => toggleTagId(rows, tag.id))}
-							>
-								{tag.name}
-							</CheckRow>
-						))}
-					</div>
-				)}
+				<div className="flex items-center gap-2 text-bn-sm">
+					<span className="font-semibold">{t("subs.tags.title")}</span>
+					<span className="min-w-0 flex-1 break-words text-bn-text-secondary">
+						{tagNames.join(t("panelUi.pages.backup.summary.listSeparator")) ||
+							t("subs.tags.untagged")}
+					</span>
+					<Btn
+						size="sm"
+						variant="outline"
+						disabled={busy || !tags}
+						onClick={() => setEditingTags(true)}
+					>
+						{t("panelUi.pages.up.TagEditDialog.1")}
+					</Btn>
+				</div>
 				{group && <p className="text-bn-xs text-bn-text-secondary">{t("subs.groups.detach")}</p>}
 			</div>
 			<div hidden={tab !== "targets"}>
@@ -306,6 +310,17 @@ export function SubscriptionGroupDialog({
 					{t(group && ids.length === 0 ? "subs.groups.dissolve" : "subscriptionTags.save")}
 				</Btn>
 			</div>
+			{editingTags && (
+				<TagEditDialog
+					tags={tags}
+					current={tagIds}
+					onConfirm={(next) => {
+						setTagIds(next);
+						setEditingTags(false);
+					}}
+					onCancel={() => setEditingTags(false)}
+				/>
+			)}
 			{confirm && group && (
 				<ConfirmDialog
 					title={t("subs.groups.dissolve")}

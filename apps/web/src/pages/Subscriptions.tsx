@@ -1113,7 +1113,7 @@ export default function Subscriptions() {
 							: undefined
 					}
 					subs={subs}
-					tags={tagTable}
+					tags={tags}
 					platformOf={platformOf}
 					onClose={() => setGroupDraft(null)}
 					onSaved={() => {
@@ -1220,7 +1220,9 @@ export default function Subscriptions() {
 
 			{managingTags ? (
 				<TagManagerDialog
-					subscriptions={subsQuery.isError ? undefined : subsQuery.data}
+					subscriptions={
+						subsQuery.isSuccess && !groupsQuery.error && !groupsQuery.loading ? items : undefined
+					}
 					onClose={() => setManagingTags(false)}
 				/>
 			) : null}

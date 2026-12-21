@@ -10,7 +10,7 @@ import { makeSource, makeAi, makeDefaults } from "../rules/__tests__/fixtures";
 import Subscriptions from "../Subscriptions";
 
 vi.mock("../../services/api", () => ({
-	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+	api: { get: vi.fn(), put: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 	ApiError: class ApiError extends Error {},
 }));
 
@@ -37,11 +37,15 @@ function renderPage() {
 		createTestQueryClient(),
 	);
 }
-async function renderGroup(withTarget = false, second = EXT) {
+async function renderGroup(
+	withTarget = false,
+	second = EXT,
+	groupTags: { id: string; name: string }[] = [],
+) {
 	const group = {
 		name: "楚河",
 		id: "group-1",
-		tagIds: [],
+		tagIds: groupTags.map((t) => t.id),
 		avatarSubscriptionId: BILI.id,
 		overrides: {},
 		enabled: false,
@@ -50,6 +54,7 @@ async function renderGroup(withTarget = false, second = EXT) {
 		if (path === "/api/subscriptions")
 			return [BILI, second].map((s) => ({ ...s, groupId: group.id }));
 		if (path === "/api/subscriptions/groups") return [group];
+		if (path === "/api/subscriptions/tags") return groupTags;
 		if (path === "/api/settings")
 			return { core: { defaults: makeDefaults(), ai: makeAi(), timezone: "Asia/Shanghai" } };
 		if (path === "/api/connections" && withTarget)
@@ -174,6 +179,35 @@ it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开�
 	});
 });
 
+it("标签管理按整张卡计数，聚合独用的标签会列入删除影响", async () => {
+	await renderGroup(false, EXT, [{ id: "a", name: "赛事" }]);
+	fireEvent.click(screen.getByRole("button", { name: "管理标签" }));
+	const dialog = within(screen.getByRole("dialog"));
+	expect(dialog.getByText("1 项订阅")).toBeTruthy();
+	fireEvent.click(dialog.getByRole("button", { name: "删除 赛事" }));
+	expect(dialog.getByText(/1 项订阅正在使用/)).toBeTruthy();
+});
+it("聚合没有标签时能新建第一枚，选中后只随聚合保存归属", async () => {
+	await renderGroup();
+	vi.mocked(api.put).mockImplementation(async (_path, data) => data);
+	fireEvent.click(screen.getByRole("button", { name: "管理聚合" }));
+	fireEvent.click(screen.getByRole("button", { name: "编辑标签" }));
+	fireEvent.change(screen.getByPlaceholderText("新建标签名"), { target: { value: "直播" } });
+	const picker = within(
+		screen.getByPlaceholderText("新建标签名").closest("[role=dialog]") as HTMLElement,
+	);
+	fireEvent.click(picker.getByRole("button", { name: "添加" }));
+	await picker.findByRole("checkbox", { name: "直播" });
+	fireEvent.click(picker.getByRole("button", { name: "确定" }));
+	expect(api.patch).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+	const added = vi.mocked(api.put).mock.calls[0]?.[1] as Array<{ id: string }>;
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			tagIds: [added[0]?.id],
+		}),
+	);
+});
 it("聚合卡提供当前聚合的推送历史入口", async () => {
 	await renderGroup();
 	expect(screen.getByRole("link", { name: "推送历史" }).getAttribute("href")).toBe(
