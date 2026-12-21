@@ -73,6 +73,15 @@ interface Identity {                          // 分派、判重都只看这两�
 
 function subscriptionIdentityOf(sub: Subscription): Identity;   // 全仓唯一判断「是谁」的函数
 
+interface SubscriptionGroup {
+  id: string;
+  name: string;                         // 去掉首尾空白后 1 到 80 个字符
+  avatarSubscriptionId: string;         // 组内成员的订阅 ID
+  enabled: boolean;                     // 总开关，保留成员各自的 enabled
+  tagIds: string[];                     // 与成员共用标签表
+  overrides: SubscriptionOverrides;     // 介于全局默认值和成员覆盖之间
+}
+
 interface Subscription {
   id: string;                                         // uuid，运行期键
   identity: Identity;
