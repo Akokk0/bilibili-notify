@@ -7,7 +7,7 @@ export {
 	atomicWriteJsonSync,
 	syncDirectory,
 } from "./atomic-file";
-export { copyFileAtomic } from "./copy-file";
+export { copyDirectoryToStaging, copyFileAtomic } from "./copy-file";
 export { listJsonlKeys } from "./jsonl-keys";
 export {
 	createKeyProvider,

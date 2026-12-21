@@ -1,8 +1,7 @@
-import { constants } from "node:fs";
-import { cp, lstat, readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { SubscriptionTagListSchema } from "@bilibili-notify/internal";
-import { atomicWriteJson } from "@bilibili-notify/storage";
+import { atomicWriteJson, copyDirectoryToStaging } from "@bilibili-notify/storage";
 import { z } from "zod";
 import { t } from "../i18n/index.js";
 import { GENERATION_FILE } from "./generations.js";
@@ -35,19 +34,12 @@ export async function upgradeSubscriptionFile(partialDir: string): Promise<void>
 /** 在 createGeneration 的暂存目录内构建，复制或转换失败时不发布新代。 */
 export async function upgradeGeneration(from: string, partialDir: string): Promise<void> {
 	const extensions = dataPath(from, "extensions") + sep;
-	await cp(from, partialDir, {
-		// 支持写时复制的卷上避免为历史和图库多分配一份磁盘空间。
-		mode: constants.COPYFILE_FICLONE,
-		preserveTimestamps: true,
-		recursive: true,
-		verbatimSymlinks: true,
-		filter: async (path) => {
-			if (path === join(from, GENERATION_FILE)) return false;
-			// 保留手动挂载的拓展。可写数据不能跟着链接写回旧代。
-			if (!path.startsWith(extensions) && (await lstat(path)).isSymbolicLink())
-				throw new Error(t("generations.linkedData", { path: relative(from, path) }));
-			return true;
-		},
+	await copyDirectoryToStaging(from, partialDir, async (path) => {
+		if (path === join(from, GENERATION_FILE)) return false;
+		// 保留手动挂载的拓展。可写数据不能跟着链接写回旧代。
+		if (!path.startsWith(extensions) && (await lstat(path)).isSymbolicLink())
+			throw new Error(t("generations.linkedData", { path: relative(from, path) }));
+		return true;
 	});
 	await upgradeSubscriptionFile(partialDir);
 }

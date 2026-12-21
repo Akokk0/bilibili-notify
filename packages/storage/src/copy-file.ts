@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { copyFile, mkdir, open, rename, unlink } from "node:fs/promises";
+import { copyFile, cp, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { syncDirectory, tempPathFor } from "./atomic-file";
 
@@ -27,4 +27,20 @@ export async function copyFileAtomic(source: string, target: string): Promise<vo
 		throw err;
 	}
 	await syncDirectory(dir);
+}
+
+/** 将目录复制到调用方尚未发布的暂存目录，原子切换和失败清理由调用方负责。 */
+export function copyDirectoryToStaging(
+	source: string,
+	staging: string,
+	filter: (path: string) => Promise<boolean>,
+): Promise<void> {
+	return cp(source, staging, {
+		// 支持写时复制的卷上避免为历史和图库多分配一份磁盘空间。
+		mode: constants.COPYFILE_FICLONE,
+		preserveTimestamps: true,
+		recursive: true,
+		verbatimSymlinks: true,
+		filter,
+	});
 }
