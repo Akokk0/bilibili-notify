@@ -175,7 +175,7 @@ describe("扫码方式", () => {
 		renderSystem();
 		return () => channel;
 	}
-	it("官网投屏只发送画面内的指针和数字键，保留焦点且不再显示代发短信表单", async () => {
+	it("官网画面不提供缩放，点击后可直接输入数字和退格，也可展开数字键盘", async () => {
 		const socket = website();
 		await screen.findByText("尚未登录书库账号，点击扫码登录开始。");
 		fireEvent.click(startButton());
@@ -200,17 +200,17 @@ describe("扫码方式", () => {
 		ws.push({ ...frame, image: "data:image/jpeg;base64,BBBB" });
 		expect(document.activeElement).toBe(screen.getByRole("button", { name: "官网登录画面" }));
 		fireEvent.keyDown(image, { key: "0" });
+		fireEvent.keyDown(image, { key: "Backspace" });
 		fireEvent.keyDown(image, { key: "v", ctrlKey: true });
 		fireEvent.keyDown(image, { key: "Enter" });
 		fireEvent.keyDown(document, { key: "9" });
-		fireEvent.click(screen.getByRole("button", { name: "放大画面" }));
-		// 手指滑动画面找按钮，浏览器接管滚动时不能在官网产生一次点击。
+		expect(screen.queryByRole("button", { name: /放大画面|适应窗口/ })).toBeNull();
+		// 手势取消时通知官网释放指针。
 		for (const type of ["pointerdown", "pointercancel"]) {
 			const e = new MouseEvent(type, { bubbles: true, clientX: 80, clientY: 60 });
 			Object.assign(e, { pointerId: 2, pointerType: "touch" });
 			fireEvent(image, e);
 		}
-		fireEvent.click(screen.getByRole("button", { name: "适应窗口" }));
 		fireEvent.click(screen.getByRole("button", { name: "数字键盘" }));
 		fireEvent.click(screen.getByRole("button", { name: "2" }));
 		fireEvent.click(screen.getByRole("button", { name: "退格" }));
@@ -218,6 +218,9 @@ describe("扫码方式", () => {
 			{ type: "pointer", view: 3, phase: "down", x: 0.4, y: 0.6 },
 			{ type: "pointer", view: 3, phase: "up", x: 0.4, y: 0.6 },
 			{ type: "key", view: 3, key: "0" },
+			{ type: "key", view: 3, key: "Backspace" },
+			{ type: "pointer", view: 3, phase: "down", x: 0.4, y: 0.6 },
+			{ type: "pointer", view: 3, phase: "cancel", x: 0.4, y: 0.6 },
 			{ type: "key", view: 3, key: "2" },
 			{ type: "key", view: 3, key: "Backspace" },
 		]);
