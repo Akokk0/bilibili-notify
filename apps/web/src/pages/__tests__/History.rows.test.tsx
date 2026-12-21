@@ -66,12 +66,14 @@ function mockApi(
 	entries: HistoryEntryView[],
 	subs: Subscription[] = [],
 	extensions: ExtensionEntryView[] = [],
+	groups: { id: string; name: string }[] = [],
 ) {
 	(api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => {
 		if (path.startsWith("/api/history")) return Promise.resolve({ entries });
 		if (path === "/api/targets")
 			return Promise.resolve([{ id: T1, name: "测试群", platform: "onebot", enabled: true }]);
 		if (path === "/api/subscriptions") return Promise.resolve(subs);
+		if (path === "/api/subscriptions/groups") return Promise.resolve(groups);
 		if (path === "/api/ext") return Promise.resolve({ extensions });
 		// 来源表照装着的拓展列。
 		if (path === "/api/sources") {
@@ -277,6 +279,29 @@ function biliSub(id: string, uid: string, name: string): Subscription {
  * B 站订阅 —— 与服务端重推同一条规矩。
  */
 describe("推送历史 · 行对到哪条订阅", () => {
+	it("按当前聚合名称能搜到加入聚合前的记录，保留推送时的快照", async () => {
+		mockApi(
+			[
+				row({ nameSnapshot: "原来的作者" }),
+				row({
+					id: "h2",
+					subscriptionId: "s2",
+					identity: { sourceKey: "bilibili", externalId: "u2" },
+					messages: [{ text: "其他动态", kind: "text", role: "main", ok: true }],
+				}),
+			],
+			[{ ...biliSub("s1", "u1", "现在的名字"), groupId: "g" }, biliSub("s2", "u2", "其他账号")],
+			[],
+			[{ id: "g", name: "楚河" }],
+		);
+		renderHistory();
+		await screen.findByText("其他动态");
+		await userEvent.type(screen.getByPlaceholderText(/搜索/), "楚河");
+		expect(screen.queryByText("其他动态")).toBeNull();
+		expect(screen.getByText("下播了")).toBeTruthy();
+		expect(screen.getByText(/原来的作者/)).toBeTruthy();
+	});
+
 	it("行的订阅删了、同 uid 又加了一条 → 按现在那条的名字搜得到", async () => {
 		mockApi(
 			[row({ subscriptionId: "s-gone", nameSnapshot: "当时的名字" })],

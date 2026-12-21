@@ -2538,6 +2538,7 @@
 	"subs.groups.search": "搜尋已有訂閱",
 	"subs.groups.match": "符合",
 	"subs.groups.missing": "暫時無法讀取聚合資訊。請重新整理後重試。",
+	"subs.groups.overview": "涉及 {count} 個帳號",
 	"subs.groups.count": "{active} / {count} 個帳號啟用",
 	"subs.addCard.hint": "依名稱、ID 或個人頁面連結搜尋",
 	"subs.new.searchCreator": "搜尋{creatorNoun}",

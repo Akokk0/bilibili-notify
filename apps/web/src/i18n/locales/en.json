@@ -2591,6 +2591,7 @@
 	"subs.groups.search": "Find existing subscriptions",
 	"subs.groups.match": "Match",
 	"subs.groups.missing": "Group information is unavailable. Refresh and try again.",
+	"subs.groups.overview": "Across {count} accounts",
 	"subs.groups.count": "{active} / {count} accounts enabled",
 	"subs.addCard.hint": "Search by name, ID or profile link",
 	"subs.new.searchCreator": "Search {creatorNoun}",

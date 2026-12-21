@@ -427,6 +427,7 @@
 	"subs.groups.search": "搜索已有订阅",
 	"subs.groups.match": "匹配",
 	"subs.groups.missing": "暂时无法读取聚合信息。请刷新后重试。",
+	"subs.groups.overview": "涉及 {count} 个账号",
 	"subs.groups.count": "{active} / {count} 个账号启用",
 	"subs.addCard.hint": "按名字、id 或主页链接搜索",
 	"subs.addCard.label": "添加订阅",

@@ -2538,6 +2538,7 @@
 	"subs.groups.search": "購読中のアカウントを検索",
 	"subs.groups.match": "一致",
 	"subs.groups.missing": "グループ情報を読み込めません。再読み込みしてください。",
+	"subs.groups.overview": "対象アカウント数 {count}",
 	"subs.groups.count": "{count} 件中 {active} 件が有効",
 	"subs.addCard.hint": "名前、ID、プロフィールURLで検索",
 	"subs.new.searchCreator": "{creatorNoun}を検索",

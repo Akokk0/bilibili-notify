@@ -46,6 +46,7 @@ import { imageUrl } from "../utils/image-url";
 import { hasDetails, headlineOf, messageCountOf } from "../utils/push-row";
 import { displayName } from "./subscriptions/helpers";
 import { RelativeTime } from "./subscriptions/relative-time";
+import { useSubscriptionGroups } from "./subscriptions/subscription-groups";
 import {
 	createSubscriptionLookup,
 	type SubscriptionLookup,
@@ -96,6 +97,7 @@ export default function History() {
 		queryFn: () => api.get<HistoryResponse>("/api/history?limit=200"),
 	});
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
+	const { byId: groupById } = useSubscriptionGroups(subsQuery.data);
 	const targetsQuery = useQuery(TARGETS_QUERY);
 	const globalsQuery = useCoreSettings();
 	const retentionDays = globalsQuery.data?.history.retentionDays;
@@ -126,6 +128,7 @@ export default function History() {
 				[
 					e.identity.externalId,
 					sub?.cachedProfile?.displayId ?? "",
+					sub?.groupId ? groupById.get(sub.groupId)?.name : "",
 					sub ? displayName(sub, subscriptionPlatformOf(sub.identity, sources)) : "",
 					e.targetId ? (targetById.get(e.targetId)?.name ?? "") : "",
 					...e.messages.map((x) => x.text ?? ""),
@@ -135,7 +138,7 @@ export default function History() {
 			);
 		}
 		return m;
-	}, [entries, subs, targetById, sources]);
+	}, [entries, subs, targetById, sources, groupById]);
 
 	const filtered = useMemo(() => {
 		const ql = q.trim().toLowerCase();

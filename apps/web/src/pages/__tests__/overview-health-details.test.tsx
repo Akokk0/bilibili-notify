@@ -14,6 +14,7 @@ import type {
 	ModuleState,
 	ProblemsResponse,
 	SourceEntry,
+	SubscriptionGroup,
 } from "@bilibili-notify/contract";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -68,6 +69,7 @@ function mockApi(opts: {
 	details: () => Promise<unknown>;
 	live?: () => Promise<LiveListeningEntry[]>;
 	subscriptions?: () => Promise<Subscription[]>;
+	groups?: SubscriptionGroup[];
 	settings?: () => Promise<unknown>;
 }) {
 	vi.mocked(api.get).mockImplementation(async (path: string) => {
@@ -90,6 +92,7 @@ function mockApi(opts: {
 						},
 					};
 		}
+		if (path === "/api/subscriptions/groups") return opts.groups ?? [];
 		if (path === "/api/subscriptions") return opts.subscriptions ? opts.subscriptions() : [];
 		if (path === "/api/targets") return [];
 		if (path === "/api/live/listening") return opts.live ? opts.live() : [];
@@ -842,6 +845,43 @@ describe("首页直播读数的未知态", () => {
 			}
 		},
 	);
+
+	it("暂停的聚合只计一份订阅，直播仍按账号计，暂停账号不提示开启监听", async () => {
+		const members = ["one", "two"].map((externalId) => ({
+			...makeEmptySubscription({ sourceKey: "bilibili", externalId }),
+			groupId: "g1",
+			enabled: true,
+			overrides: { features: { liveStart: false, liveEnd: false } },
+		}));
+		mockApi({
+			loggedIn: false,
+			details: async () => runningHealth({ modules: ALL_ON }),
+			subscriptions: async () => members,
+			groups: [
+				{
+					id: "g1",
+					name: "楚河",
+					avatarSubscriptionId: members[0]?.id ?? "",
+					enabled: false,
+					tagIds: [],
+					overrides: {},
+				},
+			],
+		});
+		const qc = renderDashboard();
+		try {
+			await waitFor(() =>
+				expect(screen.getByText("已启用订阅").parentElement?.textContent).toContain(
+					"已启用订阅0/ 1",
+				),
+			);
+			expect(screen.getByText("涉及 2 个账号")).toBeTruthy();
+			expect(screen.getAllByText("正在直播")[0]?.parentElement?.textContent).toBe("正在直播0/ 2");
+			expect(screen.queryByRole("link", { name: /没开直播监听/ })).toBeNull();
+		} finally {
+			qc.clear();
+		}
+	});
 
 	it("设置成功回应缺少默认开关时仍未知,不静默改用出厂值", async () => {
 		mockApi({
