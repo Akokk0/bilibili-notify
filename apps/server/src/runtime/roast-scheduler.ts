@@ -1,5 +1,6 @@
 import {
 	type FailureCode,
+	isPausedGroupMember,
 	isTargetPaused,
 	type Logger,
 	type NotificationPayload,
@@ -181,6 +182,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 						fetchOverview,
 					});
 
+		if (subscriptionId && isPausedGroupMember(findSub(subscriptionId))) return paused();
 		if (!gen.ok) {
 			// 失败自带给人看的话(码与话在 roast-generate.ts 产生的地方定好);这里只取话。
 			logger.warn(logText("log.roast.generationFailed"), {
@@ -247,6 +249,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 	): Promise<RoastRunResult> {
 		const out = await deliverRoast(deps, {
 			scheduled: true,
+			scheduledSubscriptionId: subscriptionId,
 			kind,
 			result,
 			days: cfg.days,
@@ -324,6 +327,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 		result: unknown;
 	}): Promise<void> {
 		const sub = draft.kind === "solo" ? findSub(draft.subscriptionId ?? "") : undefined;
+		if (isPausedGroupMember(sub)) return;
 		const cfg = draft.kind === "board" ? boardConfig() : sub?.roastSchedule;
 		await deliverAndReport(
 			draft.kind,
@@ -350,7 +354,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 
 	/** 单人锐评两支订阅都有(ADR-0020 决策 14),按订阅 id 认。 */
 	function findSub(subscriptionId: string): Subscription | undefined {
-		return deps.store.getSubscriptions().find((s) => s.id === subscriptionId);
+		return deps.store.getSubscriptions("effective").find((s) => s.id === subscriptionId);
 	}
 
 	/**
@@ -395,9 +399,9 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				run: runBoardOnce,
 			});
 		}
-		for (const sub of deps.store.getSubscriptions()) {
+		for (const sub of deps.store.getSubscriptions("effective")) {
 			const s = sub.roastSchedule;
-			if (!s?.enabled) continue;
+			if (!s?.enabled || isPausedGroupMember(sub)) continue;
 			out.set(sub.id, {
 				cron: s.cron,
 				run: () => runSoloOnce(sub.id),
@@ -417,6 +421,10 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 		);
 	}
 
+	function paused(): RoastRunResult {
+		return { kind: "gen-failed", code: "unavailable", message: t("roastScheduler.groupPaused") };
+	}
+
 	async function runSoloOnce(subscriptionId: string): Promise<RoastRunResult> {
 		const sub = findSub(subscriptionId);
 		if (!sub) {
@@ -428,6 +436,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				message: t("roastScheduler.subscriptionMissing"),
 			};
 		}
+		if (isPausedGroupMember(sub)) return paused();
 		return await runOnce("solo", sub.roastSchedule, soloLabel(sub), sub.id);
 	}
 

@@ -19,6 +19,7 @@ import type {
 import {
 	aiWritingFor,
 	fail,
+	isPausedGroupMember,
 	isPrivateTarget,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
@@ -661,10 +662,22 @@ export class PushRouter {
 	async sendToTarget(
 		targetId: string,
 		payload: NotificationPayload,
-		opts?: { routing?: { subscriptionId: string; feature: FeatureKey } },
+		opts?: {
+			routing?: { subscriptionId: string; feature: FeatureKey };
+			scheduledSubscriptionId?: string;
+		},
 	): Promise<DeliveryResult> {
+		// 人工重推和单人定时锐评也要绑定聚合成员本次启用的生命周期。
+		const id = opts?.routing?.subscriptionId ?? opts?.scheduledSubscriptionId;
+		const sub = id && this.store.findById(id);
+		let signal = this.lifetime.signal;
+		if (sub && sub.groupId) {
+			const active = this.store.activeSignal(sub.id);
+			if (!active || isPausedGroupMember(sub)) return fail("unavailable", "superseded");
+			signal = AbortSignal.any([signal, active]);
+		}
 		return (
-			(await this.deliverToTarget(targetId, payload, this.lifetime.signal, opts?.routing)) ??
+			(await this.deliverToTarget(targetId, payload, signal, opts?.routing)) ??
 			fail("unavailable", this.lifetime.signal.aborted ? "disposed" : "superseded")
 		);
 	}
@@ -732,7 +745,7 @@ export class PushRouter {
 	/** `targetId` 当前是否仍在这条订阅该 feature 的 routing 里。查不到订阅视为不再路由。 */
 	private isStillRouted(subscriptionId: string, feature: FeatureKey, targetId: string): boolean {
 		const sub = this.store.findById(subscriptionId);
-		return (sub?.routing[feature] ?? []).includes(targetId);
+		return !isPausedGroupMember(sub) && (sub?.routing[feature] ?? []).includes(targetId);
 	}
 
 	/** 日志用:订阅还在就出可读标签,不在了只剩 `sub=<id>`。 */

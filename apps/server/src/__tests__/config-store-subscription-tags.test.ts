@@ -67,10 +67,10 @@ async function rejection(p: Promise<unknown>): Promise<ConfigValidationError> {
 }
 
 describe("文件形状", () => {
-	it("新开:标签表为空,订阅文件写成 { tags: [], subscriptions: [] }", async () => {
+	it("新开:标签表为空,订阅文件写成 { tags: [], groups: [], subscriptions: [] }", async () => {
 		const store = await open();
 		expect(store.getSubscriptionTags()).toEqual([]);
-		expect(await onDisk()).toEqual({ tags: [], subscriptions: [] });
+		expect(await onDisk()).toEqual({ tags: [], groups: [], subscriptions: [] });
 	});
 
 	it("开机读到 0.x 那种裸数组 → 拒(只认最新的形状,改形归迁移)", async () => {

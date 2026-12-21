@@ -31,6 +31,7 @@ import type {
 	SourceAccount,
 	SourceDescriptor,
 	Subscription,
+	SubscriptionGroup,
 	SubscriptionTag,
 } from "@bilibili-notify/internal";
 /**
@@ -61,6 +62,7 @@ export type {
 	PushMessageRole,
 	PushStatus,
 	SilenceReason,
+	SubscriptionGroup,
 	// `/api/subscriptions/tags` 的一格(ADR-0034):`GET` 回整张、`PUT` 收整张。
 	SubscriptionTag,
 };
@@ -608,6 +610,9 @@ export interface MarketplaceInstallRequest {
 }
 
 // ---- /api/subscriptions ------------------------------------------------------------
+
+export type SubscriptionGroupCreate = SubscriptionGroup & { memberIds: string[] };
+export type SubscriptionGroupPatch = Partial<Omit<SubscriptionGroupCreate, "id">>;
 
 /**
  * `Subscription` 的 wire 形状:internal 域模型 + 服务端 SubscriptionStateStore join

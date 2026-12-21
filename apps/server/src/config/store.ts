@@ -40,6 +40,8 @@ import {
 	type ServiceContext,
 	type Subscription,
 	SubscriptionSchema,
+	type SubscriptionGroup,
+	SubscriptionGroupSchema,
 	type SubscriptionTag,
 	SubscriptionTagListSchema,
 	sameIdentity,
@@ -129,6 +131,7 @@ export interface ConfigSections {
 	 * 一起剥掉;两个都给时,订阅只许挂新表里有的,否则整份拒收。
 	 */
 	subscriptionTags?: SubscriptionTag[];
+	subscriptionGroups?: SubscriptionGroup[];
 	connections?: Connection[];
 	targets?: PushTarget[];
 }
@@ -224,11 +227,23 @@ export interface ConfigStore {
 	 * `getExtensionSettings` 与没设过同形,装载器靠这一口把它停下。重存(写盘成功)才清。
 	 */
 	extensionSettingsIssue(id: string): Issue | undefined;
-	getSubscriptions(): Subscription[];
+	/** 业务读 effective 获取聚合开关和规则，编辑及备份默认读取原始配置。 */
+	getSubscriptions(mode?: "effective"): Subscription[];
+	getSubscriptionGroups(): SubscriptionGroup[];
+	createSubscriptionGroup(
+		group: SubscriptionGroup,
+		memberIds: string[],
+	): Promise<SubscriptionGroup>;
+	patchSubscriptionGroup(
+		id: string,
+		patch: Partial<Omit<SubscriptionGroup, "id">>,
+		memberIds?: string[],
+	): Promise<SubscriptionGroup>;
+	dissolveSubscriptionGroup(id: string): Promise<void>;
 	/** Cache retention includes UUIDs belonging to isolated entries. */
 	getSubscriptionIds(): string[];
 	/** 只拷命中的那一条 —— 资料缓存写口提交前现查订阅还在不在,别拿 getSubscriptions() 再 find。 */
-	getSubscription(id: string): Subscription | undefined;
+	getSubscription(id: string, mode?: "effective"): Subscription | undefined;
 	/** 订阅标签表(ADR-0034),按表里的顺序(深拷贝)。 */
 	getSubscriptionTags(): SubscriptionTag[];
 	getConnections(): Connection[];
@@ -270,7 +285,7 @@ export interface ConfigStore {
 	removeExtension(id: string): Promise<void>;
 	upsertSubscription(sub: Subscription): Promise<void>;
 	patchSubscription(id: string, patch: DeepPartial<Subscription>): Promise<Subscription>;
-	deleteSubscription(id: string): Promise<boolean>;
+	deleteSubscription(id: string, confirmGroupId?: string): Promise<boolean>;
 	/**
 	 * 整张换掉订阅标签表 —— 新建、改名、排序、删除都走它(ADR-0034)。名字去掉首尾空白后不许为空、不许重名;
 	 * 新表里没有了的标签,订阅上的 id 在同一次写里一起去掉。回存下的那张表。
@@ -477,8 +492,59 @@ async function readJsonIfExists(absPath: string): Promise<unknown> {
 
 /** 盘上的订阅文件:订阅标签表与订阅住在一起(ADR-0034),删标签清引用才是一次原子写。 */
 interface SubscriptionFile {
+	groups: SubscriptionGroup[];
 	tags: SubscriptionTag[];
 	subscriptions: unknown[];
+}
+
+/** 只合并两层局部覆盖，全局默认值留给 resolve()，拆分后仍能跟随全局。 */
+function applyGroup(sub: Subscription, group: SubscriptionGroup | undefined): Subscription {
+	if (!sub.groupId) return sub;
+	if (!group) return { ...sub, enabled: false };
+	return {
+		...sub,
+		enabled: sub.enabled && group.enabled,
+		overrides: deepMerge(group.overrides, sub.overrides),
+	};
+}
+
+function detachMember(sub: Subscription, group: SubscriptionGroup): Subscription {
+	const { groupId: _groupId, ...standalone } = applyGroup(sub, group);
+	return standalone;
+}
+
+function invalidGroup() {
+	return ConfigValidationError.invalid("subscriptions", tr("config.groups.invalid"));
+}
+
+function groupConflict() {
+	return ConfigValidationError.conflict("subscriptions", tr("config.groups.conflict"));
+}
+
+function assertGroupReferences(
+	subscriptions: readonly Subscription[],
+	groups: readonly SubscriptionGroup[],
+	entries: readonly SubscriptionEntry[],
+) {
+	if (!groups.length && !subscriptions.some((sub) => sub.groupId)) return;
+	const ids = new Set(groups.map((group) => group.id));
+	const members = new Map(subscriptions.map((sub) => [sub.id, sub.groupId]));
+	// 被隔离的订阅仍占用 id。头像成员暂不可读时，不能阻塞其他订阅的正常保存。
+	for (const entry of entries) {
+		if (
+			entry.kind === "invalid" &&
+			entry.id &&
+			isPlainObject(entry.raw) &&
+			typeof entry.raw.groupId === "string"
+		)
+			members.set(entry.id, entry.raw.groupId);
+	}
+	if (
+		ids.size !== groups.length ||
+		groups.some((group) => members.get(group.avatarSubscriptionId) !== group.id) ||
+		subscriptions.some((sub) => sub.groupId && !ids.has(sub.groupId))
+	)
+		throw invalidGroup();
 }
 
 type SubscriptionEntry =
@@ -492,7 +558,12 @@ type SubscriptionEntry =
 function parseSubscriptionFile(
 	fileName: string,
 	value: unknown,
-): { tags: SubscriptionTag[]; subscriptions: Subscription[]; entries: SubscriptionEntry[] } {
+): {
+	tags: SubscriptionTag[];
+	groups: SubscriptionGroup[];
+	subscriptions: Subscription[];
+	entries: SubscriptionEntry[];
+} {
 	if (!isPlainObject(value) || !Array.isArray(value.tags) || !Array.isArray(value.subscriptions)) {
 		throw ConfigValidationError.invalid(
 			"subscriptions",
@@ -537,7 +608,13 @@ function parseSubscriptionFile(
 			});
 		}
 	}
-	return { tags: tags.data, subscriptions, entries };
+	const groups = SubscriptionGroupSchema.array().safeParse(
+		value.groups === undefined ? [] : value.groups,
+	);
+	if (!groups.success)
+		throw ConfigValidationError.fromZod("subscriptions", groups.error, { prefix: ["groups"] });
+	assertGroupReferences(subscriptions, groups.data, entries);
+	return { tags: tags.data, groups: groups.data, subscriptions, entries };
 }
 
 /** Keep invalid JSON values in the existing layout; reorder only surviving valid slots. */
@@ -545,6 +622,7 @@ function subscriptionFile(
 	next: readonly Subscription[],
 	tags: readonly SubscriptionTag[],
 	entries: readonly SubscriptionEntry[],
+	groups: readonly SubscriptionGroup[],
 ): { file: SubscriptionFile; entries: SubscriptionEntry[] } {
 	const previousIds = new Set(entries.flatMap((e) => (e.kind === "valid" ? [e.id] : [])));
 	const survivors = next.filter((s) => previousIds.has(s.id));
@@ -569,14 +647,17 @@ function subscriptionFile(
 			values.push(sub);
 			layout.push({ kind: "valid", id: sub.id });
 		}
-	return { file: { tags: [...tags], subscriptions: values }, entries: layout };
+	return { file: { tags: [...tags], groups: [...groups], subscriptions: values }, entries: layout };
 }
 
 /**
  * 订阅只许挂标签表里有的标签(ADR-0034)。逐条写与整体替换都走它:面板拿着旧快照存回去,能把刚删掉的标签
  * 又写回订阅上,在写盘这一层拦。
  */
-function assertKnownTags(subs: readonly Subscription[], tags: readonly SubscriptionTag[]): void {
+function assertKnownTags(
+	subs: readonly Pick<Subscription, "tagIds">[],
+	tags: readonly SubscriptionTag[],
+): void {
 	const known = new Set(tags.map((t) => t.id));
 	const issues: Issue[] = [];
 	subs.forEach((sub, idx) => {
@@ -595,10 +676,10 @@ function assertKnownTags(subs: readonly Subscription[], tags: readonly Subscript
 }
 
 /** 去掉订阅上不在标签表里的 id;没变的订阅原样留着。`dropped` 是去掉的那些 id。 */
-function withoutUnknownTags(
-	subs: readonly Subscription[],
+function withoutUnknownTags<T extends { tagIds: string[] }>(
+	subs: readonly T[],
 	tags: readonly SubscriptionTag[],
-): { next: Subscription[]; dropped: string[] } {
+): { next: T[]; dropped: string[] } {
 	const known = new Set(tags.map((t) => t.id));
 	const dropped: string[] = [];
 	const next = subs.map((sub) => {
@@ -1056,6 +1137,7 @@ class NodeConfigStore implements ConfigStore {
 	private subscriptionEntries: SubscriptionEntry[] = [];
 	/** 订阅标签表(ADR-0034),与订阅同一个文件、同一条队。 */
 	private subscriptionTags: SubscriptionTag[] = [];
+	private subscriptionGroups: SubscriptionGroup[] = [];
 	private connections: Connection[];
 	private targets: PushTarget[];
 
@@ -1155,22 +1237,27 @@ class NodeConfigStore implements ConfigStore {
 	private async writeSubscriptions(
 		next: readonly Subscription[],
 		tags: readonly SubscriptionTag[] = this.subscriptionTags,
+		groups: readonly SubscriptionGroup[] = this.subscriptionGroups,
 	): Promise<void> {
-		const merged = this.prepareSubscriptions(next, tags);
+		const merged = this.prepareSubscriptions(next, tags, groups);
 		await atomicWriteJson(this.path("subscriptions"), merged.file);
 		this.subscriptions = [...next];
 		this.subscriptionEntries = merged.entries;
 		this.subscriptionTags = [...tags];
+		this.subscriptionGroups = [...groups];
 	}
 
 	private prepareSubscriptions(
 		next: readonly Subscription[],
 		tags: readonly SubscriptionTag[],
+		groups: readonly SubscriptionGroup[] = this.subscriptionGroups,
 		validate?: () => void,
 	) {
 		this.assertSubscriptionsWritable(next, validate);
 		assertKnownTags(next, tags);
-		return subscriptionFile(next, tags, this.subscriptionEntries);
+		assertKnownTags(groups, tags);
+		assertGroupReferences(next, groups, this.subscriptionEntries);
+		return subscriptionFile(next, tags, this.subscriptionEntries, groups);
 	}
 
 	private assertSubscriptionsWritable(next: readonly Subscription[], validate?: () => void): void {
@@ -1180,6 +1267,7 @@ class NodeConfigStore implements ConfigStore {
 				throw ConfigValidationError.conflict("subscriptions", tr("config.subscriptions.idTaken"));
 			seen.add(sub.id);
 			const current = this.subscriptions.find((s) => s.id === sub.id);
+			if (current) assertSubscriptionIdentityUnchanged(current, sub);
 			for (const entry of this.subscriptionEntries) {
 				if (entry.kind !== "invalid") continue;
 				if (
@@ -1388,10 +1476,11 @@ class NodeConfigStore implements ConfigStore {
 		{
 			const { value, existed } = await readJsonOrInit<unknown>(
 				this.path("subscriptions"),
-				(): SubscriptionFile => ({ tags: [], subscriptions: [] }),
+				(): SubscriptionFile => ({ tags: [], groups: [], subscriptions: [] }),
 			);
 			const file = parseSubscriptionFile("subscriptions.json", value);
 			this.subscriptionTags = file.tags;
+			this.subscriptionGroups = withoutUnknownTags(file.groups, file.tags).next;
 			this.subscriptionEntries = file.entries;
 			// 悬空的标签 id 只可能是手改了文件(删标签清引用是同一次原子写):剥掉、记一句,不挡开机;下次写盘就干净了。
 			const cleaned = withoutUnknownTags(file.subscriptions, file.tags);
@@ -1630,13 +1719,103 @@ class NodeConfigStore implements ConfigStore {
 		];
 	}
 
-	getSubscriptions(): Subscription[] {
-		return deepClone(this.subscriptions);
+	getSubscriptionGroups(): SubscriptionGroup[] {
+		return deepClone(this.subscriptionGroups);
 	}
 
-	getSubscription(id: string): Subscription | undefined {
+	getSubscriptions(mode?: "effective"): Subscription[] {
+		if (!mode) return deepClone(this.subscriptions);
+		const groups = new Map(this.subscriptionGroups.map((group) => [group.id, group]));
+		return deepClone(
+			this.subscriptions.map((sub) => {
+				return applyGroup(sub, sub.groupId ? groups.get(sub.groupId) : undefined);
+			}),
+		);
+	}
+
+	createSubscriptionGroup(group: SubscriptionGroup, memberIds: string[]) {
+		return this.changeGroup(group.id, group, memberIds, true);
+	}
+
+	patchSubscriptionGroup(
+		id: string,
+		patch: Partial<Omit<SubscriptionGroup, "id">>,
+		memberIds?: string[],
+	) {
+		return this.changeGroup(id, patch, memberIds, false);
+	}
+
+	private async changeGroup(
+		id: string,
+		patch: Partial<SubscriptionGroup>,
+		memberIds: string[] | undefined,
+		creating: boolean,
+	): Promise<SubscriptionGroup> {
+		const saved = await this.runScoped("subscriptions", async () => {
+			const previous = this.subscriptionGroups.find((item) => item.id === id);
+			if (creating === Boolean(previous)) throw groupConflict();
+			// 在同一写锁内取当前成员和规则，单独切开关不会覆盖其他窗口刚做的修改。
+			const parsed = SubscriptionGroupSchema.safeParse({ ...previous, ...patch, id });
+			if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
+			const members =
+				memberIds ?? this.subscriptions.filter((sub) => sub.groupId === id).map((sub) => sub.id);
+			const ids = new Set(members);
+			if (
+				!ids.has(parsed.data.avatarSubscriptionId) ||
+				ids.size !== members.length ||
+				this.subscriptions.filter((sub) => ids.has(sub.id)).length !== ids.size
+			)
+				throw invalidGroup();
+			if (
+				this.subscriptions.some(
+					(sub) => ids.has(sub.id) && sub.groupId && sub.groupId !== parsed.data.id,
+				)
+			)
+				throw groupConflict();
+			const next = this.subscriptions.map((sub) => {
+				if (ids.has(sub.id)) return { ...sub, groupId: parsed.data.id };
+				return previous && sub.groupId === previous.id ? detachMember(sub, previous) : sub;
+			});
+			await this.writeSubscriptions(
+				next,
+				this.subscriptionTags,
+				upsertById(this.subscriptionGroups, parsed.data),
+			);
+			this.touch("subscriptions");
+			return parsed.data;
+		});
+		this.bus.emit("config-changed", { scope: "subscriptions" });
+		return deepClone(saved);
+	}
+
+	async dissolveSubscriptionGroup(id: string): Promise<void> {
+		await this.runScoped("subscriptions", async () => {
+			const group = this.subscriptionGroups.find((item) => item.id === id);
+			if (!group) throw groupConflict();
+			const next = this.subscriptions.map((sub) =>
+				sub.groupId === id ? detachMember(sub, group) : sub,
+			);
+			await this.writeSubscriptions(
+				next,
+				this.subscriptionTags,
+				this.subscriptionGroups.filter((item) => item.id !== id),
+			);
+			this.touch("subscriptions");
+		});
+		this.bus.emit("config-changed", { scope: "subscriptions" });
+	}
+
+	getSubscription(id: string, mode?: "effective"): Subscription | undefined {
 		const hit = this.subscriptions.find((sub) => sub.id === id);
-		return hit ? deepClone(hit) : undefined;
+		if (!hit) return undefined;
+		return deepClone(
+			mode && hit.groupId
+				? applyGroup(
+						hit,
+						this.subscriptionGroups.find((group) => group.id === hit.groupId),
+					)
+				: hit,
+		);
 	}
 
 	getConnections(): Connection[] {
@@ -1948,6 +2127,7 @@ class NodeConfigStore implements ConfigStore {
 				throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			}
 			const existing = this.subscriptions.find((s) => s.id === parsed.data.id);
+			if (existing?.groupId !== parsed.data.groupId) throw groupConflict();
 			if (existing) {
 				assertSubscriptionIdentityUnchanged(existing, sub);
 				assertNewRoutesExist(existing, parsed.data, this.targets);
@@ -1974,6 +2154,7 @@ class NodeConfigStore implements ConfigStore {
 			if (!parsed.success) {
 				throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			}
+			if (current.groupId !== parsed.data.groupId) throw groupConflict();
 			assertNewRoutesExist(current, parsed.data, this.targets);
 			const next = [...this.subscriptions];
 			next[idx] = parsed.data;
@@ -1985,11 +2166,26 @@ class NodeConfigStore implements ConfigStore {
 		return deepClone(result);
 	}
 
-	async deleteSubscription(id: string): Promise<boolean> {
+	async deleteSubscription(id: string, confirmGroupId?: string): Promise<boolean> {
 		const removed = await this.runScoped("subscriptions", async () => {
 			const idx = this.subscriptions.findIndex((s) => s.id === id);
 			if (idx < 0) return false;
-			await this.writeSubscriptions(this.subscriptions.filter((_, i) => i !== idx));
+			const groupId = this.subscriptions[idx]?.groupId;
+			const remaining = this.subscriptions.filter((_, i) => i !== idx);
+			let groups = this.subscriptionGroups;
+			if (groupId) {
+				const replacement = remaining.find((sub) => sub.groupId === groupId);
+				if (!replacement && confirmGroupId !== groupId)
+					throw ConfigValidationError.conflict("subscriptions", tr("config.groups.confirm"));
+				groups = replacement
+					? groups.map((group) =>
+							group.id === groupId && group.avatarSubscriptionId === id
+								? { ...group, avatarSubscriptionId: replacement.id }
+								: group,
+						)
+					: groups.filter((group) => group.id !== groupId);
+			}
+			await this.writeSubscriptions(remaining, this.subscriptionTags, groups);
 			this.touch("subscriptions");
 			return true;
 		});
@@ -2006,7 +2202,11 @@ class NodeConfigStore implements ConfigStore {
 				});
 			}
 			const { next } = withoutUnknownTags(this.subscriptions, parsed.data);
-			await this.writeSubscriptions(next, parsed.data);
+			await this.writeSubscriptions(
+				next,
+				parsed.data,
+				withoutUnknownTags(this.subscriptionGroups, parsed.data).next,
+			);
 			this.touch("subscriptions");
 			return parsed.data;
 		});
@@ -2384,6 +2584,13 @@ class NodeConfigStore implements ConfigStore {
 			const effConnections = connections ?? this.connections;
 			const effTargets = targets ?? this.targets;
 			const effTags = subscriptionTags ?? this.subscriptionTags;
+			const groups = SubscriptionGroupSchema.array().safeParse(
+				next.subscriptionGroups ?? withoutUnknownTags(this.subscriptionGroups, effTags).next,
+			);
+			if (!groups.success)
+				throw ConfigValidationError.fromZod("subscriptions", groups.error, {
+					prefix: ["subscriptionGroups"],
+				});
 			// 只换标签表时,现有订阅上的旧 id 跟着剥;订阅也给了的,挂错标签就整份拒(下面 assertKnownTags)。
 			const effSubs = subscriptions ?? withoutUnknownTags(this.subscriptions, effTags).next;
 			for (const t of effTargets) assertTargetOwner(t, effConnections);
@@ -2395,6 +2602,7 @@ class NodeConfigStore implements ConfigStore {
 			const mergedSubscriptions = this.prepareSubscriptions(
 				replaced.next,
 				effTags,
+				groups.data,
 				options.validate,
 			);
 
@@ -2405,7 +2613,11 @@ class NodeConfigStore implements ConfigStore {
 			for (const [key, value] of integrations ?? [])
 				writes.push([this.integrationPath(key), value]);
 			for (const { path, value } of extensionSettings) writes.push([path, value]);
-			const subsTouched = Boolean(subscriptions) || Boolean(subscriptionTags) || replaced.changed;
+			const subsTouched =
+				Boolean(subscriptions) ||
+				Boolean(subscriptionTags) ||
+				Boolean(next.subscriptionGroups) ||
+				replaced.changed;
 			if (subsTouched) {
 				writes.push([this.path("subscriptions"), mergedSubscriptions.file]);
 			}
@@ -2437,6 +2649,7 @@ class NodeConfigStore implements ConfigStore {
 				this.subscriptions = replaced.next;
 				this.subscriptionEntries = mergedSubscriptions.entries;
 				this.subscriptionTags = effTags;
+				this.subscriptionGroups = groups.data;
 				this.touch("subscriptions");
 				touched.push("subscriptions");
 			}

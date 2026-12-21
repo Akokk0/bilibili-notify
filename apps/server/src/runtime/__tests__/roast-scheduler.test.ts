@@ -691,6 +691,26 @@ describe("调度器 — 拓展订阅的单人锐评", () => {
 		},
 	};
 
+	it("聚合暂停撤掉单人任务，旧回调、审批和生成中的内容都不能送出", async () => {
+		const member = { ...EXT, enabled: true, groupId: "group" };
+		const { sched, drafts } = makeScheduler({ subs: [member] });
+		sched.start();
+		member.roastSchedule = { ...member.roastSchedule, approval: true };
+		await sched.runSoloOnce("e1");
+		const draft = drafts.list()[0];
+		if (!draft) throw new Error("没落草稿");
+		member.roastSchedule.approval = false;
+		const generating = sched.runSoloOnce("e1");
+		member.enabled = false;
+		sched.reconcile();
+		expect(cronMock.instances[0]?.stopped).toBe(true);
+		await generating;
+		await sched.deliverApproved(draft);
+		await sched.runSoloOnce("e1");
+		expect(generateSoloRoast).toHaveBeenCalledTimes(2);
+		expect(deliverRoast).not.toHaveBeenCalled();
+	});
+
 	it("开了就排一条 job;到点按订阅 id 生成、按这条订阅自己的配置发", async () => {
 		const { sched } = makeScheduler({ subs: [EXT] });
 		sched.start();

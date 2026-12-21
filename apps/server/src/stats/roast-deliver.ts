@@ -244,6 +244,7 @@ export async function deliverRoast(
 		days: number;
 		targetIds: readonly string[];
 		scheduled?: boolean;
+		scheduledSubscriptionId?: string;
 	},
 ): Promise<RoastDeliveryResult> {
 	const pipeline = deps.runtime.pipeline;
@@ -272,7 +273,12 @@ export async function deliverRoast(
 			continue;
 		}
 		try {
-			const send = (part: NotificationPayload) => pipeline.push.sendToTarget(targetId, part);
+			const send = (part: NotificationPayload) =>
+				opts.scheduledSubscriptionId
+					? pipeline.push.sendToTarget(targetId, part, {
+							scheduledSubscriptionId: opts.scheduledSubscriptionId,
+						})
+					: pipeline.push.sendToTarget(targetId, part);
 			const outcomes = narration
 				? await narration(targetId, [payload], send)
 				: [{ payload, result: await send(payload) }];

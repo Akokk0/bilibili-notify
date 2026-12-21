@@ -25,6 +25,7 @@ import {
 import { readJsonBody, readJsonObject } from "./request-body.js";
 import { respondFailure } from "./respond-failure.js";
 import { checkApprovalReachable } from "./roast-approval-guard.js";
+import { createSubscriptionGroupsRoute } from "./subscription-groups.js";
 import { createSubscriptionTagsRoute } from "./subscription-tags.js";
 import type { RouteDeps } from "./types.js";
 
@@ -263,6 +264,7 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 	// 标签表(ADR-0034):这一摊底下的固定子路径。这一摊没有 `GET /:id` / `PUT /:id`,
 	// 撞不上;挂在 `/:id` 那几条前面,以后真加了也先认它。
 	app.route("/tags", createSubscriptionTagsRoute(deps));
+	app.route("/groups", createSubscriptionGroupsRoute(deps));
 
 	app.post("/", async (c) => {
 		const read = await readJsonBody(c);
@@ -352,7 +354,13 @@ export function createSubscriptionsRoute(deps: RouteDeps, opts: SubsRouteOptions
 
 	app.delete("/:id", async (c) => {
 		const id = c.req.param("id");
-		const removed = await deps.store.deleteSubscription(id);
+		let removed: boolean;
+		try {
+			removed = await deps.store.deleteSubscription(id, c.req.query("confirmGroupId"));
+		} catch (err) {
+			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
+			throw err;
+		}
 		if (!removed) return respondFailure(c, fail("not_found", t("subscriptions.notFound")));
 		return c.body(null, 204);
 	});

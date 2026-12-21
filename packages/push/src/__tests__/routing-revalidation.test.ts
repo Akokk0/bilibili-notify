@@ -44,6 +44,47 @@ function makeControlledServiceCtx(): { ctx: ServiceContext; pending: Array<() =>
 }
 
 describe("PushRouter — 退避重试期间的路由复检", () => {
+	it("聚合暂停时取消正在重试的人工重推和定时锐评，恢复也不补发", async () => {
+		const { ctx, pending } = makeControlledServiceCtx();
+		const sub = {
+			...makeEmptySubscription({ id: "s", identity: { sourceKey: "test", externalId: "u" } }),
+			groupId: "g",
+		};
+		sub.routing.post = ["t"];
+		const store = makeStore([sub]);
+		const send = vi.fn();
+		const router = new PushRouter({
+			...pushBase(),
+			store,
+			logger: silentLogger,
+			serviceCtx: ctx,
+			dispatcher: {
+				isAvailable: () => false,
+				isEnabled: () => true,
+				supportsAtAll: () => false,
+				resolve: (id) => ({ id }) as PushTarget,
+				send,
+			},
+		});
+		router.start();
+		const text = { kind: "text" as const, text: "旧" };
+		const repush = router.sendToTarget("t", text, {
+			routing: { subscriptionId: sub.id, feature: "post" },
+		});
+		const roast = router.sendToTarget("t", text, { scheduledSubscriptionId: sub.id });
+		expect(pending).toHaveLength(2);
+		store.upsert({ ...sub, enabled: false });
+		expect(pending).toHaveLength(0);
+		expect((await router.sendToTarget("t", text, { scheduledSubscriptionId: sub.id })).ok).toBe(
+			false,
+		);
+		store.upsert(sub);
+		expect((await repush).ok).toBe(false);
+		expect((await roast).ok).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+		router.stop();
+	});
+
 	it("停用订阅立即结束退避，重新启用后只发新的推送", async () => {
 		const { ctx, pending } = makeControlledServiceCtx();
 		const sub = makeEmptySubscription({
