@@ -14,9 +14,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { repoRoot } from "../desktop-release-gates.mjs";
 
 /**
- * `.github/scripts/shared/create-app-github-release.sh` 被 desktop-release 与 update-payload
- * **两条** workflow 调用,谁先到谁建 —— 所以它必须幂等,连「两边同时 create、一边报已存在」
- * 也得算成功。这里用一个假 `gh`(和假 `git`)把这几种时序在本地跑一遍。
+ * 载荷作业创建 release 时要允许重跑，也要容忍并发创建。用假 `gh` 和 `git` 验证。
  *
  * 正文里贴的是 apps/CHANGELOG.md 该版本段(经 scripts/changelog-section.mjs 抽),测试
  * 用 `CHANGELOG_FILE` 指到一份夹具,不读仓库里真的那份。
@@ -148,7 +146,6 @@ describe("create-app-github-release.sh", () => {
 		expect(r.calls.some((c) => c.startsWith("release create"))).toBe(false);
 	});
 
-	// 这条是脚本改成两条 workflow 共用的理由:两边同时走到 create,输的那个不能红。
 	it("create 报已存在、再 view 一次在了 → 算成功", () => {
 		const r = run({ scenario: "race" });
 		expect(r.status, r.stderr).toBe(0);
@@ -177,7 +174,9 @@ describe("release 正文", () => {
 		expect(notes).toContain("⚠️ **从 0.8.0 直接升上来的请先看这段。**");
 		expect(notes).toContain("- **链接解析**:群里贴链接自动出卡 (1c207f55)");
 		expect(notes).not.toContain("应用内更新上线");
-		expect(notes.indexOf("链接解析")).toBeLessThan(notes.indexOf("## 桌面应用"));
+		expect(notes.indexOf("链接解析")).toBeLessThan(notes.indexOf("## 应用内更新"));
+		expect(notes).toContain("安装包单独发布");
+		expect(notes).not.toContain("下载 DMG");
 		expect(notes).toContain("bilibili-notify-payload-0.9.0.zip");
 		expect(notes).toContain("compare/v0.8.0...v0.9.0");
 	});

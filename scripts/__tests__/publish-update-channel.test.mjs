@@ -124,6 +124,32 @@ function secretName(expression) {
 	return match[1];
 }
 
+it("正式发行不能在未生成签名载荷时成功，缺少密钥的预演仍可验证打包", () => {
+	const update = workflow("update-payload.yml");
+	expect(update.env.DRY_RUN).toBe(`\${{ inputs.dry_run }}`);
+	const step = update.jobs.publish.steps.find((s) => s.id === "sign");
+	const signWithoutKey = (dryRun) =>
+		spawnSync("bash", ["-c", step.run], {
+			cwd: repoRoot,
+			encoding: "utf8",
+			env: {
+				PATH: process.env.PATH,
+				DRY_RUN: dryRun,
+				BN_UPDATE_SIGNING_KEY: "",
+				GITHUB_OUTPUT: "/dev/null",
+				VERSION: "1.2.3",
+				REPO: "fixture/repo",
+				SHA256: "a".repeat(64),
+				SIZE: "8",
+				NOTES: "fixture",
+			},
+		});
+	const release = signWithoutKey("false");
+	expect(release.status).toBe(1);
+	expect(release.stdout).toContain("::error::");
+	expect(signWithoutKey("true").status).toBe(0);
+});
+
 it("replaying the frozen alpha.4 job cannot replace a newer published channel", () => {
 	const dir = mkdtempSync(join(tmpdir(), "bn-legacy-release-"));
 	try {

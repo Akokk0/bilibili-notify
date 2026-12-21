@@ -15,7 +15,8 @@ function trustedRun(run, repository, sha, currentRunId) {
 		case ".github/workflows/ci.yml":
 			return run.event === "push" && run.head_branch === "dev";
 		case ".github/workflows/npm-release.yml":
-			if (run.event === "push") return /^v\d/.test(run.head_branch);
+			if (/^v\d/.test(run.head_branch))
+				return run.event === "push" || run.event === "workflow_dispatch";
 			break;
 		case ".github/workflows/extension-release.yml":
 			if (run.event === "push") return run.head_branch?.startsWith("extension/");

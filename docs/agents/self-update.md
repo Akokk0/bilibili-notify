@@ -96,7 +96,7 @@ base64 < ~/secrets/bn-update-A.pem | gh secret set BN_RELEASE_SIGNING_KEY
 
 ## 发版流程
 
-`v<VERSION>` tag 触发本体发行。`npm-release.yml` 的门禁通过后调用 `update-payload.yml`，与 Docker、桌面和 npm 并行。
+`v<VERSION>` tag 触发本体发行。`npm-release.yml` 的门禁通过后只调用 `update-payload.yml`。Docker、桌面和 npm 从[已发布的版本按需补发](./build-release.md#四种发行产物的触发)，不改动更新渠道。
 它做五件事:
 
 1. `node scripts/changelog-section.mjs --version <V> --part summary` —— 从 `apps/CHANGELOG.md`
@@ -107,13 +107,10 @@ base64 < ~/secrets/bn-update-A.pem | gh secret set BN_RELEASE_SIGNING_KEY
 2. `vp run build:update-payload` —— 构建 web + server 自包含 bundle + 装配资产
 3. `node scripts/build-update-payload.mjs` —— 打 zip,交出 sha256 / size
 4. `node scripts/sign-update-manifest.mjs --notes …` —— 生成并签署清单信封
-5. 上传到 `v<VERSION>` release(不存在就**自己建** —— 与 desktop-release 共用同一个幂等脚本
-   `create-app-github-release.sh`,谁先到谁建,**不等对方**;release 正文开头贴的是同一个
-   脚本抽出的 CHANGELOG **整段**,更新一节的「打开发布页」就能看到完整改动与 ⚠️),再覆盖
-   `update-channel` 上对应渠道的清单
+5. 调用 `create-app-github-release.sh` 创建或复用 `v<VERSION>` 发布页，上传载荷和签名清单后再更新
+   `update-channel` 上对应渠道的清单。发布页正文以 CHANGELOG **整段**开头，用户点「打开发布页」就能看到完整改动与 ⚠️。
 
-没配 `BN_RELEASE_SIGNING_KEY` 时**整条跳过并打 warning**,不让发版红着 —— 但那次发版
-的用户也就没有应用内更新。
+正式发行缺少 `BN_RELEASE_SIGNING_KEY` 时作业失败。预演可在没有密钥时仅验证打包并给出警告。
 
 ## 面板上怎么提示
 

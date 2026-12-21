@@ -4,14 +4,14 @@
 # release 上的载荷下载链接与 release 页。
 # 由 .github/workflows/update-payload.yml 的「Sign manifest」调用。
 #
-# 私钥没配 = 整条跳过:打一条 warning、写 signed=false、**exit 0**,后面依赖签名的步骤
-# 靠 `steps.sign.outputs.signed == 'true'` 跳过。载荷资产名与下载链接的拼法是
+# 正式发行(DRY_RUN=false)缺少密钥时失败。预演可只验证打包。
+# 载荷资产名与下载链接的拼法是
 # release-urls.mjs 那份声明的 shell 版(release-urls.test.mjs 会对),载荷的名字与
 # pack-update-payload.sh 里是同一个。
 #
 # 必需 env:
 #   BN_UPDATE_SIGNING_KEY  secrets.BN_RELEASE_SIGNING_KEY —— **必须传入,但可以是空串**
-#                          (空 = 没配,走跳过);只判空,绝不打印
+#                          只判空,绝不打印
 #   VERSION        独立端版本(不带 v)
 #   REPO           github.repository
 #   SHA256         载荷摘要(pack-update-payload.sh 的输出)
@@ -32,7 +32,11 @@ set -euo pipefail
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT env 必填(GHA 自带)}"
 
 if [ -z "$BN_UPDATE_SIGNING_KEY" ]; then
-	echo "::warning::未配置 BN_RELEASE_SIGNING_KEY,跳过清单签名 —— 本次发版不会有应用内更新。生成方法见 docs/agents/self-update.md"
+	if [[ "${DRY_RUN:-}" == false ]]; then
+		echo "::error::未配置 BN_RELEASE_SIGNING_KEY，无法签名并发布应用内更新。请查阅 docs/agents/self-update.md"
+		exit 1
+	fi
+	echo "::warning::未配置 BN_RELEASE_SIGNING_KEY，跳过清单签名。生成方法见 docs/agents/self-update.md"
 	echo "signed=false" >>"$GITHUB_OUTPUT"
 	exit 0
 fi

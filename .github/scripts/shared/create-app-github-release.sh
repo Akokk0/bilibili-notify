@@ -2,16 +2,9 @@
 #
 # 给 v<VERSION> tag 创建独立端的 GitHub Release。
 #
-# **desktop-release 与 update-payload 两条 workflow 都调它,谁先到谁建**,另一个看到
-# 已存在就跳过,各自再用 `gh release upload --clobber` 把自己的产物补上去。两条路
-# 互不等待 —— 以前 update-payload 干等 desktop 建 release,桌面构建一挂(或者慢过
-# 十分钟)载荷和渠道清单就一起发不出去,用户永远「已是最新」。
+# update-payload 创建发布页，桌面安装包按需追加。重跑时保留已有正文和资产。
 #
-# 两条 workflow 可能同时走到 `gh release create`:一个成功、另一个报「已存在」。
-# 所以 create 失败后再 view 一次,存在就算成功 —— 幂等是这个脚本的全部意义。
-#
-# Docker 镜像由 image-release workflow 推送;release 正文 = apps/CHANGELOG.md 该版本段全文
-# (经 scripts/changelog-section.mjs 抽,与更新清单的 notes 同源)+ 独立端产物清单。
+# 正文来自 apps/CHANGELOG.md 该版本段全文，附上应用内更新和安装包获取说明。
 # CHANGELOG 里没有这一版就红:tag 必须指向已含 CHANGELOG 的 commit,这是发版的规矩。
 #
 # 必需 env:
@@ -70,14 +63,11 @@ trap 'rm -f "$notes_file"' EXIT
 	echo
 	echo "---"
 	echo
-	echo "## 桌面应用"
-	echo
-	echo "- macOS arm64: 下载 DMG 或 .app.zip"
-	echo "- Windows x64: 下载 setup.exe 或 portable zip"
-	echo
 	echo "## 应用内更新"
 	echo
-	echo "- \`bilibili-notify-payload-${VERSION}.zip\` + \`manifest.sig.json\`:已装独立端的用户在面板里「检查更新」即可,不必手动下载"
+	echo "已安装 BN 的用户可在面板「系统 → 维护」中检查更新，无需手动下载 \`bilibili-notify-payload-${VERSION}.zip\` 和 \`manifest.sig.json\`。"
+	echo
+	echo "Docker 镜像、npm 包和桌面安装包单独发布。如本页没有安装包，请从[发行列表](https://github.com/$REPO/releases)选择带有对应安装包的正式版。"
 	if [ -n "$prev_tag" ]; then
 		echo
 		echo "## 完整改动"

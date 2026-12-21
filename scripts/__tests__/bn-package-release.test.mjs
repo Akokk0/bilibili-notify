@@ -393,7 +393,7 @@ globalThis.setTimeout = (callback, delay, ...args) => {
 			),
 		).toHaveLength(1);
 	}, 30_000);
-	it("Actions沿主程序tag和门禁构建，只给tag发布作业OIDC权限；实际步骤可dry-run及发布", async () => {
+	it("Actions手动补发 npm 沿主程序标签和门禁构建，只给发布作业 OIDC 权限；实际步骤可预演及发布", async () => {
 		const workflow = parseYaml(
 			await readFile(join(REPO, ".github/workflows/npm-release.yml"), "utf8"),
 		);
@@ -412,11 +412,17 @@ globalThis.setTimeout = (callback, delay, ...args) => {
 			const path = `.github/workflows/${filename}`;
 			expect(workflow.jobs[jobId]).toMatchObject({
 				uses: `./${path}`,
-				needs: ["gate"],
-				with: {
-					dry_run: `\${{ github.event_name == 'workflow_dispatch' }}`,
-					version: `\${{ inputs.version || '' }}`,
-				},
+				needs: jobId === "update" ? ["gate"] : ["gate", "products"],
+				with:
+					jobId === "update"
+						? {
+								dry_run: `\${{ github.event_name == 'workflow_dispatch' }}`,
+								version: `\${{ inputs.version || '' }}`,
+							}
+						: {
+								dry_run: `\${{ inputs.dry_run }}`,
+								version: `\${{ inputs.dry_run && inputs.version || '' }}`,
+							},
 			});
 			const product = parseYaml(await readFile(join(REPO, path), "utf8"));
 			expect(Object.keys(product.on)).toEqual(["workflow_call"]);
@@ -424,10 +430,10 @@ globalThis.setTimeout = (callback, delay, ...args) => {
 				false,
 			);
 		}
-		expect(workflow.jobs.build.needs).toEqual(["gate"]);
+		expect(workflow.jobs.build.needs).toEqual(["gate", "products"]);
 		expect(workflow.jobs.publish.needs).toEqual(["build"]);
-		expect(workflow.jobs.publish.if).toBe(
-			"github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+		expect(workflow.jobs.publish.steps.find((step) => step.id === "publish").env.TAG).toBe(
+			`\${{ github.ref_name }}`,
 		);
 		expect(workflow.jobs.publish.permissions).toEqual({ contents: "read", "id-token": "write" });
 		expect(workflow.jobs.build.permissions?.["id-token"]).toBeUndefined();
@@ -435,11 +441,10 @@ globalThis.setTimeout = (callback, delay, ...args) => {
 			group: "bn-npm-publish",
 			"cancel-in-progress": false,
 		});
-		for (const job of [workflow.jobs.gate, workflow.jobs.build]) {
-			expect(job.if).toContain("github.ref == 'refs/heads/dev'");
-			expect(job.if).toContain("inputs.dry_run");
-		}
 		const steps = workflow.jobs.build.steps;
+		expect(steps.find((step) => step.id === "version").env.VERSION).toBe(
+			`\${{ inputs.dry_run && inputs.version || '' }}`,
+		);
 		expect(steps.find((step) => step.id === "build").run).toBe("vp run build:bn-package");
 		expect(steps.find((step) => step.name === "Sync app version metadata").run).toBe(
 			"bash .github/scripts/shared/sync-app-version.sh",

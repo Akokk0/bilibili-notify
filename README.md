@@ -23,7 +23,7 @@
 
 ---
 
-Docker 和桌面应用的快速开始使用最新正式版。功能介绍跟随仓库实现，已发布版本的功能与配置请查阅对应发行标签下的文档。[最新正式版](https://github.com/Akokk0/bilibili-notify/releases/latest)
+Docker 和桌面应用建议使用各自最新的正式版。镜像、安装包和 npm 包按需发布，版本可能落后于[最新正式版](https://github.com/Akokk0/bilibili-notify/releases/latest)。已安装的用户可在「系统 → 维护」中检查更新。功能与配置请查阅对应发行标签下的文档。
 
 ## 功能
 
@@ -107,7 +107,7 @@ docker run -d --name bilibili-notify \
 
 ### 桌面应用
 
-从最新正式版发行页下载 macOS Apple Silicon 的 `.dmg`，或 Windows x64 的 `.exe` 安装包或免安装 ZIP。卡片渲染使用本机安装的 Chrome / Edge，也可配置远程浏览器。[下载正式版桌面应用](https://github.com/Akokk0/bilibili-notify/releases/latest)
+在[发行列表](https://github.com/Akokk0/bilibili-notify/releases)中找到最近一个带桌面安装包的正式版。macOS Apple Silicon 下载 `.dmg`，Windows x64 下载 `.exe` 安装包或免安装 ZIP。卡片渲染使用本机安装的 Chrome / Edge，也可配置远程浏览器。
 
 ### npm
 

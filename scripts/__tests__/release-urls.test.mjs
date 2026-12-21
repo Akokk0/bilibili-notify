@@ -35,6 +35,9 @@ describe("载荷资产名只有一份声明", () => {
 		const pack = read(".github/scripts/update-payload/pack-update-payload.sh");
 		const sign = read(".github/scripts/update-payload/sign-payload-manifest.sh");
 		expect(pack).toContain(withVersion(payloadAssetName("0.0.0")));
+		expect(read(".github/scripts/shared/assert-version-tag-compatible.sh")).toContain(
+			withVersion(payloadAssetName("0.0.0")),
+		);
 		expect(sign).toContain(withVersion(payloadUrl(shellVar("REPO"), "0.0.0")));
 		expect(sign).toContain(withVersion(releaseUrl(shellVar("REPO"), "0.0.0")));
 	});

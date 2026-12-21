@@ -3,13 +3,11 @@ name: bilibili-notify — update payload
 # 应用内更新的发版侧:打一个自包含载荷 zip、签一份清单,挂到 v<VERSION> release,
 # 再把清单覆盖到滚动的 `update-channel` release 上当作渠道入口。
 #
-# 共用门禁通过后各产物并行。本作业与 desktop-release 共用幂等脚本，
-# 谁先构建完谁建 v<VERSION> release。
+# 推送 v<VERSION> 后默认只发载荷，由本作业创建 GitHub Release。
 #
 # 需要的 repo secret:
-#   BN_RELEASE_SIGNING_KEY  Ed25519 私钥(PKCS#8 PEM,或它的 base64)。**没配就跳过签名**
-#                          并打一条 warning —— 与其让每次发版都红着,不如把这件事
-#                          显式地摆在 run summary 上。生成方法见 docs/agents/self-update.md。
+#   BN_RELEASE_SIGNING_KEY  Ed25519 私钥(PKCS#8 PEM,或它的 base64)。正式发布必需。
+#                          生成方法见 docs/agents/self-update.md。
 #   RELEASE_PAT            创建 / 更新 release 用
 
 on:
@@ -124,8 +122,6 @@ jobs:
           VERSION: ${{ steps.ver.outputs.value }}
         run: bash .github/scripts/update-payload/pack-update-payload.sh
 
-      # 私钥没配就整条跳过,并把 warning 摆到 run summary 上。让发版红着的代价更大:
-      # Docker / Desktop 都发出去了,唯独这条红,看着像发版失败。
       - name: Sign manifest
         id: sign
         env:
@@ -147,7 +143,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: bash .github/scripts/shared/validate-release-token.sh
 
-      # 与 desktop-release 共用同一个幂等脚本:已存在就跳过,并发建了也算成功。
+      # 发布页已存在时保留正文，重跑只补齐缺少的资产。
       - name: Create GitHub release (if missing)
         if: env.DRY_RUN == 'false' && steps.sign.outputs.signed == 'true'
         env:

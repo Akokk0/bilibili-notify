@@ -48,11 +48,12 @@ runs:
           type=raw,value=v${{ inputs.version }}${{ inputs.variant_suffix }}
           type=raw,value=${{ inputs.commit_short }}${{ inputs.variant_suffix }}
 
-    # imagetools create 用 digest list 组合 manifest,带 metadata 的全部 tag 一并推。
+    # 由脚本核对渠道版本，过滤会回退的浮动标签。
     - name: Create + push manifest list
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
+        VERSION: ${{ inputs.version }}
         TAGS: ${{ steps.meta.outputs.tags }}
         DIGESTS_DIR: ${{ inputs.digests_dir }}
       run: bash .github/scripts/image-release/create-manifest-list.sh

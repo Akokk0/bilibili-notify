@@ -3,6 +3,6 @@
 set -euo pipefail
 
 if [ -z "${GH_TOKEN:-}" ]; then
-	echo "::error::RELEASE_PAT secret is required for desktop release publishing"
+	echo "::error::RELEASE_PAT secret is required for GitHub release publishing"
 	exit 1
 fi
