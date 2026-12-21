@@ -193,7 +193,7 @@ export async function generateSoloRoast(
 
 	// 先确认这条订阅真的在。不校验的话,任何人构造一个 id 就能让我们拿着
 	// 一份空数据去请求模型 —— 白烧 token,还会渲染出一张查无此人的卡。
-	const sub = deps.store.getSubscriptions().find((s) => s.id === opts.subscriptionId);
+	const sub = deps.store.getSubscriptions("effective").find((s) => s.id === opts.subscriptionId);
 	if (!sub) return GEN_FAILURE.notSubscribed();
 
 	const globals = deps.store.getGlobals();
