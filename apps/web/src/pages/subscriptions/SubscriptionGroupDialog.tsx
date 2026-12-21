@@ -1,9 +1,10 @@
-import type {
-	SubscriptionGroup,
-	SubscriptionGroupCreate,
-	SubscriptionCreateRequest,
-	SubscriptionGroupPatch,
-	SubscriptionTag,
+import {
+	creatorAccountLabel,
+	type SubscriptionGroup,
+	type SubscriptionGroupCreate,
+	type SubscriptionCreateRequest,
+	type SubscriptionGroupPatch,
+	type SubscriptionTag,
 } from "@bilibili-notify/contract";
 import {
 	Avatar,
@@ -233,7 +234,11 @@ export function SubscriptionGroupDialog({
 											<span className="min-w-0 text-left">
 												<span className="block truncate font-semibold">{title}</span>
 												<span className="block truncate text-bn-xs text-bn-text-secondary">
-													{platform.label} · {sub.identity.externalId}
+													{creatorAccountLabel(
+														sub.identity,
+														{ label: platform.label },
+														sub.cachedProfile?.displayId,
+													)}
 												</span>
 											</span>
 										</span>

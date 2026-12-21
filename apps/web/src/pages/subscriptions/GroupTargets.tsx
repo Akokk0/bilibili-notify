@@ -1,4 +1,4 @@
-import type { SubscriptionGroupDelivery } from "@bilibili-notify/contract";
+import { creatorAccountLabel, type SubscriptionGroupDelivery } from "@bilibili-notify/contract";
 import { Btn, EmptyNote, TSelect } from "@bilibili-notify/ui";
 import { useState } from "react";
 import { targetDisplay } from "../../components/target-display";
@@ -104,7 +104,11 @@ export function GroupTargets({
 				return (
 					<section key={sub.id} className="space-y-1">
 						<div className="truncate text-bn-xs text-bn-text-secondary">
-							{platform.label} · {sub.identity.externalId}
+							{creatorAccountLabel(
+								sub.identity,
+								{ label: platform.label },
+								sub.cachedProfile?.displayId,
+							)}
 						</div>
 						{attached ? (
 							<GroupMemberTarget

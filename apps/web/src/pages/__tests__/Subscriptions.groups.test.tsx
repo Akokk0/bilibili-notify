@@ -208,6 +208,31 @@ it("聚合没有标签时能新建第一枚，选中后只随聚合保存归属"
 		}),
 	);
 });
+it("用公开账号搜索时保留整个聚合及警示，成员和目标页都显示该账号", async () => {
+	await renderGroup(true, {
+		...EXT,
+		cachedProfile: { name: "抖音乙", refreshedAt: "t", displayId: "show-206", followers: 0 },
+		problems: [
+			{
+				reporter: "douyin",
+				code: "live",
+				message: "正在轮询",
+				warning: true,
+				since: "2026-12-21T00:00:00Z",
+			},
+		],
+	});
+	fireEvent.change(screen.getByPlaceholderText("搜索订阅的名字或 id…"), {
+		target: { value: "SHOW-206" },
+	});
+	expect(screen.getByText("UP甲")).toBeTruthy();
+	expect(screen.getByText("正在轮询")).toBeTruthy();
+	fireEvent.click(screen.getByText("管理聚合"));
+	const d = within(screen.getByRole("dialog"));
+	expect(d.getByRole("checkbox", { name: /抖音乙.*show-206/ })).toBeTruthy();
+	fireEvent.click(d.getByText("推送目标"));
+	expect(d.getAllByText(/抖音.*show-206/)).toHaveLength(2);
+});
 it("聚合卡提供当前聚合的推送历史入口", async () => {
 	await renderGroup();
 	expect(screen.getByRole("link", { name: "推送历史" }).getAttribute("href")).toBe(
