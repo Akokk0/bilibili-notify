@@ -248,6 +248,9 @@ export async function deliverRoast(
 	},
 ): Promise<RoastDeliveryResult> {
 	const pipeline = deps.runtime.pipeline;
+	const signal = opts.scheduledSubscriptionId
+		? pipeline?.push.groupSignal(opts.scheduledSubscriptionId)
+		: undefined;
 	const { mode, payload, text } = await buildRoastPayload(deps, opts);
 
 	const targetsById = new Map(deps.store.getTargets().map((target) => [target.id, target]));
@@ -264,7 +267,7 @@ export async function deliverRoast(
 	const failed: RoastDeliveryResult["failed"] = [];
 	for (const targetId of opts.targetIds) {
 		const target = targetsById.get(targetId);
-		if (target && isTargetPaused(target, connections)) {
+		if (signal?.aborted || (target && isTargetPaused(target, connections))) {
 			skipped.push(targetId);
 			continue;
 		}
@@ -273,12 +276,14 @@ export async function deliverRoast(
 			continue;
 		}
 		try {
-			const send = (part: NotificationPayload) =>
-				opts.scheduledSubscriptionId
+			const send = async (part: NotificationPayload) => {
+				if (signal?.aborted) return fail("unavailable", t("roastScheduler.groupPaused"));
+				return opts.scheduledSubscriptionId
 					? pipeline.push.sendToTarget(targetId, part, {
 							scheduledSubscriptionId: opts.scheduledSubscriptionId,
 						})
 					: pipeline.push.sendToTarget(targetId, part);
+			};
 			const outcomes = narration
 				? await narration(targetId, [payload], send)
 				: [{ payload, result: await send(payload) }];
@@ -289,6 +294,7 @@ export async function deliverRoast(
 				outcomes.at(-1)?.result ?? outcomes.find((row) => row.result && !row.result.ok)?.result;
 			if (!delivery) continue;
 			if (delivery.ok) sent.push(targetId);
+			else if (signal?.aborted && delivery.code !== "indeterminate") skipped.push(targetId);
 			else failed.push({ targetId, failure: delivery });
 		} catch (err) {
 			// 发送层自己不抛;真抛了算 bug(ADR-0026 决策 1),按「暂时不可用」记。

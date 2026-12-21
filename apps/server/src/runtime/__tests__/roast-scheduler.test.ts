@@ -126,6 +126,7 @@ const ADAPTER = "a1";
 function makeScheduler(
 	over: {
 		subs?: Array<Record<string, unknown>>;
+		groupSignal?: () => AbortSignal | undefined;
 		/** 订阅 id → 资料缓存(名字)。 */
 		profiles?: Record<string, { name: string }>;
 	} = {},
@@ -138,7 +139,7 @@ function makeScheduler(
 			pipeline: {
 				extensionPlatformLabel: (id: string) => (id === "douyin" ? "抖音" : undefined),
 				imageRenderer: null,
-				push: {},
+				push: { groupSignal: over.groupSignal ?? (() => undefined) },
 			},
 			serviceCtx: { logger, setTimeout: () => ({ dispose() {} }), track: ctx.track },
 			subscriptionStateStore: { get: (id: string) => ({ cachedProfile: over.profiles?.[id] }) },
@@ -691,6 +692,46 @@ describe("调度器 — 拓展订阅的单人锐评", () => {
 		},
 	};
 
+	it("暂停后立即恢复，生成中的单人任务仍作废，不带到下个启用周期", async () => {
+		const member = { ...EXT, enabled: true, groupId: "group" };
+		let cycle = new AbortController();
+		const { sched } = makeScheduler({ subs: [member], groupSignal: () => cycle.signal });
+		sched.start();
+		const old = sched.runSoloOnce("e1");
+		member.enabled = false;
+		cycle.abort();
+		sched.reconcile();
+		member.enabled = true;
+		cycle = new AbortController();
+		sched.reconcile();
+		expect(await old).toMatchObject({ kind: "gen-failed" });
+		expect(deliverRoast).not.toHaveBeenCalled();
+		await sched.runSoloOnce("e1");
+		expect(deliverRoast).toHaveBeenCalledOnce();
+	});
+
+	it("暂停整组使审批中的旧草稿作废，恢复后只能审批新一轮", async () => {
+		const member = {
+			...EXT,
+			enabled: true,
+			groupId: "g",
+			roastSchedule: { ...EXT.roastSchedule, approval: true },
+		};
+		const { sched, drafts } = makeScheduler({ subs: [member] });
+		sched.start();
+		await sched.runSoloOnce("e1");
+		const id = drafts.list()[0]?.id;
+		expect(id).toBeTruthy();
+		member.enabled = false;
+		sched.reconcile();
+		member.enabled = true;
+		sched.reconcile();
+		await ctx.settled();
+		expect(drafts.list()).toEqual([]);
+		await sched.runSoloOnce("e1");
+		expect(drafts.list()).toHaveLength(1);
+		expect(drafts.list()[0]?.id).not.toBe(id);
+	});
 	it("聚合暂停撤掉单人任务，旧回调、审批和生成中的内容都不能送出", async () => {
 		const member = { ...EXT, enabled: true, groupId: "group" };
 		const { sched, drafts } = makeScheduler({ subs: [member] });

@@ -59,7 +59,7 @@ function connection(id: string, enabled: boolean): Connection {
 	return { id, name: "bot", enabled, platform: "onebot", config: {} } as unknown as Connection;
 }
 
-function makeDeps() {
+function makeDeps(groupSignal: () => AbortSignal | undefined = () => undefined) {
 	const sendToTarget = vi.fn(
 		async (_id: string, _payload: NotificationPayload): Promise<DeliveryResult> =>
 			ok({ latencyMs: 1 }),
@@ -74,7 +74,7 @@ function makeDeps() {
 	const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 	const deps = {
 		runtime: {
-			pipeline: { imageRenderer: null, push: { sendToTarget, createNarration } },
+			pipeline: { imageRenderer: null, push: { sendToTarget, createNarration, groupSignal } },
 			serviceCtx: { logger },
 			subscriptionStateStore: { get: () => undefined },
 		},
@@ -106,6 +106,29 @@ it("定时锐评只读最终的 AI 文案，语音被拒后补发文字算送达
 	await deliverRoast(deps, opts);
 	await deliverRoast(deps, { ...opts, result: { ...BOARD, pushText: "" }, scheduled: true });
 	expect(synthesize).toHaveBeenCalledTimes(1);
+});
+
+it("单人锐评在首个目标送达后暂停再恢复，余下目标不再投递", async () => {
+	let cycle = new AbortController();
+	const { deps, sendToTarget } = makeDeps(() => cycle.signal);
+	sendToTarget.mockImplementationOnce(async () => {
+		cycle.abort();
+		cycle = new AbortController();
+		return ok({ latencyMs: 1 });
+	});
+	const second = "second";
+	deps.store.getTargets = () => [target(T_ON, ADAPTER, true), target(second, ADAPTER, true)];
+	const out = await deliverRoast(deps, {
+		kind: "solo",
+		scheduled: true,
+		scheduledSubscriptionId: "member",
+		targetIds: [T_ON, second],
+		days: 7,
+		result: { subscriptionId: "member", pushText: "", verdict: "ok", score: 60, highlights: [] },
+	});
+	expect(sendToTarget).toHaveBeenCalledOnce();
+	expect(out.sent).toEqual([T_ON]);
+	expect(out.skipped).toEqual([second]);
 });
 
 describe("锐评文字回落与服务未就绪提示随当前语言取字", () => {
