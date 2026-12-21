@@ -1315,6 +1315,7 @@
 	"service.routes.system.text.15": "找不到此資料代。",
 	"service.runtime.generations.text.1": "第 {value0} 代的資料格式版本為 {value1}，比目前版本的 {value2} 舊，尚未實作資料代之間的遷移。",
 	"service.runtime.generations.text.2": "第 {value0} 代已存在，無法再次建立：{value1}",
+	"generations.linkedData": "升級遇到指向其他目錄的符號連結，請將 {path} 改為一般檔案或目錄後重試。",
 	"generations.zeroGone": "第 0 代（0.x 資料）已不存在，無法重新遷移。",
 	"service.runtime.roots.text.1": "已安裝的載荷版本，包含 boot-state.json 與 manifest-freshness.json；固定的 boot.mjs 會由 dataDir 推算此位置。",
 	"service.runtime.roots.text.2": "日誌 <day>.jsonl，跨資料代持續保留；固定的桌面啟動器以此作為「開啟日誌目錄」的位置。",

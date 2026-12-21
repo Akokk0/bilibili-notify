@@ -1315,6 +1315,7 @@
 	"service.routes.system.text.15": "この世代が見つかりません。",
 	"service.runtime.generations.text.1": "第{value0}世代のデータ形式バージョンは{value1}で、このバージョンの{value2}より古くなっています。世代間の移行は未実装です。",
 	"service.runtime.generations.text.2": "第{value0}世代はすでに存在するため、再作成できません：{value1}",
+	"generations.linkedData": "データがリンクされているため更新できません。{path} を通常のファイルまたはディレクトリに変更して再試行してください。",
 	"generations.zeroGone": "第0世代（0.xのデータ）がすでにないため、再移行できません。",
 	"service.runtime.roots.text.1": "インストール済みのペイロードバージョン。boot-state.jsonとmanifest-freshness.jsonを含みます。固定されたboot.mjsがdataDirからこの場所を求めます。",
 	"service.runtime.roots.text.2": "世代をまたいで継続するログ（<day>.jsonl）。固定されたデスクトップランチャーの「ログフォルダーを開く」はこの場所を使用します。",

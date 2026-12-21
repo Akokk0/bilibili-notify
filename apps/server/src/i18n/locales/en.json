@@ -1326,6 +1326,7 @@
 	"service.routes.system.text.15": "This generation was not found.",
 	"service.runtime.generations.text.1": "Generation {value0} uses data format version {value1}, which is older than this version’s {value2}. Migration between generations is not implemented.",
 	"service.runtime.generations.text.2": "Generation {value0} already exists and cannot be created again: {value1}",
+	"generations.linkedData": "Cannot upgrade linked data. Replace {path} with a regular file or directory and try again.",
 	"generations.zeroGone": "Generation 0 (0.x data) is no longer available for migration.",
 	"service.runtime.roots.text.1": "Installed payload versions, including boot-state.json and manifest-freshness.json; the fixed boot.mjs derives this location from dataDir.",
 	"service.runtime.roots.text.2": "Logs in <day>.jsonl, continuous across generations; the fixed desktop launcher uses this location for “Open log directory”.",

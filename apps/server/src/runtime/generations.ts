@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
  * 只写一套。每一代根上有一份 `generation.json`:格式版本、迁移修订号、从哪来、最后活跃时间。
  *
  * 两个号别混:
- * - **格式版本**:只在发出去的版本改了盘上格式时加 1。选代只选「格式版本 ≤ 我」的,回退旧版就不用还原。
+ * - **格式版本**随已发布的盘上格式变化递增。优先复用同格式的代，只有格式 1 时复制升级成格式 2，旧代保留供回退。
  * - **迁移修订号**:首次 alpha 前每改一次迁移的产出就加 1,只比一样不一样。当前代的修订号对不上,就照它当初的
  *   来源重开一代(第 0 代迁来的从第 0 代重迁)。首次 alpha 冻结为 53，后续格式演进见 ADR-0051。
  *
@@ -24,8 +24,8 @@ import { z } from "zod";
 import { t as serverText } from "../i18n/index.js";
 import { dataPath, hostPath } from "./roots.js";
 
-/** 首次 1.0 alpha 的数据格式版本；后续不兼容变化须升版并提供真实迁移（ADR-0051）。 */
-export const FORMAT_VERSION = 1;
+/** 格式 2 在订阅文件中保存聚合及归属（ADR-0059）。 */
+export const FORMAT_VERSION = 2;
 
 /** 每一代根上的那份说明。 */
 export const GENERATION_FILE = "generation.json";
@@ -45,6 +45,7 @@ const GenerationFileSchema = z.object({
 	createdBy: z.string(),
 	lastActiveAt: z.string(),
 	source: GenerationSourceSchema,
+	upgradedFrom: z.number().int().positive().optional(),
 });
 
 /** 主人要求开的下一代:放在 `generations/` 里、开机取一次就删。 */
@@ -68,6 +69,8 @@ export type GenerationSelection =
 			/** 在这里搭,搭好再原子改名成 `dir`。 */
 			partialDir: string;
 			source: GenerationSource;
+			/** 格式升级的输入代。source 仍记录这份数据最初来自空代还是 0.x。 */
+			upgradeFrom?: { seq: number; dir: string };
 			/**
 			 * 主人要求开新代时正在用的那一代:开新代失败就退回去接着用它,不让整个开机失败。
 			 * 不是主人要求的(首次迁移、开发期重迁),或者当时一代都没有,就没有这一格。
@@ -119,7 +122,26 @@ export async function selectGeneration(
 		} else if (!previous || seq > previous.seq) previous = { seq, file };
 	}
 
-	if (!current && previous) {
+	const pending =
+		opts.pending?.kind === "zero" && !opts.zeroGenerationExists ? undefined : opts.pending;
+	const seq = highestSeq + 1;
+	const next = {
+		kind: "create" as const,
+		seq,
+		dir: hostPath(opts.hostRoot, "generations", String(seq)),
+		partialDir: hostPath(opts.hostRoot, "generations", `${seq}.partial`),
+	};
+	if (!current && previous && !pending) {
+		if (previous.file.formatVersion === 1 && opts.formatVersion === 2) {
+			return {
+				...next,
+				source: previous.file.source,
+				upgradeFrom: {
+					seq: previous.seq,
+					dir: hostPath(opts.hostRoot, "generations", String(previous.seq)),
+				},
+			};
+		}
 		throw new Error(
 			serverText("service.runtime.generations.text.1", {
 				value0: previous.seq,
@@ -128,8 +150,6 @@ export async function selectGeneration(
 			}),
 		);
 	}
-	const pending =
-		opts.pending?.kind === "zero" && !opts.zeroGenerationExists ? undefined : opts.pending;
 	const currentDir = current && hostPath(opts.hostRoot, "generations", String(current.seq));
 	if (
 		current &&
@@ -143,12 +163,8 @@ export async function selectGeneration(
 	// 主人要求的照要求开。不然就是没有合用的,或者当前代的迁移修订号对不上(开发期):照它当初的来源开下一代;
 	// 第 0 代要是已经不在了(被清掉),就只能开空的。
 	const wantsZero = (current?.file.source.kind ?? "zero") === "zero";
-	const seq = highestSeq + 1;
 	return {
-		kind: "create",
-		seq,
-		dir: hostPath(opts.hostRoot, "generations", String(seq)),
-		partialDir: hostPath(opts.hostRoot, "generations", `${seq}.partial`),
+		...next,
 		source:
 			pending ?? (wantsZero && opts.zeroGenerationExists ? { kind: "zero" } : { kind: "empty" }),
 		...(pending && current && currentDir ? { current: { seq: current.seq, dir: currentDir } } : {}),
@@ -226,6 +242,7 @@ export async function createGeneration(
 				createdBy: opts.createdBy,
 				lastActiveAt: now,
 				source: selection.source,
+				...(selection.upgradeFrom && { upgradedFrom: selection.upgradeFrom.seq }),
 			};
 			await atomicWriteJson(join(partialDir, GENERATION_FILE), file);
 		},
