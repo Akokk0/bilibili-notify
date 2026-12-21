@@ -17,21 +17,30 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 	const request = Object.freeze({ signal });
 	const panel: LoginPanel = { origin, send };
 	panels.set(request, panel);
-	let pending = Promise.resolve();
-	let queued = 0;
-	let tail: { handle: LoginPanel["handle"]; event: LoginPanelInput } | undefined;
+	let queue:
+		| {
+				handle: LoginPanel["handle"];
+				pending: Promise<void>;
+				queued: number;
+				tail?: { event: LoginPanelInput };
+		  }
+		| undefined;
 	return {
 		request,
 		input(event: LoginPanelInput) {
 			const handle = panel.handle;
 			if (!handle || signal.aborted) return;
+			// A previous document can still have a pending DOM read. Serialize
+			// input within each view without making the new one wait for it.
+			if (queue?.handle !== handle) queue = { handle, pending: Promise.resolve(), queued: 0 };
+			const current = queue;
+			const { tail } = current;
 			// Only combine adjacent, unprocessed moves on the same challenge.
 			// A release must still fit even when Chromium is lagging behind.
 			if (
 				event.type === "pointer" &&
 				event.phase === "move" &&
-				tail?.handle === handle &&
-				tail.event.type === "pointer" &&
+				tail?.event.type === "pointer" &&
 				tail.event.phase === "move" &&
 				tail.event.view === event.view
 			) {
@@ -40,18 +49,18 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 			}
 			const release =
 				event.type === "pointer" && (event.phase === "up" || event.phase === "cancel");
-			if (queued >= (release ? 96 : 95)) return;
-			const item = { handle, event };
-			tail = item;
-			queued++;
-			pending = pending
+			if (current.queued >= (release ? 96 : 95)) return;
+			const item = { event };
+			current.tail = item;
+			current.queued++;
+			current.pending = current.pending
 				.then(async () => {
-					if (tail === item) tail = undefined;
+					if (current.tail === item) current.tail = undefined;
 					if (!signal.aborted && panel.handle === handle) await handle(item.event);
 				})
 				.catch(() => {})
 				.finally(() => {
-					queued--;
+					current.queued--;
 				});
 		},
 	};
