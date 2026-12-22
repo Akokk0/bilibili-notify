@@ -55,6 +55,7 @@ export function ModalShell({
 	customSections = false,
 }: ModalShellProps) {
 	const tx = useUiText();
+	const overflowCls = /\boverflow(?:-[xy])?-\S+/.test(bodyClassName) ? "" : "overflow-y-auto";
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -85,7 +86,7 @@ export function ModalShell({
 				// inline 压过一切 author 样式,等于皮肤给弹窗写的 max-height / overflow
 				// 永远失效。改成让调用方走 bodyClassName,这里只留必需的 width(运行时值)。
 				// 磨砂遮罩保持静止；只移动卡片，避免透明度动画使背景采样层反复切换。
-				className={`bn-anim-page-in relative max-h-full overflow-y-auto rounded-bn-card bg-bn-surface-strong text-bn-text-primary shadow-bn-elev ${bodyClassName}`}
+				className={`bn-anim-page-in relative max-h-full ${overflowCls} rounded-bn-card bg-bn-surface-strong text-bn-text-primary shadow-bn-elev ${bodyClassName}`}
 				style={{ width }}
 			>
 				{title || description ? (

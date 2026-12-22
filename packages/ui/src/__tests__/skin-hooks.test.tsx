@@ -615,4 +615,30 @@ describe("Dock 挂点", () => {
 		]);
 		expect(hooksOf(screen.getByRole("button", { name: "乙" }))).toEqual(["nav-item"]);
 	});
+
+	it("CheckRow 标签带 relative 防止 sr-only 勾选框溢出滚动容器，aside 不触发勾选，Avatar 支持 fallbackIcon", () => {
+		let toggles = 0;
+		render(
+			<>
+				<CheckRow
+					checked={false}
+					onChange={() => {
+						toggles += 1;
+					}}
+					aside={<Btn size="sm">行尾操作</Btn>}
+				>
+					选项甲
+				</CheckRow>
+				<Avatar name="" color="var(--color-bn-pink)" fallbackIcon={<span data-testid="ico" />} />
+			</>,
+		);
+		const label = screen.getByText("选项甲").closest("label");
+		expect(label?.className.split(/\s+/)).toContain("relative");
+		const actionBtn = screen.getByRole("button", { name: "行尾操作" });
+		expect(label?.contains(actionBtn)).toBe(false);
+		expect(actionBtn.closest('[data-bn~="option"]')).toBeTruthy();
+		actionBtn.click();
+		expect(toggles).toBe(0);
+		expect(screen.getByTestId("ico")).toBeTruthy();
+	});
 });
