@@ -301,22 +301,30 @@ describe("source account", () => {
 				"lf-security.bytegoofy.com",
 				"lf-cdn-tos.bytescm.com",
 				"verify.zijieapi.com",
+				"lf3-static.bytednsdoc.com",
+				"p3-pc-sign.douyinpic.com",
+				"lf3-config.bytetcc.com",
+				"vcs.zijieapi.com",
 			];
 			for (const domain of fixtureDomains)
 				expect(options.resourceDomains.some((d) => domain === d || domain.endsWith(`.${d}`))).toBe(
 					true,
 				);
-			expect(options.resourceDomains.length).toBeLessThanOrEqual(12);
+			expect(options.resourceDomains.length).toBeLessThanOrEqual(20);
 			expect(options.resourceDomains).not.toContain("zijieapi.com");
 			expect(options.resourceDomains).not.toContain("byted-static.com");
+			expect((options.verificationOrigins ?? []).length).toBeLessThanOrEqual(10);
 			expect(options.verificationOrigins).not.toContain("https://lf-waf-js.byted-static.com");
 			expect(options.verificationOrigins).not.toContain("https://verify.zijieapi.com");
 			expect(options.verificationOrigins).toContain("https://rmc.bytedance.com");
+			expect(options.verificationOrigins).toContain("https://login.douyin.com");
+			expect(options.verificationOrigins).toContain("https://sso.douyin.com");
 			expect(options.verificationOrigins).not.toContain("https://live.douyin.com");
 			for (const origin of options.verificationOrigins ?? []) {
 				expect(options.verificationSelector).toContain(`iframe[src^="${origin}/"]`);
 			}
 			expect(options.verificationSelector).not.toContain("verify.zijieapi.com");
+			expect(options.openSelector).not.toContain("::-p-aria(登录)");
 			expect(options).not.toHaveProperty("sms");
 			expect(options).not.toHaveProperty("qrSelector");
 			expect(request).toBe(owner);

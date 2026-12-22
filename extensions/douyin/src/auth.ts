@@ -16,13 +16,15 @@ import { image } from "./media";
 import { passport, smsFields } from "./passport";
 import { cookieValue, dict, str, trusted, WEB } from "./web";
 
-// 发码后的二次验证可能换用另一个已获准的嵌入页。可交互区域与导航许可使用同一份来源。
+// 发码后的二次验证或登录状态回传可能换用另一个已获准的嵌入页。可交互区域与导航许可使用同一份来源。
 const verificationOrigins = [
 	"https://rmc.bytedance.com",
 	"https://verify.snssdk.com",
 	"https://lf-rc1.yhgfb-cn-static.com",
 	"https://lf-rc2.yhgfb-cn-static.com",
 	"https://lf-zt.douyin.com",
+	"https://login.douyin.com",
+	"https://sso.douyin.com",
 ] as const;
 const verificationSelector = [
 	...verificationOrigins.map((origin) => `iframe[src^="${origin}/"]`),
@@ -320,11 +322,16 @@ export function createDouyinAuth(ctx: ExtensionContext) {
 						"verify.zijieapi.com",
 						// 部分网络会先显示“Please wait...”，加载官网脚本后才进入登录页。
 						"lf-waf-js.byted-static.com",
+						// 登录组件动态脚本、配置、图片与校验请求依赖这些站点。
+						"bytednsdoc.com",
+						"douyinpic.com",
+						"bytetcc.com",
+						"vcs.zijieapi.com",
 					],
 					verificationOrigins,
 					verificationSelector,
 					openSelector:
-						'#douyin-header-menuCt button ::-p-text(登录),[data-e2e="login-button"],[data-e2e="login-btn"],::-p-aria(登录)',
+						'#douyin-header-menuCt button ::-p-text(登录),[data-e2e="login-button"],[data-e2e="login-btn"],header button ::-p-text(登录)',
 					dialogSelector: '#douyin_login_comp,.douyin_login_comp,[role="dialog"]',
 					sessionCookieNames: ["sessionid", "sessionid_ss"],
 					async checkSession(snapshot, checking) {
