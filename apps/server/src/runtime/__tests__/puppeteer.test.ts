@@ -1,9 +1,11 @@
 import type { Logger } from "@bilibili-notify/internal";
+import type { Browser } from "puppeteer-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	type BrowserConnectOptions,
 	type BrowserLaunchOptions,
 	createPuppeteerAdapter,
+	loginBrowserLauncher,
 	resolveChromePath,
 } from "../puppeteer";
 
@@ -499,5 +501,119 @@ describe("createPuppeteerAdapter 渲染页请求闸", () => {
 			url: "https://example.invalid/a.png",
 		});
 		expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain("token");
+	});
+});
+
+describe("loginBrowserLauncher", () => {
+	function makeFakeLoginBrowser() {
+		const page = { bringToFront: vi.fn(async () => {}) };
+		return {
+			page,
+			newPage: vi.fn(async (_opts?: unknown) => page),
+			close: vi.fn(async () => {}),
+		};
+	}
+
+	function makeLoginLaunch(browser: ReturnType<typeof makeFakeLoginBrowser>) {
+		return vi.fn(
+			async (_options: unknown) => browser as unknown as Pick<Browser, "newPage" | "close">,
+		);
+	}
+
+	it("Linux virtual display uses wrapper, fixed window geometry, zh-CN lang and brings page to front", async () => {
+		const browser = makeFakeLoginBrowser();
+		const launch = makeLoginLaunch(browser);
+		const start = loginBrowserLauncher("/usr/bin/chromium", {
+			platform: "linux",
+			exists: (p) => p === "/usr/local/bin/bn-login-chromium",
+			env: {},
+			launch,
+		});
+		expect(start).toBeDefined();
+		if (!start) throw new Error("missing launcher");
+		const handle = await start();
+		expect(launch).toHaveBeenCalledTimes(1);
+		const opts = launch.mock.calls[0]?.[0] as {
+			executablePath?: string;
+			headless?: boolean;
+			args?: string[];
+		};
+		expect(opts).toMatchObject({
+			executablePath: "/usr/local/bin/bn-login-chromium",
+			headless: false,
+		});
+		expect(opts.args).toEqual(
+			expect.arrayContaining([
+				"--disable-dev-shm-usage",
+				"--window-size=1280,960",
+				"--window-position=0,0",
+				"--lang=zh-CN",
+			]),
+		);
+		const page = await handle.newPage();
+		expect(page).toBe(browser.page);
+		expect(browser.newPage).toHaveBeenCalledWith();
+		expect(browser.page.bringToFront).toHaveBeenCalledTimes(1);
+	});
+
+	it("Linux headless uses fixed window geometry, zh-CN lang and brings page to front", async () => {
+		const browser = makeFakeLoginBrowser();
+		const launch = makeLoginLaunch(browser);
+		const start = loginBrowserLauncher("/usr/bin/chromium", {
+			platform: "linux",
+			exists: () => false,
+			env: {},
+			launch,
+		});
+		expect(start).toBeDefined();
+		if (!start) throw new Error("missing launcher");
+		const handle = await start();
+		const opts = launch.mock.calls[0]?.[0] as {
+			executablePath?: string;
+			headless?: boolean;
+			args?: string[];
+		};
+		expect(opts).toMatchObject({
+			executablePath: "/usr/bin/chromium",
+			headless: true,
+		});
+		expect(opts.args).toEqual(expect.arrayContaining(["--window-size=1280,960", "--lang=zh-CN"]));
+		await handle.newPage();
+		expect(browser.page.bringToFront).toHaveBeenCalledTimes(1);
+	});
+
+	it("Desktop macOS keeps minimized background window without window-size or bringToFront", async () => {
+		const browser = makeFakeLoginBrowser();
+		const launch = makeLoginLaunch(browser);
+		const start = loginBrowserLauncher(
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			{
+				platform: "darwin",
+				exists: () => true,
+				env: {},
+				launch,
+			},
+		);
+		expect(start).toBeDefined();
+		if (!start) throw new Error("missing launcher");
+		const handle = await start();
+		const opts = launch.mock.calls[0]?.[0] as {
+			executablePath?: string;
+			headless?: boolean;
+			args?: string[];
+		};
+		expect(opts).toMatchObject({
+			executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			headless: false,
+		});
+		expect(opts.args).toEqual(expect.arrayContaining(["--no-startup-window"]));
+		expect(opts.args).not.toContain("--window-size=1280,960");
+		await handle.newPage();
+		expect(browser.newPage).toHaveBeenCalledWith({
+			type: "window",
+			background: true,
+			windowBounds: { windowState: "minimized" },
+		});
+		expect(browser.page.bringToFront).not.toHaveBeenCalled();
 	});
 });
