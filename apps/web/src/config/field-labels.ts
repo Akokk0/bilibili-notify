@@ -433,6 +433,19 @@ export const FIELD_LABELS = {
 		},
 		section: "ai",
 	},
+	"ai.speech.arkApiKey": {
+		get label() {
+			return i18n.t("speech.arkApiKey");
+		},
+		section: "ai",
+		secret: true,
+	},
+	"ai.speech.arkVoice": {
+		get label() {
+			return i18n.t("speech.arkVoiceId");
+		},
+		section: "ai",
+	},
 	"ai.speech.baseUrl": {
 		get label() {
 			return i18n.t("speech.baseUrl");
