@@ -94,7 +94,7 @@ async function renderGroup(
 	await screen.findByText("楚河");
 }
 
-it("列表直接创建聚合时可搜索已有账号，默认不选中成员", async () => {
+it("创建聚合只保留一步且无顶部页签，默认头像不用聚字，可搜索已有账号并使用此名称/头像", async () => {
 	vi.mocked(api.get).mockImplementation(async (path) => {
 		if (path === "/api/subscriptions") return [BILI, EXT];
 		if (path === "/api/sources") return { sources: [makeSource()] };
@@ -105,6 +105,10 @@ it("列表直接创建聚合时可搜索已有账号，默认不选中成员", a
 	await screen.findByText("UP甲");
 	fireEvent.click(screen.getByText("创建聚合"));
 	const dialog = within(screen.getByRole("dialog"));
+	expect(dialog.queryByRole("button", { name: "推送目标" })).toBeNull();
+	expect(dialog.queryByRole("button", { name: "高级规则" })).toBeNull();
+	expect(dialog.queryByText("聚")).toBeNull();
+	expect(dialog.getByRole("button", { name: "创建聚合" })).toBeTruthy();
 	fireEvent.change(dialog.getByPlaceholderText("搜索已有订阅"), {
 		target: { value: "Sec-Abc" },
 	});
@@ -112,6 +116,137 @@ it("列表直接创建聚合时可搜索已有账号，默认不选中成员", a
 	expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: /抖音乙/ }).checked).toBe(false);
 	fireEvent.click(dialog.getByText("抖音乙"));
 	expect(dialog.getByText("当前头像")).toBeTruthy();
+	fireEvent.click(dialog.getByRole("button", { name: "使用此名称" }));
+	expect((dialog.getByLabelText("聚合名称") as HTMLInputElement).value).toBe("抖音乙");
+	expect(dialog.getByRole("button", { name: "当前名称" })).toBeTruthy();
+	expect(dialog.getByRole<HTMLInputElement>("checkbox", { name: /抖音乙/ }).checked).toBe(true);
+});
+
+it("创建聚合时添加新账号后走草稿两步：取消不落盘，完成才原子提交 newMembers 与 deliveries", async () => {
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions") return [BILI];
+		if (path === "/api/sources") return { sources: [makeSource()] };
+		if (path === "/api/sources/bilibili/creators?q=999") {
+			return {
+				candidates: [{ externalId: "999", name: "新人UP", followers: 100 }],
+			};
+		}
+		if (path === "/api/targets") {
+			return [
+				{
+					id: "target",
+					name: "测试群",
+					kind: "session",
+					scope: "group",
+					address: "123",
+					connectionId: "conn",
+					enabled: true,
+				},
+			];
+		}
+		if (path === "/api/connections") return [{ id: "conn", platform: "onebot", name: "测试连接" }];
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	vi.mocked(api.post).mockImplementation(async (_path, body) => body);
+	renderPage();
+	await screen.findByText("UP甲");
+
+	// 分支 A：进第二步后取消并丢弃 → 一次 api.post 都不发，不残留普通订阅
+	fireEvent.click(screen.getByText("创建聚合"));
+	let dialog = within(screen.getByRole("dialog"));
+	fireEvent.change(dialog.getByLabelText("聚合名称"), { target: { value: "组合" } });
+	fireEvent.click(dialog.getByRole("button", { name: "从来源添加账号" }));
+	let lookup = within(screen.getAllByRole("dialog").at(-1) as HTMLElement);
+	fireEvent.change(lookup.getByPlaceholderText(/搜索/), { target: { value: "999" } });
+	fireEvent.click(lookup.getByRole("button", { name: "搜索" }));
+	fireEvent.click(await lookup.findByText("新人UP"));
+	fireEvent.click(dialog.getByRole("button", { name: "下一步：配置目标" }));
+	expect(api.post).not.toHaveBeenCalled();
+	expect(dialog.queryByRole("button", { name: "解散聚合" })).toBeNull();
+	expect(dialog.getByRole("button", { name: "上一步" })).toBeTruthy();
+	await dialog.findByText("尚未为该聚合添加推送目标。");
+	fireEvent.click(dialog.getByRole("button", { name: "取消" }));
+	fireEvent.click(
+		within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", {
+			name: "丢弃",
+		}),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(api.post).not.toHaveBeenCalled();
+
+	// 分支 B：重新添加后配置目标与订阅项，点「创建聚合」一次性原子提交
+	fireEvent.click(screen.getByText("创建聚合"));
+	dialog = within(screen.getByRole("dialog"));
+	fireEvent.change(dialog.getByLabelText("聚合名称"), { target: { value: "组合" } });
+	fireEvent.click(dialog.getByRole("button", { name: "从来源添加账号" }));
+	lookup = within(screen.getAllByRole("dialog").at(-1) as HTMLElement);
+	fireEvent.change(lookup.getByPlaceholderText(/搜索/), { target: { value: "999" } });
+	fireEvent.click(lookup.getByRole("button", { name: "搜索" }));
+	fireEvent.click(await lookup.findByText("新人UP"));
+	fireEvent.click(dialog.getByRole("button", { name: "下一步：配置目标" }));
+	expect(api.post).not.toHaveBeenCalled();
+	fireEvent.click(dialog.getByRole("button", { name: /添加推送目标/ }));
+	fireEvent.click(dialog.getByRole("button", { name: /测试群/ }));
+	fireEvent.click(dialog.getByRole("button", { name: "编辑订阅项" }));
+	fireEvent.click(dialog.getByLabelText("开播 · 新人UP"));
+	fireEvent.click(dialog.getByRole("button", { name: "创建聚合" }));
+	await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
+	expect(api.post).toHaveBeenCalledWith(
+		"/api/subscriptions/groups",
+		expect.objectContaining({
+			name: "组合",
+			newMembers: [
+				expect.objectContaining({
+					identity: { sourceKey: "bilibili", externalId: "999" },
+				}),
+			],
+			deliveries: [
+				expect.objectContaining({
+					after: expect.objectContaining({
+						routing: expect.objectContaining({ post: ["target"] }),
+						features: { liveStart: false },
+					}),
+				}),
+			],
+		}),
+	);
+});
+
+it("在来源搜索子弹窗按 Esc 只关闭子弹窗，不关闭外层创建聚合弹窗", async () => {
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions") return [BILI];
+		if (path === "/api/sources") return { sources: [makeSource()] };
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	renderPage();
+	await screen.findByText("UP甲");
+	fireEvent.click(screen.getByText("创建聚合"));
+	fireEvent.change(screen.getByLabelText("聚合名称"), { target: { value: "保留名称" } });
+	fireEvent.click(screen.getByRole("button", { name: "从来源添加账号" }));
+	expect(screen.getAllByRole("dialog")).toHaveLength(2);
+	fireEvent.keyDown(window, { key: "Escape" });
+	await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+	expect((screen.getByLabelText("聚合名称") as HTMLInputElement).value).toBe("保留名称");
+});
+
+it("管理聚合有未保存修改时关闭弹丢弃确认，取消继续编辑", async () => {
+	await renderGroup();
+	fireEvent.click(screen.getByText("楚河"));
+	fireEvent.change(screen.getByLabelText("聚合名称"), { target: { value: "改过名" } });
+	fireEvent.click(screen.getByRole("button", { name: "取消" }));
+	const confirm = within(screen.getAllByRole("dialog").at(-1) as HTMLElement);
+	expect(confirm.getByText("丢弃未保存的修改?")).toBeTruthy();
+	fireEvent.click(confirm.getByRole("button", { name: "继续编辑" }));
+	expect((screen.getByLabelText("聚合名称") as HTMLInputElement).value).toBe("改过名");
+	fireEvent.click(screen.getByRole("button", { name: "取消" }));
+	fireEvent.click(
+		within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", {
+			name: "丢弃",
+		}),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("聚合资料未返回时不把成员展示为可独立操作的卡片", async () => {
@@ -159,8 +294,9 @@ it("多选创建一个聚合，按成员搜索保留整组，暂停只改总开�
 	await screen.findByText("UP甲");
 	fireEvent.click(screen.getByText("全选当前结果"));
 	fireEvent.click(screen.getByText("创建聚合"));
-	fireEvent.change(screen.getByPlaceholderText("聚合名称"), { target: { value: "楚河" } });
-	fireEvent.click(screen.getByText("保存更改"));
+	const dialog = within(screen.getByRole("dialog"));
+	fireEvent.change(dialog.getByLabelText("聚合名称"), { target: { value: "楚河" } });
+	fireEvent.click(dialog.getByRole("button", { name: "创建聚合" }));
 	await screen.findByText("楚河");
 	expect(api.post).toHaveBeenCalledWith(
 		"/api/subscriptions/groups",
@@ -188,10 +324,11 @@ it("标签管理按整张卡计数，聚合独用的标签会列入删除影响"
 	fireEvent.click(dialog.getByRole("button", { name: "删除 赛事" }));
 	expect(dialog.getByText(/1 项订阅正在使用/)).toBeTruthy();
 });
+
 it("聚合没有标签时能新建第一枚，选中后只随聚合保存归属", async () => {
 	await renderGroup();
 	vi.mocked(api.put).mockImplementation(async (_path, data) => data);
-	fireEvent.click(screen.getByRole("button", { name: "管理聚合" }));
+	fireEvent.click(screen.getByText("楚河"));
 	fireEvent.click(screen.getByRole("button", { name: "编辑标签" }));
 	fireEvent.change(screen.getByPlaceholderText("新建标签名"), { target: { value: "直播" } });
 	const picker = within(
@@ -209,9 +346,10 @@ it("聚合没有标签时能新建第一枚，选中后只随聚合保存归属"
 		}),
 	);
 });
+
 it("用公开账号搜索时保留整个聚合及警示，成员和目标页都显示该账号", async () => {
-	await renderGroup(true, {
-		...EXT,
+	const member = {
+		...structuredClone(EXT),
 		cachedProfile: { name: "抖音乙", refreshedAt: "t", displayId: "show-206", followers: 0 },
 		problems: [
 			{
@@ -222,30 +360,88 @@ it("用公开账号搜索时保留整个聚合及警示，成员和目标页都�
 				since: "2026-12-21T00:00:00Z",
 			},
 		],
-	});
+	};
+	for (const list of Object.values(member.routing)) list.push("target");
+	await renderGroup(true, member);
 	fireEvent.change(screen.getByPlaceholderText("搜索订阅的名字或 id…"), {
 		target: { value: "SHOW-206" },
 	});
 	expect(screen.getByText("UP甲")).toBeTruthy();
 	expect(screen.getByText("正在轮询")).toBeTruthy();
-	fireEvent.click(screen.getByText("管理聚合"));
+	fireEvent.click(screen.getByText("楚河"));
 	const d = within(screen.getByRole("dialog"));
 	expect(d.getByRole("checkbox", { name: /抖音乙.*show-206/ })).toBeTruthy();
 	fireEvent.click(d.getByText("推送目标"));
 	expect(d.getAllByText(/抖音.*show-206/)).toHaveLength(2);
 });
-it("聚合卡提供当前聚合的推送历史入口", async () => {
+
+it("聚合卡移除管理按钮、由整卡点击管理，展开成员/成员弹窗/推送历史互不误触", async () => {
 	await renderGroup();
+	expect(screen.queryByRole("button", { name: "管理聚合" })).toBeNull();
+	const expandBtn = screen.getByRole("button", { name: "展开成员" });
+	fireEvent.click(expandBtn);
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(screen.getByRole("button", { name: "收起成员" })).toBeTruthy();
+	fireEvent.click(screen.getByText("UP甲"));
+	await screen.findByText("订阅项 · 默认推送内容");
+	expect(screen.queryByText("管理聚合")).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "取消" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	fireEvent.click(screen.getByRole("link", { name: "推送历史" }));
+	expect(screen.queryByRole("dialog")).toBeNull();
+	fireEvent.click(screen.getByText("楚河"));
+	expect(within(screen.getByRole("dialog")).getByText("管理聚合")).toBeTruthy();
+});
+
+it("聚合卡标题旁按平台去重显示 logo，启用计数在头像行右侧，管理弹窗无高级规则入口", async () => {
+	const BILI2 = named(makeEmptySubscription({ sourceKey: "bilibili", externalId: "222" }), "UP乙");
+	const group = {
+		name: "楚河",
+		id: "group-1",
+		tagIds: [],
+		avatarSubscriptionId: BILI.id,
+		overrides: {},
+		enabled: false,
+	};
+	vi.mocked(api.get).mockImplementation(async (path) => {
+		if (path === "/api/subscriptions")
+			return [BILI, BILI2, EXT].map((s) => ({ ...s, subscriptionGroupId: group.id }));
+		if (path === "/api/subscriptions/groups") return [group];
+		if (path === "/api/sources")
+			return {
+				sources: [
+					makeSource(),
+					makeSource({
+						key: "douyin",
+						descriptor: { label: "抖音", supportedFeatures: ["post"], supportedExtras: [] },
+					}),
+				],
+			};
+		if (path === "/api/problems") return { problems: [] };
+		return [];
+	});
+	renderPage();
+	const title = await screen.findByText("楚河");
+	const titleRow = title.parentElement as HTMLElement;
+	// 启用计数回到头像行右侧，不在标题容器内
+	expect(within(titleRow).queryByText("0 / 3 个账号启用")).toBeNull();
+	expect(screen.getByText("0 / 3 个账号启用")).toBeTruthy();
+	// 2 个 B 站 + 1 个抖音 → 标题旁各只显示 1 个平台 logo
+	expect(within(titleRow).getAllByRole("img", { name: "B 站" })).toHaveLength(1);
+	expect(within(titleRow).getAllByRole("img", { name: "抖音" })).toHaveLength(1);
 	expect(screen.getByRole("link", { name: "推送历史" }).getAttribute("href")).toBe(
 		"/history?subscriptionGroupId=group-1",
 	);
+	fireEvent.click(title);
+	expect(within(screen.getByRole("dialog")).queryByText("前往高级规则")).toBeNull();
 });
+
 it("已接收全部内容但单独开启 @全体的成员，重新管理时仍显示自定义并可恢复跟随", async () => {
 	const member = structuredClone(EXT);
 	for (const list of Object.values(member.routing)) list.push("target");
 	member.extraTargets.atAllPost.target = true;
 	await renderGroup(true, member);
-	fireEvent.click(screen.getByText("管理聚合"));
+	fireEvent.click(screen.getByText("楚河"));
 	const d = within(screen.getByRole("dialog"));
 	fireEvent.click(d.getByText("推送目标"));
 	expect(d.getByLabelText(/@全体 · 测试群/)).toBeTruthy();
@@ -264,15 +460,23 @@ it("已接收全部内容但单独开启 @全体的成员，重新管理时仍�
 	);
 });
 
-it("按目标分别选择成员和内容，取消成员不影响另一位，切换页签保留选择", async () => {
+it("按目标卡片添加和移除成员，部分覆盖时可一键添加到其余成员，切换页签保留选择", async () => {
 	await renderGroup(true);
-	fireEvent.click(screen.getByText("管理聚合"));
+	fireEvent.click(screen.getByText("楚河"));
 	const d = within(screen.getByRole("dialog"));
 	fireEvent.click(d.getByText("推送目标"));
-	fireEvent.click(d.getByText("添加到全部成员"));
+	expect(d.getByText("订阅项 · 默认推送内容")).toBeTruthy();
+	expect(d.getByText("尚未为该聚合添加推送目标。")).toBeTruthy();
+	fireEvent.click(d.getByRole("button", { name: /添加推送目标/ }));
+	fireEvent.click(d.getByRole("button", { name: /测试群/ }));
+	expect(d.getByText("2 / 2 个成员")).toBeTruthy();
+	const targetCard = d.getByText("2 / 2 个成员").closest("section") as HTMLElement;
+	expect(within(targetCard).getByText("开播")).toBeTruthy();
 	fireEvent.click(d.getByLabelText("移除 UP甲 的目标"));
+	expect(d.getByText("1 / 2 个成员")).toBeTruthy();
+	expect(d.getByRole("button", { name: "添加到其余成员" })).toBeTruthy();
 	fireEvent.click(d.getByLabelText("自定义 抖音乙 的推送内容"));
-	expect(d.queryByText("开播")).toBeNull();
+	expect(within(targetCard).queryByText("开播")).toBeNull();
 	fireEvent.click(d.getByLabelText(/@全体 · 测试群/));
 	fireEvent.click(d.getByText("成员"));
 	fireEvent.click(d.getByText("保存更改"));
@@ -292,36 +496,37 @@ it("按目标分别选择成员和内容，取消成员不影响另一位，切�
 	);
 });
 
-it("直播能力不同的成员在同一规则页分别标明可用事件", async () => {
-	await renderGroup(true, EXT, [], true);
-	fireEvent.click(screen.getByText("管理聚合"));
+it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟随态目标胶囊并随聚合保存", async () => {
+	const member = structuredClone(EXT);
+	for (const list of Object.values(member.routing)) list.push("target");
+	await renderGroup(true, member, [], true);
+	fireEvent.click(screen.getByText("楚河"));
 	const d = within(screen.getByRole("dialog"));
-	fireEvent.click(d.getByText("高级规则"));
-	await d.findByText("作品过滤覆盖");
-	fireEvent.click(d.getByRole("combobox"));
-	fireEvent.click(screen.getByText("直播消息"));
-	const applies = d.getByText(/适用于.*UP甲.*抖音乙/);
-	expect(applies.textContent).toContain("UP甲 (开播 / 直播中 / 下播)");
-	expect(applies.textContent).toContain("抖音乙 (开播)");
-});
-
-it("聚合高级规则标出适用成员，跨页签编辑只保存聚合覆盖", async () => {
-	await renderGroup(true);
-	fireEvent.click(screen.getByText("管理聚合"));
-	const d = within(screen.getByRole("dialog"));
-	fireEvent.click(d.getByText("高级规则"));
-	await d.findByText("作品过滤覆盖");
-	expect(d.getByText(/适用于.*UP甲.*抖音乙/)).toBeTruthy();
-	fireEvent.click(d.getByRole("button", { name: /覆盖.*作品过滤/ }));
-	fireEvent.click(d.getByRole("combobox"));
-	expect(screen.queryByRole("option", { name: "特别关注弹幕" })).toBeNull();
-	fireEvent.click(screen.getByText("直播消息"));
-	expect(d.getByText(/适用于.*UP甲/).textContent).not.toContain("抖音乙");
-	fireEvent.click(d.getByText("成员"));
+	fireEvent.click(d.getByText("推送目标"));
+	const targetSection = d.getByText("1 / 2 个成员").closest("section") as HTMLElement;
+	expect(within(targetSection).getByText("跟随订阅项 · 2 项已开启")).toBeTruthy();
+	expect(within(targetSection).getByText("开播")).toBeTruthy();
+	const editBtns = d.getAllByRole("button", { name: "编辑订阅项" });
+	expect(editBtns[1]?.getAttribute("data-bn")).toContain("btn");
+	fireEvent.click(editBtns[1] as HTMLElement);
+	fireEvent.click(d.getByLabelText("开播 · 抖音乙"));
+	expect(within(targetSection).getByText("跟随订阅项 · 1 项已开启")).toBeTruthy();
+	expect(within(targetSection).queryByText("开播")).toBeNull();
+	fireEvent.click(d.getByLabelText("@全体 · 作品 · 抖音乙"));
 	fireEvent.click(d.getByText("保存更改"));
 	await waitFor(() =>
-		expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/group-1", {
-			overrides: { filters: expect.objectContaining({ blockReposts: false }) },
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [
+				{
+					id: EXT.id,
+					before: { routing: member.routing, extraTargets: member.extraTargets },
+					after: {
+						routing: member.routing,
+						extraTargets: member.extraTargets,
+						features: { liveStart: false, extras: { atAllPost: true } },
+					},
+				},
+			],
 		}),
 	);
 });
@@ -329,9 +534,9 @@ it("聚合高级规则标出适用成员，跨页签编辑只保存聚合覆盖"
 it("移出头像成员时重选头像，保存失败可重试，未编辑的字段不回写", async () => {
 	await renderGroup();
 	vi.mocked(api.patch).mockRejectedValueOnce(new Error("归属已改变"));
-	fireEvent.click(screen.getByText("管理聚合"));
+	fireEvent.click(screen.getByText("楚河"));
 	const dialog = within(screen.getByRole("dialog"));
-	fireEvent.click(dialog.getByText("UP甲"));
+	fireEvent.click(dialog.getByRole("checkbox", { name: /UP甲/ }));
 	fireEvent.click(dialog.getByText("保存更改"));
 	await dialog.findByText("归属已改变");
 	expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
@@ -345,10 +550,10 @@ it("移出头像成员时重选头像，保存失败可重试，未编辑的字�
 
 it("移出最后一名成员需确认解散，取消不写盘，解散只删除聚合", async () => {
 	await renderGroup();
-	fireEvent.click(screen.getByText("管理聚合"));
+	fireEvent.click(screen.getByText("楚河"));
 	const dialog = within(screen.getByRole("dialog"));
-	fireEvent.click(dialog.getByText("UP甲"));
-	fireEvent.click(dialog.getByText("抖音乙"));
+	fireEvent.click(dialog.getByRole("checkbox", { name: /UP甲/ }));
+	fireEvent.click(dialog.getByRole("checkbox", { name: /抖音乙/ }));
 	fireEvent.click(dialog.getByText("解散聚合"));
 	expect(api.delete).not.toHaveBeenCalled();
 	const confirm = () => {

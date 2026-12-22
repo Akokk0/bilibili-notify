@@ -300,3 +300,57 @@ it("scope labels translate while keeping the selected subscription and open add 
 	fireEvent.click(option);
 	expect(onAdd).toHaveBeenCalledExactlyOnceWith(candidate.id);
 });
+
+it("supports group tabs, add-group menu section, and group scope hint", () => {
+	const onAddGroup = vi.fn();
+	const onRemoveGroup = vi.fn();
+	const group = {
+		id: "group:g1",
+		name: "楚河",
+		subtitle: "涉及 2 个账号",
+		color: "#fb7299",
+		overridesCount: 1,
+	};
+	const view = render(
+		<ScopeTabs
+			scope="__global"
+			onChange={vi.fn()}
+			tabSubs={[]}
+			availableSubs={[]}
+			tabGroups={[]}
+			availableGroups={[group]}
+			onAddSub={vi.fn()}
+			onRemoveSub={vi.fn()}
+			onAddGroup={onAddGroup}
+			onRemoveGroup={onRemoveGroup}
+			overridesCountFor={() => 0}
+			platformOf={(identity) => subscriptionPlatformOf(identity, undefined)}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "添加订阅" }));
+	expect(screen.getByText("聚合订阅")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: /楚河/ }));
+	expect(onAddGroup).toHaveBeenCalledExactlyOnceWith("group:g1");
+
+	view.rerender(
+		<ScopeTabs
+			scope="group:g1"
+			onChange={vi.fn()}
+			tabSubs={[]}
+			availableSubs={[]}
+			tabGroups={[group]}
+			availableGroups={[]}
+			onAddSub={vi.fn()}
+			onRemoveSub={vi.fn()}
+			onAddGroup={onAddGroup}
+			onRemoveGroup={onRemoveGroup}
+			overridesCountFor={() => 0}
+			platformOf={(identity) => subscriptionPlatformOf(identity, undefined)}
+		/>,
+	);
+	expect(
+		screen.getByText("仅作用于聚合「楚河」，未开启的项跟随全局，成员自己的设置优先。"),
+	).toBeTruthy();
+	fireEvent.click(screen.getByLabelText("移除 楚河 的个性化配置"));
+	expect(onRemoveGroup).toHaveBeenCalledExactlyOnceWith("group:g1");
+});

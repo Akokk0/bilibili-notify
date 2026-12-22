@@ -7,6 +7,7 @@
  */
 
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../__tests__/draft-store";
 import { renderWithQueryClient } from "../../__tests__/test-query";
@@ -45,7 +46,11 @@ const GLOBALS = {
 } as unknown as GlobalSettings;
 
 function renderRules() {
-	return renderWithQueryClient(<Rules />);
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/rules"]}>
+			<Rules />
+		</MemoryRouter>,
+	);
 }
 
 beforeEach(() => {
