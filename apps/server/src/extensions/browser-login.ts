@@ -9,7 +9,7 @@ import type {
 import type { Browser, Page } from "puppeteer-core";
 import { logText, t } from "../i18n/index.js";
 import { createCookieSession, isSessionCookie } from "./cookie-session.js";
-import { runInteractiveLogin } from "./login-interactive.js";
+import { type InteractiveDiagnostics, runInteractiveLogin } from "./login-interactive.js";
 import { runLoginPanel, takeLoginPanel } from "./login-panel.js";
 
 export type LaunchLoginBrowser = () => Promise<Pick<Browser, "newPage" | "close">>;
@@ -23,6 +23,7 @@ type Flow =
 	| { interactive: true; options: InteractiveLoginOptions }
 	| { interactive: false; options: BrowserLoginOptions };
 const DEFAULT_QR_MS = 60_000;
+const CRITICAL_BLOCKED_TYPES = new Set(["document", "script", "xhr", "fetch", "websocket"]);
 
 // The server is built without lib.dom. Only these fields are read inside the login page.
 type LoginWindow = {
@@ -74,29 +75,39 @@ async function restrict(
 	verificationOrigins: readonly string[],
 	logger: Logger,
 ) {
-	const seenBlocked = new Set<string>();
+	const seenCritical = new Set<string>();
+	const seenOther = new Set<string>();
 	await page.setBypassServiceWorker(true);
 	await page.setRequestInterception(true);
 	page.on("request", (req) => {
 		const dest = URL.parse(req.url());
 		const navigation = req.isNavigationRequest();
 		const mainFrame = req.frame() === page.mainFrame();
+		const resourceType = req.resourceType();
+		const embeddedSubresource =
+			!navigation &&
+			((dest?.protocol === "data:" && resourceType !== "document") ||
+				(dest?.protocol === "blob:" &&
+					(dest.origin === url.origin || verificationOrigins.includes(dest.origin))));
 		const permitted =
-			dest &&
+			dest !== null &&
 			((validWebUrl(dest, domains) &&
 				(!navigation ||
 					url.origin === dest.origin ||
 					(req.frame() !== null && !mainFrame && verificationOrigins.includes(dest.origin)))) ||
-				(!navigation && dest.protocol === "data:" && req.resourceType() === "image"));
+				embeddedSubresource);
 		if (!permitted) {
 			const origin = dest?.origin ?? "invalid";
-			const resourceType = req.resourceType();
 			const key = `${origin}|${resourceType}|${navigation ? 1 : 0}|${mainFrame ? 1 : 0}`;
-			if (seenBlocked.size < 24 && !seenBlocked.has(key)) {
-				seenBlocked.add(key);
+			const critical = navigation || CRITICAL_BLOCKED_TYPES.has(resourceType);
+			const bucket = critical ? seenCritical : seenOther;
+			const cap = critical ? 48 : 24;
+			if (bucket.size < cap && !bucket.has(key)) {
+				bucket.add(key);
 				logger.warn(logText("log.extension.browserLoginRequestBlocked"), {
 					event: "extension.browser_login_request_blocked",
 					origin,
+					...(origin === "null" && dest?.protocol ? { protocol: dest.protocol } : {}),
 					resourceType,
 					navigation,
 					mainFrame,
@@ -167,6 +178,65 @@ async function snapshot(
 	return ok({ cookieSnapshot: jar.snapshot() });
 }
 
+async function probeHit(
+	page: Page,
+	point: { x: number; y: number },
+): Promise<{ tag: string; fullViewport: boolean; iframeOrigin?: string } | undefined> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const raw = await Promise.race([
+			page
+				.evaluate((p: { x: number; y: number }) => {
+					const win = globalThis as unknown as {
+						innerWidth: number;
+						innerHeight: number;
+						document: {
+							elementFromPoint(
+								x: number,
+								y: number,
+							): {
+								tagName: string;
+								getAttribute(name: string): string | null;
+								getBoundingClientRect(): { width: number; height: number };
+							} | null;
+						};
+					};
+					const el = win.document.elementFromPoint(p.x, p.y);
+					if (!el) return null;
+					const rect = el.getBoundingClientRect();
+					return {
+						tag: el.tagName,
+						fullViewport:
+							rect.width >= win.innerWidth * 0.9 && rect.height >= win.innerHeight * 0.9,
+						...(el.tagName === "IFRAME" ? { iframeSrc: el.getAttribute("src") ?? undefined } : {}),
+					};
+				}, point)
+				.catch(() => null),
+			new Promise<null>((resolve) => {
+				timer = setTimeout(() => resolve(null), 1500);
+			}),
+		]);
+		if (
+			!raw ||
+			typeof raw !== "object" ||
+			typeof raw.tag !== "string" ||
+			!/^[A-Z0-9-]{1,32}$/.test(raw.tag)
+		)
+			return;
+		const iframeOrigin =
+			raw.tag === "IFRAME" && typeof raw.iframeSrc === "string"
+				? URL.parse(raw.iframeSrc, page.url())?.origin
+				: undefined;
+		return {
+			tag: raw.tag,
+			fullViewport: raw.fullViewport === true,
+			...(iframeOrigin ? { iframeOrigin } : {}),
+		};
+	} finally {
+		if (timer !== undefined) clearTimeout(timer);
+	}
+}
+
 // Bound the cookie read and account request together. A stalled check must
 // not consume the whole login window, even if the callback ignores abort.
 async function checkSnapshot(
@@ -177,6 +247,7 @@ async function checkSnapshot(
 	names: readonly string[],
 	check: NonNullable<InteractiveLoginOptions["checkSession"]>,
 	logger: Logger,
+	diagnostics: InteractiveDiagnostics,
 ): Promise<Completion> {
 	const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)]);
 	let logged = false;
@@ -188,11 +259,26 @@ async function checkSnapshot(
 			(c) => c.value && names.includes(c.key) && url.pathname.startsWith(c.path),
 		);
 		const cookieNames = [...new Set(cookies.map((c) => c.key))].sort().slice(0, 30);
+		let frameOrigins: string[] = [];
+		try {
+			frameOrigins = [...new Set(page.frames().map((f) => URL.parse(f.url())?.origin ?? "invalid"))]
+				.sort()
+				.slice(0, 10);
+		} catch {
+			frameOrigins = [];
+		}
+		const lastHit = diagnostics.lastPointer
+			? await probeHit(page, diagnostics.lastPointer)
+			: undefined;
 		logger.warn(logText("log.extension.browserLoginCheckFailed"), {
 			event: "extension.browser_login_check_failed",
 			code,
 			hasRequiredCookie,
 			cookieNames,
+			regionKind: diagnostics.regionKind,
+			frameOrigins,
+			pointerDownCount: diagnostics.pointerDownCount,
+			...(lastHit ? { lastHit } : {}),
 		});
 	}
 	const expired = new Promise<Completion>((resolve) => {
@@ -264,9 +350,9 @@ export function createBrowserLogin(
 		if (
 			!url ||
 			!domains.length ||
-			domains.length > 12 ||
+			domains.length > 20 ||
 			!domains.every(validDomain) ||
-			origins.length > 5 ||
+			origins.length > 10 ||
 			origins.some((value) => {
 				const at = URL.parse(value);
 				return !at || at.origin !== value || !validWebUrl(at, domains);
@@ -336,6 +422,10 @@ export function createBrowserLogin(
 					const watch = watchSession(page, url, options.sessionCookieNames);
 					if (!panel || !watch) return failure("invalid");
 					const { checkSession, sessionCookieNames } = flow.options;
+					const diagnostics: InteractiveDiagnostics = {
+						regionKind: "none",
+						pointerDownCount: 0,
+					};
 					const check =
 						checkSession &&
 						(() =>
@@ -347,6 +437,7 @@ export function createBrowserLogin(
 								sessionCookieNames,
 								checkSession,
 								ctx.logger,
+								diagnostics,
 							));
 					stage = "interactive";
 					const verified = await runInteractiveLogin(
@@ -359,6 +450,7 @@ export function createBrowserLogin(
 							stage = "verification";
 							show(ok({ completion }));
 						},
+						diagnostics,
 					);
 					if (!verified || signal.aborted || URL.parse(page.url())?.origin !== url.origin)
 						return failure("timeout");

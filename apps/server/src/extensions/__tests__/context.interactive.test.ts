@@ -804,3 +804,205 @@ it("截屏使用 3000ms 超时，TimeoutError 按节流记录警告", async () =
 		await s.dispose();
 	}
 });
+
+it("声明修订 13 的拓展超过 12 个资源域名或 5 个验证来源时被拒绝，修订 14 放宽到 20 / 10", async () => {
+	const domains13 = ["example.com", ...Array.from({ length: 12 }, (_, i) => `cdn${i}.example.net`)];
+	const origins6 = Array.from({ length: 6 }, (_, i) => `https://v${i}.example.net`);
+	const domainsFor6 = ["example.com", ...origins6.map((o) => new URL(o).hostname)];
+	const domains16 = ["example.com", ...Array.from({ length: 15 }, (_, i) => `cdn${i}.example.net`)];
+	const origins7 = Array.from({ length: 7 }, (_, i) => `https://cdn${i}.example.net`);
+	const domains21 = ["example.com", ...Array.from({ length: 20 }, (_, i) => `cdn${i}.example.net`)];
+	const origins11 = Array.from({ length: 11 }, (_, i) => `https://cdn${i}.example.net`);
+
+	const old13 = fixture(13);
+	const rev14 = fixture(14);
+	try {
+		expect(await old13.start({ ...site, resourceDomains: domains13 })).toMatchObject({
+			ok: false,
+			code: "unsupported",
+		});
+		expect(
+			await old13.start({
+				...site,
+				resourceDomains: domainsFor6,
+				verificationOrigins: origins6,
+			}),
+		).toMatchObject({
+			ok: false,
+			code: "unsupported",
+		});
+		const okStarted = await rev14.start({
+			...site,
+			resourceDomains: domains16,
+			verificationOrigins: origins7,
+		});
+		expect(okStarted.ok).toBe(true);
+		rev14.controller.abort();
+		if (okStarted.ok) await okStarted.completion;
+
+		const rev14OverDomains = fixture(14);
+		const rev14OverOrigins = fixture(14);
+		try {
+			expect(await rev14OverDomains.start({ ...site, resourceDomains: domains21 })).toMatchObject({
+				ok: false,
+				code: "invalid",
+			});
+			expect(
+				await rev14OverOrigins.start({
+					...site,
+					resourceDomains: domains16,
+					verificationOrigins: origins11,
+				}),
+			).toMatchObject({
+				ok: false,
+				code: "invalid",
+			});
+		} finally {
+			await rev14OverDomains.dispose();
+			await rev14OverOrigins.dispose();
+		}
+	} finally {
+		await old13.dispose();
+		await rev14.dispose();
+	}
+});
+
+it("放行非导航的 data: 非文档子资源与同源或验证源 blob: 子资源，仍拦截危险类型并记录协议", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const allowed = [
+			s.emitRequest("data:application/wasm;base64,AA==", { resourceType: "fetch" }),
+			s.emitRequest("blob:https://login.example.com/worker-1", { resourceType: "script" }),
+			s.emitRequest("blob:https://verify.example.com/chunk-1", { resourceType: "fetch" }),
+		];
+		for (const req of allowed) {
+			expect(req.continue).toHaveBeenCalledOnce();
+			expect(req.abort).not.toHaveBeenCalled();
+		}
+		expect(
+			s.logs.filter((line) => line.includes("extension.browser_login_request_blocked")),
+		).toHaveLength(0);
+
+		const blocked = [
+			s.emitRequest("data:text/html,<h1>x</h1>", { resourceType: "document" }),
+			s.emitRequest("data:text/html,<h1>x</h1>", { resourceType: "script", navigation: true }),
+			s.emitRequest("blob:https://evil.example/secret-id", { resourceType: "fetch" }),
+			s.emitRequest("blob:null/secret-blob", { resourceType: "image" }),
+		];
+		for (const req of blocked) {
+			expect(req.abort).toHaveBeenCalledOnce();
+			expect(req.continue).not.toHaveBeenCalled();
+		}
+		const logs = s.logs.filter((line) => line.includes("extension.browser_login_request_blocked"));
+		expect(logs.some((line) => line.includes('"protocol":"blob:"'))).toBe(true);
+		expect(logs.join("\n")).not.toMatch(/secret-id|secret-blob|<h1>x<\/h1>/);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("拦截日志按关键请求与噪点分级去重，24 条噪点不会吞掉后续关键请求日志", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		for (let i = 0; i < 24; i++) {
+			const type = i % 3 === 0 ? "image" : i % 3 === 1 ? "ping" : "other";
+			s.emitRequest(`https://noise${i}.example.net/p`, { resourceType: type });
+		}
+		const critical = s.emitRequest("https://critical.example.net/auth/check?tk=1", {
+			resourceType: "xhr",
+		});
+		expect(critical.abort).toHaveBeenCalledOnce();
+		const criticalLog = s.logs.find(
+			(line) =>
+				line.includes("extension.browser_login_request_blocked") &&
+				line.includes("https://critical.example.net"),
+		);
+		expect(criticalLog).toBeDefined();
+		expect(criticalLog).not.toMatch(/\/auth\/check|tk=1/);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("画面暂停期间的非移动输入记录 no_handler，未聚焦输入框的按键记录 no_focus_target", async () => {
+	const s = fixture(13);
+	const checkGate = deferred<Result>();
+	const checkSession = vi
+		.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>()
+		.mockReturnValue(checkGate.promise);
+	s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+	try {
+		const started = await s.start({ ...site, checkSession });
+		if (!started.ok) throw Error(started.code);
+		s.panel.input({ type: "key", view: 1, key: "5" });
+		await vi.waitFor(() =>
+			expect(
+				s.logs.some(
+					(line) =>
+						line.includes("extension.browser_login_input_ignored") &&
+						line.includes("no_focus_target"),
+				),
+			).toBe(true),
+		);
+		s.panel.input({ type: "check", view: 1 });
+		s.panel.input({ type: "pointer", view: 1, phase: "move", x: 0.2, y: 0.2 });
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.5 });
+		await vi.waitFor(() =>
+			expect(
+				s.logs.some(
+					(line) =>
+						line.includes("extension.browser_login_input_ignored") && line.includes("no_handler"),
+				),
+			).toBe(true),
+		);
+		expect(s.logs.filter((line) => line.includes("no_handler"))).toHaveLength(1);
+	} finally {
+		checkGate.resolve(fail("unauthorized", "done"));
+		await s.dispose();
+	}
+});
+
+it("手动核验失败时记录脱敏的结构化诊断信息（regionKind / frameOrigins / pointerDownCount / lastHit）", async () => {
+	const s = fixture(13);
+	const checkSession = vi
+		.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>()
+		.mockResolvedValue(fail("unauthorized", "private error"));
+	s.child.url = () => "https://verify.example.com/private?tk=abc";
+	s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+	s.page.evaluate.mockResolvedValue({
+		tag: "IFRAME",
+		fullViewport: true,
+		iframeSrc: "https://challenge.example.net/secret/frame?token=xyz",
+	} as never);
+	try {
+		s.cookie.value = "secret-cookie-val";
+		const started = await s.start({ ...site, checkSession });
+		if (!started.ok) throw Error(started.code);
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		s.panel.input({ type: "check", view: 1 });
+		await vi.waitFor(() =>
+			expect(s.logs.some((line) => line.includes("extension.browser_login_check_failed"))).toBe(
+				true,
+			),
+		);
+		const matched = s.logs.find((line) => line.includes("extension.browser_login_check_failed"));
+		expect(matched).toContain('"regionKind":"challenge"');
+		expect(matched).toContain('"pointerDownCount":1');
+		expect(matched).toContain('"https://login.example.com"');
+		expect(matched).toContain('"https://verify.example.com"');
+		expect(matched).toContain('"tag":"IFRAME"');
+		expect(matched).toContain('"fullViewport":true');
+		expect(matched).toContain('"iframeOrigin":"https://challenge.example.net"');
+		expect(matched).not.toMatch(
+			/secret-cookie-val|private error|\/private|tk=abc|\/secret\/frame|token=xyz/,
+		);
+	} finally {
+		await s.dispose();
+	}
+});

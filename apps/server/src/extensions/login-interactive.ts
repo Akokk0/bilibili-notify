@@ -8,6 +8,11 @@ import { type Box, capture, visible } from "./login-page.js";
 import { applyPointer, type LoginPanel } from "./login-panel.js";
 
 type Region = { area: Box; target: Frame; kind: "challenge" | "dialog" | "viewport" };
+export interface InteractiveDiagnostics {
+	regionKind: "challenge" | "dialog" | "viewport" | "none";
+	pointerDownCount: number;
+	lastPointer?: { x: number; y: number };
+}
 type View = Region & { view: number; held: boolean };
 type Check = NonNullable<Extract<LoginPanelEvent, { type: "frame" }>["check"]>;
 type Confirmation =
@@ -130,6 +135,7 @@ export async function runInteractiveLogin(
 	caller: AbortSignal,
 	confirmation: Confirmation,
 	ready: () => void,
+	diagnostics?: InteractiveDiagnostics,
 ) {
 	const session = await page.createCDPSession();
 	const done = new AbortController();
@@ -193,6 +199,7 @@ export async function runInteractiveLogin(
 		view = Math.max(view + 1, check?.view ?? 0);
 		const step: View = { ...region, view, held: false };
 		screen = step;
+		if (diagnostics) diagnostics.regionKind = region.kind;
 		if (confirmation.check) check = { view, status: check?.status ?? "ready" };
 		const current = () => screen === step && valid();
 		panel.handle = async (event) => {
@@ -221,11 +228,22 @@ export async function runInteractiveLogin(
 				return;
 			}
 			if (event.type === "key") {
-				if ((await hasNumberTarget(page, step, options)) && current())
-					await page.keyboard.press(event.key);
+				if (!(await hasNumberTarget(page, step, options))) {
+					if (current()) logIgnored("key", "no_focus_target");
+					return;
+				}
+				if (current()) await page.keyboard.press(event.key);
 				return;
 			}
+			const wasHeld = step.held;
 			await applyPointer(page, step, event, current, (reason) => logIgnored("pointer", reason));
+			if (event.phase === "down" && !wasHeld && step.held && diagnostics) {
+				diagnostics.pointerDownCount++;
+				diagnostics.lastPointer = {
+					x: step.area.x + Math.min(step.area.width - 1, event.x * step.area.width),
+					y: step.area.y + Math.min(step.area.height - 1, event.y * step.area.height),
+				};
+			}
 		};
 	}
 	page.on("framenavigated", navigated);
