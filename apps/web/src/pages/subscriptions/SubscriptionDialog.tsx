@@ -56,7 +56,6 @@ import {
 	type SubscriptionPlatform,
 	visibleFeaturesOf,
 } from "./subscription-source";
-import { SubscriptionFeatures } from "./SubscriptionCard";
 import { resolveTagNames } from "./tag-edit";
 import { TagEditDialog } from "./TagEditDialog";
 
@@ -1354,6 +1353,7 @@ export function GroupMemberTarget({
 	globalFeatures,
 	custom,
 	avatarUrl,
+	featuresBadge,
 	onChange,
 }: Pick<SubscriptionDialogProps, "platform" | "connections" | "capabilities"> & {
 	sub: Subscription;
@@ -1361,6 +1361,7 @@ export function GroupMemberTarget({
 	globalFeatures: FeatureFlagValues;
 	custom: boolean;
 	avatarUrl?: string;
+	featuresBadge?: React.ReactNode;
 	onChange: (next: Subscription, custom: boolean) => void;
 }) {
 	const name = displayName(sub, platform);
@@ -1377,6 +1378,7 @@ export function GroupMemberTarget({
 					sub.cachedProfile?.displayId,
 				),
 				platform,
+				featuresBadge,
 			}}
 			target={target}
 			platform={platformOfTarget(target, connections ?? [])}
@@ -1425,6 +1427,7 @@ function TargetRoutingCard({
 		avatarUrl?: string;
 		accountLabel: string;
 		platform: SubscriptionPlatform;
+		featuresBadge?: React.ReactNode;
 	};
 	target: PushTarget;
 	connections: readonly Connection[];
@@ -1501,14 +1504,8 @@ function TargetRoutingCard({
 								: tx("sourceUi.pages.up.UpDialog.TargetRoutingCard.46", { value1: enabledCount })}
 						</span>
 					</div>
-					{member && !isCustom ? (
-						<div className="mt-1.5">
-							<SubscriptionFeatures
-								sub={sub}
-								platform={member.platform}
-								globalFeatures={globalFeatures}
-							/>
-						</div>
+					{member?.featuresBadge && !isCustom ? (
+						<div className="mt-1.5">{member.featuresBadge}</div>
 					) : null}
 				</div>
 				{isCustom ? (

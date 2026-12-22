@@ -324,6 +324,13 @@ export function GroupTargets({
 															avatarUrl={
 																avatarUrls?.get(sub.id) ?? profileAvatarUrl(sub.cachedProfile)
 															}
+															featuresBadge={
+																<SubscriptionFeatures
+																	sub={sub}
+																	platform={platform}
+																	globalFeatures={features}
+																/>
+															}
 															onChange={(current, mode) => {
 																const custom = new Set(draft.custom);
 																if (mode) custom.add(target.id);

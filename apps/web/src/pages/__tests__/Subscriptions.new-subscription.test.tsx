@@ -168,7 +168,7 @@ async function search(dialog: ReturnType<typeof within>, placeholder: string, qu
 it("在聚合中搜索新账号，保存前只保留草稿，提交一次同时建立订阅与归属", async () => {
 	renderSubs();
 	fireEvent.click(await screen.findByText("创建聚合"));
-	fireEvent.change(screen.getByPlaceholderText("聚合名称"), { target: { value: "我的聚合" } });
+	fireEvent.change(screen.getByLabelText("聚合名称"), { target: { value: "我的聚合" } });
 	fireEvent.click(screen.getByText("从来源添加账号"));
 	const modal = screen.getAllByRole("dialog").at(-1);
 	if (!modal) throw new Error("缺少搜索弹窗");
@@ -178,7 +178,9 @@ it("在聚合中搜索新账号，保存前只保留草稿，提交一次同时�
 	fireEvent.click(await dialog.findByRole("button", { name: /抖音乙/ }));
 	expect(api.post).not.toHaveBeenCalled();
 	expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /抖音乙/ }).checked).toBe(true);
-	fireEvent.click(screen.getByText("保存更改"));
+	fireEvent.click(screen.getByRole("button", { name: "下一步：配置目标" }));
+	expect(api.post).not.toHaveBeenCalled();
+	fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "创建聚合" }));
 	await waitFor(() =>
 		expect(api.post).toHaveBeenCalledExactlyOnceWith(
 			"/api/subscriptions/groups",
