@@ -222,6 +222,114 @@ describe("新建拓展订阅", () => {
 		expect(runtime.configStore.getSubscriptions("effective").every((s) => !s.enabled)).toBe(true);
 		expect(await imageFiles()).toHaveLength(1);
 	});
+	it("PATCH 聚合路由接受 deliveries 中的 features 与 isRestrictedLiveFilterEnabled", async () => {
+		const id = "e1000000-0000-4000-8000-000000000004";
+		const member = { id: SUB_ID, identity: extSub().identity };
+		const createRes = await app.request("/api/subscriptions/groups", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				id,
+				name: "同一主播",
+				enabled: true,
+				avatarSubscriptionId: SUB_ID,
+				memberIds: [SUB_ID],
+				newMembers: [member],
+			}),
+		});
+		expect(createRes.status).toBe(201);
+		const created = runtime.configStore.getSubscription(SUB_ID);
+		expect(created).toBeTruthy();
+		const patchRes = await app.request(`/api/subscriptions/groups/${id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				deliveries: [
+					{
+						id: SUB_ID,
+						before: { routing: created?.routing, extraTargets: created?.extraTargets },
+						after: {
+							routing: created?.routing,
+							extraTargets: created?.extraTargets,
+							features: { post: false },
+							isRestrictedLiveFilterEnabled: true,
+						},
+					},
+				],
+			}),
+		});
+		expect(patchRes.status, await patchRes.clone().text()).toBe(200);
+		expect(runtime.configStore.getSubscription(SUB_ID)?.overrides).toMatchObject({
+			features: { post: false },
+			liveStart: { isRestrictedLiveFilterEnabled: true },
+		});
+	});
+	it("POST 聚合路由支持与 newMembers 同时原子保存 deliveries（路由与默认订阅项）", async () => {
+		const id = "e1000000-0000-4000-8000-000000000005";
+		const connectionId = "e3000000-0000-4000-8000-000000000001";
+		const targetId = "e2000000-0000-4000-8000-000000000001";
+		await runtime.configStore.upsertConnection({
+			id: connectionId,
+			adapterKey: "onebot",
+			platform: "onebot",
+			name: "测试连接",
+			enabled: true,
+			settings: {},
+			platformSnapshot: {
+				label: "OneBot",
+				shortLabel: "OB",
+				color: "#12b7f5",
+				targetKind: "session",
+				scopes: ["group"],
+				addressNouns: { group: "群号" },
+			},
+		});
+		await runtime.configStore.upsertTarget({
+			id: targetId,
+			connectionId,
+			kind: "session",
+			scope: "group",
+			address: "123456",
+			name: "测试群",
+			enabled: true,
+		});
+		const empty = makeEmptySubscription({
+			id: SUB_ID,
+			identity: extSub().identity,
+		});
+		const createRes = await app.request("/api/subscriptions/groups", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				id,
+				name: "原子聚合",
+				enabled: true,
+				avatarSubscriptionId: SUB_ID,
+				memberIds: [SUB_ID],
+				newMembers: [{ id: SUB_ID, identity: extSub().identity }],
+				deliveries: [
+					{
+						id: SUB_ID,
+						before: { routing: empty.routing, extraTargets: empty.extraTargets },
+						after: {
+							routing: { ...empty.routing, post: [targetId] },
+							extraTargets: empty.extraTargets,
+							features: { post: false, extras: { atAllPost: true } },
+							isRestrictedLiveFilterEnabled: true,
+						},
+					},
+				],
+			}),
+		});
+		expect(createRes.status, await createRes.clone().text()).toBe(201);
+		const saved = runtime.configStore.getSubscription(SUB_ID);
+		expect(saved?.subscriptionGroupId).toBe(id);
+		expect(saved?.routing.post).toEqual([targetId]);
+		expect(saved?.overrides).toMatchObject({
+			features: { post: false, extras: { atAllPost: true } },
+			liveStart: { isRestrictedLiveFilterEnabled: true },
+		});
+	});
 	it("候选的资料种进缓存、头像存进图库;资料里是图库引用,读口拿回原样的字节", async () => {
 		const before = Date.now();
 		const res = await post({
