@@ -3,6 +3,8 @@ import {
 	isDeepSeekSpeechEndpoint,
 	resolveAIProfile,
 	resolveSpeechService,
+	VOLCENGINE_ARK_SPEECH_RESOURCE_ID,
+	VOLCENGINE_ARK_SPEECH_URL,
 } from "@bilibili-notify/internal/ai";
 import {
 	Btn,
@@ -12,6 +14,7 @@ import {
 	GlassBox,
 	Icon,
 	LoadingBlock,
+	MonoChip,
 	Picker,
 	TInput,
 } from "@bilibili-notify/ui";
@@ -24,6 +27,11 @@ import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { CONNECTIONS_QUERY, TARGETS_QUERY } from "../../services/list-queries";
 import type { AiSettingsDraft } from "../../types/globals";
+import { externalLinkClick } from "../../utils/externalLink";
+
+const ARK_AGENT_PLAN_URL = "https://ark.volcengine.com/region:cn-beijing/subscription/agent-plan";
+const ARK_VOICE_LIST_URL =
+	"https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh#%E8%B1%86%E5%8C%85%E8%AF%AD%E9%9F%B3%E5%90%88%E6%88%90%E6%A8%A1%E5%9E%8B2-0-%E9%9F%B3%E8%89%B2%E5%88%97%E8%A1%A8";
 
 function originOf(value: string | undefined) {
 	try {
@@ -81,6 +89,20 @@ export function SpeechSettings({
 		{ value: "tide" as const, label: tx("deepseek.speechTide"), color: AI_PURPLE },
 	];
 	const native = isDeepSeekSpeechEndpoint(speech.baseUrl);
+	const arkVoiceHint = (
+		<>
+			{tx("speech.arkVoiceHint")}{" "}
+			<a
+				href={ARK_VOICE_LIST_URL}
+				target="_blank"
+				rel="noreferrer"
+				onClick={externalLinkClick(ARK_VOICE_LIST_URL)}
+				className="text-bn-pink hover:underline"
+			>
+				{tx("speech.arkVoiceList")}
+			</a>
+		</>
+	);
 	const ready =
 		savedService &&
 		service.provider === savedService.provider &&
@@ -89,10 +111,12 @@ export function SpeechSettings({
 		Boolean(
 			savedService.baseUrl &&
 			savedService.voice &&
-			(isDeepSeekSpeechEndpoint(savedService.baseUrl)
-				? savedService.apiKey &&
-					DEEPSEEK_SPEECH_VOICES.some((voice) => voice === savedService.voice)
-				: savedService.model),
+			(savedService.provider === "volcengine-ark"
+				? savedService.apiKey
+				: isDeepSeekSpeechEndpoint(savedService.baseUrl)
+					? savedService.apiKey &&
+						DEEPSEEK_SPEECH_VOICES.some((voice) => voice === savedService.voice)
+					: savedService.model),
 		) &&
 		(service.apiKey === savedService.apiKey ||
 			(typeof service.apiKey === "object" && typeof savedService.apiKey === "object")) &&
@@ -137,6 +161,11 @@ export function SpeechSettings({
 							value={service.provider}
 							options={[
 								{ value: "deepseek", label: "DeepSeek", color: AI_PURPLE },
+								{
+									value: "volcengine-ark",
+									label: tx("speech.volcengineArk"),
+									color: AI_PURPLE,
+								},
 								{ value: "custom", label: tx("speech.custom"), color: AI_PURPLE },
 							]}
 							onChange={(provider) => onChange({ ...speech, provider })}
@@ -166,6 +195,57 @@ export function SpeechSettings({
 									}
 								/>
 							</Field>
+						</>
+					) : service.provider === "volcengine-ark" ? (
+						<>
+							<Field
+								code="ai.speech.arkApiKey"
+								full
+								hint={
+									<>
+										{tx("speech.arkKeyHint")}{" "}
+										<a
+											href={ARK_AGENT_PLAN_URL}
+											target="_blank"
+											rel="noreferrer"
+											onClick={externalLinkClick(ARK_AGENT_PLAN_URL)}
+											className="text-bn-pink hover:underline"
+										>
+											{tx("speech.arkGetKey")}
+										</a>
+									</>
+								}
+							>
+								<DraftSecretInput
+									value={speech.arkApiKey ?? ""}
+									saved={savedSpeech?.arkApiKey}
+									placeholder="ark-…"
+									onChange={(arkApiKey) =>
+										onChange({ ...speech, provider: "volcengine-ark", arkApiKey })
+									}
+								/>
+							</Field>
+							<Field code="ai.speech.arkVoice" hint={arkVoiceHint}>
+								<TInput
+									value={speech.arkVoice ?? ""}
+									onChange={(arkVoice) =>
+										onChange({ ...speech, provider: "volcengine-ark", arkVoice })
+									}
+									placeholder="zh_female_vv_uranus_bigtts"
+								/>
+							</Field>
+							<div className="flex flex-col gap-2 py-2 text-bn-xs text-bn-text-secondary">
+								<div className="flex flex-wrap items-center gap-2">
+									<span className="font-semibold text-bn-text-primary">{tx("speech.model")}</span>
+									<MonoChip>{VOLCENGINE_ARK_SPEECH_RESOURCE_ID}</MonoChip>
+								</div>
+								<div className="flex flex-wrap items-center gap-2">
+									<span className="font-semibold text-bn-text-primary">{tx("speech.baseUrl")}</span>
+									<MonoChip className="whitespace-normal break-all">
+										{VOLCENGINE_ARK_SPEECH_URL}
+									</MonoChip>
+								</div>
+							</div>
 						</>
 					) : (
 						<>

@@ -18,7 +18,10 @@
 import type { GlobalSettings } from "@bilibili-notify/internal";
 import type { ConfigSecrets } from "./secret-store.js";
 
-type ExtraAiSecrets = Pick<ConfigSecrets, "speechApiKey" | "deepseekSpeechApiKey" | "jevApiKey">;
+type ExtraAiSecrets = Pick<
+	ConfigSecrets,
+	"speechApiKey" | "deepseekSpeechApiKey" | "arkSpeechApiKey" | "jevApiKey"
+>;
 
 /** 旧视觉副模型密钥的后缀，用于识别旧袋键的归属。 */
 const LEGACY_VISION_SUFFIX = ":vision";
@@ -138,6 +141,9 @@ function mapAiSecrets(
 							apiKey: extraSecrets.speechApiKey ?? "",
 							...(ai.speech.deepseekApiKey !== undefined
 								? { deepseekApiKey: extraSecrets.deepseekSpeechApiKey ?? "" }
+								: {}),
+							...(ai.speech.arkApiKey !== undefined
+								? { arkApiKey: extraSecrets.arkSpeechApiKey ?? "" }
 								: {}),
 						},
 					}

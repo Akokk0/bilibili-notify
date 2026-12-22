@@ -31,6 +31,7 @@ export interface ConfigSecrets {
 	aiApiKeys?: Record<string, string>;
 	speechApiKey?: string;
 	deepseekSpeechApiKey?: string;
+	arkSpeechApiKey?: string;
 	jevApiKey?: string;
 }
 

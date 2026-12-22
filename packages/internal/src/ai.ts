@@ -246,7 +246,10 @@ export function canSendModelImages(
 }
 
 export const DEEPSEEK_SPEECH_VOICES = ["stella", "tide"] as const;
-export const SPEECH_PROVIDER_IDS = ["deepseek", "custom"] as const;
+export const VOLCENGINE_ARK_SPEECH_URL =
+	"https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional";
+export const VOLCENGINE_ARK_SPEECH_RESOURCE_ID = "seed-tts-2.0";
+export const SPEECH_PROVIDER_IDS = ["deepseek", "volcengine-ark", "custom"] as const;
 
 export const JEV_DEFAULT_BASE_URL = "https://api.typesafe.ai";
 export const JEV_DEFAULT_MODEL = "jev-latest";
@@ -315,12 +318,24 @@ export function resolveSpeechService<S>(
 		voice: string;
 		deepseekApiKey?: S;
 		deepseekVoice?: (typeof DEEPSEEK_SPEECH_VOICES)[number];
+		arkApiKey?: S;
+		arkVoice?: string;
 	},
 	profile: Pick<AiProviderProfileShape<S>, "provider" | "baseUrl" | "apiKey">,
 ) {
 	const official = isOfficialDeepSeekProfile(profile);
 	// 老配置没有语音服务商选项，沿用升级前实际使用的服务。
 	const provider = speech.provider ?? (official ? "deepseek" : "custom");
+	if (provider === "volcengine-ark") {
+		return {
+			provider,
+			usesModelKey: false,
+			baseUrl: VOLCENGINE_ARK_SPEECH_URL,
+			model: VOLCENGINE_ARK_SPEECH_RESOURCE_ID,
+			apiKey: speech.arkApiKey ?? "",
+			voice: speech.arkVoice ?? "",
+		} as const;
+	}
 	if (provider === "custom") {
 		const { baseUrl, model, apiKey, voice } = speech;
 		return { provider, usesModelKey: false, baseUrl, model, apiKey, voice } as const;

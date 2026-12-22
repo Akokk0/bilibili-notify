@@ -3,15 +3,21 @@ import {
 	fail,
 	isDeepSeekSpeechEndpoint,
 	type NotificationPayload,
+	type Failure,
 	ok,
 	type Result,
+	VOLCENGINE_ARK_SPEECH_RESOURCE_ID,
+	VOLCENGINE_ARK_SPEECH_URL,
 } from "@bilibili-notify/internal";
 import { encode } from "silk-wasm";
 import { t } from "../i18n/index.js";
 
-type Speech = Pick<AiSettings["speech"], "baseUrl" | "model" | "apiKey" | "voice">;
+type Speech = Pick<AiSettings["speech"], "provider" | "baseUrl" | "model" | "apiKey" | "voice">;
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_SECONDS = 60;
+const ARK_SAMPLE_RATE = 24000;
+const ARK_BYTES_PER_SECOND = ARK_SAMPLE_RATE * 2;
+const MAX_ARK_STREAM_BYTES = MAX_BYTES * 2;
 
 // A streaming writer may send an empty RIFF header before appending the actual PCM frames.
 function readSpeechWav(wav: Buffer, contentType: string | null): Result<{ wav: Buffer }> {
@@ -63,11 +69,191 @@ function readSpeechWav(wav: Buffer, contentType: string | null): Result<{ wav: B
 	return fail("invalid", t("speech.audio"));
 }
 
+function arkErrorMessage(value: unknown, apiKey: string): string {
+	if (typeof value !== "string") return "—";
+	let sanitized = "";
+	for (const char of value.replaceAll(apiKey, "[redacted]")) {
+		const code = char.codePointAt(0) ?? 0;
+		sanitized += code < 32 || code === 127 ? " " : char;
+	}
+	const message = [...sanitized.trim()].slice(0, 240).join("");
+	return message || "—";
+}
+
+function decodeArkAudio(value: string): Buffer | null {
+	const encoded = value.trim();
+	if (
+		!encoded ||
+		!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) ||
+		encoded.length % 4 === 1 ||
+		(encoded.includes("=") && encoded.length % 4 !== 0)
+	)
+		return null;
+	return Buffer.from(encoded, "base64");
+}
+
+function arkPcmWav(pcm: Buffer): Buffer | null {
+	if (!pcm.length || pcm.length % 2 !== 0) return null;
+	const wav = Buffer.alloc(44 + pcm.length);
+	wav.write("RIFF", 0, "latin1");
+	wav.writeUInt32LE(wav.length - 8, 4);
+	wav.write("WAVEfmt ", 8, "latin1");
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(ARK_SAMPLE_RATE, 24);
+	wav.writeUInt32LE(ARK_BYTES_PER_SECOND, 28);
+	wav.writeUInt16LE(2, 32);
+	wav.writeUInt16LE(16, 34);
+	wav.write("data", 36, "latin1");
+	wav.writeUInt32LE(pcm.length, 40);
+	pcm.copy(wav, 44);
+	return wav;
+}
+
+async function fetchArkSpeech(
+	settings: Speech,
+	input: string,
+	request: typeof fetch,
+): Promise<Result<{ wav: Buffer }>> {
+	const { apiKey, voice } = settings;
+	const signal = AbortSignal.timeout(30_000);
+	try {
+		const response = await request(VOLCENGINE_ARK_SPEECH_URL, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Api-Key": apiKey.trim(),
+				"X-Api-Resource-Id": VOLCENGINE_ARK_SPEECH_RESOURCE_ID,
+			},
+			body: JSON.stringify({
+				req_params: {
+					text: input,
+					speaker: voice.trim(),
+					audio_params: { format: "pcm", sample_rate: ARK_SAMPLE_RATE },
+				},
+			}),
+			redirect: "error",
+			signal,
+		});
+		if (!response.ok || !response.body) {
+			await response.body?.cancel();
+			return fail("unavailable", t("speech.http", { status: response.status }), {
+				upstreamCode: response.status,
+			});
+		}
+
+		const reader = response.body.getReader();
+		const decoder = new TextDecoder("utf-8", { fatal: true });
+		const audio: Buffer[] = [];
+		let pending = "";
+		let audioBytes = 0;
+		let responseBytes = 0;
+		let completed = false;
+		const invalidResponse = () => fail("invalid", t("speech.arkResponse"));
+		const consume = (line: string): Failure | null => {
+			if (!line.trim()) return null;
+			let value: unknown;
+			try {
+				value = JSON.parse(line);
+			} catch {
+				return invalidResponse();
+			}
+			if (!value || typeof value !== "object" || Array.isArray(value)) return invalidResponse();
+			const record = value as Record<string, unknown>;
+			const code = record.code;
+			if (typeof code !== "number" || !Number.isInteger(code)) return invalidResponse();
+			if (code === 20000000) {
+				completed = true;
+				return null;
+			}
+			if (code !== 0) {
+				return fail(
+					"unavailable",
+					t("speech.arkUpstream", {
+						code,
+						message: arkErrorMessage(record.message, apiKey.trim()),
+					}),
+					{ upstreamCode: code },
+				);
+			}
+			const data = record.data;
+			if (data === undefined || data === null || data === "") return null;
+			if (typeof data !== "string") return invalidResponse();
+			const chunk = decodeArkAudio(data);
+			if (!chunk) return invalidResponse();
+			if (audioBytes + chunk.length > MAX_BYTES) return fail("invalid", t("speech.size"));
+			audio.push(chunk);
+			audioBytes += chunk.length;
+			return null;
+		};
+		const cancel = () => reader.cancel().catch(() => {});
+
+		try {
+			read: for (;;) {
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				responseBytes += chunk.value.length;
+				if (responseBytes > MAX_ARK_STREAM_BYTES) {
+					await cancel();
+					return fail("invalid", t("speech.size"));
+				}
+				let decoded: string;
+				try {
+					decoded = decoder.decode(chunk.value, { stream: true });
+				} catch {
+					await cancel();
+					return invalidResponse();
+				}
+				pending += decoded;
+				for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
+					const failed = consume(pending.slice(0, end));
+					pending = pending.slice(end + 1);
+					if (failed) {
+						await cancel();
+						return failed;
+					}
+					if (completed) {
+						await cancel();
+						break read;
+					}
+				}
+			}
+			if (!completed) {
+				let decoded: string;
+				try {
+					decoded = decoder.decode();
+				} catch {
+					return invalidResponse();
+				}
+				const failed = consume(pending + decoded);
+				if (failed) return failed;
+			}
+		} finally {
+			reader.releaseLock();
+		}
+
+		if (!completed) return fail("unavailable", t("speech.arkIncomplete"));
+		if (!audioBytes) return fail("invalid", t("speech.audio"));
+		const wav = arkPcmWav(Buffer.concat(audio, audioBytes));
+		if (!wav) return fail("invalid", t("speech.audio"));
+		return readSpeechWav(wav, "audio/wav");
+	} catch {
+		return fail(signal.aborted ? "timeout" : "unavailable", t("speech.network"));
+	}
+}
+
 export async function fetchSpeech(
 	settings: Speech,
 	input: string,
 	request = fetch,
 ): Promise<Result<{ wav: Buffer }>> {
+	if (settings.provider === "volcengine-ark") {
+		if (!settings.apiKey.trim() || !settings.voice.trim())
+			return fail("not_configured", t("speech.arkConfig"));
+		if (!input.trim() || [...input].length > 4096) return fail("invalid", t("speech.length"));
+		return fetchArkSpeech(settings, input, request);
+	}
 	const { baseUrl, model, voice, apiKey } = settings;
 	const native = isDeepSeekSpeechEndpoint(baseUrl);
 	if (native && (!apiKey.trim() || !["stella", "tide"].includes(voice)))
