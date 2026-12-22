@@ -195,7 +195,12 @@ export function equal(a: Box | undefined, b: Box | undefined) {
 
 // A screenshot requested while the site changes documents can wait for the
 // entire protocol timeout. Drop that frame and inspect the new controls instead.
-export async function capture(session: CDPSession, box: Box, format: "jpeg" | "png") {
+export async function capture(
+	session: CDPSession,
+	box: Box,
+	format: "jpeg" | "png",
+	onTimeout?: () => void,
+) {
 	try {
 		const { data } = await session.send(
 			"Page.captureScreenshot",
@@ -206,7 +211,7 @@ export async function capture(session: CDPSession, box: Box, format: "jpeg" | "p
 				captureBeyondViewport: false,
 				fromSurface: true,
 			},
-			{ timeout: 1500 },
+			{ timeout: 3000 },
 		);
 		return data;
 	} catch (error) {
@@ -214,8 +219,10 @@ export async function capture(session: CDPSession, box: Box, format: "jpeg" | "p
 			error instanceof Error &&
 			(error.name === "TimeoutError" ||
 				/Page\.captureScreenshot timed out|Unable to capture screenshot/.test(error.message))
-		)
+		) {
+			onTimeout?.();
 			return;
+		}
 		throw error;
 	}
 }

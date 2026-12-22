@@ -47,6 +47,7 @@ export function handleLoginConnection(
 	let auth: SourceAuth | undefined;
 	let panel: ReturnType<typeof createLoginPanel> | undefined;
 	let alive = true;
+	let lastFrameView = 0;
 	const stop = () => {
 		if (signal.aborted) return;
 		clearTimeout(timer);
@@ -55,10 +56,17 @@ export function handleLoginConnection(
 		controller.abort();
 		socket.close();
 	};
-	function send(event: LoginPanelEvent) {
-		if (socket.readyState !== WebSocket.OPEN || signal.aborted) return;
-		if (event.type === "frame" && socket.bufferedAmount > 256 * 1024) return;
+	function send(event: LoginPanelEvent): boolean {
+		if (socket.readyState !== WebSocket.OPEN || signal.aborted) return false;
+		if (
+			event.type === "frame" &&
+			event.view === lastFrameView &&
+			socket.bufferedAmount > 256 * 1024
+		)
+			return false;
 		socket.send(JSON.stringify(event));
+		if (event.type === "frame") lastFrameView = event.view;
+		return true;
 	}
 	function failure(code: FailureCode = "unavailable", message = t("sources.auth.operationFailed")) {
 		send({ type: "error", code, message });

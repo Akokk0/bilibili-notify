@@ -1,15 +1,17 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { LoginPanelEvent, LoginPanelInput } from "@bilibili-notify/contract";
-import type { BrowserLoginRequest } from "@bilibili-notify/internal";
+import type { BrowserLoginRequest, Logger } from "@bilibili-notify/internal";
 import type { BrowserLoginOptions } from "@bilibili-notify/internal/extension";
 import type { Frame, Page } from "puppeteer-core";
+import { logText } from "../i18n/index.js";
 import { type Box, capture, equal, type FieldAction, visible } from "./login-page.js";
 import { createLoginSms } from "./login-sms.js";
 
 // The request is an identity capability. Extensions see only cancellation, never the socket.
 export interface LoginPanel {
 	origin: string;
-	send: (event: LoginPanelEvent) => void;
+	logger?: Logger;
+	send: (event: LoginPanelEvent) => boolean | void;
 	check?: (view: number) => void;
 	handle?: (input: LoginPanelInput) => Promise<void>;
 }
@@ -62,7 +64,14 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 					if (current.tail === item) current.tail = undefined;
 					if (!signal.aborted && panel.handle === handle) await handle(item.event);
 				})
-				.catch(() => {})
+				.catch((error) => {
+					panel.logger?.warn(logText("log.extension.browserLoginInputIgnored"), {
+						event: "extension.browser_login_input_ignored",
+						inputType: item.event.type,
+						reason: "handler_error",
+						errorName: error instanceof Error ? error.name : typeof error,
+					});
+				})
 				.finally(() => {
 					current.queued--;
 				});
@@ -80,28 +89,47 @@ export async function applyPointer(
 	step: { area: Box; held: boolean },
 	event: Extract<LoginPanelInput, { type: "pointer" }>,
 	current: () => boolean,
+	onIgnored?: (reason: "out_of_bounds" | "held_mismatch") => void,
 ) {
 	const region = step.area;
 	const { x, y, phase } = event;
-	if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
-	if (phase === "cancel") {
-		if (step.held) await page.mouse.up();
-		step.held = false;
+	if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) {
+		if (phase !== "move") onIgnored?.("out_of_bounds");
 		return;
 	}
-	if (phase === "down" ? step.held : !step.held) return;
+	if (phase === "cancel") {
+		const held = step.held;
+		step.held = false;
+		if (held) await page.mouse.up();
+		return;
+	}
+	if (phase === "down" ? step.held : !step.held) {
+		if (phase !== "move") onIgnored?.("held_mismatch");
+		return;
+	}
 	await page.mouse.move(
 		region.x + Math.min(region.width - 1, x * region.width),
 		region.y + Math.min(region.height - 1, y * region.height),
 	);
-	if (!current()) return;
+	if (!current()) {
+		if (phase === "up" && step.held) {
+			step.held = false;
+			await page.mouse.up().catch(() => {});
+		}
+		return;
+	}
 	if (phase === "down") {
-		step.held = true;
-		await page.mouse.down();
+		try {
+			step.held = true;
+			await page.mouse.down();
+		} catch (error) {
+			step.held = false;
+			throw error;
+		}
 	}
 	if (phase === "up") {
-		await page.mouse.up();
 		step.held = false;
+		await page.mouse.up();
 	}
 }
 
