@@ -1085,6 +1085,7 @@ export default function Subscriptions() {
 
 			{groupDraft && (
 				<SubscriptionGroupDialog
+					key={groupDraft.group?.id ?? "new"}
 					draft={groupDraft}
 					inputs={{
 						targets,
@@ -1127,8 +1128,8 @@ export default function Subscriptions() {
 					sources={sourceTable}
 					onClose={() => setGroupDraft(null)}
 					onSaved={() => {
-						setGroupDraft(null);
 						setSelection(new Set());
+						setGroupDraft(null);
 					}}
 				/>
 			)}

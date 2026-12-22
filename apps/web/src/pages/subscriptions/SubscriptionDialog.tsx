@@ -230,7 +230,7 @@ export interface SubscriptionDialogProps {
  * JSON.stringify 比较,对 key 序 / undefined 敏感 → 仅字段顺序不同即误判
  * dirty,关闭时假阳弹"丢弃未保存?"。与 subscription 包同策略。
  */
-function stableStr(value: unknown): string {
+export function stableStr(value: unknown): string {
 	if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
 	if (Array.isArray(value)) return `[${value.map(stableStr).join(",")}]`;
 	const obj = value as Record<string, unknown>;
@@ -369,6 +369,54 @@ export function setMemberMode(
 	return { ...d, routing, extraTargets };
 }
 
+export function setMemberFeature(
+	d: Subscription,
+	k: FeatureKey,
+	on: boolean,
+	globalFeatures: FeatureFlagValues,
+): Subscription {
+	const { [k]: _drop, ...rest } = d.overrides.features ?? {};
+	const next: FeaturesOverride = on === globalFeatures[k] ? rest : { ...rest, [k]: on };
+	return { ...d, overrides: { ...d.overrides, features: compactFeatures(next) } };
+}
+
+export function setMemberExtraFeature(
+	d: Subscription,
+	k: ExtraKey,
+	on: boolean,
+	globalFeatures: FeatureFlagValues,
+): Subscription {
+	const cur = d.overrides.features ?? {};
+	const { [k]: _drop, ...extras } = cur.extras ?? {};
+	const nextExtras = on === globalFeatures.extras[k] ? extras : { ...extras, [k]: on };
+	return {
+		...d,
+		overrides: {
+			...d.overrides,
+			features: compactFeatures({ ...cur, extras: nextExtras }),
+		},
+	};
+}
+
+export function setMemberRestrictedLiveFilter(
+	d: Subscription,
+	on: boolean,
+	globalLiveStart: LiveStartSettings,
+): Subscription {
+	const { isRestrictedLiveFilterEnabled: _drop, ...rest } = d.overrides.liveStart ?? {};
+	const next =
+		on === globalLiveStart.isRestrictedLiveFilterEnabled
+			? rest
+			: { ...rest, isRestrictedLiveFilterEnabled: on };
+	return {
+		...d,
+		overrides: {
+			...d.overrides,
+			...(Object.keys(next).length > 0 ? { liveStart: next } : { liveStart: undefined }),
+		},
+	};
+}
+
 export function SubscriptionDialog({
 	sub,
 	targets,
@@ -489,31 +537,12 @@ export function SubscriptionDialog({
 	 * value === global default 时删 override,保持 schema 干净。
 	 */
 	function setFeatureEnabled(k: FeatureKey, on: boolean): void {
-		setDraft((d) => {
-			if (!d) return d;
-			const { [k]: _drop, ...rest } = d.overrides.features ?? {};
-			const next: FeaturesOverride = on === globalFeatures[k] ? rest : { ...rest, [k]: on };
-			return { ...d, overrides: { ...d.overrides, features: compactFeatures(next) } };
-		});
+		setDraft((d) => (d ? setMemberFeature(d, k, on, globalFeatures) : d));
 	}
 
 	/** 不推送受限直播:写 `overrides.liveStart.isRestrictedLiveFilterEnabled`,与全局相同就删覆盖。 */
 	function setRestrictedLiveFilter(on: boolean): void {
-		setDraft((d) => {
-			if (!d) return d;
-			const { isRestrictedLiveFilterEnabled: _drop, ...rest } = d.overrides.liveStart ?? {};
-			const next =
-				on === globalLiveStart.isRestrictedLiveFilterEnabled
-					? rest
-					: { ...rest, isRestrictedLiveFilterEnabled: on };
-			return {
-				...d,
-				overrides: {
-					...d.overrides,
-					...(Object.keys(next).length > 0 ? { liveStart: next } : { liveStart: undefined }),
-				},
-			};
-		});
+		setDraft((d) => (d ? setMemberRestrictedLiveFilter(d, on, globalLiveStart) : d));
 	}
 
 	/**
@@ -521,19 +550,7 @@ export function SubscriptionDialog({
 	 * 那一个键,与全局默认相同就不落。它们没有自己的路由,跟着各自的主特性走。
 	 */
 	function setExtraEnabled(k: ExtraKey, on: boolean): void {
-		setDraft((d) => {
-			if (!d) return d;
-			const cur = d.overrides.features ?? {};
-			const { [k]: _drop, ...extras } = cur.extras ?? {};
-			const nextExtras = on === globalFeatures.extras[k] ? extras : { ...extras, [k]: on };
-			return {
-				...d,
-				overrides: {
-					...d.overrides,
-					features: compactFeatures({ ...cur, extras: nextExtras }),
-				},
-			};
-		});
+		setDraft((d) => (d ? setMemberExtraFeature(d, k, on, globalFeatures) : d));
 	}
 
 	/**
@@ -766,54 +783,15 @@ export function SubscriptionDialog({
 					<p className="mb-2 text-bn-xs text-bn-text-secondary">
 						{tx("sourceUi.pages.up.UpDialog.UpDialog.21")}
 					</p>
-					<div className="space-y-2">
-						{featureGroups.map((g) => (
-							<div
-								key={g.label}
-								className="overflow-hidden rounded-lg border border-bn-border bg-bn-surface"
-							>
-								<div className="border-b border-bn-border-subtle bg-bn-surface-muted px-3 py-1.5 text-bn-2xs font-bold uppercase tracking-wider text-bn-text-tertiary">
-									{g.label}
-								</div>
-								<div className="grid grid-cols-2 gap-x-4 gap-y-2 px-3 py-2">
-									{g.keys.map(({ key, sub: featSub }) => {
-										const parentOn = effFeature(draft, key, globalFeatures);
-										return (
-											<div key={key}>
-												<FeatureToggleRow
-													label={labelOf(key)}
-													sub={featSub}
-													value={parentOn}
-													onChange={(on) => setFeatureEnabled(key, on)}
-												/>
-												<ExtraInlineToggles
-													feature={key}
-													keys={extrasFor(key)}
-													labelOf={labelOf}
-													parentOn={parentOn}
-													value={(k) => effExtra(draft, k, globalFeatures)}
-													onChange={setExtraEnabled}
-												/>
-											</div>
-										);
-									})}
-									{g.keys.some(({ key }) => key === "liveStart" || key === "liveEnd") ? (
-										<div className="col-span-2 border-t border-bn-border-subtle pt-2">
-											<FeatureToggleRow
-												label={tx("sourceUi.config.field.labels.label.189")}
-												sub={tx("sourceUi.config.field.labels.hint.190")}
-												value={
-													draft.overrides.liveStart?.isRestrictedLiveFilterEnabled ??
-													globalLiveStart.isRestrictedLiveFilterEnabled
-												}
-												onChange={setRestrictedLiveFilter}
-											/>
-										</div>
-									) : null}
-								</div>
-							</div>
-						))}
-					</div>
+					<SubscriptionFeatureSwitches
+						sub={draft}
+						platform={ext}
+						globalFeatures={globalFeatures}
+						globalLiveStart={globalLiveStart}
+						onToggleFeature={setFeatureEnabled}
+						onToggleExtra={setExtraEnabled}
+						onToggleRestrictedLive={setRestrictedLiveFilter}
+					/>
 				</section>
 
 				{/* 推送目标 */}
@@ -1016,7 +994,88 @@ export function SubscriptionDialog({
 
 // ── Section header ───────────────────────────────────────────────────────────
 
-function SectionHeader({ label }: { label: string }) {
+export function SubscriptionFeatureSwitches({
+	sub,
+	platform,
+	globalFeatures,
+	globalLiveStart,
+	scopeName,
+	onToggleFeature,
+	onToggleExtra,
+	onToggleRestrictedLive,
+}: {
+	sub: Subscription;
+	platform: SubscriptionPlatform;
+	globalFeatures: FeatureFlagValues;
+	globalLiveStart: LiveStartSettings;
+	scopeName?: string;
+	onToggleFeature: (k: FeatureKey, on: boolean) => void;
+	onToggleExtra: (k: ExtraKey, on: boolean) => void;
+	onToggleRestrictedLive: (on: boolean) => void;
+}) {
+	const tx = useT();
+	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, platform);
+	const featureGroups = featureGroupsFor(platform, visibleFeaturesOf(sub, platform), labelOf);
+	const extrasFor = (feature: FeatureKey): ExtraKey[] =>
+		extrasUnder(feature).filter((k) => platform.supportedExtras.includes(k));
+	const restrictedLabel = tx("sourceUi.config.field.labels.label.189");
+	return (
+		<div className="space-y-2">
+			{featureGroups.map((g) => (
+				<div
+					key={g.label}
+					className="overflow-hidden rounded-lg border border-bn-border bg-bn-surface"
+				>
+					<div className="border-b border-bn-border-subtle bg-bn-surface-muted px-3 py-1.5 text-bn-2xs font-bold uppercase tracking-wider text-bn-text-tertiary">
+						{g.label}
+					</div>
+					<div className="grid grid-cols-2 gap-x-4 gap-y-2 px-3 py-2">
+						{g.keys.map(({ key, sub: featSub }) => {
+							const parentOn = effFeature(sub, key, globalFeatures);
+							const featLabel = labelOf(key);
+							return (
+								<div key={key}>
+									<FeatureToggleRow
+										label={featLabel}
+										sub={featSub}
+										value={parentOn}
+										ariaLabel={scopeName ? `${featLabel} · ${scopeName}` : undefined}
+										onChange={(on) => onToggleFeature(key, on)}
+									/>
+									<ExtraInlineToggles
+										feature={key}
+										keys={extrasFor(key)}
+										labelOf={labelOf}
+										scopeName={scopeName}
+										parentOn={parentOn}
+										value={(k) => effExtra(sub, k, globalFeatures)}
+										onChange={onToggleExtra}
+									/>
+								</div>
+							);
+						})}
+						{g.keys.some(({ key }) => key === "liveStart" || key === "liveEnd") ? (
+							<div className="col-span-2 border-t border-bn-border-subtle pt-2">
+								<FeatureToggleRow
+									label={restrictedLabel}
+									sub={tx("sourceUi.config.field.labels.hint.190")}
+									value={
+										sub.overrides.liveStart?.isRestrictedLiveFilterEnabled ??
+										globalLiveStart.isRestrictedLiveFilterEnabled
+									}
+									ariaLabel={scopeName ? `${restrictedLabel} · ${scopeName}` : undefined}
+									onChange={onToggleRestrictedLive}
+								/>
+							</div>
+						) : null}
+					</div>
+				</div>
+			))}
+		</div>
+	);
+}
+
+export function SectionHeader({ label }: { label: string }) {
 	return (
 		<div className="mb-1.5 text-bn-2xs font-bold uppercase tracking-wider text-bn-text-tertiary">
 			{label}
@@ -1050,16 +1109,18 @@ function FeatureToggleRow({
 	label,
 	sub,
 	value,
+	ariaLabel,
 	onChange,
 }: {
 	label: string;
 	sub?: string;
 	value: boolean;
+	ariaLabel?: string;
 	onChange: (on: boolean) => void;
 }) {
 	return (
 		<div className="flex items-center gap-2.5">
-			<Toggle value={value} onChange={onChange} size="sm" />
+			<Toggle value={value} onChange={onChange} size="sm" {...(ariaLabel ? { ariaLabel } : {})} />
 			<div className="min-w-0 flex-1">
 				<div
 					className={`text-bn-sm font-semibold ${
@@ -1133,6 +1194,7 @@ function ExtraInlineToggles({
 	feature,
 	keys,
 	labelOf,
+	scopeName,
 	parentOn,
 	value,
 	onChange,
@@ -1141,6 +1203,7 @@ function ExtraInlineToggles({
 	/** 这把主特性下面摆哪几把附加项(拓展订阅不摆只有 B 站报得出的那几把)。 */
 	keys: readonly ExtraKey[];
 	labelOf: FeatureLabelOf;
+	scopeName?: string;
 	parentOn: boolean;
 	value: (k: ExtraKey) => boolean;
 	onChange: (k: ExtraKey, on: boolean) => void;
@@ -1157,7 +1220,11 @@ function ExtraInlineToggles({
 					label={extraLabelOf(k)}
 					// 带上所属主特性:@全体 在动态与开播下各有一枚,光一句「@全体」读屏分不清
 					// 是哪一枚 —— 同一屏里两个同名控件,按名字找必然找错一个。
-					ariaLabel={`${extraLabelOf(k)} · ${labelOf(feature)}`}
+					ariaLabel={
+						scopeName
+							? `${extraLabelOf(k)} · ${labelOf(feature)} · ${scopeName}`
+							: `${extraLabelOf(k)} · ${labelOf(feature)}`
+					}
 					hint={extraHint(k, labelOf)}
 					offHint={extraOffHint(k, labelOf)}
 				/>
@@ -1285,18 +1352,34 @@ export function GroupMemberTarget({
 	capabilities,
 	globalFeatures,
 	custom,
+	avatarUrl,
+	featuresBadge,
 	onChange,
 }: Pick<SubscriptionDialogProps, "platform" | "connections" | "capabilities"> & {
 	sub: Subscription;
 	target: PushTarget;
 	globalFeatures: FeatureFlagValues;
 	custom: boolean;
+	avatarUrl?: string;
+	featuresBadge?: React.ReactNode;
 	onChange: (next: Subscription, custom: boolean) => void;
 }) {
+	const name = displayName(sub, platform);
 	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, platform);
 	return (
 		<TargetRoutingCard
-			memberName={displayName(sub, platform)}
+			member={{
+				name,
+				color: subscriptionColor(sub, platform),
+				avatarUrl: avatarUrl ?? profileAvatarUrl(sub.cachedProfile),
+				accountLabel: creatorAccountLabel(
+					subscriptionIdentityOf(sub),
+					platform,
+					sub.cachedProfile?.displayId,
+				),
+				platform,
+				featuresBadge,
+			}}
 			target={target}
 			platform={platformOfTarget(target, connections ?? [])}
 			connections={connections ?? []}
@@ -1320,7 +1403,7 @@ export function GroupMemberTarget({
 }
 
 function TargetRoutingCard({
-	memberName,
+	member,
 	target,
 	connections,
 	platform,
@@ -1338,7 +1421,14 @@ function TargetRoutingCard({
 	onSetExtra,
 	onDetach,
 }: {
-	memberName?: string;
+	member?: {
+		name: string;
+		color: string;
+		avatarUrl?: string;
+		accountLabel: string;
+		platform: SubscriptionPlatform;
+		featuresBadge?: React.ReactNode;
+	};
 	target: PushTarget;
 	connections: readonly Connection[];
 	/** 目标的平台,取自它挂着的连接;连接不在(或还没加载回来)是 `undefined`。 */
@@ -1367,35 +1457,78 @@ function TargetRoutingCard({
 		: features.filter((k) => effFeature(sub, k, globalFeatures)).length;
 
 	return (
-		<div className="overflow-hidden rounded-lg border border-bn-border bg-bn-surface">
+		<div
+			className={member ? "" : "overflow-hidden rounded-lg border border-bn-border bg-bn-surface"}
+		>
 			{/* Header */}
-			<div className="flex items-center gap-2.5 px-3 py-2.5">
+			<div className="flex items-center gap-2.5 px-3.5 py-2.5">
+				{member ? (
+					<Avatar name={member.name} color={member.color} url={member.avatarUrl} size={28} />
+				) : null}
 				<div className="min-w-0 flex-1">
-					<div className="truncate text-bn-sm font-semibold text-bn-text-primary">
-						{memberName ?? <TargetLabel target={target} connections={connections} />}
+					<div className="flex min-w-0 items-center gap-1.5">
+						{member?.platform.showBadge ? (
+							<span
+								role="img"
+								aria-label={member.platform.label}
+								title={member.platform.label}
+								className="inline-flex shrink-0 items-center"
+							>
+								{member.platform.icon ? (
+									<DescriptorIcon
+										descriptor={{
+											icon: member.platform.icon,
+											color: member.platform.color ?? "var(--color-bn-inactive)",
+											shortLabel: member.platform.shortLabel ?? member.platform.label,
+										}}
+										size={14}
+									/>
+								) : (
+									<Icon.globe size={14} />
+								)}
+							</span>
+						) : null}
+						<span className="truncate text-bn-sm font-semibold text-bn-text-primary">
+							{member ? member.name : <TargetLabel target={target} connections={connections} />}
+						</span>
 					</div>
-					<div className="mt-0.5 text-bn-xs text-bn-text-secondary">
-						{isCustom
-							? tx("sourceUi.pages.up.UpDialog.TargetRoutingCard.45")
-							: tx("sourceUi.pages.up.UpDialog.TargetRoutingCard.46", { value1: enabledCount })}
+					<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-bn-xs text-bn-text-secondary">
+						{member ? (
+							<span className="truncate tabular-nums text-bn-text-tertiary">
+								{member.accountLabel}
+							</span>
+						) : null}
+						<span>
+							{isCustom
+								? tx("sourceUi.pages.up.UpDialog.TargetRoutingCard.45")
+								: tx("sourceUi.pages.up.UpDialog.TargetRoutingCard.46", { value1: enabledCount })}
+						</span>
 					</div>
+					{member?.featuresBadge && !isCustom ? (
+						<div className="mt-1.5">{member.featuresBadge}</div>
+					) : null}
 				</div>
 				{isCustom ? (
 					<span className="text-bn-2xs tabular-nums text-bn-text-tertiary">
 						{enabledCount}/{features.length}
 					</span>
 				) : null}
+				{member ? (
+					<span className="shrink-0 text-bn-2xs text-bn-text-tertiary">
+						{tx("subs.groups.customShort")}
+					</span>
+				) : null}
 				<Toggle
 					value={isCustom}
 					onChange={onToggleMode}
-					ariaLabel={memberName ? tx("subs.groups.custom", { name: memberName }) : undefined}
+					ariaLabel={member ? tx("subs.groups.custom", { name: member.name }) : undefined}
 					size="sm"
 				/>
 				<IconButton
 					icon={<Icon.close size={11} />}
 					label={
-						memberName
-							? tx("subs.groups.removeRoute", { name: memberName })
+						member
+							? tx("subs.groups.removeRoute", { name: member.name })
 							: tx("sourceUi.pages.up.UpDialog.label.47")
 					}
 					size="md"

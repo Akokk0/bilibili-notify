@@ -27,9 +27,19 @@ export interface AvatarProps {
 	status?: "live" | "living" | "off";
 	/** 头像地址:有就显图,没有或图裂了显首字母渐变底。 */
 	url?: string;
+	/** 没有图片（或图裂了）时的占位图标;不传则退回首字母。 */
+	fallbackIcon?: ReactNode;
 }
 
-export function Avatar({ name, color, size = 44, ring = false, status, url }: AvatarProps) {
+export function Avatar({
+	name,
+	color,
+	size = 44,
+	ring = false,
+	status,
+	url,
+	fallbackIcon,
+}: AvatarProps) {
 	// 记的是「裂掉的是哪个地址」而不是一个布尔:地址一变自然重新试,不用另写重置。
 	const [brokenUrl, setBrokenUrl] = useState<string>();
 	const showImage = !!url && url !== brokenUrl;
@@ -64,7 +74,7 @@ export function Avatar({ name, color, size = 44, ring = false, status, url }: Av
 						}}
 					/>
 				) : (
-					(name?.[0] ?? "?")
+					(fallbackIcon ?? name?.[0] ?? "?")
 				)}
 			</div>
 			{status === "live" ? (
@@ -1007,21 +1017,20 @@ export interface CheckRowProps {
 	checked: boolean;
 	onChange: (next: boolean) => void;
 	children: ReactNode;
+	/** 可选行尾操作区（置于 `<label>` 外，点击不误触勾选）。 */
+	aside?: ReactNode;
 }
 
 /** 多选列表的选项行:粉色勾选方块 + 文本,checkbox 本体 sr-only。 */
-export function CheckRow({ checked, onChange, children }: CheckRowProps) {
-	return (
-		<label
-			// 多选列表的一行 = 候选行。是 `<label>` 而不是 `<button>`(覆盖守卫扫不到
-			// 它),但形态与下拉菜单行、搜索结果同族,共用 option 不新造词。
-			data-bn={checked ? "option option-active" : "option"}
-			className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-bn-base transition ${
-				checked
-					? "border-bn-pink/60 bg-bn-pink/10 font-semibold text-bn-text-primary"
-					: "border-bn-border bg-bn-surface text-bn-text-secondary hover:border-bn-pink/40 hover:bg-bn-surface-muted"
-			}`}
-		>
+export function CheckRow({ checked, onChange, children, aside }: CheckRowProps) {
+	const shellCls = `flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-bn-base transition ${
+		checked
+			? "border-bn-pink/60 bg-bn-pink/10 font-semibold text-bn-text-primary"
+			: "border-bn-border bg-bn-surface text-bn-text-secondary hover:border-bn-pink/40 hover:bg-bn-surface-muted"
+	}`;
+	const hook = checked ? "option option-active" : "option";
+	const inner = (
+		<>
 			<input
 				type="checkbox"
 				checked={checked}
@@ -1036,7 +1045,27 @@ export function CheckRow({ checked, onChange, children }: CheckRowProps) {
 			>
 				{checked ? <Icon.check size={11} /> : null}
 			</span>
-			<span className="truncate">{children}</span>
+			<span className="min-w-0 flex-1 truncate">{children}</span>
+		</>
+	);
+	if (aside !== undefined) {
+		return (
+			<div data-bn={hook} className={shellCls}>
+				<label className="relative flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+					{inner}
+				</label>
+				<div className="flex shrink-0 items-center gap-1">{aside}</div>
+			</div>
+		);
+	}
+	return (
+		<label
+			// 多选列表的一行 = 候选行。是 `<label>` 而不是 `<button>`(覆盖守卫扫不到
+			// 它),但形态与下拉菜单行、搜索结果同族,共用 option 不新造词。
+			data-bn={hook}
+			className={`relative cursor-pointer ${shellCls}`}
+		>
+			{inner}
 		</label>
 	);
 }

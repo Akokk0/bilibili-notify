@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { isCookiePublicSuffix } from "@bilibili-notify/http";
-import { fail, ok, type Result } from "@bilibili-notify/internal";
+import { fail, type Logger, ok, type Result } from "@bilibili-notify/internal";
 import type {
 	BrowserLoginOptions,
 	ExtensionContext,
@@ -72,22 +72,38 @@ async function restrict(
 	domains: readonly string[],
 	blocked: AbortController,
 	verificationOrigins: readonly string[],
+	logger: Logger,
 ) {
+	const seenBlocked = new Set<string>();
 	await page.setBypassServiceWorker(true);
 	await page.setRequestInterception(true);
 	page.on("request", (req) => {
 		const dest = URL.parse(req.url());
 		const navigation = req.isNavigationRequest();
+		const mainFrame = req.frame() === page.mainFrame();
 		const permitted =
 			dest &&
 			((validWebUrl(dest, domains) &&
 				(!navigation ||
 					url.origin === dest.origin ||
-					(req.frame() !== null &&
-						req.frame() !== page.mainFrame() &&
-						verificationOrigins.includes(dest.origin)))) ||
+					(req.frame() !== null && !mainFrame && verificationOrigins.includes(dest.origin)))) ||
 				(!navigation && dest.protocol === "data:" && req.resourceType() === "image"));
-		if (!permitted && navigation && req.frame() === page.mainFrame()) blocked.abort();
+		if (!permitted) {
+			const origin = dest?.origin ?? "invalid";
+			const resourceType = req.resourceType();
+			const key = `${origin}|${resourceType}|${navigation ? 1 : 0}|${mainFrame ? 1 : 0}`;
+			if (seenBlocked.size < 24 && !seenBlocked.has(key)) {
+				seenBlocked.add(key);
+				logger.warn(logText("log.extension.browserLoginRequestBlocked"), {
+					event: "extension.browser_login_request_blocked",
+					origin,
+					resourceType,
+					navigation,
+					mainFrame,
+				});
+			}
+			if (navigation && mainFrame) blocked.abort();
+		}
 		void (permitted ? req.continue({}, 0) : req.abort()).catch(() => {});
 	});
 }
@@ -160,17 +176,45 @@ async function checkSnapshot(
 	parent: AbortSignal,
 	names: readonly string[],
 	check: NonNullable<InteractiveLoginOptions["checkSession"]>,
+	logger: Logger,
 ): Promise<Completion> {
 	const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)]);
+	let logged = false;
+	async function logFailed(code: string) {
+		if (logged || parent.aborted) return;
+		logged = true;
+		const cookies = await loginCookies(page, url).catch(() => []);
+		const hasRequiredCookie = cookies.some(
+			(c) => c.value && names.includes(c.key) && url.pathname.startsWith(c.path),
+		);
+		const cookieNames = [...new Set(cookies.map((c) => c.key))].sort().slice(0, 30);
+		logger.warn(logText("log.extension.browserLoginCheckFailed"), {
+			event: "extension.browser_login_check_failed",
+			code,
+			hasRequiredCookie,
+			cookieNames,
+		});
+	}
 	const expired = new Promise<Completion>((resolve) => {
-		signal.addEventListener("abort", () => resolve(failure("timeout")), { once: true });
+		signal.addEventListener(
+			"abort",
+			() => {
+				if (!parent.aborted) void logFailed("timeout");
+				resolve(failure("timeout"));
+			},
+			{ once: true },
+		);
 	});
 	async function verify() {
 		signal.throwIfAborted();
 		const candidate = await snapshot(page, url, redact, signal, names);
-		if (!candidate.ok) return candidate;
+		if (!candidate.ok) {
+			await logFailed(candidate.code);
+			return candidate;
+		}
 		signal.throwIfAborted();
 		const result = await check(candidate.cookieSnapshot, signal);
+		if (!result.ok) await logFailed(result.code);
 		// The website may rotate its cookies during verification.
 		return result.ok ? candidate : result;
 	}
@@ -199,6 +243,7 @@ export function createBrowserLogin(
 		let restriction: ReturnType<typeof fail> | undefined;
 		const panel = request ? takeLoginPanel(request) : undefined;
 		if (request && !panel) return failure("invalid");
+		if (panel) panel.logger = ctx.logger;
 		const signal = AbortSignal.any([
 			caller,
 			ctx.signal,
@@ -253,7 +298,7 @@ export function createBrowserLogin(
 			try {
 				signal.throwIfAborted();
 				const page = await browser.newPage();
-				await restrict(page, url, domains, blocked, origins);
+				await restrict(page, url, domains, blocked, origins, ctx.logger);
 				if (flow.interactive) {
 					// A user gesture can open a new tab even with popup blocking enabled.
 					page.on("popup", (popup) => {
@@ -293,7 +338,16 @@ export function createBrowserLogin(
 					const { checkSession, sessionCookieNames } = flow.options;
 					const check =
 						checkSession &&
-						(() => checkSnapshot(page, url, ctx.redact, signal, sessionCookieNames, checkSession));
+						(() =>
+							checkSnapshot(
+								page,
+								url,
+								ctx.redact,
+								signal,
+								sessionCookieNames,
+								checkSession,
+								ctx.logger,
+							));
 					stage = "interactive";
 					const verified = await runInteractiveLogin(
 						page,

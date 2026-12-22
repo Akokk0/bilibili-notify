@@ -1814,20 +1814,62 @@ class NodeConfigStore implements ConfigStore {
 				const change = changes.get(sub.id);
 				if (change) {
 					if (
-						!isDeepStrictEqual(change.before, {
-							routing: sub.routing,
-							extraTargets: sub.extraTargets,
-						})
+						!isDeepStrictEqual(
+							{
+								routing: change.before.routing,
+								extraTargets: change.before.extraTargets,
+							},
+							{
+								routing: sub.routing,
+								extraTargets: sub.extraTargets,
+							},
+						)
 					)
 						throw ConfigValidationError.conflict(
 							"subscriptions",
 							tr("config.groups.targetsChanged"),
 						);
+					const nextOverrides = { ...sub.overrides };
+					if (change.before.features !== undefined || change.after.features !== undefined) {
+						if (!isDeepStrictEqual(change.before.features, sub.overrides.features))
+							throw ConfigValidationError.conflict(
+								"subscriptions",
+								tr("config.groups.targetsChanged"),
+							);
+						if (change.after.features !== undefined) nextOverrides.features = change.after.features;
+						else delete nextOverrides.features;
+					}
+					if (
+						change.before.isRestrictedLiveFilterEnabled !== undefined ||
+						change.after.isRestrictedLiveFilterEnabled !== undefined
+					) {
+						if (
+							change.before.isRestrictedLiveFilterEnabled !==
+							sub.overrides.liveStart?.isRestrictedLiveFilterEnabled
+						)
+							throw ConfigValidationError.conflict(
+								"subscriptions",
+								tr("config.groups.targetsChanged"),
+							);
+						const { isRestrictedLiveFilterEnabled: _drop, ...restLiveStart } =
+							nextOverrides.liveStart ?? {};
+						if (change.after.isRestrictedLiveFilterEnabled !== undefined) {
+							nextOverrides.liveStart = {
+								...restLiveStart,
+								isRestrictedLiveFilterEnabled: change.after.isRestrictedLiveFilterEnabled,
+							};
+						} else if (Object.keys(restLiveStart).length > 0) {
+							nextOverrides.liveStart = restLiveStart;
+						} else {
+							delete nextOverrides.liveStart;
+						}
+					}
 					const updated = SubscriptionSchema.safeParse({
 						...sub,
 						subscriptionGroupId: id,
 						routing: change.after.routing,
 						extraTargets: change.after.extraTargets,
+						overrides: nextOverrides,
 					});
 					if (!updated.success) throw ConfigValidationError.fromZod("subscriptions", updated.error);
 					assertNewRoutesExist(sub, updated.data, this.targets);

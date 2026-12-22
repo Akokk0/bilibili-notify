@@ -17,15 +17,27 @@ const site = {
 };
 
 // 模拟独立浏览器的边界。没有二维码选择器，也不向官网发请求。
-function fixture(revision = 12) {
+function fixture(revision = 12, onSend?: (event: LoginPanelEvent) => boolean | void) {
 	const controller = new AbortController();
 	const events: LoginPanelEvent[] = [];
-	const panel = createLoginPanel("https://login.example.com", controller.signal, (e) =>
-		events.push(e),
-	);
+	const panel = createLoginPanel("https://login.example.com", controller.signal, (e) => {
+		if (onSend?.(e) === false) return false;
+		events.push(e);
+		return true;
+	});
 	const close = vi.fn(async () => {});
 	const popup = vi.fn(async () => {});
 	let openWindow: ((p: { close: typeof popup }) => void) | undefined;
+	let onRequest:
+		| ((req: {
+				url(): string;
+				isNavigationRequest(): boolean;
+				resourceType(): string;
+				frame(): unknown;
+				continue: () => Promise<void>;
+				abort: () => Promise<void>;
+		  }) => void)
+		| undefined;
 	const cookie = {
 		name: "sid",
 		value: "visitor",
@@ -36,7 +48,9 @@ function fixture(revision = 12) {
 		session: true,
 		expires: -1,
 	};
-	const capture = vi.fn(async () => ({ data: "AAAA" }));
+	const capture = vi.fn(async (_method?: unknown, _params?: unknown, _options?: unknown) => ({
+		data: "AAAA",
+	}));
 	const mouse = { move: vi.fn(), down: vi.fn(), up: vi.fn(async () => {}), click: vi.fn() };
 	let navigate: ((frame: unknown) => void) | undefined;
 	let region: { x: number; y: number; width: number; height: number } | undefined;
@@ -50,6 +64,7 @@ function fixture(revision = 12) {
 		on(name: string, fn: (frame: unknown) => void) {
 			if (name === "popup") openWindow = fn;
 			if (name === "framenavigated") navigate = fn;
+			if (name === "request") onRequest = fn as typeof onRequest;
 		},
 		off() {},
 		setBypassServiceWorker() {},
@@ -85,11 +100,27 @@ function fixture(revision = 12) {
 	);
 	return {
 		events,
+		logs: h.host.lines,
 		panel,
 		close,
 		controller,
 		popup,
 		openPopup: () => openWindow?.({ close: popup }),
+		emitRequest: (
+			url: string,
+			opts?: { navigation?: boolean; resourceType?: string; mainFrame?: boolean },
+		) => {
+			const req = {
+				url: () => url,
+				isNavigationRequest: () => opts?.navigation ?? false,
+				resourceType: () => opts?.resourceType ?? "script",
+				frame: () => (opts?.mainFrame === false ? child : page),
+				continue: vi.fn(async () => {}),
+				abort: vi.fn(async () => {}),
+			};
+			onRequest?.(req);
+			return req;
+		},
 		cookie,
 		capture,
 		page,
@@ -582,6 +613,193 @@ it("官网画面静止时不重复传图，画面变化后恢复发送", async (
 			expect(s.events.at(-1)).toMatchObject({ image: "data:image/jpeg;base64,BBBB" }),
 		);
 		expect(s.events).toHaveLength(2);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("抬起时验证层短暂位移不会让 step.held 永久卡死，位置恢复后下次点击仍能生效", async () => {
+	const s = fixture();
+	const box = { x: 100, y: 50, width: 400, height: 300 };
+	const paused = deferred<{ data: string }>();
+	s.setRegion(box);
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		// 暂停后续轮询截屏，确保不会因为 invalidate() 重置 view: 1 而掩盖 step.held 卡死。
+		s.capture.mockReturnValue(paused.promise);
+		const down = deferred<void>();
+		s.page.mouse.down.mockImplementationOnce(async () => {
+			s.setRegion({ ...box, x: 120 });
+			down.resolve();
+		});
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
+		await down.promise;
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		s.setRegion(box);
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledTimes(2));
+		expect(s.page.mouse.down).toHaveBeenCalledTimes(2);
+		expect(s.events.filter((e) => e.type === "frame")).toHaveLength(1);
+	} finally {
+		paused.resolve({ data: "AAAA" });
+		await s.dispose();
+	}
+});
+
+it("背压丢帧时不会误记为已发送，下轮轮询会立即重试投递该帧", async () => {
+	let dropped = false;
+	const s = fixture(12, (event) => {
+		if (!dropped && event.type === "frame" && event.image === "data:image/jpeg;base64,BBBB") {
+			dropped = true;
+			return false;
+		}
+		return true;
+	});
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		await vi.waitFor(
+			() => expect(s.events.at(-1)).toMatchObject({ image: "data:image/jpeg;base64,BBBB" }),
+			{ timeout: 1200 },
+		);
+		expect(dropped).toBe(true);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("拦截未授权请求时按 origin 去重记录警告且不泄露路径与查询参数", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const r1 = s.emitRequest("https://blocked.example.net/secret/path?token=xyz", {
+			resourceType: "script",
+			navigation: false,
+		});
+		const r2 = s.emitRequest("https://blocked.example.net/secret/path?token=xyz", {
+			resourceType: "script",
+			navigation: false,
+		});
+		expect(r1.abort).toHaveBeenCalledOnce();
+		expect(r2.abort).toHaveBeenCalledOnce();
+		const matched = s.logs.filter((line) =>
+			line.includes("extension.browser_login_request_blocked"),
+		);
+		expect(matched).toHaveLength(1);
+		expect(matched[0]).toContain("https://blocked.example.net");
+		expect(matched[0]).toContain("script");
+		expect(matched[0]).not.toMatch(/\/secret\/path|token|xyz/);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("未授权验证子框架只按 origin 去重记录警告且不泄露路径与查询参数", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.child.url = () => "https://other.example.com/private?tk=99";
+		s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+		await vi.waitFor(() =>
+			expect(s.logs.some((line) => line.includes("extension.browser_login_frame_blocked"))).toBe(
+				true,
+			),
+		);
+		await vi.waitFor(() => expect(s.capture.mock.calls.length).toBeGreaterThanOrEqual(1));
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		const matched = s.logs.filter((line) => line.includes("extension.browser_login_frame_blocked"));
+		expect(matched).toHaveLength(1);
+		expect(matched[0]).toContain("https://other.example.com");
+		expect(matched[0]).not.toMatch(/\/private|tk=99|99/);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("忽略过时输入和输入处理器抛错时只记录脱敏原因和错误名", async () => {
+	const s = fixture();
+	s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.panel.input({ type: "pointer", view: 99, phase: "down", x: 0.5, y: 0.25 });
+		await vi.waitFor(() =>
+			expect(
+				s.logs.some(
+					(line) =>
+						line.includes("extension.browser_login_input_ignored") &&
+						line.includes("view_mismatch"),
+				),
+			).toBe(true),
+		);
+		s.page.mouse.down.mockRejectedValueOnce(new Error("boom-secret-detail"));
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		await vi.waitFor(() =>
+			expect(
+				s.logs.some(
+					(line) =>
+						line.includes("extension.browser_login_input_ignored") &&
+						line.includes("handler_error"),
+				),
+			).toBe(true),
+		);
+		const errorLine = s.logs.find((line) => line.includes("handler_error"));
+		expect(errorLine).toContain("Error");
+		expect(errorLine).not.toContain("boom-secret-detail");
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("手动核验失败只记录错误码和 cookie 名称，不泄露 cookie 值和错误原文", async () => {
+	const s = fixture(13);
+	const checkSession = vi
+		.fn<NonNullable<InteractiveLoginOptions["checkSession"]>>()
+		.mockResolvedValue(fail("unauthorized", "private error"));
+	try {
+		s.cookie.value = "secret-visitor-val";
+		const started = await s.start({ ...site, checkSession });
+		if (!started.ok) throw Error(started.code);
+		s.panel.input({ type: "check", view: 1 });
+		await vi.waitFor(() =>
+			expect(s.logs.some((line) => line.includes("extension.browser_login_check_failed"))).toBe(
+				true,
+			),
+		);
+		const matched = s.logs.find((line) => line.includes("extension.browser_login_check_failed"));
+		expect(matched).toContain("unauthorized");
+		expect(matched).toContain("sid");
+		expect(matched).not.toMatch(/secret-visitor-val|private error/);
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("截屏使用 3000ms 超时，TimeoutError 按节流记录警告", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		expect(s.capture.mock.calls[0]?.[2]).toEqual({ timeout: 3000 });
+		const timeoutErr = new Error("timed out");
+		timeoutErr.name = "TimeoutError";
+		s.capture.mockRejectedValue(timeoutErr);
+		await vi.waitFor(() =>
+			expect(s.logs.some((line) => line.includes("extension.browser_login_capture_timeout"))).toBe(
+				true,
+			),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 450));
+		const matched = s.logs.filter((line) =>
+			line.includes("extension.browser_login_capture_timeout"),
+		);
+		expect(matched).toHaveLength(1);
 	} finally {
 		await s.dispose();
 	}

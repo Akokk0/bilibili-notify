@@ -2,6 +2,7 @@ import {
 	makeEmptySubscription,
 	type Subscription,
 	SubscriptionGroupSchema,
+	SubscriptionOverridesSchema,
 	SubscriptionSchema,
 } from "@bilibili-notify/internal";
 import { type Context, Hono } from "hono";
@@ -14,6 +15,8 @@ import type { RouteDeps } from "./types.js";
 const delivery = z.strictObject({
 	routing: SubscriptionSchema.shape.routing,
 	extraTargets: SubscriptionSchema.shape.extraTargets.removeDefault(),
+	features: SubscriptionOverridesSchema.shape.features,
+	isRestrictedLiveFilterEnabled: z.boolean().optional(),
 });
 const create = SubscriptionGroupSchema.extend({
 	memberIds: z.array(z.uuid()).min(1),

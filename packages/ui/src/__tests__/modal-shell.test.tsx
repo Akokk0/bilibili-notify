@@ -76,6 +76,17 @@ describe("ModalShell 的标题槽", () => {
 		shell({ title: <span data-testid="rich">把浅色套到深色</span> });
 		expect(screen.getByTestId("rich")).toBeTruthy();
 	});
+
+	it("bodyClassName 自带 overflow-* 时不再叠加 overflow-y-auto，默认仍保留", () => {
+		shell({ bodyClassName: "flex flex-col overflow-hidden" });
+		const customClasses = screen.getByRole("dialog").className.split(/\s+/);
+		expect(customClasses).toContain("overflow-hidden");
+		expect(customClasses).not.toContain("overflow-y-auto");
+		cleanup();
+		shell();
+		const defaultClasses = screen.getByRole("dialog").className.split(/\s+/);
+		expect(defaultClasses).toContain("overflow-y-auto");
+	});
 });
 
 /**

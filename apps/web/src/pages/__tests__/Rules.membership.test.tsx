@@ -11,6 +11,7 @@
  */
 
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../__tests__/draft-store";
 import { chooseSelect } from "../../__tests__/select-controls";
@@ -74,7 +75,12 @@ function mount(g: GlobalSettings, subs: Subscription[] = []) {
 	);
 	const qc = createTestQueryClient();
 	return {
-		...renderWithQueryClient(<Rules />, qc),
+		...renderWithQueryClient(
+			<MemoryRouter initialEntries={["/rules"]}>
+				<Rules />
+			</MemoryRouter>,
+			qc,
+		),
 		qc,
 	};
 }

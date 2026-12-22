@@ -15,18 +15,21 @@ import {
 	templateDefaultsFor,
 } from "@bilibili-notify/internal/texts/builtin";
 import {
+	Btn,
 	ConfirmDialog,
 	ErrorNote,
 	type FieldUpdate,
 	FieldUpdatesProvider,
+	HintNote,
 	LoadingBlock,
 	RailDot,
 	SectionNav,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { InheritanceNoteContext } from "../components/override-box";
-import { type Scope, ScopeTabs } from "../components/scope-tabs";
+import { type Scope, type ScopeGroupItem, ScopeTabs } from "../components/scope-tabs";
 import { useDirtyDraft } from "../hooks/useDirtyDraft";
 import { patchCoreSettings, SETTINGS_KEY, useCoreSettings } from "../hooks/useSettings";
 import { mergeSettingsDraft, useSettingsDraft } from "../hooks/useSettingsDraft";
@@ -36,6 +39,7 @@ import { api } from "../services/api";
 import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
 import type { GlobalDefaults, GlobalSettings, GlobalSettingsPatch } from "../types/globals";
+import { groupRuleMeta, GroupRulesEditor, useGroupRuleDrafts } from "./rules/GroupRulesEditor";
 import { LiveThresholdsSection } from "./rules/LiveRules";
 import { GuardSection } from "./rules/MembershipRules";
 import { DynamicMsgSection, LiveMsgSection } from "./rules/MessageRules";
@@ -43,7 +47,13 @@ import { buildSubscriptionRulesPatch, supportsSpecialViewers } from "./rules/ove
 import { FilterSection, ImageGroupSection } from "./rules/PostRules";
 import { QuietHoursSection } from "./rules/QuietHoursRules";
 import { SummarySection } from "./rules/RecapRules";
-import { globalRules, hasRuleCustomization, projectGlobalIsland } from "./rules/rule-fields";
+import {
+	globalRules,
+	hasGroupRuleCustomization,
+	hasRuleCustomization,
+	projectGlobalIsland,
+	stripRuleOverrides,
+} from "./rules/rule-fields";
 import {
 	isSectionCustomized,
 	subscriptionRuleScope,
@@ -57,8 +67,8 @@ import {
 } from "./rules/sections";
 import { SubscriptionRulesEditor } from "./rules/SubscriptionRulesEditor";
 import { useSubscriptionRuleDrafts } from "./rules/useSubscriptionRuleDrafts";
-import { displayName } from "./subscriptions/helpers";
-import { useSubscriptionGroups } from "./subscriptions/subscription-groups";
+import { displayName, profileAvatarUrl, subscriptionColor } from "./subscriptions/helpers";
+import { GROUPS_PATH, useSubscriptionGroups } from "./subscriptions/subscription-groups";
 import {
 	type SubscriptionPlatform,
 	subscriptionPlatformOf,
@@ -184,15 +194,20 @@ export default function Rules() {
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
 	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
 	const groups = useSubscriptionGroups(allSubs);
+	const groupList = useMemo(() => [...groups.byId.values()], [groups.byId]);
+	const groupDrafts = useGroupRuleDrafts(groupList);
 	const drafts = useSubscriptionRuleDrafts(allSubs);
 
+	const [searchParams, setSearchParams] = useSearchParams();
 	const [scope, setScope] = useState<Scope>("__global");
 	const [section, setSection] = useState<SectionId>("filter");
 	const [draft, setDraft] = useSettingsDraft(globalsQuery.data);
 	// 用户主动通过「添加 UP」加进来,但还没设任何 override 的 sub.id;客户端内存,刷新即清空。
 	const [addedSubIds, setAddedSubIds] = useState<Set<string>>(new Set());
+	const [addedGroupIds, setAddedGroupIds] = useState<Set<string>>(new Set());
 	// 已保存的规则和仅在本地的修改都要确认后才能丢弃。
 	const [pendingRemoval, setPendingRemoval] = useState<Subscription | null>(null);
+	const [pendingGroupRemoval, setPendingGroupRemoval] = useState<SubscriptionGroup | null>(null);
 
 	const save = useMutation({
 		mutationFn: async (next: GlobalSettingsView) => {
@@ -220,6 +235,19 @@ export default function Rules() {
 		onSuccess: async (_, sub) => {
 			detachSub(sub);
 			setPendingRemoval(null);
+			await qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey });
+		},
+	});
+
+	const removeGroupCustomization = useMutation({
+		mutationFn: async (group: SubscriptionGroup) => {
+			await api.patch(`${GROUPS_PATH}/${group.id}`, {
+				overrides: stripRuleOverrides(group.overrides),
+			});
+		},
+		onSuccess: async (_, group) => {
+			detachGroup(group);
+			setPendingGroupRemoval(null);
 			await qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey });
 		},
 	});
@@ -331,6 +359,61 @@ export default function Rules() {
 		return rules;
 	}
 
+	const groupEntries = useMemo(() => {
+		const map = new Map<string, { group: SubscriptionGroup; members: Subscription[] }>();
+		for (const group of groupList) {
+			const members = allSubs.filter((sub) => sub.subscriptionGroupId === group.id);
+			if (members.length > 0) map.set(group.id, { group, members });
+		}
+		return map;
+	}, [groupList, allSubs]);
+
+	function customizedGroupSections(entry: { group: SubscriptionGroup; members: Subscription[] }) {
+		const meta = groupRuleMeta(entry.members, sources);
+		const current = groupDrafts.get(entry.group);
+		const ids = new Set<SectionId>();
+		for (const { id } of meta.sections) {
+			if (
+				isSectionCustomized({ overrides: current, specialViewers: [] }, id, personaList, meta.scope)
+			) {
+				ids.add(id);
+			}
+		}
+		return ids;
+	}
+
+	function toScopeGroupItem(entry: {
+		group: SubscriptionGroup;
+		members: Subscription[];
+	}): ScopeGroupItem {
+		const face =
+			entry.members.find((m) => m.id === entry.group.avatarSubscriptionId) ?? entry.members[0];
+		return {
+			id: `group:${entry.group.id}`,
+			name: entry.group.name,
+			subtitle: tx("subs.groups.overview", { count: entry.members.length }),
+			color: face ? subscriptionColor(face, platformOf(face)) : "var(--color-bn-pink)",
+			avatarUrl: face ? profileAvatarUrl(face.cachedProfile) : undefined,
+			overridesCount: customizedGroupSections(entry).size,
+		};
+	}
+
+	const tabGroups = [...groupEntries.values()]
+		.filter(({ group }) => {
+			const scopeId = `group:${group.id}`;
+			return (
+				scope === scopeId ||
+				hasGroupRuleCustomization(group.overrides) ||
+				addedGroupIds.has(group.id) ||
+				hasGroupRuleCustomization(groupDrafts.get(group))
+			);
+		})
+		.map(toScopeGroupItem);
+
+	const availableGroups = [...groupEntries.values()]
+		.filter(({ group }) => !tabGroups.some((item) => item.id === `group:${group.id}`))
+		.map(toScopeGroupItem);
+
 	// 后台清空了覆盖时，仍保留有本地草稿的标签。
 	const tabSubs = useMemo(() => {
 		const result: Subscription[] = [];
@@ -360,6 +443,77 @@ export default function Rules() {
 		});
 		handleScopeChange(id);
 	}
+
+	function handleAddGroup(scopeId: string): void {
+		const groupId = scopeId.slice("group:".length);
+		setAddedGroupIds((set) => {
+			const next = new Set(set);
+			next.add(groupId);
+			return next;
+		});
+		handleScopeChange(scopeId);
+	}
+
+	function detachGroup(group: SubscriptionGroup): void {
+		const scopeId = `group:${group.id}`;
+		groupDrafts.discard(group);
+		setAddedGroupIds((set) => {
+			const next = new Set(set);
+			next.delete(group.id);
+			return next;
+		});
+		setScope((current) => (current === scopeId ? "__global" : current));
+	}
+
+	function handleRemoveGroup(scopeId: string): void {
+		const groupId = scopeId.slice("group:".length);
+		const entry = groupEntries.get(groupId);
+		if (!entry) return;
+		if (
+			hasGroupRuleCustomization(entry.group.overrides) ||
+			hasGroupRuleCustomization(groupDrafts.get(entry.group))
+		) {
+			removeGroupCustomization.reset();
+			setPendingGroupRemoval(entry.group);
+			return;
+		}
+		detachGroup(entry.group);
+	}
+
+	function confirmRemoveGroup(): void {
+		if (!pendingGroupRemoval || removeGroupCustomization.isPending) return;
+		if (hasGroupRuleCustomization(pendingGroupRemoval.overrides)) {
+			removeGroupCustomization.mutate(pendingGroupRemoval);
+		} else {
+			detachGroup(pendingGroupRemoval);
+			setPendingGroupRemoval(null);
+		}
+	}
+
+	// 支持 `/rules?group=<groupId>` 深链跳转
+	const groupParam = searchParams.get("group");
+	useEffect(() => {
+		if (!groupParam || !groups.byId.has(groupParam)) return;
+		const entry = groupEntries.get(groupParam);
+		if (!entry) return;
+		setAddedGroupIds((set) => {
+			const next = new Set(set);
+			next.add(groupParam);
+			return next;
+		});
+		setScope(`group:${groupParam}`);
+		const nextSecs = groupRuleMeta(entry.members, sources).sections;
+		if (nextSecs.length > 0 && !nextSecs.some((s) => s.id === section)) {
+			setSection(nextSecs[0].id);
+		}
+		setSearchParams(
+			(prev) => {
+				prev.delete("group");
+				return prev;
+			},
+			{ replace: true },
+		);
+	}, [groupParam, groups.byId, groupEntries, sources, section, setSearchParams]);
 
 	// 把 sub 从 tab 栏摘除(仅客户端态:addedSubIds 移除 + scope 回退全局),不动 backend。
 	function detachSub(sub: Subscription): void {
@@ -396,6 +550,10 @@ export default function Rules() {
 
 	function sectionsFor(next: Scope): SectionMeta[] {
 		if (next === "__global") return globalSectionsOf();
+		if (next.startsWith("group:")) {
+			const entry = groupEntries.get(next.slice("group:".length));
+			return entry ? groupRuleMeta(entry.members, sources).sections : [];
+		}
 		const sub = allSubs.find((s) => s.id === next);
 		return sub ? rulesOf(sub).sections : [];
 	}
@@ -410,7 +568,11 @@ export default function Rules() {
 	}
 
 	const isGlobal = scope === "__global";
-	const focusedSub = !isGlobal ? allSubs.find((s) => s.id === scope) : undefined;
+	const focusedGroupEntry = scope.startsWith("group:")
+		? groupEntries.get(scope.slice("group:".length))
+		: undefined;
+	const focusedSub =
+		!isGlobal && !focusedGroupEntry ? allSubs.find((s) => s.id === scope) : undefined;
 	const group = focusedSub?.subscriptionGroupId
 		? groups.byId.get(focusedSub.subscriptionGroupId)
 		: undefined;
@@ -438,7 +600,11 @@ export default function Rules() {
 		}
 		return ids;
 	}
-	const customizedIds = focusedSub ? customizedSections(focusedSub) : undefined;
+	const customizedIds = focusedGroupEntry
+		? customizedGroupSections(focusedGroupEntry)
+		: focusedSub
+			? customizedSections(focusedSub)
+			: undefined;
 
 	if (!draft || !globalsQuery.data) {
 		return <LoadingBlock label={tx("sourceUi.pages.Rules.label.3")} />;
@@ -465,6 +631,10 @@ export default function Rules() {
 				availableSubs={availableSubs}
 				onAddSub={handleAddSub}
 				onRemoveSub={handleRemoveSub}
+				tabGroups={tabGroups}
+				availableGroups={availableGroups}
+				onAddGroup={handleAddGroup}
+				onRemoveGroup={handleRemoveGroup}
 				overridesCountFor={(s) =>
 					(s.id === scope && customizedIds ? customizedIds : customizedSections(s)).size
 				}
@@ -479,9 +649,11 @@ export default function Rules() {
 					heading={
 						isGlobal
 							? tx("sourceUi.pages.Rules.heading.4")
-							: tx("sourceUi.pages.Rules.heading.5", {
-									value1: focusedSub ? displayName(focusedSub, platformOf(focusedSub)) : "",
-								})
+							: focusedGroupEntry
+								? focusedGroupEntry.group.name
+								: tx("sourceUi.pages.Rules.heading.5", {
+										value1: focusedSub ? displayName(focusedSub, platformOf(focusedSub)) : "",
+									})
 					}
 					customizedIds={customizedIds}
 				/>
@@ -490,7 +662,22 @@ export default function Rules() {
 				    覆盖出来的,缺字段就跟随全局,没有「他没见过这版默认」这回事。 */}
 				<FieldUpdatesProvider value={isGlobal ? fieldUpdates : null}>
 					<div className="min-w-0 space-y-4">
-						{!isGlobal && focusedSub ? (
+						{focusedGroupEntry ? (
+							<GroupRulesEditor
+								key={focusedGroupEntry.group.id}
+								group={focusedGroupEntry.group}
+								members={focusedGroupEntry.members}
+								sources={sources}
+								drafts={groupDrafts}
+								defaults={globalsQuery.data.defaults}
+								timezone={globalsQuery.data.timezone}
+								factory={factory}
+								presets={personaList}
+								section={shownSection}
+								jevConfigured={Boolean(draft.ai.jev.apiKey)}
+								globalMemoryEnabled={Boolean(draft.ai.memory?.enabled)}
+							/>
+						) : !isGlobal && focusedSub ? (
 							focusedSub.subscriptionGroupId && !group ? (
 								groups.loading ? (
 									<LoadingBlock label={tx("subs.list.loading")} />
@@ -501,6 +688,21 @@ export default function Rules() {
 								<InheritanceNoteContext.Provider
 									value={group ? tx("subs.groups.inherit", { name: group.name }) : undefined}
 								>
+									{group ? (
+										<HintNote
+											tone="neutral"
+											className="flex flex-wrap items-center justify-between gap-2"
+										>
+											<span>{tx("subs.groups.inherit", { name: group.name })}</span>
+											<Btn
+												size="sm"
+												variant="outline"
+												onClick={() => handleAddGroup(`group:${group.id}`)}
+											>
+												{tx("subs.groups.editGroupRules")}
+											</Btn>
+										</HintNote>
+									) : null}
 									<SubscriptionRulesEditor
 										key={focusedSub.id}
 										sub={focusedSub}
@@ -614,6 +816,25 @@ export default function Rules() {
 					onConfirm={confirmRemoveSub}
 					onCancel={() => {
 						if (!removeSubCustomization.isPending) setPendingRemoval(null);
+					}}
+				/>
+			) : pendingGroupRemoval ? (
+				<ConfirmDialog
+					title={tx("sourceUi.pages.Rules.title.6")}
+					message={
+						<>
+							{tx("subs.groups.scopeRemoveMessage", { name: pendingGroupRemoval.name })}
+							{removeGroupCustomization.error ? (
+								<ErrorNote>{removeGroupCustomization.error.message}</ErrorNote>
+							) : null}
+						</>
+					}
+					confirmLabel={tx("cards.remove.confirm")}
+					cancelLabel={tx("subs.new.cancel")}
+					danger
+					onConfirm={confirmRemoveGroup}
+					onCancel={() => {
+						if (!removeGroupCustomization.isPending) setPendingGroupRemoval(null);
 					}}
 				/>
 			) : null}

@@ -13,6 +13,7 @@ import { DEFAULT_LOCALE } from "@bilibili-notify/internal/i18n";
 import { templateFingerprint } from "@bilibili-notify/internal/template-defaults";
 import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../__tests__/draft-store";
 import { renderWithQueryClient } from "../../__tests__/test-query";
@@ -67,7 +68,11 @@ function mount(g: GlobalSettings) {
 					: { core: JSON.parse(JSON.stringify(g)) },
 		),
 	);
-	return renderWithQueryClient(<Rules />);
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/rules"]}>
+			<Rules />
+		</MemoryRouter>,
+	);
 }
 
 beforeEach(() => {

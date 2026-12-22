@@ -24,7 +24,7 @@ import type {
 } from "@bilibili-notify/image";
 import { isEmbeddedUrl } from "@bilibili-notify/image";
 import { createSerialGate, type Logger } from "@bilibili-notify/internal";
-import puppeteer from "puppeteer-core";
+import puppeteer, { type Browser } from "puppeteer-core";
 import { logText } from "../i18n/index.js";
 import { logUrl } from "../logs/url.js";
 
@@ -81,17 +81,33 @@ export function resolveChromePath(
 	return null;
 }
 
+export interface LoginBrowserLauncherOptions {
+	exists?: (path: string) => boolean;
+	platform?: NodeJS.Platform;
+	env?: NodeJS.ProcessEnv;
+	launch?: (
+		options: Parameters<typeof puppeteer.launch>[0],
+	) => Promise<Pick<Browser, "newPage" | "close">>;
+}
+
 /** 登录只能使用本机独立的临时配置目录，不把账号交给可能由第三方托管的出图端点。 */
-export function loginBrowserLauncher(explicit: string | undefined) {
-	const path = resolveChromePath(explicit);
+export function loginBrowserLauncher(
+	explicit: string | undefined,
+	options: LoginBrowserLauncherOptions = {},
+) {
+	const exists = options.exists ?? existsSync;
+	const platform = options.platform ?? process.platform;
+	const env = options.env ?? process.env;
+	const launch = options.launch ?? ((opts) => puppeteer.launch(opts));
+	const path = resolveChromePath(explicit, { exists, platform });
 	if (!path) return;
-	const linux = process.platform === "linux";
+	const linux = platform === "linux";
 	const wrapper = "/usr/local/bin/bn-login-chromium";
-	const virtualDisplay = linux && path === "/usr/bin/chromium" && existsSync(wrapper);
-	const headless = linux && !virtualDisplay && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+	const virtualDisplay = linux && path === "/usr/bin/chromium" && exists(wrapper);
+	const headless = linux && !virtualDisplay && !env.DISPLAY && !env.WAYLAND_DISPLAY;
 	const desktop = !headless && !virtualDisplay;
 	return async () => {
-		const browser = await puppeteer.launch({
+		const browser = await launch({
 			executablePath: virtualDisplay ? wrapper : path,
 			headless,
 			downloadBehavior: { policy: "deny" },
@@ -100,13 +116,27 @@ export function loginBrowserLauncher(explicit: string | undefined) {
 			// Keep popups blocked. No portable profile, shared renderer or external debugger.
 			ignoreDefaultArgs: ["--disable-popup-blocking", ...(desktop ? ["about:blank"] : [])],
 			waitForInitialPage: !desktop,
-			// Xvfb has a private display. Keep its login window active even without a window manager.
-			args: ["--disable-dev-shm-usage", ...(desktop ? ["--no-startup-window"] : [])],
+			// Xvfb has a private display. Keep window geometry explicit and predictable even without a desktop WM.
+			args: [
+				"--disable-dev-shm-usage",
+				...(desktop
+					? ["--no-startup-window"]
+					: ["--window-size=1280,960", "--window-position=0,0", "--lang=zh-CN"]),
+			],
 			// Use the native scale. Forcing 1x in a minimized HiDPI window can give cross-site
 			// frames the wrong viewport until the first screenshot or manual activation.
 			defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 0 },
 		});
-		if (!desktop) return browser;
+		if (!desktop) {
+			return {
+				newPage: async () => {
+					const page = await browser.newPage();
+					await page.bringToFront().catch(() => {});
+					return page;
+				},
+				close: () => browser.close(),
+			};
+		}
 		// --start-minimized alone doesn't prevent newPage() from bringing a tab to the front.
 		return {
 			newPage: () =>

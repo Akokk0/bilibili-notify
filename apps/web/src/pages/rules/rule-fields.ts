@@ -34,11 +34,18 @@ export function ruleOverrides(overrides: OverridesShape) {
 	return pick(overrides, subscriptionKeys);
 }
 
+export function stripRuleOverrides(overrides: OverridesShape): OverridesShape {
+	const next: OverridesShape = { ...overrides };
+	for (const key of subscriptionKeys) delete next[key];
+	return next;
+}
+
+export function hasGroupRuleCustomization(overrides: OverridesShape): boolean {
+	return subscriptionKeys.some((key) => overrides[key] !== undefined);
+}
+
 export function hasRuleCustomization(sub: Pick<Subscription, "overrides" | "specialViewers">) {
-	return (
-		sub.specialViewers.length > 0 ||
-		subscriptionKeys.some((key) => sub.overrides[key] !== undefined)
-	);
+	return sub.specialViewers.length > 0 || hasGroupRuleCustomization(sub.overrides);
 }
 
 export function globalRules(

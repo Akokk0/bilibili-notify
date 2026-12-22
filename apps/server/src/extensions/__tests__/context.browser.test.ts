@@ -125,9 +125,9 @@ describe.skipIf(!chromium)("拓展 ctx · 官网扫码", () => {
 			const h = loginFixture(`<img class="code" width=120 height=120 src="${fixtureCode}">`);
 			const controller = new AbortController();
 			const phases: string[] = [];
-			const panel = createLoginPanel("https://login.example.com", controller.signal, (e) =>
-				phases.push(e.type),
-			);
+			const panel = createLoginPanel("https://login.example.com", controller.signal, (e) => {
+				phases.push(e.type);
+			});
 			try {
 				const flow = await h.ctx.beginBrowserLogin(
 					{ ...loginRequest, sessionCookieNames: ["site_sid", "site_sid_v2"], qrLifetimeMs: 3500 },
@@ -160,9 +160,9 @@ describe.skipIf(!chromium)("拓展 ctx · 官网扫码", () => {
 		const ctrl = new AbortController();
 		const timeout = setTimeout(() => ctrl.abort(), 4500);
 		const phases: string[] = [];
-		const panel = createLoginPanel("https://login.example.com", ctrl.signal, (event) =>
-			phases.push(event.type),
-		);
+		const panel = createLoginPanel("https://login.example.com", ctrl.signal, (event) => {
+			phases.push(event.type);
+		});
 		try {
 			const flow = await h.ctx.beginBrowserLogin(loginRequest, h.ctx.signal, panel.request);
 			expect(flow.ok).toBe(true);
@@ -210,9 +210,9 @@ setTimeout(() => {
 </section>`);
 		const controller = new AbortController();
 		const events: string[] = [];
-		const panel = createLoginPanel("https://login.example.com", controller.signal, (event) =>
-			events.push(event.type),
-		);
+		const panel = createLoginPanel("https://login.example.com", controller.signal, (event) => {
+			events.push(event.type);
+		});
 		try {
 			const started = await h.ctx.beginBrowserLogin(
 				{

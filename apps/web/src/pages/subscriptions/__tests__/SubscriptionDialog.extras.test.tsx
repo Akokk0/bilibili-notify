@@ -542,7 +542,7 @@ describe("SubscriptionDialog · 某个推送目标自己的附加项", () => {
 			expect(screen.getByText(label)).toBeTruthy();
 			expect(screen.getByText("Original target")).toBeTruthy();
 		}
-		const header = screen.getByText("跟隨訂閱設定 · 已啟用 1 項").parentElement
+		const header = screen.getByText("跟隨訂閱設定 · 已啟用 1 項").parentElement?.parentElement
 			?.parentElement as HTMLElement;
 		await userEvent.click(within(header).getByRole("button", { name: "" }));
 		for (const [locale, label] of [

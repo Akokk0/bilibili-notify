@@ -266,4 +266,100 @@ describe("聚合订阅", () => {
 		await reopened.patchSubscriptionGroup(group.id, { enabled: true });
 		expect(reopened.getSubscriptions("effective").map((s) => s.enabled)).toEqual([true, false]);
 	});
+
+	it("deliveries 可原子更新成员 features 与受限直播过滤并保留其他 liveStart 覆盖", async () => {
+		const store = await open();
+		const account = {
+			...sub("1"),
+			overrides: {
+				features: { liveStart: false },
+				liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: true },
+				schedule: { quietHours: [{ start: 1, end: 5 }] },
+			},
+		};
+		await store.upsertSubscription(account);
+		const group = {
+			id: randomUUID(),
+			name: "主播",
+			enabled: true,
+			avatarSubscriptionId: account.id,
+			overrides: {},
+			tagIds: [],
+		};
+		await store.createSubscriptionGroup(group, [account.id]);
+		const baseDelivery = { routing: account.routing, extraTargets: account.extraTargets };
+
+		// 不带 features / isRestrictedLiveFilterEnabled 的旧调用不冲突也不改动 overrides
+		await store.patchSubscriptionGroup(group.id, {}, undefined, {
+			deliveries: [{ id: account.id, before: baseDelivery, after: baseDelivery }],
+		});
+		expect(store.getSubscription(account.id)?.overrides).toEqual(account.overrides);
+
+		// 更新 features 与 isRestrictedLiveFilterEnabled，保留 catchUpOnBoot 与 schedule
+		await store.patchSubscriptionGroup(group.id, {}, undefined, {
+			deliveries: [
+				{
+					id: account.id,
+					before: {
+						...baseDelivery,
+						features: { liveStart: false },
+						isRestrictedLiveFilterEnabled: true,
+					},
+					after: {
+						...baseDelivery,
+						features: { post: false, extras: { wordcloud: false } },
+						isRestrictedLiveFilterEnabled: false,
+					},
+				},
+			],
+		});
+		expect(store.getSubscription(account.id)?.overrides).toEqual({
+			features: { post: false, extras: { wordcloud: false } },
+			liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: false },
+			schedule: { quietHours: [{ start: 1, end: 5 }] },
+		});
+
+		// 并发改动 features 或 isRestrictedLiveFilterEnabled 触发 conflict
+		await expect(
+			store.patchSubscriptionGroup(group.id, {}, undefined, {
+				deliveries: [
+					{
+						id: account.id,
+						before: { ...baseDelivery, features: { liveStart: false } },
+						after: { ...baseDelivery, features: { liveEnd: false } },
+					},
+				],
+			}),
+		).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("推送目标") });
+		await expect(
+			store.patchSubscriptionGroup(group.id, {}, undefined, {
+				deliveries: [
+					{
+						id: account.id,
+						before: { ...baseDelivery, isRestrictedLiveFilterEnabled: true },
+						after: { ...baseDelivery, isRestrictedLiveFilterEnabled: false },
+					},
+				],
+			}),
+		).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("推送目标") });
+
+		// 清回 undefined 时干净删掉覆盖
+		await store.patchSubscriptionGroup(group.id, {}, undefined, {
+			deliveries: [
+				{
+					id: account.id,
+					before: {
+						...baseDelivery,
+						features: { post: false, extras: { wordcloud: false } },
+						isRestrictedLiveFilterEnabled: false,
+					},
+					after: baseDelivery,
+				},
+			],
+		});
+		expect(store.getSubscription(account.id)?.overrides).toEqual({
+			liveStart: { catchUpOnBoot: false },
+			schedule: { quietHours: [{ start: 1, end: 5 }] },
+		});
+	});
 });

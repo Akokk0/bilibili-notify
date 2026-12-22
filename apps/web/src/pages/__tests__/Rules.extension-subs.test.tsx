@@ -10,6 +10,7 @@
 
 import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../__tests__/draft-store";
 import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
@@ -113,7 +114,11 @@ afterEach(() => {
 });
 
 function renderRules() {
-	return renderWithQueryClient(<Rules />);
+	return renderWithQueryClient(
+		<MemoryRouter initialEntries={["/rules"]}>
+			<Rules />
+		</MemoryRouter>,
+	);
 }
 
 /** 竖栏里列出的那几节(窄视口那条横条是同一批,只数一份)。 */
@@ -567,7 +572,12 @@ describe("高级规则草稿隔离", () => {
 			{ ...BILI, id: "first", overrides: { templates: { post: "甲原文" } } },
 			extSub({ id: "second", overrides: { templates: { post: "乙原文", postVideo: "乙视频" } } }),
 		];
-		const { container } = renderWithQueryClient(<Rules />, client);
+		const { container } = renderWithQueryClient(
+			<MemoryRouter initialEntries={["/rules"]}>
+				<Rules />
+			</MemoryRouter>,
+			client,
+		);
 		return { client, container };
 	}
 
@@ -651,7 +661,12 @@ describe("高级规则草稿隔离", () => {
 
 	it("本地和后台同时新增模板时只保存本地改过的文案", async () => {
 		const client = createTestQueryClient();
-		const { container } = renderWithQueryClient(<Rules />, client);
+		const { container } = renderWithQueryClient(
+			<MemoryRouter initialEntries={["/rules"]}>
+				<Rules />
+			</MemoryRouter>,
+			client,
+		);
 		await addExtensionTab();
 		pickSection(container, "作品消息");
 		fireEvent.click(await screen.findByLabelText("覆盖:作品消息覆盖"));

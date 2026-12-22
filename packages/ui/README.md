@@ -42,7 +42,7 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
 
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
-| `Avatar` | 圆头像:有 `url` 显图,没有或图裂了显首字母渐变底(图裂时 `console.warn` 使用当前语言平实说明，地址去凭据与查询参数,地址变了重试);`status` 加 LIVE 角标或呼吸点 |
+| `Avatar` | 圆头像:有 `url` 显图,没有或图裂了显 `fallbackIcon` 或首字母渐变底(图裂时 `console.warn` 使用当前语言平实说明，地址去凭据与查询参数,地址变了重试);`status` 加 LIVE 角标或呼吸点 |
 | `Btn` | 按钮,7 变体(`primary` 粉实底 / `blue` 蓝实底 / `ghost` / `outline` 中性描边，额外挂 `btn-secondary` / `danger` 纯红字 / `danger-outline` 红描边 / `danger-solid` 红实底)× 3 尺寸。**`danger` 与 `danger-outline` 的区别只在那圈边**(纯红字钮夹在说明文字里认不出可点),行内小钮的底保持透明;`danger-solid` 是确认弹窗「确认销毁」那一档,分量与 `primary` 对等。**实心底档(primary/blue/danger-solid)一律挂 `btn btn-primary` 双挂点、前景走 `on-solid` token** —— 单挂 `btn` 会被皮肤刷成中性底,实底前景浮上去就隐形(爱发电按钮的车;守卫在 web 的 skin-hook-coverage 测试) |
 | `Pill` | 圆角小徽章(**不可点**的 `<span>`);`subtle` = 12% 底色染色字,否则实底白字 |
 | `MonoChip` | 等宽小字的浅灰底胶囊(`<span>`,只收字符串):地址、token、遮住的密钥这种「一串要照抄的东西」装在它里面。宽度 / 截断 / 内边距走 `className`(遮住的密钥那一格是 `min-w-0 flex-1 truncate`) |
@@ -58,7 +58,7 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
 | `TriStateMark` / `TriStateChip` / `TRISTATE_TEXT` / `TriState` | 三态记号:支持 / 不支持 / 还不知道(拓展视图 tristate 列那种)。三档靠**形状**分 —— 实心打勾 / 空心圈里一横 / 虚线空圈,颜色只是第二条通道;🔴 **「不支持」与「还不知道」不许并成一档**(前者是结论,后者是「试试看」),也**不许拿删除线画「不支持」**(删除线在这套界面里读作「坏了」,主人真这么读错过一张正常的能力表)。`TriStateMark` 是记号本身,**图例与正文共用这一颗**;`TriStateChip` = 记号 + 名字，可选 `description` 将具体原因追加到悬停说明,悬停说明与图例共用 `useTriStateTexts` 随 Provider 更新，非组件消费者读惰性的 `TRISTATE_TEXT`。图例(`TriStateLegend`)住 web 的 `pages/extensions/declarative/parts.tsx` |
 | `Toggle` | 开关(粉=开),`sm`/`md`;`ariaLabel` 给读屏器命名 |
 | `Input` | 带可选前置 icon 的单行输入框 |
-| `CheckRow` | 多选列表的选项行:粉勾选方块 + 文本,checkbox 本体 sr-only |
+| `CheckRow` | 多选列表的选项行:粉勾选方块 + 文本,checkbox 本体 sr-only;可选 `aside` 放行尾操作钮（置于 `<label>` 外，点击不误触勾选） |
 | `ErrorNote` | 「XX 失败:…」红字提示盒的唯一写法。恒 `role="alert"`(21 个调用点无一例外都是「出错了才渲染」)。可选 `icon` 左槽;`size` 三档**是三种位置**不是口味:`sm` 密集卡片内(SubscriptionCard 整卡只有 10~11px)、`md` 默认给表单面板、`lg` 给消息流里的横幅(AI 聊天正文 13px)。外边距走 `className`。自带 `data-bn="note note-danger"` |
 | `WarnNote` | 「做完了但有几处没照办」黄字提示盒的唯一写法;`size` 两档与 `ErrorNote` 对齐(有了它「红/黄双色同形」的一对才写得出来);可选 `icon` 左槽**与 `ErrorNote` 同一份**(排布、对齐量、正文槽占满余宽都共用 —— 往正文里放「一句话 + 贴右的按钮」那一行,按钮才贴得到右边),**别再手摆「图标 + 正文」**;**行高与外边距走 `className`**。自带 `data-bn="note note-warn"` |
 | `EmptyNote` | 「这里还什么都没有」中性虚线框的唯一写法;`md`(默认)给整块面板的空态、`sm` 给表单小节里内嵌的一行。**只此两档** —— 收编前站内九份手写在四种圆角三种字号之间漂。自带 `data-bn="note note-empty"`(**虚线是它的语义**,皮肤那头的 NOTES 也这么嘱咐) |

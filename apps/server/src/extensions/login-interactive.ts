@@ -1,8 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { LoginPanelEvent } from "@bilibili-notify/contract";
+import type { LoginPanelEvent, LoginPanelInput } from "@bilibili-notify/contract";
 import type { Result } from "@bilibili-notify/internal";
 import type { InteractiveLoginOptions } from "@bilibili-notify/internal/extension";
 import type { Frame, Page } from "puppeteer-core";
+import { logText } from "../i18n/index.js";
 import { type Box, capture, visible } from "./login-page.js";
 import { applyPointer, type LoginPanel } from "./login-panel.js";
 
@@ -28,7 +29,11 @@ function same(a: Region | undefined, b: Region | undefined) {
 }
 
 // Selectors improve framing only. A new site layout must not leave the user waiting for a QR.
-async function locate(page: Page, options: InteractiveLoginOptions): Promise<Region | undefined> {
+async function locate(
+	page: Page,
+	options: InteractiveLoginOptions,
+	onFrameBlocked?: (origin: string) => void,
+): Promise<Region | undefined> {
 	const viewport = page.viewport();
 	if (!viewport) return;
 	const challenge =
@@ -41,12 +46,12 @@ async function locate(page: Page, options: InteractiveLoginOptions): Promise<Reg
 	const region = challenge || dialog;
 	if (region) {
 		const { box, child } = region;
-		if (
-			child &&
-			(child.detached ||
-				!options.verificationOrigins?.includes(URL.parse(child.url())?.origin ?? ""))
-		)
-			return;
+		if (child) {
+			const origin = URL.parse(child.url())?.origin ?? "";
+			const approved = options.verificationOrigins?.includes(origin) === true;
+			if (!approved && origin) onFrameBlocked?.(origin);
+			if (child.detached || !approved) return;
+		}
 		if (box.x + box.width <= viewport.width && box.y + box.height <= viewport.height)
 			return {
 				area: box,
@@ -132,12 +137,39 @@ export async function runInteractiveLogin(
 	let generation = 0;
 	let interrupt: (() => void) | undefined;
 	let view = 0;
+	let announced = false;
 	let previous: string | undefined;
 	let lastSent = Date.now();
 	let screen: View | undefined;
 	let check: Check | undefined;
 	let nextOpen = 0;
 	let lastInput = 0;
+	let lastCaptureTimeoutLog = 0;
+	const seenFrameOrigins = new Set<string>();
+	const frameBlocked = (origin: string) => {
+		if (origin === "null" || seenFrameOrigins.size >= 12 || seenFrameOrigins.has(origin)) return;
+		seenFrameOrigins.add(origin);
+		panel.logger?.warn(logText("log.extension.browserLoginFrameBlocked"), {
+			event: "extension.browser_login_frame_blocked",
+			origin,
+		});
+	};
+	const isMove = (event: LoginPanelInput) => event.type === "pointer" && event.phase === "move";
+	const logIgnored = (inputType: string, reason: string) => {
+		panel.logger?.warn(logText("log.extension.browserLoginInputIgnored"), {
+			event: "extension.browser_login_input_ignored",
+			inputType,
+			reason,
+		});
+	};
+	const onCaptureTimeout = () => {
+		const now = Date.now();
+		if (now - lastCaptureTimeoutLog < 5000) return;
+		lastCaptureTimeoutLog = now;
+		panel.logger?.warn(logText("log.extension.browserLoginCaptureTimeout"), {
+			event: "extension.browser_login_capture_timeout",
+		});
+	};
 	const valid = () =>
 		!signal.aborted && !page.isClosed() && URL.parse(page.url())?.origin === panel.origin;
 	function invalidate(notify = true) {
@@ -148,7 +180,10 @@ export async function runInteractiveLogin(
 		// The previous image can no longer accept input. Do not leave a dead QR
 		// on the panel while a verification frame is changing documents.
 		if (notify && screen && valid()) panel.send({ type: "waiting", check });
-		if (screen?.held) void page.mouse.up().catch(() => {});
+		if (screen?.held) {
+			screen.held = false;
+			void page.mouse.up().catch(() => {});
+		}
 		screen = undefined;
 	}
 	function navigated(frame: Frame) {
@@ -161,25 +196,36 @@ export async function runInteractiveLogin(
 		if (confirmation.check) check = { view, status: check?.status ?? "ready" };
 		const current = () => screen === step && valid();
 		panel.handle = async (event) => {
-			if (
-				(event.type !== "pointer" && event.type !== "key") ||
-				event.view !== step.view ||
-				!current()
-			)
+			if (event.type !== "pointer" && event.type !== "key") return;
+			if (event.view !== step.view) {
+				if (!isMove(event)) logIgnored(event.type, "view_mismatch");
 				return;
+			}
+			if (!current()) {
+				if (!isMove(event)) logIgnored(event.type, "not_current");
+				return;
+			}
 			lastInput = Date.now();
+			const release =
+				event.type === "pointer" && (event.phase === "up" || event.phase === "cancel");
 			if (
-				!same(step, await locate(page, options)) ||
+				!same(step, await locate(page, options, frameBlocked)) ||
 				(await confirmation.changed?.()) ||
 				!current()
-			)
+			) {
+				if (release && step.held) {
+					step.held = false;
+					await page.mouse.up().catch(() => {});
+				}
+				if (!isMove(event)) logIgnored(event.type, !current() ? "not_current" : "region_changed");
 				return;
+			}
 			if (event.type === "key") {
 				if ((await hasNumberTarget(page, step, options)) && current())
 					await page.keyboard.press(event.key);
 				return;
 			}
-			await applyPointer(page, step, event, current);
+			await applyPointer(page, step, event, current, (reason) => logIgnored("pointer", reason));
 		};
 	}
 	page.on("framenavigated", navigated);
@@ -197,7 +243,7 @@ export async function runInteractiveLogin(
 		if (check?.status === "checking") return false;
 		const id = generation;
 		const current = () => id === generation && valid();
-		const region = await locate(page, options);
+		const region = await locate(page, options, frameBlocked);
 		if (!current()) return false;
 		if (screen && !same(screen, region)) {
 			invalidate();
@@ -214,12 +260,12 @@ export async function runInteractiveLogin(
 				return false;
 			}
 		}
-		const data = await capture(session, region.area, "jpeg");
+		const data = await capture(session, region.area, "jpeg", onCaptureTimeout);
 		if (
 			!data ||
 			data.length > 1024 * 1024 ||
 			!current() ||
-			!same(region, await locate(page, options))
+			!same(region, await locate(page, options, frameBlocked))
 		)
 			return false;
 		// Automatic mode stops even if login completed during capture.
@@ -227,18 +273,23 @@ export async function runInteractiveLogin(
 		if (!current()) return false;
 		// A backlogged socket may drop images. Refresh even static content occasionally.
 		if (screen && previous === data && Date.now() - lastSent < 3000) return false;
-		const first = view === 0;
 		if (!screen) present(region);
-		previous = data;
-		lastSent = Date.now();
-		panel.send({
-			type: "frame",
-			interactive: true,
-			view,
-			image: "data:image/jpeg;base64," + data,
-			check,
-		});
-		if (first) ready();
+		const sent =
+			panel.send({
+				type: "frame",
+				interactive: true,
+				view,
+				image: "data:image/jpeg;base64," + data,
+				check,
+			}) !== false;
+		if (sent) {
+			previous = data;
+			lastSent = Date.now();
+			if (!announced) {
+				announced = true;
+				ready();
+			}
+		}
 		return false;
 	}
 	async function render() {
