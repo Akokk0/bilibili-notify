@@ -21,6 +21,7 @@
 | 11 | 直播上报与 `fetchLiveStatus` 的观看限制 `details.isRestricted` |
 | 12 | 官网实时交互登录 `ctx.beginInteractiveLogin` |
 | 13 | 官网实时交互登录支持用户手动检查账号 `checkSession` |
+| 14 | 官网扫码资源域名上限提升至 20 个、验证子页面来源上限提升至 10 个 |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -95,12 +96,12 @@ vp dlx @bilibili-notify/bn@alpha dev
 
 - 普通扫码调用 `beginLogin("http")`，直接获取二维码，沿用 `awaiting-scan` 和 `confirming` 状态。未声明 `browserLogin` 的来源仍用无参入口。
 - 官网扫码调用 `beginLogin(request)`。将收到的请求对象原样传给 `ctx.beginBrowserLogin(options, signal, request)`。它仅供这一次调用使用。宿主把二维码和验证画面直接发给原连接，拓展只发布 `confirming` 等公开状态。等待 `completion` 并核验账号，进入 `logged-in` 后再返回成功。响应 `request.signal` 的取消事件，丢弃已结束尝试的结果。
-- 官网扫码可用 `openSelector` 指定打开登录框的按钮，`qrSelector` 指向可见的二维码图片或画布。`verificationSelector` 只选需要用户操作的区域。对跨源子页面，在 `verificationOrigins` 中列出精确 HTTPS 来源，最多 5 个，域名也需列在 `resourceDomains` 中。主页面只能同源导航。
+- 官网扫码可用 `openSelector` 指定打开登录框的按钮，`qrSelector` 指向可见的二维码图片或画布。`verificationSelector` 只选需要用户操作的区域。对跨源子页面，在 `verificationOrigins` 中列出精确 HTTPS 来源，最多 5 个，修订 14 起最多 10 个，域名也需列在 `resourceDomains` 中。主页面只能同源导航。
 - 官网扫码后的短信验证可用 `sms` 指定验证码输入框 `input`、发码按钮 `send`、确认按钮 `submit` 和可选的错误标记 `error`。官网要求补填绑定手机号时，可用 `phone` 指定可编辑的号码输入框。面板只在用户点发送时提交号码。手机号和验证码都不经拓展、共享状态或日志。
 - 短信控件只在登录主页面或来源列入 `verificationOrigins` 的可见验证子页面中生效。同页弹窗用 CSS 选择器 `verificationSelector` 标出验证区域，宿主只操作区域内的控件。页面重载后旧操作失效，宿主不会自动重发短信。
 - 官网扫码默认等 `successSelector` 指定的元素可见后再核验账号。如果官网只在登录后签发特定 Cookie，可用 `sessionCookieNames` 声明这些名称。列表非空时，宿主会等出码后本站新增或更新其中任意一项，忽略页面标记。即使头像提前出现或页面尚未刷新，核验时机也由会话决定。最终登录结果仍由来源的账号接口确认。
 
-- `url` 是登录页。`resourceDomains` 列出官网和静态资源根域名（最多 12 个，含各自的子域名）。页面导航限于登录页同源。`successSelector` 指向仅登录后出现的可见元素。`qrLifetimeMs` 从出码起计，默认 60 秒，上限 180 秒。
+- `url` 是登录页。`resourceDomains` 列出官网和静态资源根域名（最多 12 个，修订 14 起最多 20 个，含各自的子域名）。页面导航限于登录页同源。`successSelector` 指向仅登录后出现的可见元素。`qrLifetimeMs` 从出码起计，默认 60 秒，上限 180 秒。
 - `errorPaths` 可列出同源的安全检查页路径。如果给了 `errorCodeParam`，宿主只取该参数里的数字错误码。平台拒绝时应提示原因并暂停，不要自动在另一条登录路径上重试。
 - 仅展示官网二维码、无需交互时仍可调用两参数的 `ctx.beginBrowserLogin(options, signal)`，此时 `qrSelector` 必须指向可见的 PNG 数据图片，出码后只把 `qr` 交给 `awaiting-scan`。两种调用都需等待 `completion`，成功时用 `ctx.createCookieSession(result.cookieSnapshot)` 恢复仅属于登录站点的内存会话，核验账号后再保存。不要把快照、凭据或登录页面写入日志或公开状态。
 - 每个拓展同时只能等待一次扫码。重新登录、退出、来源停止时中止传入的信号。宿主在取消、超时、完成或拓展停用时回收独立浏览器，未配置本机 Chromium 时返回 `not_configured`。不会使用卡片渲染的远程端点。

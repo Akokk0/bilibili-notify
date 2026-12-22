@@ -65,5 +65,5 @@
 	},
 	"api.private": "This creator’s Douyin account is private.",
 	"auth.prepareFailed": "Could not initialize the Douyin sign-in session. Please try again later.",
-	"marketplace.notes": "Check your Douyin sign-in even if the QR code is still visible. Finish any remaining steps in the same window."
+	"marketplace.notes": "Expanded Douyin website sign-in allowlist and SSO origins to prevent stalls after phone confirmation, and narrowed the auto-open login selector."
 }

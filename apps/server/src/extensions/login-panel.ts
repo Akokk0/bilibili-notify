@@ -35,7 +35,16 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 			// Checking the account must not wait on input to a stalled document.
 			if (event.type === "check") return panel.check?.(event.view);
 			const handle = panel.handle;
-			if (!handle) return;
+			if (!handle) {
+				if (!(event.type === "pointer" && event.phase === "move")) {
+					panel.logger?.warn(logText("log.extension.browserLoginInputIgnored"), {
+						event: "extension.browser_login_input_ignored",
+						inputType: event.type,
+						reason: "no_handler",
+					});
+				}
+				return;
+			}
 			// A previous document can still have a pending DOM read. Serialize
 			// input within each view without making the new one wait for it.
 			if (queue?.handle !== handle) queue = { handle, pending: Promise.resolve(), queued: 0 };
@@ -55,7 +64,16 @@ export function createLoginPanel(origin: string, signal: AbortSignal, send: Logi
 			}
 			const release =
 				event.type === "pointer" && (event.phase === "up" || event.phase === "cancel");
-			if (current.queued >= (release ? 96 : 95)) return;
+			if (current.queued >= (release ? 96 : 95)) {
+				if (!(event.type === "pointer" && event.phase === "move")) {
+					panel.logger?.warn(logText("log.extension.browserLoginInputIgnored"), {
+						event: "extension.browser_login_input_ignored",
+						inputType: event.type,
+						reason: "queue_full",
+					});
+				}
+				return;
+			}
 			const item = { event };
 			current.tail = item;
 			current.queued++;
