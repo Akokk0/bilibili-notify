@@ -6,11 +6,14 @@ import type { Frame, Page } from "puppeteer-core";
 import { logText } from "../i18n/index.js";
 import { type Box, capture, visible } from "./login-page.js";
 import { applyPointer, type LoginPanel } from "./login-panel.js";
+import { validPublicHttpsUrl } from "./login-url.js";
 
 type Region = { area: Box; target: Frame; kind: "challenge" | "dialog" | "viewport" };
 export interface InteractiveDiagnostics {
 	regionKind: "challenge" | "dialog" | "viewport" | "none";
 	pointerDownCount: number;
+	pointerUpCount: number;
+	pointerCancelCount: number;
 	lastPointer?: { x: number; y: number };
 }
 type View = Region & { view: number; held: boolean };
@@ -52,9 +55,10 @@ async function locate(
 	if (region) {
 		const { box, child } = region;
 		if (child) {
-			const origin = URL.parse(child.url())?.origin ?? "";
-			const approved = options.verificationOrigins?.includes(origin) === true;
-			if (!approved && origin) onFrameBlocked?.(origin);
+			const parsed = URL.parse(child.url());
+			const approved = parsed !== null && validPublicHttpsUrl(parsed);
+			const origin = parsed?.origin ?? "";
+			if (!approved && origin && origin !== "null") onFrameBlocked?.(origin);
 			if (child.detached || !approved) return;
 		}
 		if (box.x + box.width <= viewport.width && box.y + box.height <= viewport.height)
@@ -72,12 +76,14 @@ async function locate(
 }
 
 // No value, key handler or input selector leaves the host. The website owns focus and submission.
-async function hasNumberTarget(page: Page, step: View, options: InteractiveLoginOptions) {
+async function hasNumberTarget(page: Page, step: View) {
 	const candidates = step.target === page.mainFrame() ? page.frames() : [step.target];
 	for (const frame of candidates) {
 		const main = frame === page.mainFrame();
-		if (!main && !options.verificationOrigins?.includes(URL.parse(frame.url())?.origin ?? ""))
-			continue;
+		if (!main) {
+			const parsed = URL.parse(frame.url());
+			if (!parsed || !validPublicHttpsUrl(parsed)) continue;
+		}
 		if (
 			await frame.evaluate(
 				(bounds) => {
@@ -228,7 +234,7 @@ export async function runInteractiveLogin(
 				return;
 			}
 			if (event.type === "key") {
-				if (!(await hasNumberTarget(page, step, options))) {
+				if (!(await hasNumberTarget(page, step))) {
 					if (current()) logIgnored("key", "no_focus_target");
 					return;
 				}
@@ -237,12 +243,18 @@ export async function runInteractiveLogin(
 			}
 			const wasHeld = step.held;
 			await applyPointer(page, step, event, current, (reason) => logIgnored("pointer", reason));
-			if (event.phase === "down" && !wasHeld && step.held && diagnostics) {
-				diagnostics.pointerDownCount++;
-				diagnostics.lastPointer = {
-					x: step.area.x + Math.min(step.area.width - 1, event.x * step.area.width),
-					y: step.area.y + Math.min(step.area.height - 1, event.y * step.area.height),
-				};
+			if (diagnostics) {
+				if (event.phase === "down" && !wasHeld && step.held) {
+					diagnostics.pointerDownCount++;
+					diagnostics.lastPointer = {
+						x: step.area.x + Math.min(step.area.width - 1, event.x * step.area.width),
+						y: step.area.y + Math.min(step.area.height - 1, event.y * step.area.height),
+					};
+				} else if (event.phase === "up" && wasHeld && !step.held) {
+					diagnostics.pointerUpCount++;
+				} else if (event.phase === "cancel" && wasHeld && !step.held) {
+					diagnostics.pointerCancelCount++;
+				}
 			}
 		};
 	}

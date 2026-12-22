@@ -919,7 +919,8 @@ requestAnimationFrame(ready);
 				"https://127.0.0.1/",
 				"https://user:pass@login.example.com/",
 				"https://login.example.com:444/",
-				"https://login.example.com.evil.org/",
+				"https://login.local/",
+				"https://com/",
 			]) {
 				expect(await h.ctx.beginBrowserLogin({ ...loginRequest, url }, h.ctx.signal)).toMatchObject(
 					{ ok: false, code: "invalid" },
