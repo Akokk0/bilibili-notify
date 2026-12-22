@@ -1,5 +1,3 @@
-import { isIP } from "node:net";
-import { isCookiePublicSuffix } from "@bilibili-notify/http";
 import { fail, type Logger, ok, type Result } from "@bilibili-notify/internal";
 import type {
 	BrowserLoginOptions,
@@ -11,6 +9,7 @@ import { logText, t } from "../i18n/index.js";
 import { createCookieSession, isSessionCookie } from "./cookie-session.js";
 import { type InteractiveDiagnostics, runInteractiveLogin } from "./login-interactive.js";
 import { runLoginPanel, takeLoginPanel } from "./login-panel.js";
+import { validPublicHttpsUrl } from "./login-url.js";
 
 export type LaunchLoginBrowser = () => Promise<Pick<Browser, "newPage" | "close">>;
 type Login = Pick<ExtensionContext, "beginBrowserLogin" | "beginInteractiveLogin">;
@@ -44,37 +43,7 @@ function failure(
 	return fail(code, t("sources.auth.operationFailed"));
 }
 
-function validWebUrl(url: URL, domains: readonly string[]) {
-	return (
-		url.protocol === "https:" &&
-		!url.port &&
-		!url.username &&
-		!url.password &&
-		!isIP(url.hostname) &&
-		!url.hostname.startsWith("[") &&
-		domains.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`))
-	);
-}
-
-function validDomain(domain: string) {
-	return (
-		typeof domain === "string" &&
-		domain.length <= 253 &&
-		/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain) &&
-		!isIP(domain) &&
-		!isCookiePublicSuffix(domain) &&
-		!/\.(?:localhost|local|internal|lan|home|invalid|test)$/.test(domain)
-	);
-}
-
-async function restrict(
-	page: Page,
-	url: URL,
-	domains: readonly string[],
-	blocked: AbortController,
-	verificationOrigins: readonly string[],
-	logger: Logger,
-) {
+async function restrict(page: Page, url: URL, blocked: AbortController, logger: Logger) {
 	const seenCritical = new Set<string>();
 	const seenOther = new Set<string>();
 	await page.setBypassServiceWorker(true);
@@ -84,34 +53,35 @@ async function restrict(
 		const navigation = req.isNavigationRequest();
 		const mainFrame = req.frame() === page.mainFrame();
 		const resourceType = req.resourceType();
+		const blobOrigin = dest?.protocol === "blob:" ? URL.parse(dest.origin) : null;
 		const embeddedSubresource =
 			!navigation &&
 			((dest?.protocol === "data:" && resourceType !== "document") ||
-				(dest?.protocol === "blob:" &&
-					(dest.origin === url.origin || verificationOrigins.includes(dest.origin))));
+				(blobOrigin !== null && validPublicHttpsUrl(blobOrigin)));
 		const permitted =
 			dest !== null &&
-			((validWebUrl(dest, domains) &&
-				(!navigation ||
-					url.origin === dest.origin ||
-					(req.frame() !== null && !mainFrame && verificationOrigins.includes(dest.origin)))) ||
-				embeddedSubresource);
+			(navigation
+				? validPublicHttpsUrl(dest) &&
+					(mainFrame ? dest.origin === url.origin : req.frame() !== null)
+				: validPublicHttpsUrl(dest, resourceType === "websocket") || embeddedSubresource);
 		if (!permitted) {
-			const origin = dest?.origin ?? "invalid";
-			const key = `${origin}|${resourceType}|${navigation ? 1 : 0}|${mainFrame ? 1 : 0}`;
-			const critical = navigation || CRITICAL_BLOCKED_TYPES.has(resourceType);
-			const bucket = critical ? seenCritical : seenOther;
-			const cap = critical ? 48 : 24;
-			if (bucket.size < cap && !bucket.has(key)) {
-				bucket.add(key);
-				logger.warn(logText("log.extension.browserLoginRequestBlocked"), {
-					event: "extension.browser_login_request_blocked",
-					origin,
-					...(origin === "null" && dest?.protocol ? { protocol: dest.protocol } : {}),
-					resourceType,
-					navigation,
-					mainFrame,
-				});
+			if (!(!navigation && dest?.protocol === "chrome-extension:")) {
+				const origin = dest?.origin ?? "invalid";
+				const key = `${origin}|${resourceType}|${navigation ? 1 : 0}|${mainFrame ? 1 : 0}`;
+				const critical = navigation || CRITICAL_BLOCKED_TYPES.has(resourceType);
+				const bucket = critical ? seenCritical : seenOther;
+				const cap = critical ? 48 : 24;
+				if (bucket.size < cap && !bucket.has(key)) {
+					bucket.add(key);
+					logger.warn(logText("log.extension.browserLoginRequestBlocked"), {
+						event: "extension.browser_login_request_blocked",
+						origin,
+						...(origin === "null" && dest?.protocol ? { protocol: dest.protocol } : {}),
+						resourceType,
+						navigation,
+						mainFrame,
+					});
+				}
 			}
 			if (navigation && mainFrame) blocked.abort();
 		}
@@ -178,10 +148,71 @@ async function snapshot(
 	return ok({ cookieSnapshot: jar.snapshot() });
 }
 
+function roundBox(
+	value: unknown,
+): { x: number; y: number; width: number; height: number } | undefined {
+	if (!value || typeof value !== "object") return;
+	const { x, y, width, height } = value as Record<string, unknown>;
+	if (
+		typeof x !== "number" ||
+		!Number.isFinite(x) ||
+		typeof y !== "number" ||
+		!Number.isFinite(y) ||
+		typeof width !== "number" ||
+		!Number.isFinite(width) ||
+		typeof height !== "number" ||
+		!Number.isFinite(height)
+	)
+		return;
+	return {
+		x: Math.round(x),
+		y: Math.round(y),
+		width: Math.round(width),
+		height: Math.round(height),
+	};
+}
+
+function roundViewport(
+	value: unknown,
+): { width: number; height: number; scrollX: number; scrollY: number } | undefined {
+	if (!value || typeof value !== "object") return;
+	const { width, height, scrollX, scrollY } = value as Record<string, unknown>;
+	if (
+		typeof width !== "number" ||
+		!Number.isFinite(width) ||
+		typeof height !== "number" ||
+		!Number.isFinite(height) ||
+		typeof scrollX !== "number" ||
+		!Number.isFinite(scrollX) ||
+		typeof scrollY !== "number" ||
+		!Number.isFinite(scrollY)
+	)
+		return;
+	return {
+		width: Math.round(width),
+		height: Math.round(height),
+		scrollX: Math.round(scrollX),
+		scrollY: Math.round(scrollY),
+	};
+}
+
 async function probeHit(
 	page: Page,
 	point: { x: number; y: number },
-): Promise<{ tag: string; fullViewport: boolean; iframeOrigin?: string } | undefined> {
+): Promise<
+	| {
+			tag: string;
+			fullViewport: boolean;
+			point: { x: number; y: number };
+			rect?: { x: number; y: number; width: number; height: number };
+			cursor?: string;
+			viewport?: { width: number; height: number; scrollX: number; scrollY: number };
+			hasFocus?: boolean;
+			activeTag?: string;
+			iframeOrigin?: string;
+	  }
+	| undefined
+> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const raw = await Promise.race([
@@ -190,14 +221,19 @@ async function probeHit(
 					const win = globalThis as unknown as {
 						innerWidth: number;
 						innerHeight: number;
+						scrollX: number;
+						scrollY: number;
+						getComputedStyle(el: unknown): { cursor: string };
 						document: {
+							hasFocus(): boolean;
+							activeElement: { tagName: string } | null;
 							elementFromPoint(
 								x: number,
 								y: number,
 							): {
 								tagName: string;
 								getAttribute(name: string): string | null;
-								getBoundingClientRect(): { width: number; height: number };
+								getBoundingClientRect(): { x: number; y: number; width: number; height: number };
 							} | null;
 						};
 					};
@@ -208,6 +244,16 @@ async function probeHit(
 						tag: el.tagName,
 						fullViewport:
 							rect.width >= win.innerWidth * 0.9 && rect.height >= win.innerHeight * 0.9,
+						rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+						cursor: win.getComputedStyle(el).cursor,
+						viewport: {
+							width: win.innerWidth,
+							height: win.innerHeight,
+							scrollX: win.scrollX,
+							scrollY: win.scrollY,
+						},
+						hasFocus: win.document.hasFocus(),
+						activeTag: win.document.activeElement?.tagName,
 						...(el.tagName === "IFRAME" ? { iframeSrc: el.getAttribute("src") ?? undefined } : {}),
 					};
 				}, point)
@@ -223,6 +269,15 @@ async function probeHit(
 			!/^[A-Z0-9-]{1,32}$/.test(raw.tag)
 		)
 			return;
+		const rect = roundBox(raw.rect);
+		const cursor =
+			typeof raw.cursor === "string" && /^[a-z-]{1,24}$/.test(raw.cursor) ? raw.cursor : undefined;
+		const viewport = roundViewport(raw.viewport);
+		const hasFocus = typeof raw.hasFocus === "boolean" ? raw.hasFocus : undefined;
+		const activeTag =
+			typeof raw.activeTag === "string" && /^[A-Z0-9-]{1,32}$/.test(raw.activeTag)
+				? raw.activeTag
+				: undefined;
 		const iframeOrigin =
 			raw.tag === "IFRAME" && typeof raw.iframeSrc === "string"
 				? URL.parse(raw.iframeSrc, page.url())?.origin
@@ -230,6 +285,12 @@ async function probeHit(
 		return {
 			tag: raw.tag,
 			fullViewport: raw.fullViewport === true,
+			point: { x: Math.round(point.x), y: Math.round(point.y) },
+			...(rect ? { rect } : {}),
+			...(cursor ? { cursor } : {}),
+			...(viewport ? { viewport } : {}),
+			...(hasFocus !== undefined ? { hasFocus } : {}),
+			...(activeTag ? { activeTag } : {}),
 			...(iframeOrigin ? { iframeOrigin } : {}),
 		};
 	} finally {
@@ -278,6 +339,8 @@ async function checkSnapshot(
 			regionKind: diagnostics.regionKind,
 			frameOrigins,
 			pointerDownCount: diagnostics.pointerDownCount,
+			pointerUpCount: diagnostics.pointerUpCount,
+			pointerCancelCount: diagnostics.pointerCancelCount,
 			...(lastHit ? { lastHit } : {}),
 		});
 	}
@@ -338,7 +401,6 @@ export function createBrowserLogin(
 		]);
 		if (signal.aborted) return failure("indeterminate");
 		const url = URL.parse(options.url);
-		const domains = [...options.resourceDomains];
 		const origins = panel ? (options.verificationOrigins ?? []) : [];
 		if (flow.interactive && (!panel || !options.sessionCookieNames?.length))
 			return failure("invalid");
@@ -349,16 +411,12 @@ export function createBrowserLogin(
 			return failure("invalid");
 		if (
 			!url ||
-			!domains.length ||
-			domains.length > 20 ||
-			!domains.every(validDomain) ||
-			origins.length > 10 ||
+			!validPublicHttpsUrl(url) ||
 			origins.some((value) => {
 				const at = URL.parse(value);
-				return !at || at.origin !== value || !validWebUrl(at, domains);
+				return !at || at.origin !== value || !validPublicHttpsUrl(at);
 			}) ||
-			(panel && panel.origin !== url.origin) ||
-			!validWebUrl(url, domains)
+			(panel && panel.origin !== url.origin)
 		)
 			return failure("invalid");
 		let show!: (result: Started) => void;
@@ -384,7 +442,7 @@ export function createBrowserLogin(
 			try {
 				signal.throwIfAborted();
 				const page = await browser.newPage();
-				await restrict(page, url, domains, blocked, origins, ctx.logger);
+				await restrict(page, url, blocked, ctx.logger);
 				if (flow.interactive) {
 					// A user gesture can open a new tab even with popup blocking enabled.
 					page.on("popup", (popup) => {
@@ -425,6 +483,8 @@ export function createBrowserLogin(
 					const diagnostics: InteractiveDiagnostics = {
 						regionKind: "none",
 						pointerDownCount: 0,
+						pointerUpCount: 0,
+						pointerCancelCount: 0,
 					};
 					const check =
 						checkSession &&
