@@ -4,7 +4,14 @@ import type { BrowserLoginRequest, Logger } from "@bilibili-notify/internal";
 import type { BrowserLoginOptions } from "@bilibili-notify/internal/extension";
 import type { Frame, Page } from "puppeteer-core";
 import { logText } from "../i18n/index.js";
-import { type Box, capture, equal, type FieldAction, visible } from "./login-page.js";
+import {
+	type Box,
+	capture,
+	equal,
+	type FieldAction,
+	openCaptureSession,
+	visible,
+} from "./login-page.js";
 import { createLoginSms } from "./login-sms.js";
 
 // The request is an identity capability. Extensions see only cancellation, never the socket.
@@ -199,7 +206,7 @@ export async function runLoginPanel(
 	show: (qr: { dataUrl: string; expiresAt: string }) => void,
 	watchSession?: () => Promise<() => Promise<boolean>>,
 ) {
-	const session = await page.createCDPSession();
+	const captureSession = await openCaptureSession(page);
 	let sessionChanged: (() => Promise<boolean>) | undefined;
 	const deadline = loginDeadline(signal);
 	let qrShown = false;
@@ -338,7 +345,7 @@ export async function runLoginPanel(
 					await applyPointer(page, step, event, () => currentDocument() && screen === step);
 				};
 			}
-			const jpeg = await capture(session, region, "jpeg");
+			const jpeg = await capture(captureSession.get(), region, "jpeg");
 			if (jpeg && jpeg.length <= 1024 * 1024 && (await sameChallenge()))
 				panel.send({ type: "frame", view, image: `data:image/jpeg;base64,${jpeg}` });
 			await delay(95, undefined, { signal });
@@ -369,7 +376,7 @@ export async function runLoginPanel(
 			openDelay = Math.min(openDelay + 500, 15000);
 		}
 		if (qr && screen.status !== "qr") {
-			const image = await capture(session, qr, "png");
+			const image = await capture(captureSession.get(), qr, "png");
 			if (
 				image &&
 				image.length <= 512 * 1024 &&
@@ -425,6 +432,6 @@ export async function runLoginPanel(
 		page.off("framedetached", resetDocument);
 		panel.handle = undefined;
 		// 不让失去响应的协议连接阻塞上层关闭临时浏览器。
-		void session.detach().catch(() => {});
+		captureSession.close();
 	}
 }

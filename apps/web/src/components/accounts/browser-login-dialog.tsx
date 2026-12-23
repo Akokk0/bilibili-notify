@@ -14,20 +14,33 @@ const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
 
 function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 	const tx = useT();
-	const activePointer = useRef<number | null>(null);
+	const activePointer = useRef<{ id: number; view: number } | null>(null);
 	const surface = useRef<HTMLButtonElement>(null);
 	const [keypad, setKeypad] = useState(false);
+	useEffect(() => {
+		if (activePointer.current && activePointer.current.view !== frame.view) {
+			activePointer.current = null;
+		}
+	}, [frame.view]);
 	function press(key: Extract<LoginPanelInput, { type: "key" }>["key"]) {
 		send({ type: "key", view: frame.view, key });
 	}
 	function handle(e: PointerEvent<HTMLImageElement>, phase: Phase) {
 		if (phase === "down") {
+			if (activePointer.current && activePointer.current.view !== frame.view) {
+				activePointer.current = null;
+			}
 			if (activePointer.current !== null || e.button !== 0) return;
 			if (frame.interactive) surface.current?.focus({ preventScroll: true });
-			activePointer.current = e.pointerId;
+			activePointer.current = { id: e.pointerId, view: frame.view };
 			e.currentTarget.setPointerCapture?.(e.pointerId);
+		} else {
+			if (!activePointer.current || activePointer.current.id !== e.pointerId) return;
+			if (activePointer.current.view !== frame.view) {
+				activePointer.current = null;
+				return;
+			}
 		}
-		if (e.pointerId !== activePointer.current) return;
 		if (phase === "up" || phase === "cancel") activePointer.current = null;
 		const box = e.currentTarget.getBoundingClientRect();
 		if (!box.width || !box.height) return;
@@ -293,7 +306,7 @@ function WebsiteSession({
 					</Btn>
 				</div>
 				{step.type === "frame" ? (
-					<Challenge frame={step} key={step.view} send={send} />
+					<Challenge frame={step} send={send} />
 				) : (
 					<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
 						{waitingText}
@@ -306,7 +319,7 @@ function WebsiteSession({
 		case "error":
 			return <ErrorNote>{step.message || tx("accounts.websiteDisconnected")}</ErrorNote>;
 		case "frame":
-			return <Challenge frame={step} key={step.view} send={send} />;
+			return <Challenge frame={step} send={send} />;
 		case "sms":
 			return (
 				<div className="grid gap-3">

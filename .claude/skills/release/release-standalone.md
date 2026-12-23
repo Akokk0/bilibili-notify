@@ -5,8 +5,8 @@
 ## 步骤
 
 1. **起草 CHANGELOG** — 按 [changelog.md](changelog.md) 起草 `apps/CHANGELOG.md` 的新版本段,版本号先空着。基线 = 最新的 `v*` tag(`git tag -l 'v*' --sort=-creatordate | head -1`)。正式版跟在 alpha 之后、以及本轮新功能的修补要不要写,都按 changelog.md 里的规矩来。⚠️ 这一步含**用户感知判断**:改了 `packages/*` **不代表独立端用户感知得到** —— 得去 `apps/` 里确认用到了被改的那部分(见 changelog.md 的「`packages/*` 改了 ≠ 用户感知得到」)。
-2. **核对决定** — 版本由主人拍板，已明确的版本、渠道和发行授权直接沿用。预发布更新 `alpha`，正式版更新 `stable` 和 `alpha`。需要确认时给出建议版本、更新渠道和 CHANGELOG 摘要。
-3. **定稿并提交** — 填上版本标题,跑 `vp exec node scripts/changelog-section.mjs --version <VERSION>` 验概述(概述会被签进更新清单、念在通知卡上,找不到 / 为空 / 超 120 字发版时直接红),提交;用户同意后 push 到 dev(tag 要指向含 CHANGELOG 的那个 commit)。
+2. **核对决定** — 版本与是否运行本地全量门禁由主人拍板，当前对话已明确的版本、渠道、本地全量门禁选择和发行授权直接沿用。预发布更新 `alpha`，正式版更新 `stable` 和 `alpha`。需要确认时给出建议版本、更新渠道、本地全量门禁选项和 CHANGELOG 摘要。
+3. **定稿并提交** — 填上版本标题,跑 `vp exec node scripts/changelog-section.mjs --version <VERSION>` 验概述(概述会被签进更新清单、念在通知卡上,找不到 / 为空 / 超 120 字发版时直接红),提交;若主人确认运行本地全量门禁，推送前在该提交上执行一次;用户同意后 push 到 dev(tag 要指向含 CHANGELOG 的那个 commit)。
 4. **推送发行 tag** — 在 `dev` HEAD(即含 CHANGELOG 那个 commit)创建并推送 annotated tag `v<VERSION>`。可本地打,或用 `version-tag` workflow dry_run=false。完成:tag 已 push 且可从 `origin/dev` 到达。
 5. **验证载荷** — 确认 `npm-release.yml` 的门禁和应用内更新通过。核对发布页的 CHANGELOG 整段、载荷 ZIP 和签名清单，再核对更新渠道的版本、签名、载荷摘要和概述。未选的作业应跳过，不等待它们。主人同时要求其他产物时，按下节补发并验收。
 6. 按共享流程[合并发布快照](SKILL.md#合并发布快照)，完成本次发版。

@@ -1184,3 +1184,152 @@ it("手动核验失败时记录脱敏的结构化诊断信息（regionKind / fra
 		await s.dispose();
 	}
 });
+
+it("复用主帧已有的 CDP 会话截屏，不新建第二条会话也不 detach 主会话", async () => {
+	const s = fixture();
+	const primarySend = vi.fn(async () => ({ data: "PRIM" }));
+	const primaryDetach = vi.fn(async () => {});
+	const createSession = vi.fn(async () => ({ send: s.capture, detach: async () => {} }));
+	(s.page as unknown as { client?: unknown }).client = {
+		send: primarySend,
+		detach: primaryDetach,
+	};
+	(s.page as unknown as { createCDPSession: typeof createSession }).createCDPSession =
+		createSession;
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		await vi.waitFor(() =>
+			expect(s.events).toContainEqual({
+				type: "frame",
+				image: "data:image/jpeg;base64,PRIM",
+				interactive: true,
+				view: 1,
+			}),
+		);
+		expect(primarySend).toHaveBeenCalledWith(
+			"Page.captureScreenshot",
+			expect.objectContaining({ format: "jpeg" }),
+			{ timeout: 3000 },
+		);
+		expect(createSession).not.toHaveBeenCalled();
+	} finally {
+		await s.dispose();
+	}
+	expect(primaryDetach).not.toHaveBeenCalled();
+});
+
+it("节点查询遇到瞬态 Could not find node with given id 时跳过该节点，不闪 waiting 也不自增 view", async () => {
+	const s = fixture();
+	const box = { x: 100, y: 50, width: 400, height: 300 };
+	let throwStale = false;
+	let sawStale = false;
+	vi.spyOn(s.page, "$$").mockImplementation(async (selector: string) => {
+		if (selector !== site.verificationSelector) return [];
+		if (throwStale) {
+			throwStale = false;
+			sawStale = true;
+			return [
+				{
+					evaluate: async () => {
+						throw new Error("Could not find node with given id");
+					},
+					contentFrame: async () => s.child,
+					dispose: async () => {},
+				},
+			];
+		}
+		return [
+			{
+				evaluate: () => box,
+				contentFrame: async () => s.child,
+				dispose: async () => {},
+			},
+		];
+	});
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		expect(s.events).toEqual([
+			{ type: "frame", image: "data:image/jpeg;base64,AAAA", interactive: true, view: 1 },
+		]);
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		throwStale = true;
+		await vi.waitFor(() => expect(sawStale).toBe(true));
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				view: 1,
+				image: "data:image/jpeg;base64,BBBB",
+			}),
+		);
+		expect(s.events.map((e) => e.type)).not.toContain("waiting");
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		expect(s.page.mouse.down).toHaveBeenCalledOnce();
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("持续背压丢帧但截屏仍健康时，不触发 waiting 也不自增 view，恢复后继续在原 view 投递", async () => {
+	let dropping = false;
+	let fakeNow = Date.now();
+	const clock = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+	const s = fixture(12, (event) => {
+		if (dropping && event.type === "frame") return false;
+		return true;
+	});
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const startSentAt = fakeNow;
+		dropping = true;
+		s.capture.mockImplementation(async () => {
+			fakeNow += 1000;
+			return { data: "BBBB" };
+		});
+		await vi.waitFor(() => expect(fakeNow - startSentAt).toBeGreaterThanOrEqual(6000), {
+			timeout: 5000,
+		});
+		await new Promise((resolve) => setTimeout(resolve, 450));
+		expect(s.events.map((e) => e.type)).toEqual(["frame"]);
+		dropping = false;
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				view: 1,
+				image: "data:image/jpeg;base64,BBBB",
+			}),
+		);
+		expect(s.events.map((e) => e.type)).toEqual(["frame", "frame"]);
+	} finally {
+		clock.mockRestore();
+		await s.dispose();
+	}
+});
+
+it("拖动期间 pointer move 不重复执行 locate()，down 和 up 仍校验区域未变", async () => {
+	const s = fixture();
+	const box = { x: 100, y: 50, width: 400, height: 300 };
+	const paused = deferred<{ data: string }>();
+	s.setRegion(box);
+	const query = vi.spyOn(s.page, "$$");
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		s.capture.mockReturnValue(paused.promise);
+		await vi.waitFor(() => expect(s.capture.mock.calls.length).toBeGreaterThanOrEqual(2));
+		query.mockClear();
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.25, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "move", x: 0.4, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "move", x: 0.6, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.6, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		expect(query.mock.calls.filter(([sel]) => sel === site.verificationSelector)).toHaveLength(2);
+	} finally {
+		paused.resolve({ data: "AAAA" });
+		await s.dispose();
+	}
+});

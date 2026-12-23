@@ -426,6 +426,58 @@ describe("短信操作模拟", () => {
 			await session.dispose();
 		}
 	});
+	it("面板模式复用主帧已有的 CDP 会话截屏，不新建第二条会话也不 detach 主会话", async () => {
+		const controller = new AbortController();
+		const primarySend = vi.fn(async () => ({ data: "QRPRIM" }));
+		const primaryDetach = vi.fn(async () => {});
+		const createSession = vi.fn(async () => ({
+			send: async () => ({ data: "FALLBACK" }),
+			detach: async () => {},
+		}));
+		const qrEl = {
+			evaluate: () => ({ x: 10, y: 10, width: 120, height: 120 }),
+			contentFrame: async () => null,
+			dispose: async () => {},
+		};
+		const page = {
+			client: { send: primarySend, detach: primaryDetach },
+			on() {},
+			off() {},
+			setBypassServiceWorker() {},
+			setRequestInterception() {},
+			emulateFocusedPage() {},
+			goto() {},
+			isClosed: () => false,
+			url: () => loginRequest.url,
+			mainFrame: () => page,
+			mouse: { click: vi.fn() },
+			createCDPSession: createSession,
+			$$: async (s: string) => (s === ".code" ? [qrEl] : []),
+		};
+		const h = makeRuntime("sample", undefined, undefined, async () => ({
+			newPage: async () => page as unknown as Page,
+			close: vi.fn(async () => {}),
+		}));
+		const events: LoginPanelEvent[] = [];
+		const panel = createLoginPanel("https://login.example.com", controller.signal, (event) => {
+			events.push(event);
+		});
+		try {
+			const started = await h.ctx.beginBrowserLogin(loginRequest, h.ctx.signal, panel.request);
+			if (!started.ok) throw Error(started.code);
+			expect(started.qr.dataUrl).toBe("data:image/png;base64,QRPRIM");
+			expect(primarySend).toHaveBeenCalledWith(
+				"Page.captureScreenshot",
+				expect.objectContaining({ format: "png" }),
+				{ timeout: 3000 },
+			);
+			expect(createSession).not.toHaveBeenCalled();
+		} finally {
+			controller.abort();
+			await h.runtime.dispose();
+		}
+		expect(primaryDetach).not.toHaveBeenCalled();
+	});
 });
 
 describe("拓展 ctx", () => {

@@ -597,6 +597,19 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				.map((row) => row.pushId),
 		).size;
 	}
+	/** 历史写入在截流之后经串行队列异步落盘，负载高时不能直读一次就判数量。 */
+	function waitForLivePushCount(
+		subscriptionId: string,
+		feature: HistoryEntryView["feature"],
+		count: number,
+	) {
+		return vi.waitFor(
+			async () => expect(await livePushCount(subscriptionId, feature)).toBe(count),
+			{
+				timeout: 10_000,
+			},
+		);
+	}
 	async function problems() {
 		const res = await okRes(await api("/api/problems"));
 		return ((await res.json()) as ProblemsResponse).problems;
@@ -1550,18 +1563,23 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 
 	// 验红:`push-history.ts` 里把 `identity` 写死成别的来源键,这条红;名字快照取资料名,把 `nameSnapshot` 那一行摘掉也红。
 	it("P08 历史行:身份是假来源的键、特性是作品、订阅 id 与目标对、名字快照取资料名", async () => {
-		const row = (await history()).find((entry) =>
-			entry.messages[0]?.text?.endsWith("https://acme.invalid/post/p04"),
+		await vi.waitFor(
+			async () => {
+				const row = (await history()).find((entry) =>
+					entry.messages[0]?.text?.endsWith("https://acme.invalid/post/p04"),
+				);
+				expect(row).toMatchObject({
+					feature: "post",
+					status: "delivered",
+					subscriptionId: SUB.alice,
+					targetId: ID.group,
+					identity: { sourceKey: IN_PROCESS_KEY, externalId: EXT.alice },
+					nameSnapshot: ALICE_PROFILE_NAME,
+				});
+				expect(row?.messages[0]).toMatchObject({ kind: "composite", ok: true });
+			},
+			{ timeout: 10_000 },
 		);
-		expect(row).toMatchObject({
-			feature: "post",
-			status: "delivered",
-			subscriptionId: SUB.alice,
-			targetId: ID.group,
-			identity: { sourceKey: IN_PROCESS_KEY, externalId: EXT.alice },
-			nameSnapshot: ALICE_PROFILE_NAME,
-		});
-		expect(row?.messages[0]).toMatchObject({ kind: "composite", ok: true });
 		drove("P08");
 	});
 
@@ -2657,13 +2675,15 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				text: "来源给的兜底P32",
 			});
 			superchat({ text: "默认兜底P32" });
-			const fallback = (await settledCaptures(4))[3];
+			const settled = await settledCaptures(4);
+			expect(settled).toHaveLength(4);
+			const fallback = settled[3];
 			expect(fallback?.text).toContain("观众小明P32");
 			expect(fallback?.text).toContain("默认兜底P32");
 			expect(fallback?.text).toContain("醒目留言");
 			// 没有卡可取,懒取口一次都没被多问。
 			expect(probe.viewerAvatarAsked).toHaveLength(2);
-			expect(await livePushCount(who, "superchat")).toBe(4);
+			await waitForLivePushCount(who, "superchat", 4);
 		} finally {
 			probe.viewerAvatarRef = undefined;
 			await patchCore({
@@ -2750,13 +2770,15 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			await settle();
 			expect(await captures()).toHaveLength(1);
 			custom(3);
-			expect((await settledCaptures(2))[1]).toMatchObject({
+			const settled = await settledCaptures(2);
+			expect(settled).toHaveLength(2);
+			expect(settled[1]).toMatchObject({
 				kind: "text",
 				text: "观众P33 成为了 自定义贵族",
 			});
 			expect(renderedHtml.slice(htmlBefore)).toHaveLength(1);
 			expect(probe.tierIconAsked).toEqual([]);
-			expect(await livePushCount(who, "membership")).toBe(2);
+			await waitForLivePushCount(who, "membership", 2);
 		} finally {
 			await patchCore({
 				defaults: {
@@ -2836,7 +2858,10 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				{ timeout: 20_000 },
 			);
 			expect(aiAsked.join("\n")).toContain(`粉丝团：${ALICE_FAN_CLUB_NAME}`);
-			expect(await livePushCount(who, "liveEnd")).toBeGreaterThanOrEqual(1);
+			await vi.waitFor(
+				async () => expect(await livePushCount(who, "liveEnd")).toBeGreaterThanOrEqual(1),
+				{ timeout: 10_000 },
+			);
 		} finally {
 			await patchCore({
 				ai: {

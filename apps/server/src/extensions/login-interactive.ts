@@ -4,7 +4,7 @@ import type { Result } from "@bilibili-notify/internal";
 import type { InteractiveLoginOptions } from "@bilibili-notify/internal/extension";
 import type { Frame, Page } from "puppeteer-core";
 import { logText } from "../i18n/index.js";
-import { type Box, capture, visible } from "./login-page.js";
+import { type Box, capture, openCaptureSession, visible } from "./login-page.js";
 import { applyPointer, type LoginPanel } from "./login-panel.js";
 import { validPublicHttpsUrl } from "./login-url.js";
 
@@ -149,7 +149,7 @@ export async function runInteractiveLogin(
 	ready: () => void,
 	diagnostics?: InteractiveDiagnostics,
 ) {
-	const session = await page.createCDPSession();
+	const captureSession = await openCaptureSession(page);
 	const done = new AbortController();
 	const signal = AbortSignal.any([caller, done.signal]);
 	let generation = 0;
@@ -159,6 +159,8 @@ export async function runInteractiveLogin(
 	let announced = false;
 	let previous: string | undefined;
 	let lastSent = Date.now();
+	let lastCaptured = lastSent;
+	let backpressured = false;
 	let screen: View | undefined;
 	let check: Check | undefined;
 	let nextOpen = 0;
@@ -195,6 +197,7 @@ export async function runInteractiveLogin(
 		generation++;
 		interrupt?.();
 		previous = undefined;
+		backpressured = false;
 		panel.handle = undefined;
 		// The previous image can no longer accept input. Do not leave a dead QR
 		// on the panel while a verification frame is changing documents.
@@ -239,7 +242,7 @@ export async function runInteractiveLogin(
 			const release =
 				event.type === "pointer" && (event.phase === "up" || event.phase === "cancel");
 			if (
-				!same(step, await locate(page, options, frameBlocked)) ||
+				(!isMove(event) && !same(step, await locate(page, options, frameBlocked))) ||
 				(await confirmation.changed?.()) ||
 				!current()
 			) {
@@ -307,7 +310,7 @@ export async function runInteractiveLogin(
 				return false;
 			}
 		}
-		const data = await capture(session, region.area, "jpeg", onCaptureTimeout);
+		const data = await capture(captureSession.get(), region.area, "jpeg", onCaptureTimeout);
 		if (
 			!data ||
 			data.length > 1024 * 1024 ||
@@ -318,6 +321,7 @@ export async function runInteractiveLogin(
 		// Automatic mode stops even if login completed during capture.
 		if (await confirmation.changed?.()) return true;
 		if (!current()) return false;
+		lastCaptured = Date.now();
 		// A backlogged socket may drop images. Refresh even static content occasionally.
 		if (!regionChanged && screen && previous === data && Date.now() - lastSent < 3000) return false;
 		if (regionChanged) {
@@ -336,6 +340,7 @@ export async function runInteractiveLogin(
 				image: "data:image/jpeg;base64," + data,
 				check,
 			}) !== false;
+		backpressured = !sent;
 		if (sent) {
 			previous = data;
 			lastSent = Date.now();
@@ -357,18 +362,28 @@ export async function runInteractiveLogin(
 				if (await Promise.race([poll(), changed])) return true;
 			} catch (error) {
 				if (
+					valid() &&
+					error instanceof Error &&
+					/Could not find node with given id/i.test(error.message)
+				) {
+					// Transient DOM churn (e.g. hover popups/loading) must not flash waiting or bump view.
+				} else if (
 					!valid() ||
 					!(error instanceof Error) ||
-					!/Execution context was destroyed|Cannot find context with specified id|detached Frame|Could not find node with given id/i.test(
+					!/Execution context was destroyed|Cannot find context with specified id|detached Frame/i.test(
 						error.message,
 					)
-				)
+				) {
 					throw error;
-				invalidate();
+				} else {
+					invalidate();
+				}
 			} finally {
 				interrupt = undefined;
 			}
-			await delay(Date.now() - lastInput < 1500 ? 100 : 300, undefined, { signal });
+			await delay(backpressured ? 400 : Date.now() - lastInput < 1500 ? 100 : 300, undefined, {
+				signal,
+			});
 		}
 		return false;
 	}
@@ -391,13 +406,14 @@ export async function runInteractiveLogin(
 				};
 				panel.send({ type: "waiting", check });
 				lastSent = Date.now();
+				lastCaptured = lastSent;
 				continue;
 			}
 			// Even a static screen is retransmitted every three seconds. If
 			// the site swaps controls without navigating, retire the stuck read.
-			const silent = Date.now() - lastSent;
-			if (screen && silent >= 5000) invalidate();
-			if (silent >= 30_000) throw new Error("Login screen unavailable");
+			const now = Date.now();
+			if (screen && now - lastCaptured >= 5000) invalidate();
+			if (now - lastSent >= 30_000) throw new Error("Login screen unavailable");
 		}
 		return false;
 	}
@@ -412,6 +428,6 @@ export async function runInteractiveLogin(
 		invalidate(false);
 		page.off("framenavigated", navigated);
 		page.off("framedetached", detached);
-		void session.detach().catch(() => {});
+		captureSession.close();
 	}
 }
