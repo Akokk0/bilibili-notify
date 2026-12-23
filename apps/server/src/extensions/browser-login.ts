@@ -43,10 +43,77 @@ function failure(
 	return fail(code, t("sources.auth.operationFailed"));
 }
 
+// Prevent sites from triggering OS external-protocol confirmation dialogs (e.g. bitbrowser://)
+// that modally lock all input on Linux containers without xdg-utils.
+async function blockExternalProtocols(page: Page) {
+	await page.evaluateOnNewDocument(() => {
+		type MetaEl = { httpEquiv: string; content: string };
+		type ClickEvent = {
+			target: {
+				closest?: (selector: string) => { getAttribute: (name: string) => string | null } | null;
+			} | null;
+			preventDefault: () => void;
+		};
+		type Observer = {
+			observe: (target: unknown, options: { childList: boolean; subtree: boolean }) => void;
+			disconnect: () => void;
+		};
+		type BrowserGlobal = {
+			location?: { protocol?: string; href?: string };
+			document?: {
+				head: { prepend: (node: MetaEl) => void } | null;
+				createElement: (tag: string) => MetaEl;
+			};
+			MutationObserver?: new (callback: () => void) => Observer;
+			addEventListener?: (
+				type: string,
+				listener: (ev: ClickEvent) => void,
+				capture?: boolean,
+			) => void;
+		};
+		const win = globalThis as unknown as BrowserGlobal;
+		const doc = win.document;
+		if (win.location?.protocol !== "https:" || !doc) return;
+		let injected = false;
+		const inject = () => {
+			if (injected || !doc.head) return injected;
+			injected = true;
+			const meta = doc.createElement("meta");
+			meta.httpEquiv = "Content-Security-Policy";
+			meta.content = "frame-src https: data: blob:";
+			doc.head.prepend(meta);
+			return true;
+		};
+		if (!inject() && win.MutationObserver) {
+			const observer = new win.MutationObserver(() => {
+				if (inject()) observer.disconnect();
+			});
+			observer.observe(doc, { childList: true, subtree: true });
+		}
+		win.addEventListener?.(
+			"click",
+			(ev) => {
+				const anchor = ev.target?.closest?.("a[href]");
+				const href = anchor?.getAttribute("href");
+				if (!href) return;
+				try {
+					const dest = new URL(href, win.location?.href);
+					if (
+						!["https:", "http:", "about:", "blob:", "data:", "javascript:"].includes(dest.protocol)
+					)
+						ev.preventDefault();
+				} catch {}
+			},
+			true,
+		);
+	});
+}
+
 async function restrict(page: Page, url: URL, blocked: AbortController, logger: Logger) {
 	const seenCritical = new Set<string>();
 	const seenOther = new Set<string>();
 	await page.setBypassServiceWorker(true);
+	await blockExternalProtocols(page);
 	await page.setRequestInterception(true);
 	page.on("request", (req) => {
 		const dest = URL.parse(req.url());

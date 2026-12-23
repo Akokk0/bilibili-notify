@@ -56,11 +56,17 @@ function fixture(revision = 12, onSend?: (event: LoginPanelEvent) => boolean | v
 	let region: { x: number; y: number; width: number; height: number } | undefined;
 	const focused = vi.fn(async () => false);
 	const child = { evaluate: focused, url: () => site.verificationOrigins[0], detached: false };
+	const order: string[] = [];
+	const newDocumentScripts: Array<() => void> = [];
 	const page = {
 		_loaderId: undefined as string | undefined,
 		mouse,
 		keyboard: { press: vi.fn() },
 		evaluate: vi.fn(async () => false),
+		evaluateOnNewDocument: vi.fn(async (fn: () => void) => {
+			order.push("evaluateOnNewDocument");
+			newDocumentScripts.push(fn);
+		}),
 		frames: () => [page, child],
 		on(name: string, fn: (frame: unknown) => void) {
 			if (name === "popup") openWindow = fn;
@@ -71,7 +77,9 @@ function fixture(revision = 12, onSend?: (event: LoginPanelEvent) => boolean | v
 		setBypassServiceWorker() {},
 		setRequestInterception() {},
 		emulateFocusedPage() {},
-		goto() {},
+		goto() {
+			order.push("goto");
+		},
 		isClosed: () => false,
 		url: () => site.url,
 		mainFrame: () => page,
@@ -125,6 +133,8 @@ function fixture(revision = 12, onSend?: (event: LoginPanelEvent) => boolean | v
 		cookie,
 		capture,
 		page,
+		order,
+		newDocumentScripts,
 		child,
 		focused,
 		setRegion: (value: typeof region) => {
@@ -1330,6 +1340,117 @@ it("拖动期间 pointer move 不重复执行 locate()，down 和 up 仍校验�
 		expect(query.mock.calls.filter(([sel]) => sel === site.verificationSelector)).toHaveLength(2);
 	} finally {
 		paused.resolve({ data: "AAAA" });
+		await s.dispose();
+	}
+});
+
+it("登录页导航前注入外部协议防护，拦截自定义协议 iframe 与链接点击且不影响正常网页链接", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		const injectedAt = s.order.indexOf("evaluateOnNewDocument");
+		const navigatedAt = s.order.indexOf("goto");
+		expect(injectedAt).toBeGreaterThanOrEqual(0);
+		expect(navigatedAt).toBeGreaterThan(injectedAt);
+		expect(s.newDocumentScripts.length).toBeGreaterThanOrEqual(1);
+		const script = s.newDocumentScripts[0];
+		if (!script) throw new Error("Missing new-document script");
+
+		// 1) https 文档：head 延迟挂载时通过 MutationObserver 只注入一次 CSP meta
+		const prepend = vi.fn();
+		const createdMeta = { httpEquiv: "", content: "" };
+		const doc: {
+			head: { prepend: typeof prepend } | null;
+			createElement: (tag: string) => typeof createdMeta;
+		} = {
+			head: null,
+			createElement: vi.fn(() => createdMeta),
+		};
+		let onMutate: (() => void) | undefined;
+		const observe = vi.fn();
+		const disconnect = vi.fn();
+		class FakeMutationObserver {
+			constructor(cb: () => void) {
+				onMutate = cb;
+			}
+			observe = observe;
+			disconnect = disconnect;
+		}
+		let clickHandler:
+			| ((ev: {
+					target: {
+						closest: (sel: string) => { getAttribute: (name: string) => string | null } | null;
+					} | null;
+					preventDefault: () => void;
+			  }) => void)
+			| undefined;
+		const addEventListener = vi.fn(
+			(type: string, handler: typeof clickHandler, capture?: boolean) => {
+				if (type === "click" && capture === true) clickHandler = handler;
+			},
+		);
+		vi.stubGlobal("location", { protocol: "https:", href: "https://login.example.com/" });
+		vi.stubGlobal("document", doc);
+		vi.stubGlobal("MutationObserver", FakeMutationObserver);
+		vi.stubGlobal("addEventListener", addEventListener);
+
+		script();
+		expect(observe).toHaveBeenCalledWith(doc, { childList: true, subtree: true });
+		expect(prepend).not.toHaveBeenCalled();
+
+		doc.head = { prepend };
+		onMutate?.();
+		onMutate?.();
+		expect(prepend).toHaveBeenCalledOnce();
+		expect(createdMeta).toEqual({
+			httpEquiv: "Content-Security-Policy",
+			content: "frame-src https: data: blob:",
+		});
+		expect(disconnect).toHaveBeenCalled();
+
+		// 自定义外部协议链接被 preventDefault，普通网页链接不受影响
+		expect(clickHandler).toBeDefined();
+		const clickHref = (href: string) => {
+			const preventDefault = vi.fn();
+			clickHandler?.({
+				target: {
+					closest: (sel: string) => (sel === "a[href]" ? { getAttribute: () => href } : null),
+				},
+				preventDefault,
+			});
+			return preventDefault;
+		};
+		expect(clickHref("bitbrowser://cc/")).toHaveBeenCalledOnce();
+		expect(clickHref("douyin://open")).toHaveBeenCalledOnce();
+		expect(clickHref("https://login.example.com/help")).not.toHaveBeenCalled();
+		expect(clickHref("/relative")).not.toHaveBeenCalled();
+		expect(clickHref("javascript:void(0)")).not.toHaveBeenCalled();
+
+		// 2) 非 https 文档（如 about:blank）：不操作 head，不挂载监听器
+		const blankPrepend = vi.fn();
+		const blankObserve = vi.fn();
+		const blankAddEventListener = vi.fn();
+		vi.stubGlobal("location", { protocol: "about:", href: "about:blank" });
+		vi.stubGlobal("document", {
+			head: { prepend: blankPrepend },
+			createElement: vi.fn(() => ({ httpEquiv: "", content: "" })),
+		});
+		vi.stubGlobal(
+			"MutationObserver",
+			class {
+				observe = blankObserve;
+				disconnect = vi.fn();
+			},
+		);
+		vi.stubGlobal("addEventListener", blankAddEventListener);
+
+		script();
+		expect(blankPrepend).not.toHaveBeenCalled();
+		expect(blankObserve).not.toHaveBeenCalled();
+		expect(blankAddEventListener).not.toHaveBeenCalled();
+	} finally {
+		vi.unstubAllGlobals();
 		await s.dispose();
 	}
 });
