@@ -132,10 +132,11 @@ CMD ["node", "boot.mjs"]
 # ---- runtime ----------------------------------------------------------------
 
 # chromium / 字体 / tini / ca-certificates / tzdata 全部来自 base(apps/base.Dockerfile),
-# 浏览器扫码另需虚拟显示。单独安装的小层不改变已经发布的 b1 底座。
+# 浏览器扫码另需虚拟显示；xdg-utils 让 Linux Chromium 明确识别未注册的自定义协议
+# 并静默忽略，避免退回弹出 ExternalProtocolDialog 锁死输入。单独安装的小层不改变已发布的 b1 底座。
 FROM ${BN_BASE_IMAGE} AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth util-linux matchbox-window-manager \
+RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth util-linux matchbox-window-manager xdg-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=755 apps/browser-login.sh /usr/local/bin/bn-login-chromium
 # 断网检查降权、虚拟显示和 Chromium 入口。构建时无需访问任何登录站点。
