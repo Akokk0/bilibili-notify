@@ -18,6 +18,7 @@ const MAX_SECONDS = 60;
 const ARK_SAMPLE_RATE = 24000;
 const ARK_BYTES_PER_SECOND = ARK_SAMPLE_RATE * 2;
 const MAX_ARK_STREAM_BYTES = MAX_BYTES * 2;
+const MAX_ARK_ERROR_BYTES = 64 * 1024;
 
 // A streaming writer may send an empty RIFF header before appending the actual PCM frames.
 function readSpeechWav(wav: Buffer, contentType: string | null): Result<{ wav: Buffer }> {
@@ -111,6 +112,73 @@ function arkPcmWav(pcm: Buffer): Buffer | null {
 	return wav;
 }
 
+function arkUpstreamFailure(code: number, message: unknown, apiKey: string): Failure {
+	return fail(
+		"unavailable",
+		t("speech.arkUpstream", {
+			code,
+			message: arkErrorMessage(message, apiKey),
+		}),
+		{ upstreamCode: code },
+	);
+}
+
+function parseArkErrorPayload(text: string, apiKey: string): Failure | null {
+	const parse = (candidate: string): Failure | null => {
+		if (!candidate.trim()) return null;
+		let value: unknown;
+		try {
+			value = JSON.parse(candidate);
+		} catch {
+			return null;
+		}
+		if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+		const record = value as Record<string, unknown>;
+		const code = record.code;
+		if (typeof code !== "number" || !Number.isInteger(code) || code === 0 || code === 20000000) {
+			return null;
+		}
+		return arkUpstreamFailure(code, record.message, apiKey);
+	};
+	const whole = parse(text);
+	if (whole) return whole;
+	for (const line of text.split("\n")) {
+		const parsed = parse(line);
+		if (parsed) return parsed;
+	}
+	return null;
+}
+
+async function readArkHttpError(
+	body: ReadableStream<Uint8Array>,
+	apiKey: string,
+): Promise<Failure | null> {
+	const reader = body.getReader();
+	const chunks: Uint8Array[] = [];
+	let bytes = 0;
+	try {
+		for (;;) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			bytes += chunk.value.length;
+			if (bytes > MAX_ARK_ERROR_BYTES) {
+				await reader.cancel().catch(() => {});
+				return null;
+			}
+			chunks.push(chunk.value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	let text: string;
+	try {
+		text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, bytes));
+	} catch {
+		return null;
+	}
+	return parseArkErrorPayload(text, apiKey);
+}
+
 async function fetchArkSpeech(
 	settings: Speech,
 	input: string,
@@ -136,8 +204,16 @@ async function fetchArkSpeech(
 			redirect: "error",
 			signal,
 		});
-		if (!response.ok || !response.body) {
-			await response.body?.cancel();
+		if (!response.ok) {
+			const upstream = response.body ? await readArkHttpError(response.body, apiKey.trim()) : null;
+			return (
+				upstream ??
+				fail("unavailable", t("speech.http", { status: response.status }), {
+					upstreamCode: response.status,
+				})
+			);
+		}
+		if (!response.body) {
 			return fail("unavailable", t("speech.http", { status: response.status }), {
 				upstreamCode: response.status,
 			});
@@ -168,14 +244,7 @@ async function fetchArkSpeech(
 				return null;
 			}
 			if (code !== 0) {
-				return fail(
-					"unavailable",
-					t("speech.arkUpstream", {
-						code,
-						message: arkErrorMessage(record.message, apiKey.trim()),
-					}),
-					{ upstreamCode: code },
-				);
+				return arkUpstreamFailure(code, record.message, apiKey.trim());
 			}
 			const data = record.data;
 			if (data === undefined || data === null || data === "") return null;
