@@ -196,6 +196,129 @@ function roundViewport(
 	};
 }
 
+interface DomInputEntry {
+	x: number;
+	y: number;
+	tag: string;
+	trusted: boolean;
+}
+
+interface DomInputSnapshot {
+	downCount: number;
+	clickCount: number;
+	lastDown?: DomInputEntry;
+	lastClick?: DomInputEntry;
+}
+
+function sanitizeDomInputEntry(value: unknown): DomInputEntry | undefined {
+	if (!value || typeof value !== "object") return;
+	const { x, y, tag, trusted } = value as Record<string, unknown>;
+	if (
+		typeof x !== "number" ||
+		!Number.isFinite(x) ||
+		typeof y !== "number" ||
+		!Number.isFinite(y) ||
+		typeof tag !== "string" ||
+		!/^[A-Z0-9-]{1,32}$/.test(tag) ||
+		typeof trusted !== "boolean"
+	)
+		return;
+	return { x: Math.round(x), y: Math.round(y), tag, trusted };
+}
+
+function sanitizeDomInput(value: unknown): DomInputSnapshot | undefined {
+	if (!value || typeof value !== "object") return;
+	const { downCount, clickCount, lastDown, lastClick } = value as Record<string, unknown>;
+	if (
+		typeof downCount !== "number" ||
+		!Number.isInteger(downCount) ||
+		downCount < 0 ||
+		typeof clickCount !== "number" ||
+		!Number.isInteger(clickCount) ||
+		clickCount < 0
+	)
+		return;
+	const down = sanitizeDomInputEntry(lastDown);
+	const click = sanitizeDomInputEntry(lastClick);
+	return {
+		downCount,
+		clickCount,
+		...(down ? { lastDown: down } : {}),
+		...(click ? { lastClick: click } : {}),
+	};
+}
+
+function roundOuter(value: unknown): { width: number; height: number } | undefined {
+	if (!value || typeof value !== "object") return;
+	const { width, height } = value as Record<string, unknown>;
+	if (
+		typeof width !== "number" ||
+		!Number.isFinite(width) ||
+		typeof height !== "number" ||
+		!Number.isFinite(height)
+	)
+		return;
+	return { width: Math.round(width), height: Math.round(height) };
+}
+
+async function installDomInputProbe(page: Page) {
+	try {
+		await page.evaluate(() => {
+			type ProbeState = {
+				downCount: number;
+				clickCount: number;
+				lastDown?: { x: number; y: number; tag: string; trusted: boolean };
+				lastClick?: { x: number; y: number; tag: string; trusted: boolean };
+			};
+			type MouseEv = {
+				clientX: number;
+				clientY: number;
+				isTrusted: boolean;
+				target: { tagName?: string } | null;
+			};
+			const win = globalThis as unknown as Record<symbol, ProbeState | undefined> & {
+				addEventListener(
+					type: string,
+					listener: (ev: MouseEv) => void,
+					options: { capture: boolean; passive: boolean },
+				): void;
+			};
+			const key = Symbol.for("__bnLoginProbe");
+			if (win[key]) return;
+			const state: ProbeState = { downCount: 0, clickCount: 0 };
+			win[key] = state;
+			win.addEventListener(
+				"mousedown",
+				(ev) => {
+					state.downCount++;
+					state.lastDown = {
+						x: ev.clientX,
+						y: ev.clientY,
+						tag: typeof ev.target?.tagName === "string" ? ev.target.tagName : "UNKNOWN",
+						trusted: ev.isTrusted === true,
+					};
+				},
+				{ capture: true, passive: true },
+			);
+			win.addEventListener(
+				"click",
+				(ev) => {
+					state.clickCount++;
+					state.lastClick = {
+						x: ev.clientX,
+						y: ev.clientY,
+						tag: typeof ev.target?.tagName === "string" ? ev.target.tagName : "UNKNOWN",
+						trusted: ev.isTrusted === true,
+					};
+				},
+				{ capture: true, passive: true },
+			);
+		});
+	} catch {
+		// Diagnostic observer must never interrupt login.
+	}
+}
+
 async function probeHit(
 	page: Page,
 	point: { x: number; y: number },
@@ -207,8 +330,11 @@ async function probeHit(
 			rect?: { x: number; y: number; width: number; height: number };
 			cursor?: string;
 			viewport?: { width: number; height: number; scrollX: number; scrollY: number };
+			outer?: { width: number; height: number };
+			dpr?: number;
 			hasFocus?: boolean;
 			activeTag?: string;
+			domInput?: DomInputSnapshot;
 			iframeOrigin?: string;
 	  }
 	| undefined
@@ -218,9 +344,12 @@ async function probeHit(
 		const raw = await Promise.race([
 			page
 				.evaluate((p: { x: number; y: number }) => {
-					const win = globalThis as unknown as {
+					const win = globalThis as unknown as Record<symbol, unknown> & {
 						innerWidth: number;
 						innerHeight: number;
+						outerWidth: number;
+						outerHeight: number;
+						devicePixelRatio: number;
 						scrollX: number;
 						scrollY: number;
 						getComputedStyle(el: unknown): { cursor: string };
@@ -252,8 +381,11 @@ async function probeHit(
 							scrollX: win.scrollX,
 							scrollY: win.scrollY,
 						},
+						outer: { width: win.outerWidth, height: win.outerHeight },
+						dpr: win.devicePixelRatio,
 						hasFocus: win.document.hasFocus(),
 						activeTag: win.document.activeElement?.tagName,
+						domInput: win[Symbol.for("__bnLoginProbe")],
 						...(el.tagName === "IFRAME" ? { iframeSrc: el.getAttribute("src") ?? undefined } : {}),
 					};
 				}, point)
@@ -273,11 +405,17 @@ async function probeHit(
 		const cursor =
 			typeof raw.cursor === "string" && /^[a-z-]{1,24}$/.test(raw.cursor) ? raw.cursor : undefined;
 		const viewport = roundViewport(raw.viewport);
+		const outer = roundOuter(raw.outer);
+		const dpr =
+			typeof raw.dpr === "number" && Number.isFinite(raw.dpr) && raw.dpr > 0
+				? Math.round(raw.dpr * 100) / 100
+				: undefined;
 		const hasFocus = typeof raw.hasFocus === "boolean" ? raw.hasFocus : undefined;
 		const activeTag =
 			typeof raw.activeTag === "string" && /^[A-Z0-9-]{1,32}$/.test(raw.activeTag)
 				? raw.activeTag
 				: undefined;
+		const domInput = sanitizeDomInput(raw.domInput);
 		const iframeOrigin =
 			raw.tag === "IFRAME" && typeof raw.iframeSrc === "string"
 				? URL.parse(raw.iframeSrc, page.url())?.origin
@@ -289,8 +427,11 @@ async function probeHit(
 			...(rect ? { rect } : {}),
 			...(cursor ? { cursor } : {}),
 			...(viewport ? { viewport } : {}),
+			...(outer ? { outer } : {}),
+			...(dpr !== undefined ? { dpr } : {}),
 			...(hasFocus !== undefined ? { hasFocus } : {}),
 			...(activeTag ? { activeTag } : {}),
+			...(domInput ? { domInput } : {}),
 			...(iframeOrigin ? { iframeOrigin } : {}),
 		};
 	} finally {
@@ -341,6 +482,7 @@ async function checkSnapshot(
 			pointerDownCount: diagnostics.pointerDownCount,
 			pointerUpCount: diagnostics.pointerUpCount,
 			pointerCancelCount: diagnostics.pointerCancelCount,
+			popupClosedCount: diagnostics.popupClosedCount,
 			...(lastHit ? { lastHit } : {}),
 		});
 	}
@@ -443,13 +585,18 @@ export function createBrowserLogin(
 				signal.throwIfAborted();
 				const page = await browser.newPage();
 				await restrict(page, url, blocked, ctx.logger);
+				let popupClosedCount = 0;
 				if (flow.interactive) {
 					// A user gesture can open a new tab even with popup blocking enabled.
 					page.on("popup", (popup) => {
+						popupClosedCount++;
 						void popup?.close().catch(() => {});
 					});
 					page.on("dialog", (dialog) => {
 						void dialog.dismiss().catch(() => {});
+					});
+					page.on("domcontentloaded", () => {
+						void installDomInputProbe(page);
 					});
 				}
 				// 部分官网失去焦点后会暂停扫码轮询。只让登录页保持活动，宿主窗口仍可最小化。
@@ -485,7 +632,14 @@ export function createBrowserLogin(
 						pointerDownCount: 0,
 						pointerUpCount: 0,
 						pointerCancelCount: 0,
+						get popupClosedCount() {
+							return popupClosedCount;
+						},
+						set popupClosedCount(value: number) {
+							popupClosedCount = value;
+						},
 					};
+					await installDomInputProbe(page);
 					const check =
 						checkSession &&
 						(() =>

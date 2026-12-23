@@ -57,6 +57,7 @@ function fixture(revision = 12, onSend?: (event: LoginPanelEvent) => boolean | v
 	const focused = vi.fn(async () => false);
 	const child = { evaluate: focused, url: () => site.verificationOrigins[0], detached: false };
 	const page = {
+		_loaderId: undefined as string | undefined,
 		mouse,
 		keyboard: { press: vi.fn() },
 		evaluate: vi.fn(async () => false),
@@ -130,6 +131,13 @@ function fixture(revision = 12, onSend?: (event: LoginPanelEvent) => boolean | v
 			region = value;
 		},
 		reload: () => navigate?.(child),
+		setLoaderId: (id: string | undefined) => {
+			page._loaderId = id;
+		},
+		navigateMain: (nextLoaderId?: string) => {
+			if (nextLoaderId !== undefined) page._loaderId = nextLoaderId;
+			navigate?.(page);
+		},
 		start: (options: InteractiveLoginOptions = site, request = panel.request) =>
 			h.ctx.beginInteractiveLogin(options, h.ctx.signal, request),
 		dispose: async () => {
@@ -517,6 +525,74 @@ it("旧文档的控件查询没有返回时，仍能显示重载后的验证页"
 		expect(s.events.map((e) => e.type)).toEqual(["frame", "waiting", "frame"]);
 	} finally {
 		stalled.resolve([]);
+		await s.dispose();
+	}
+});
+
+it("区域平滑切换到新弹窗或位移时直接发送新帧，不插入 waiting 闪屏，同时使旧画面点击失效", async () => {
+	const s = fixture();
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		expect(s.events).toEqual([
+			{ type: "frame", image: "data:image/jpeg;base64,AAAA", interactive: true, view: 1 },
+		]);
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		s.setRegion({ x: 100, y: 50, width: 400, height: 300 });
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				view: 2,
+				image: "data:image/jpeg;base64,BBBB",
+			}),
+		);
+		expect(s.events.map((e) => e.type)).toEqual(["frame", "frame"]);
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		await vi.waitFor(() =>
+			expect(
+				s.logs.some(
+					(line) =>
+						line.includes("extension.browser_login_input_ignored") &&
+						line.includes("view_mismatch"),
+				),
+			).toBe(true),
+		);
+		expect(s.page.mouse.down).not.toHaveBeenCalled();
+		s.panel.input({ type: "pointer", view: 2, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 2, phase: "up", x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
+		expect(s.page.mouse.down).toHaveBeenCalledOnce();
+	} finally {
+		await s.dispose();
+	}
+});
+
+it("主框架同文档 SPA 路由变更（_loaderId 不变）不中断画面，真换页（_loaderId 变化）仍立即清屏", async () => {
+	const s = fixture();
+	s.setLoaderId("loader-1");
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		expect(s.events).toEqual([
+			{ type: "frame", image: "data:image/jpeg;base64,AAAA", interactive: true, view: 1 },
+		]);
+		s.navigateMain();
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(s.events.map((e) => e.type)).toEqual(["frame"]);
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.down).toHaveBeenCalledOnce());
+		s.capture.mockResolvedValue({ data: "BBBB" });
+		s.navigateMain("loader-2");
+		await vi.waitFor(() => expect(s.events.some((e) => e.type === "waiting")).toBe(true));
+		await vi.waitFor(() =>
+			expect(s.events.at(-1)).toMatchObject({
+				type: "frame",
+				view: 2,
+				image: "data:image/jpeg;base64,BBBB",
+			}),
+		);
+	} finally {
 		await s.dispose();
 	}
 });
@@ -1050,14 +1126,23 @@ it("手动核验失败时记录脱敏的结构化诊断信息（regionKind / fra
 		rect: { x: 100.4, y: 50.2, width: 400.6, height: 300.1 },
 		cursor: "pointer",
 		viewport: { width: 1280, height: 900, scrollX: 0, scrollY: 0 },
+		outer: { width: 1280, height: 960 },
+		dpr: 1,
 		hasFocus: true,
 		activeTag: "BODY",
+		domInput: {
+			downCount: 2,
+			clickCount: 1,
+			lastDown: { x: 300.2, y: 125.4, tag: "DIV", trusted: true },
+			lastClick: { x: 300.2, y: 125.4, tag: "DIV", trusted: true },
+		},
 		iframeSrc: "https://challenge.example.net/secret/frame?token=xyz",
 	} as never);
 	try {
 		s.cookie.value = "secret-cookie-val";
 		const started = await s.start({ ...site, checkSession });
 		if (!started.ok) throw Error(started.code);
+		s.openPopup();
 		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
 		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
 		await vi.waitFor(() => expect(s.page.mouse.up).toHaveBeenCalledOnce());
@@ -1075,6 +1160,7 @@ it("手动核验失败时记录脱敏的结构化诊断信息（regionKind / fra
 		expect(matched).toContain('"pointerDownCount":2');
 		expect(matched).toContain('"pointerUpCount":1');
 		expect(matched).toContain('"pointerCancelCount":1');
+		expect(matched).toContain('"popupClosedCount":1');
 		expect(matched).toContain('"https://login.example.com"');
 		expect(matched).toContain('"https://verify.example.com"');
 		expect(matched).toContain('"tag":"IFRAME"');
@@ -1083,8 +1169,13 @@ it("手动核验失败时记录脱敏的结构化诊断信息（regionKind / fra
 		expect(matched).toContain('"rect":{"x":100,"y":50,"width":401,"height":300}');
 		expect(matched).toContain('"cursor":"pointer"');
 		expect(matched).toContain('"viewport":{"width":1280,"height":900,"scrollX":0,"scrollY":0}');
+		expect(matched).toContain('"outer":{"width":1280,"height":960}');
+		expect(matched).toContain('"dpr":1');
 		expect(matched).toContain('"hasFocus":true');
 		expect(matched).toContain('"activeTag":"BODY"');
+		expect(matched).toContain(
+			'"domInput":{"downCount":2,"clickCount":1,"lastDown":{"x":300,"y":125,"tag":"DIV","trusted":true},"lastClick":{"x":300,"y":125,"tag":"DIV","trusted":true}}',
+		);
 		expect(matched).toContain('"iframeOrigin":"https://challenge.example.net"');
 		expect(matched).not.toMatch(
 			/secret-cookie-val|private error|\/private|tk=abc|\/secret\/frame|token=xyz/,

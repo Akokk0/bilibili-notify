@@ -541,6 +541,7 @@ describe("loginBrowserLauncher", () => {
 		expect(opts).toMatchObject({
 			executablePath: "/usr/local/bin/bn-login-chromium",
 			headless: false,
+			defaultViewport: { width: 1280, height: 760, deviceScaleFactor: 1 },
 		});
 		expect(opts.args).toEqual(
 			expect.arrayContaining([
@@ -576,6 +577,7 @@ describe("loginBrowserLauncher", () => {
 		expect(opts).toMatchObject({
 			executablePath: "/usr/bin/chromium",
 			headless: true,
+			defaultViewport: { width: 1280, height: 760, deviceScaleFactor: 1 },
 		});
 		expect(opts.args).toEqual(expect.arrayContaining(["--window-size=1280,960", "--lang=zh-CN"]));
 		await handle.newPage();
@@ -605,6 +607,7 @@ describe("loginBrowserLauncher", () => {
 		expect(opts).toMatchObject({
 			executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 			headless: false,
+			defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 0 },
 		});
 		expect(opts.args).toEqual(expect.arrayContaining(["--no-startup-window"]));
 		expect(opts.args).not.toContain("--window-size=1280,960");

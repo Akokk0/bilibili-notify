@@ -123,9 +123,13 @@ export function loginBrowserLauncher(
 					? ["--no-startup-window"]
 					: ["--window-size=1280,960", "--window-position=0,0", "--lang=zh-CN"]),
 			],
-			// Use the native scale. Forcing 1x in a minimized HiDPI window can give cross-site
-			// frames the wrong viewport until the first screenshot or manual activation.
-			defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 0 },
+			// Headful Xvfb (1280x960) reserves ~124px for browser chrome/infobar, so keep
+			// Linux viewports strictly inside the physical content area at explicit 1x scale
+			// to avoid emulation shrink/offset on mouse dispatch. Desktop keeps native scale
+			// (0) so minimized HiDPI windows give cross-site frames the right viewport.
+			defaultViewport: desktop
+				? { width: 1280, height: 900, deviceScaleFactor: 0 }
+				: { width: 1280, height: 760, deviceScaleFactor: 1 },
 		});
 		if (!desktop) {
 			return {
