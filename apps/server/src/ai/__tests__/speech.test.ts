@@ -368,6 +368,74 @@ describe("Volcengine Ark speech", () => {
 		expect(result.ok ? "" : result.message).not.toContain(arkKey);
 	});
 
+	it("parses JSON error bodies on non-2xx HTTP responses and falls back cleanly", async () => {
+		const unauthorized = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response(
+					JSON.stringify({
+						code: 45000010,
+						message: `Invalid X-Api-Key: ${arkKey}\ncheck plan`,
+					}),
+					{ status: 401, headers: { "Content-Type": "application/json" } },
+				),
+		);
+		expect(unauthorized).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 45000010,
+		});
+		expect(unauthorized.ok ? "" : unauthorized.message).toContain("45000010");
+		expect(unauthorized.ok ? "" : unauthorized.message).toContain("[redacted]");
+		expect(unauthorized.ok ? "" : unauthorized.message).not.toContain(arkKey);
+
+		const badRequest = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response('{\n  "code": 45000001,\n  "message": "invalid speaker"\n}', {
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				}),
+		);
+		expect(badRequest).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 45000001,
+		});
+		expect(badRequest.ok ? "" : badRequest.message).toContain("45000001");
+		expect(badRequest.ok ? "" : badRequest.message).toContain("invalid speaker");
+
+		const badGateway = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response("<html>Bad Gateway</html>", {
+					status: 502,
+					headers: { "Content-Type": "text/html" },
+				}),
+		);
+		expect(badGateway).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 502,
+		});
+		expect(badGateway.ok ? "" : badGateway.message).toContain("502");
+
+		const oversizedError = await fetchSpeech(
+			ark,
+			"试听",
+			async () => new Response(Buffer.alloc(64 * 1024 + 1, 0x20), { status: 500 }),
+		);
+		expect(oversizedError).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 500,
+		});
+		expect(oversizedError.ok ? "" : oversizedError.message).toContain("500");
+	});
+
 	it.each([
 		["malformed JSON", Buffer.from("{not json}\n"), "invalid"],
 		["invalid base64", lines({ code: 0, data: "%%%" }), "invalid"],
