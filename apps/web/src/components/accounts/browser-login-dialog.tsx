@@ -1,5 +1,5 @@
 import type { AccountView, LoginPanelEvent, LoginPanelInput } from "@bilibili-notify/contract";
-import { Btn, ErrorNote, ModalShell, Picker, QrPanel, TInput } from "@bilibili-notify/ui";
+import { Btn, ErrorNote, ModalShell, Picker, QrPanel, Spinner, TInput } from "@bilibili-notify/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { ACCOUNTS_QUERY_KEY } from "../../hooks/useAccounts";
@@ -11,21 +11,42 @@ type Frame = Extract<LoginPanelEvent, { type: "frame" }>;
 type Phase = Extract<LoginPanelInput, { type: "pointer" }>["phase"];
 type Send = (input: LoginPanelInput) => void;
 const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
+const INTERACTIVE_WAITING_OVERLAY_MS = 1500;
 
-function Challenge({ frame, send }: { frame: Frame; send: Send }) {
+function nextLastFrame(prev: Frame | null, next: LoginPanelEvent): Frame | null {
+	if (next.type === "frame") return next.interactive ? next : null;
+	if (next.type === "waiting") return prev;
+	return null;
+}
+
+function Challenge({
+	frame,
+	send,
+	waiting = false,
+	slowWaiting = false,
+	waitingText,
+}: {
+	frame: Frame;
+	send: Send;
+	waiting?: boolean;
+	slowWaiting?: boolean;
+	waitingText?: string;
+}) {
 	const tx = useT();
 	const activePointer = useRef<{ id: number; view: number } | null>(null);
 	const surface = useRef<HTMLButtonElement>(null);
 	const [keypad, setKeypad] = useState(false);
 	useEffect(() => {
-		if (activePointer.current && activePointer.current.view !== frame.view) {
+		if (waiting || (activePointer.current && activePointer.current.view !== frame.view)) {
 			activePointer.current = null;
 		}
-	}, [frame.view]);
+	}, [frame.view, waiting]);
 	function press(key: Extract<LoginPanelInput, { type: "key" }>["key"]) {
+		if (waiting) return;
 		send({ type: "key", view: frame.view, key });
 	}
 	function handle(e: PointerEvent<HTMLImageElement>, phase: Phase) {
+		if (waiting) return;
 		if (phase === "down") {
 			if (activePointer.current && activePointer.current.view !== frame.view) {
 				activePointer.current = null;
@@ -56,14 +77,15 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 			<p className="text-bn-sm text-bn-text-secondary">
 				{frame.interactive ? tx("accounts.websiteControl") : tx("accounts.websiteGesture")}
 			</p>
-			<div className="min-w-0 max-h-[55dvh] overflow-auto">
+			<div className="relative min-w-0 max-h-[55dvh] overflow-auto">
 				<button
 					ref={surface}
 					type="button"
-					className="block w-full cursor-pointer border-0 bg-transparent p-0"
-					tabIndex={frame.interactive ? 0 : -1}
+					className={`block w-full border-0 bg-transparent p-0 ${waiting ? "cursor-wait" : "cursor-pointer"}`}
+					tabIndex={frame.interactive && !waiting ? 0 : -1}
 					onKeyDown={(e) => {
 						if (
+							waiting ||
 							!frame.interactive ||
 							e.ctrlKey ||
 							e.metaKey ||
@@ -81,7 +103,7 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 						alt={frame.interactive ? tx("accounts.websiteScreen") : tx("accounts.websiteCheck")}
 						src={frame.image}
 						draggable={false}
-						className="mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md"
+						className={`mx-auto h-auto max-h-[55dvh] max-w-full touch-none select-none rounded-md transition-opacity duration-150 ${waiting && slowWaiting ? "opacity-50" : ""}`}
 						onPointerDown={(e) => handle(e, "down")}
 						onPointerMove={(e) => handle(e, "move")}
 						onPointerUp={(e) => handle(e, "up")}
@@ -89,6 +111,20 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 						onLostPointerCapture={(e) => handle(e, "cancel")}
 					/>
 				</button>
+				{waiting && slowWaiting && waitingText && (
+					<div
+						role="status"
+						className="pointer-events-none absolute inset-0 flex items-center justify-center p-4"
+					>
+						<div
+							data-bn="glass-strong"
+							className="bn-glass-strong shadow-bn-elev flex items-center gap-2 rounded-bn-pill px-4 py-2 text-bn-sm text-bn-text-primary"
+						>
+							<Spinner size={14} />
+							<span>{waitingText}</span>
+						</div>
+					</div>
+				)}
 			</div>
 			{frame.interactive && (
 				<>
@@ -105,12 +141,12 @@ function Challenge({ frame, send }: { frame: Frame; send: Send }) {
 					{keypad && (
 						<div className="grid grid-cols-6 gap-1">
 							{digits.map((key) => (
-								<Btn key={key} variant="outline" onClick={() => press(key)}>
+								<Btn key={key} variant="outline" disabled={waiting} onClick={() => press(key)}>
 									{key}
 								</Btn>
 							))}
 							<div className="col-span-2">
-								<Btn full variant="outline" onClick={() => press("Backspace")}>
+								<Btn full variant="outline" disabled={waiting} onClick={() => press("Backspace")}>
 									{tx("accounts.websiteErase")}
 								</Btn>
 							</div>
@@ -164,17 +200,37 @@ function WebsiteSession({
 }) {
 	const qc = useQueryClient();
 	const tx = useT();
-	const [step, setStep] = useState<LoginPanelEvent>({ type: "waiting" });
+	const [{ step, lastFrame }, setState] = useState<{
+		step: LoginPanelEvent;
+		lastFrame: Frame | null;
+	}>({ step: { type: "waiting" }, lastFrame: null });
+	const [slowWaiting, setSlowWaiting] = useState(false);
 	const sendState = step.type === "sms" || step.type === "waiting" ? step.sendState : undefined;
+	const holdingInteractiveWaiting =
+		step.type === "waiting" && step.check?.status !== "checking" && lastFrame !== null;
+	useEffect(() => {
+		if (!holdingInteractiveWaiting) {
+			setSlowWaiting(false);
+			return;
+		}
+		const timer = setTimeout(() => setSlowWaiting(true), INTERACTIVE_WAITING_OVERLAY_MS);
+		return () => clearTimeout(timer);
+	}, [holdingInteractiveWaiting]);
 	// 宿主负责报告点击结果。连接无回包或旧宿主切页时兜底，不重发。
 	useEffect(() => {
 		if (sendState !== "waiting") return;
 		const timer = setTimeout(() => {
-			setStep((current) =>
-				(current.type === "sms" || current.type === "waiting") && current.sendState === "waiting"
-					? { ...current, sendState: "unconfirmed" }
-					: current,
-			);
+			setState((state) => {
+				const { step: current } = state;
+				if (
+					(current.type === "sms" || current.type === "waiting") &&
+					current.sendState === "waiting"
+				) {
+					const resolved: LoginPanelEvent = { ...current, sendState: "unconfirmed" };
+					return { step: resolved, lastFrame: nextLastFrame(state.lastFrame, resolved) };
+				}
+				return state;
+			});
 		}, 8000);
 		return () => clearTimeout(timer);
 	}, [sendState]);
@@ -194,7 +250,7 @@ function WebsiteSession({
 		}
 		function disconnect() {
 			if (done) return;
-			setStep({ type: "error", code: "unavailable", message: "" });
+			setState({ step: { type: "error", code: "unavailable", message: "" }, lastFrame: null });
 			end();
 		}
 		void openLoginSocket()
@@ -236,7 +292,8 @@ function WebsiteSession({
 							default:
 								return disconnect();
 						}
-						setStep((current) => {
+						setState((state) => {
+							const { step: current } = state;
 							// A frame already in transit must not re-enable the same check.
 							if (
 								current.type === "waiting" &&
@@ -244,16 +301,16 @@ function WebsiteSession({
 								(next.type === "frame" || next.type === "waiting") &&
 								next.check?.view === current.check.view
 							)
-								return current;
+								return state;
 							// 旧宿主只通知页面切换，保留仍在等待官网反馈的请求。
-							if (
+							const resolved: LoginPanelEvent =
 								next.type === "waiting" &&
 								!next.sendState &&
 								(current.type === "sms" || current.type === "waiting") &&
 								(current.sendState === "waiting" || current.sendState === "unconfirmed")
-							)
-								return { ...next, sendState: current.sendState };
-							return next;
+									? { ...next, sendState: current.sendState }
+									: next;
+							return { step: resolved, lastFrame: nextLastFrame(state.lastFrame, resolved) };
 						});
 					} catch {
 						disconnect();
@@ -267,13 +324,22 @@ function WebsiteSession({
 		const ws = channel.current;
 		if (ws?.readyState !== WebSocket.OPEN) return;
 		if (input.type === "check")
-			setStep({ type: "waiting", check: { view: input.view, status: "checking" } });
+			setState((state) => {
+				const resolved: LoginPanelEvent = {
+					type: "waiting",
+					check: { view: input.view, status: "checking" },
+				};
+				return { step: resolved, lastFrame: nextLastFrame(state.lastFrame, resolved) };
+			});
 		if (input.type === "pointer" && input.phase === "move" && ws.bufferedAmount > 8192) return;
 		if (input.type !== "pointer" && step.type === "sms" && input.view === step.view)
-			setStep({
-				...step,
-				submitMissed: undefined,
-				sendState: input.type === "send" ? "waiting" : undefined,
+			setState((state) => {
+				const resolved: LoginPanelEvent = {
+					...step,
+					submitMissed: undefined,
+					sendState: input.type === "send" ? "waiting" : undefined,
+				};
+				return { step: resolved, lastFrame: nextLastFrame(state.lastFrame, resolved) };
 			});
 		ws.send(JSON.stringify(input));
 	};
@@ -307,6 +373,14 @@ function WebsiteSession({
 				</div>
 				{step.type === "frame" ? (
 					<Challenge frame={step} send={send} />
+				) : lastFrame ? (
+					<Challenge
+						frame={lastFrame}
+						send={send}
+						waiting
+						slowWaiting={slowWaiting}
+						waitingText={waitingText}
+					/>
 				) : (
 					<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
 						{waitingText}
@@ -370,7 +444,15 @@ function WebsiteSession({
 				</QrPanel>
 			);
 		default:
-			return (
+			return lastFrame ? (
+				<Challenge
+					frame={lastFrame}
+					send={send}
+					waiting
+					slowWaiting={slowWaiting}
+					waitingText={waitingText}
+				/>
+			) : (
 				<p role="status" className="py-6 text-center text-bn-sm text-bn-text-secondary">
 					{waitingText}
 				</p>

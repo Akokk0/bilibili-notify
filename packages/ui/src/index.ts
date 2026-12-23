@@ -11,6 +11,7 @@
 
 export { accentRadial } from "./accent-surface";
 export * from "./atoms";
+export * from "./audio-player";
 export * from "./dialog";
 export * from "./dock";
 export * from "./drawer";

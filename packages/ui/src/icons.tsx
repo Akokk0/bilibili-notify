@@ -87,6 +87,28 @@ export const Icon = {
 		1.6,
 	),
 	waveform: stroke(<path d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8m4.5-6v4" />),
+	play: filled(
+		<path d="M8 5.75c0-.7.76-1.13 1.36-.77l10.22 6.25c.56.35.56 1.19 0 1.54L9.36 19.02c-.6.36-1.36-.07-1.36-.77V5.75Z" />,
+	),
+	pause: filled(
+		<>
+			<rect x="6.5" y="5" width="4" height="14" rx="1.25" />
+			<rect x="13.5" y="5" width="4" height="14" rx="1.25" />
+		</>,
+	),
+	volume: stroke(
+		<>
+			<path d="M11 5 6 9H3v6h3l5 4V5Z" />
+			<path d="M15.5 8.5a5 5 0 0 1 0 7" />
+			<path d="M19 5a9 9 0 0 1 0 14" />
+		</>,
+	),
+	volumeMute: stroke(
+		<>
+			<path d="M11 5 6 9H3v6h3l5 4V5Z" />
+			<path d="m21 9-6 6M15 9l6 6" />
+		</>,
+	),
 	plus: stroke(<path d="M12 5v14M5 12h14" />, 2.4),
 	folder: stroke(
 		<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,

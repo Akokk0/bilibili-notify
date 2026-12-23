@@ -782,5 +782,11 @@
 	"internal.card-skin.177": "週報排行榜",
 	"internal.card-skin.178": "個人短評",
 	"internal.card-skin.179": "彈幕文字雲",
-	"internal.card-skin.rankGuide": "醒目留言卡片與會員卡片的外框及每個區塊 wrapper 上都有 {rankAttr}=\"<等級>\" 屬性。醒目留言為 1～6，1 最低；會員使用各等級的 rank，從 1 起、1 最低，未定義 rank 的等級不帶此屬性。依等級換色請使用屬性選擇器：區塊 CSS 寫 {blockExample}，外框 CSS 寫 {frameExample}。等級色變數（例如 --bn-card-tier-color）由渲染器直接寫在元素上，皮膚 CSS 無法覆蓋；請直接對需要換色的部位設定 color / background-color / border-color 等屬性，不要修改該變數。"
+	"internal.card-skin.rankGuide": "醒目留言卡片與會員卡片的外框及每個區塊 wrapper 上都有 {rankAttr}=\"<等級>\" 屬性。醒目留言為 1～6，1 最低；會員使用各等級的 rank，從 1 起、1 最低，未定義 rank 的等級不帶此屬性。依等級換色請使用屬性選擇器：區塊 CSS 寫 {blockExample}，外框 CSS 寫 {frameExample}。等級色變數（例如 --bn-card-tier-color）由渲染器直接寫在元素上，皮膚 CSS 無法覆蓋；請直接對需要換色的部位設定 color / background-color / border-color 等屬性，不要修改該變數。",
+	"ui.audio.play": "播放",
+	"ui.audio.pause": "暫停",
+	"ui.audio.seek": "播放進度",
+	"ui.audio.mute": "靜音",
+	"ui.audio.unmute": "取消靜音",
+	"ui.audio.volume": "音量"
 }

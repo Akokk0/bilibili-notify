@@ -330,7 +330,7 @@ export type AiSettingsView<S = SecretCellView> = Omit<
 	AiSettings,
 	"providers" | "search" | "speech" | "jev"
 > & {
-	speech: CellsAs<AiSettings["speech"], "apiKey" | "deepseekApiKey", S>;
+	speech: CellsAs<AiSettings["speech"], "apiKey" | "deepseekApiKey" | "arkApiKey", S>;
 	jev: CellsAs<AiSettings["jev"], "apiKey", S>;
 	providers: Record<string, AiProviderProfileView<S>>;
 	search: Omit<AiSettings["search"], "keys"> & {

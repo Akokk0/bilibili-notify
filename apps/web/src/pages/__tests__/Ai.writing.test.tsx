@@ -13,7 +13,7 @@ import type { Connection, PushTarget } from "../../types/domain";
 import Ai from "../Ai";
 
 vi.mock("../../services/api", () => ({
-	api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() },
+	api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), blob: vi.fn() },
 	ApiError: class extends Error {},
 }));
 
@@ -409,4 +409,160 @@ it("当前使用官方 DeepSeek 时，可以改默认音色或切回自定义语
 	expect(vi.mocked(api.patch).mock.calls.at(-1)?.[1]).toMatchObject({
 		core: { ai: { speech: { provider: "custom", deepseekVoice: "tide", voice: "alloy" } } },
 	});
+});
+
+it("火山方舟只用专属密钥与任意音色 ID，并保留其他服务商配置", async () => {
+	const config = makeDefaultGlobalSettings();
+	config.ai.speech = {
+		...config.ai.speech,
+		baseUrl: "https://tts.example/v1",
+		model: "custom-model",
+		voice: "alloy",
+		apiKey: { masked: "custom-key-mask" } as unknown as string,
+		deepseekVoice: "tide",
+	};
+	mount(config);
+	fireEvent.click(await screen.findByRole("tab", { name: /女仆声线/ }));
+	const service = within(screen.getByRole("region", { name: "语音合成服务" }));
+	const preview = service.getByRole<HTMLButtonElement>("button", { name: "试听" });
+	fireEvent.click(service.getByRole("button", { name: "火山方舟" }));
+
+	expect(service.getByText("seed-tts-2.0")).toBeTruthy();
+	expect(
+		service.getByText("https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional"),
+	).toBeTruthy();
+	const voiceLink = service.getByRole<HTMLAnchorElement>("link", { name: "查看 2.0 音色列表" });
+	expect(voiceLink.href).toContain("docs.volcengine.com/docs/doubao-voice/tone-list-3");
+	expect(voiceLink.target).toBe("_blank");
+	expect(service.getByRole<HTMLAnchorElement>("link", { name: "获取专属 API Key" }).href).toContain(
+		"subscription/agent-plan",
+	);
+	expect(preview.disabled).toBe(true);
+
+	fireEvent.change(service.getByPlaceholderText("ark-…"), {
+		target: { value: "ark-user-key" },
+	});
+	fireEvent.change(service.getByPlaceholderText("zh_female_vv_uranus_bigtts"), {
+		target: { value: "zh_future_voice_not_in_a_local_list" },
+	});
+	expect(preview.disabled).toBe(true);
+	await save();
+	expect(vi.mocked(api.patch).mock.calls.at(-1)?.[1]).toMatchObject({
+		core: {
+			ai: {
+				speech: {
+					provider: "volcengine-ark",
+					arkApiKey: "ark-user-key",
+					arkVoice: "zh_future_voice_not_in_a_local_list",
+					baseUrl: "https://tts.example/v1",
+					model: "custom-model",
+					voice: "alloy",
+					deepseekVoice: "tide",
+				},
+			},
+		},
+	});
+});
+
+it("火山方舟保存后可以试听，改动或切走服务时会重新要求保存", async () => {
+	const config = makeDefaultGlobalSettings();
+	config.ai.speech = {
+		...config.ai.speech,
+		provider: "volcengine-ark",
+		baseUrl: "https://tts.example/v1",
+		model: "custom-model",
+		voice: "alloy",
+		arkApiKey: { masked: "ark-key-mask" } as unknown as string,
+		arkVoice: "zh_female_vv_uranus_bigtts",
+	};
+	mount(config);
+	fireEvent.click(await screen.findByRole("tab", { name: /女仆声线/ }));
+	const service = within(screen.getByRole("region", { name: "语音合成服务" }));
+	const preview = service.getByRole<HTMLButtonElement>("button", { name: "试听" });
+	expect(service.getByRole("button", { name: "火山方舟" }).getAttribute("aria-pressed")).toBe(
+		"true",
+	);
+	expect(preview.disabled).toBe(false);
+	fireEvent.change(service.getByPlaceholderText("zh_female_vv_uranus_bigtts"), {
+		target: { value: "zh_female_vv_uranus_bigtts_2" },
+	});
+	expect(preview.disabled).toBe(true);
+	fireEvent.click(service.getByRole("button", { name: "自定义" }));
+	expect(service.getByPlaceholderText<HTMLInputElement>("alloy").value).toBe("alloy");
+	fireEvent.click(service.getByRole("button", { name: "火山方舟" }));
+	expect(service.getByPlaceholderText<HTMLInputElement>("zh_female_vv_uranus_bigtts").value).toBe(
+		"zh_female_vv_uranus_bigtts_2",
+	);
+});
+
+it("试听渲染自定义声波播放器并自动开播，改动配置后收起", async () => {
+	const originalCreate = URL.createObjectURL;
+	const originalRevoke = URL.revokeObjectURL;
+	const createObjectURL = vi.fn(() => "blob:speech-preview");
+	const revokeObjectURL = vi.fn();
+	Object.defineProperty(URL, "createObjectURL", { value: createObjectURL, configurable: true });
+	Object.defineProperty(URL, "revokeObjectURL", { value: revokeObjectURL, configurable: true });
+	const playSpy = vi
+		.spyOn(HTMLMediaElement.prototype, "play")
+		.mockImplementation(() => Promise.resolve());
+	let resolveBlob: ((value: Blob) => void) | undefined;
+	vi.mocked(api.blob).mockImplementation(
+		() =>
+			new Promise<Blob>((resolve) => {
+				resolveBlob = resolve;
+			}),
+	);
+
+	try {
+		const config = makeDefaultGlobalSettings();
+		config.ai.activeProfile = "official";
+		config.ai.providers.official = {
+			...EMPTY_AI_PROVIDER_PROFILE,
+			provider: "deepseek",
+			baseUrl: "https://api.deepseek.com/v1",
+			model: "deepseek-flash",
+			apiKey: "fixture",
+		};
+		mount(config);
+		fireEvent.click(await screen.findByRole("tab", { name: /女仆声线/ }));
+		const service = within(screen.getByRole("region", { name: "语音合成服务" }));
+		const preview = service.getByRole<HTMLButtonElement>("button", { name: "试听" });
+
+		fireEvent.click(preview);
+		await waitFor(() => expect(preview.disabled).toBe(true));
+		expect(
+			screen.getByRole("region", { name: "语音合成服务" }).querySelector("audio[controls]"),
+		).toBeNull();
+		expect(api.blob).toHaveBeenCalledWith("/api/ai/speech/preview", "POST");
+
+		await act(async () => {
+			resolveBlob?.(new Blob(["audio"], { type: "audio/mpeg" }));
+		});
+
+		const player = await service.findByRole("group", { name: "试听" });
+		expect(within(player).getByRole("slider", { name: "播放进度" })).toBeTruthy();
+		expect(within(player).getByRole("slider", { name: "音量" })).toBeTruthy();
+		expect(within(player).getByRole("button", { name: "播放" })).toBeTruthy();
+		expect(within(player).getByRole("button", { name: "静音" })).toBeTruthy();
+		const audio = player.querySelector("audio");
+		expect(audio).toBeTruthy();
+		expect(audio?.hasAttribute("controls")).toBe(false);
+		expect(audio?.getAttribute("src")).toBe("blob:speech-preview");
+		expect(playSpy).toHaveBeenCalledTimes(1);
+
+		fireEvent.click(service.getByRole("button", { name: /tide/i }));
+		expect(service.queryByRole("group", { name: "试听" })).toBeNull();
+	} finally {
+		playSpy.mockRestore();
+		if (originalCreate) {
+			Object.defineProperty(URL, "createObjectURL", { value: originalCreate, configurable: true });
+		} else {
+			Reflect.deleteProperty(URL, "createObjectURL");
+		}
+		if (originalRevoke) {
+			Object.defineProperty(URL, "revokeObjectURL", { value: originalRevoke, configurable: true });
+		} else {
+			Reflect.deleteProperty(URL, "revokeObjectURL");
+		}
+	}
 });

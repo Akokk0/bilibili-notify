@@ -1004,8 +1004,9 @@ export interface SpinnerProps {
 /** 品牌色圆环加载指示:淡粉底环 + 粉色顶弧旋转。 */
 export function Spinner({ size = 32, thickness = 2, className }: SpinnerProps) {
 	return (
-		<div
-			className={`bn-anim-spin rounded-full border-solid border-bn-pink/30 border-t-bn-pink ${className ?? ""}`}
+		<span
+			aria-hidden="true"
+			className={`bn-anim-spin inline-block rounded-full border-solid border-bn-pink/30 border-t-bn-pink ${className ?? ""}`}
 			style={{ width: size, height: size, borderWidth: thickness }}
 		/>
 	);

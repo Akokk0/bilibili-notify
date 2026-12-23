@@ -348,6 +348,8 @@ const speechSettings = z.object({
 	voice: z.string().trim().default(""),
 	deepseekApiKey: markSecret(z.string()).optional(),
 	deepseekVoice: z.enum(DEEPSEEK_SPEECH_VOICES).optional(),
+	arkApiKey: markSecret(z.string().trim()).optional(),
+	arkVoice: z.string().trim().optional(),
 	mode: speechMode.default("text"),
 	byTarget: z.record(z.uuid(), speechMode).default({}),
 });

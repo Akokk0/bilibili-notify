@@ -782,5 +782,11 @@
 	"internal.card-skin.177": "週間レポートランキング",
 	"internal.card-skin.178": "個別講評",
 	"internal.card-skin.179": "弾幕ワードクラウド",
-	"internal.card-skin.rankGuide": "ハイライトメッセージカードとメンバーシップカードの外枠、および各ブロックのwrapperには{rankAttr}=\"<ランク>\"が付きます。ハイライトメッセージは1～6で1が最低、メンバーシップは各ランクのrankを使い1から昇順で1が最低です。rankのないメンバーシップには属性を付けません。ランク別の色は属性セレクターで指定し、ブロックCSSには{blockExample}、外枠CSSには{frameExample}を使います。--bn-card-tier-colorなどのランク色変数はレンダラーが要素に直接設定するため、スキンCSSでは上書きできません。変数ではなく、変更したい部分のcolor / background-color / border-colorなどを直接指定してください。"
+	"internal.card-skin.rankGuide": "ハイライトメッセージカードとメンバーシップカードの外枠、および各ブロックのwrapperには{rankAttr}=\"<ランク>\"が付きます。ハイライトメッセージは1～6で1が最低、メンバーシップは各ランクのrankを使い1から昇順で1が最低です。rankのないメンバーシップには属性を付けません。ランク別の色は属性セレクターで指定し、ブロックCSSには{blockExample}、外枠CSSには{frameExample}を使います。--bn-card-tier-colorなどのランク色変数はレンダラーが要素に直接設定するため、スキンCSSでは上書きできません。変数ではなく、変更したい部分のcolor / background-color / border-colorなどを直接指定してください。",
+	"ui.audio.play": "再生",
+	"ui.audio.pause": "一時停止",
+	"ui.audio.seek": "再生位置",
+	"ui.audio.mute": "ミュート",
+	"ui.audio.unmute": "ミュート解除",
+	"ui.audio.volume": "音量"
 }

@@ -7,4 +7,4 @@ AI is an optional addition to BN: live-chat summaries, commentary on content upd
 ## Web search and voice
 
 - Under Search, choose a backend and enable web search for the push features you want. DeepSeek search can reuse the API key of the active official DeepSeek instance.
-- Under Maid voice, choose DeepSeek or a custom speech service, select a voice, and save before previewing it. The default delivery is text only. Targets with audio support can receive voice and text, or voice only. BN synthesizes the text the maid generated for the notification.
+- Under Maid voice, choose DeepSeek, Volcengine Ark, or a custom speech service, enter the required API key and voice (for Volcengine Ark, enter a voice ID), and save before previewing it. The default delivery is text only. Targets with audio support can receive voice and text, or voice only. BN synthesizes the text the maid generated for the notification.

@@ -89,7 +89,7 @@ describe("ai.writing 经设置路由读写", () => {
 		}
 	});
 
-	it("切换语音服务后，两份密钥独立脱敏和持久化，DeepSeek 音色仍保留", async () => {
+	it("切换语音服务后，各家的密钥独立脱敏和持久化，音色仍保留", async () => {
 		const { runtime, patch, get } = await boot();
 		try {
 			const res = await patch({
@@ -102,6 +102,8 @@ describe("ai.writing 经设置路由读写", () => {
 						apiKey: "custom-test-key",
 						deepseekApiKey: "deepseek-test-key",
 						deepseekVoice: "tide",
+						arkApiKey: "ark-test-key",
+						arkVoice: "zh_female_vv_uranus_bigtts",
 					},
 				},
 			});
@@ -112,6 +114,8 @@ describe("ai.writing 经设置路由读写", () => {
 				apiKey: { masked: expect.any(String) },
 				deepseekApiKey: { masked: expect.any(String) },
 				deepseekVoice: "tide",
+				arkApiKey: { masked: expect.any(String) },
+				arkVoice: "zh_female_vv_uranus_bigtts",
 			});
 			const disk = await readFile(
 				join(runtime.dataRoot, "config", "settings", "core.json"),
@@ -119,6 +123,7 @@ describe("ai.writing 经设置路由读写", () => {
 			);
 			expect(disk).not.toContain("custom-test-key");
 			expect(disk).not.toContain("deepseek-test-key");
+			expect(disk).not.toContain("ark-test-key");
 			expect((await patch({ ai: { speech: { provider: "custom" } } })).status).toBe(200);
 		} finally {
 			await runtime.dispose();
@@ -129,8 +134,10 @@ describe("ai.writing 经设置路由读写", () => {
 				provider: "custom",
 				apiKey: "custom-test-key",
 				deepseekApiKey: "deepseek-test-key",
+				arkApiKey: "ark-test-key",
 				voice: "alloy",
 				deepseekVoice: "tide",
+				arkVoice: "zh_female_vv_uranus_bigtts",
 			});
 		} finally {
 			await reboot.runtime.dispose();

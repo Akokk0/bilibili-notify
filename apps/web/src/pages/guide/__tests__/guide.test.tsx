@@ -266,6 +266,17 @@ describe("关于页 · 新手指引 section", () => {
 		},
 	);
 
+	it.each([
+		["zh-CN", "火山方舟"],
+		["en", "Volcengine Ark"],
+		["ja", "Volcengine Ark"],
+		["zh-TW", "火山方舟"],
+	] as const)("%s AI guide mentions Volcengine Ark speech option", async (locale, name) => {
+		i18n.set({ locale, voice: "plain" });
+		await mount("/about/guide/ai");
+		expect(await screen.findByText((content) => content.includes(name))).toBeTruthy();
+	});
+
 	it("章节使用横向Tab，深链选中与切换后的正文同步", async () => {
 		await mount("/about/guide/login");
 		expect(

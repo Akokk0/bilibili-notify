@@ -237,3 +237,253 @@ describe("OpenAI-compatible speech", () => {
 		expect(sent.ok && isSilk(sent.payload.audio.buffer)).toBe(true);
 	});
 });
+
+describe("Volcengine Ark speech", () => {
+	const arkKey = "ark-test-secret";
+	const arkVoice = "zh_female_vv_uranus_bigtts";
+	const ark = resolveSpeechService(
+		{
+			...settings,
+			provider: "volcengine-ark",
+			arkApiKey: arkKey,
+			arkVoice,
+		},
+		EMPTY_AI_PROVIDER_PROFILE,
+	);
+
+	function lines(...records: unknown[]): Buffer {
+		return Buffer.from(`${records.map((record) => JSON.stringify(record)).join("\n")}\n`);
+	}
+
+	function chunked(wire: Buffer, cuts: number[]): Response {
+		const points = [
+			0,
+			...cuts.filter((cut) => cut > 0 && cut < wire.length).sort((a, b) => a - b),
+			wire.length,
+		];
+		return new Response(
+			new ReadableStream({
+				start(controller) {
+					let start = 0;
+					for (const end of points.slice(1)) {
+						if (end > start) controller.enqueue(wire.subarray(start, end));
+						start = end;
+					}
+					controller.close();
+				},
+			}),
+			{ headers: { "Content-Type": "text/plain" } },
+		);
+	}
+
+	it("uses the fixed Agent Plan endpoint and turns chunked PCM into WAV and SILK", async () => {
+		const pcm = Buffer.alloc(48000);
+		pcm.writeInt16LE(-1234, 0);
+		pcm.writeInt16LE(2345, 44000);
+		const first = pcm.subarray(0, 17);
+		const second = pcm.subarray(17);
+		const wire = lines(
+			{ code: 0, message: "合成成功", data: first.toString("base64") },
+			{ code: 0, data: second.toString("base64") },
+			{ code: 20000000, message: "", usage: { text_words: 2 } },
+		);
+		const messageAt = wire.indexOf(Buffer.from("合成成功"));
+		const request = vi.fn(async () =>
+			chunked(wire, [
+				1,
+				messageAt + 1,
+				messageAt + 4,
+				Math.floor(wire.length / 2),
+				wire.length - 2,
+			]),
+		);
+
+		const preview = await fetchSpeech(ark, "女仆原话", request);
+		expect(request).toHaveBeenLastCalledWith(
+			"https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional",
+			expect.objectContaining({
+				method: "POST",
+				redirect: "error",
+				headers: {
+					"Content-Type": "application/json",
+					"X-Api-Key": arkKey,
+					"X-Api-Resource-Id": "seed-tts-2.0",
+				},
+				body: JSON.stringify({
+					req_params: {
+						text: "女仆原话",
+						speaker: arkVoice,
+						audio_params: { format: "pcm", sample_rate: 24000 },
+					},
+				}),
+			}),
+		);
+		expect(preview.ok).toBe(true);
+		if (preview.ok) {
+			expect(preview.wav.subarray(0, 4).toString()).toBe("RIFF");
+			expect(preview.wav.readUInt16LE(22)).toBe(1);
+			expect(preview.wav.readUInt32LE(24)).toBe(24000);
+			expect(preview.wav.readUInt16LE(34)).toBe(16);
+			expect(preview.wav.subarray(44).equals(pcm)).toBe(true);
+		}
+
+		const sent = await speechPayload(ark, "推送", request);
+		expect(sent.ok && isSilk(sent.payload.audio.buffer)).toBe(true);
+	});
+
+	it("requires the dedicated key and a voice before calling the service", async () => {
+		const request = vi.fn();
+		for (const overrides of [{ arkApiKey: "" }, { arkVoice: "" }, { arkVoice: "  " }]) {
+			const service = resolveSpeechService(
+				{ ...settings, provider: "volcengine-ark", arkApiKey: arkKey, arkVoice, ...overrides },
+				EMPTY_AI_PROVIDER_PROFILE,
+			);
+			expect(await fetchSpeech(service, "试听", request)).toMatchObject({
+				ok: false,
+				code: "not_configured",
+			});
+		}
+		expect(request).not.toHaveBeenCalled();
+	});
+
+	it("rejects upstream errors without exposing the key", async () => {
+		const result = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response(
+					lines({
+						code: 45000001,
+						message: `voice rejected; key=${arkKey}\nretry later`,
+					}),
+				),
+		);
+		expect(result).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 45000001,
+		});
+		expect(result.ok ? "" : result.message).toContain("45000001");
+		expect(result.ok ? "" : result.message).toContain("[redacted]");
+		expect(result.ok ? "" : result.message).not.toContain(arkKey);
+	});
+
+	it("parses JSON error bodies on non-2xx HTTP responses and falls back cleanly", async () => {
+		const unauthorized = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response(
+					JSON.stringify({
+						code: 45000010,
+						message: `Invalid X-Api-Key: ${arkKey}\ncheck plan`,
+					}),
+					{ status: 401, headers: { "Content-Type": "application/json" } },
+				),
+		);
+		expect(unauthorized).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 45000010,
+		});
+		expect(unauthorized.ok ? "" : unauthorized.message).toContain("45000010");
+		expect(unauthorized.ok ? "" : unauthorized.message).toContain("[redacted]");
+		expect(unauthorized.ok ? "" : unauthorized.message).not.toContain(arkKey);
+
+		const badRequest = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response('{\n  "code": 45000001,\n  "message": "invalid speaker"\n}', {
+					status: 400,
+					headers: { "Content-Type": "application/json" },
+				}),
+		);
+		expect(badRequest).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 45000001,
+		});
+		expect(badRequest.ok ? "" : badRequest.message).toContain("45000001");
+		expect(badRequest.ok ? "" : badRequest.message).toContain("invalid speaker");
+
+		const badGateway = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response("<html>Bad Gateway</html>", {
+					status: 502,
+					headers: { "Content-Type": "text/html" },
+				}),
+		);
+		expect(badGateway).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 502,
+		});
+		expect(badGateway.ok ? "" : badGateway.message).toContain("502");
+
+		const oversizedError = await fetchSpeech(
+			ark,
+			"试听",
+			async () => new Response(Buffer.alloc(64 * 1024 + 1, 0x20), { status: 500 }),
+		);
+		expect(oversizedError).toMatchObject({
+			ok: false,
+			code: "unavailable",
+			upstreamCode: 500,
+		});
+		expect(oversizedError.ok ? "" : oversizedError.message).toContain("500");
+	});
+
+	it.each([
+		["malformed JSON", Buffer.from("{not json}\n"), "invalid"],
+		["invalid base64", lines({ code: 0, data: "%%%" }), "invalid"],
+		[
+			"odd PCM frame",
+			lines({ code: 0, data: Buffer.from([1]).toString("base64") }, { code: 20000000 }),
+			"invalid",
+		],
+		[
+			"missing terminal marker",
+			lines({ code: 0, data: Buffer.alloc(4).toString("base64") }),
+			"unavailable",
+		],
+		["terminal marker without audio", lines({ code: 20000000 }), "invalid"],
+	] as const)("rejects %s", async (_name, body, code) => {
+		const result = await fetchSpeech(ark, "试听", async () => new Response(body));
+		expect(result).toMatchObject({ ok: false, code });
+	});
+
+	it("rejects incomplete, oversized and overlong audio", async () => {
+		const incomplete = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response(
+					lines(
+						{ code: 0, data: Buffer.alloc(4).toString("base64") },
+						{ code: 0, message: "still running" },
+					),
+				),
+		);
+		expect(incomplete).toMatchObject({ ok: false, code: "unavailable" });
+
+		const overlongPcm = Buffer.alloc(24000 * 2 * 61);
+		const overlong = await fetchSpeech(
+			ark,
+			"试听",
+			async () =>
+				new Response(lines({ code: 0, data: overlongPcm.toString("base64") }, { code: 20000000 })),
+		);
+		expect(overlong).toMatchObject({ ok: false, code: "invalid" });
+		expect(overlong.ok ? "" : overlong.message).toContain("60");
+
+		const oversized = await fetchSpeech(
+			ark,
+			"试听",
+			async () => new Response(Buffer.alloc(16 * 1024 * 1024 * 2 + 1, 0x20)),
+		);
+		expect(oversized).toMatchObject({ ok: false, code: "invalid" });
+	});
+});
