@@ -117,6 +117,7 @@ describe("短信操作模拟", () => {
 			off() {},
 			setBypassServiceWorker() {},
 			setRequestInterception() {},
+			evaluateOnNewDocument: vi.fn(async () => {}),
 			emulateFocusedPage() {},
 			goto() {},
 			isClosed: () => false,
@@ -445,6 +446,7 @@ describe("短信操作模拟", () => {
 			off() {},
 			setBypassServiceWorker() {},
 			setRequestInterception() {},
+			evaluateOnNewDocument: vi.fn(async () => {}),
 			emulateFocusedPage() {},
 			goto() {},
 			isClosed: () => false,
@@ -477,6 +479,54 @@ describe("短信操作模拟", () => {
 			await h.runtime.dispose();
 		}
 		expect(primaryDetach).not.toHaveBeenCalled();
+	});
+
+	it("官网扫码导航前也会注入外部协议防护", async () => {
+		const controller = new AbortController();
+		const order: string[] = [];
+		const qrEl = {
+			evaluate: () => ({ x: 10, y: 10, width: 120, height: 120 }),
+			contentFrame: async () => null,
+			dispose: async () => {},
+		};
+		const page = {
+			on() {},
+			off() {},
+			setBypassServiceWorker() {},
+			setRequestInterception() {},
+			evaluateOnNewDocument: vi.fn(async () => {
+				order.push("evaluateOnNewDocument");
+			}),
+			emulateFocusedPage() {},
+			goto() {
+				order.push("goto");
+			},
+			isClosed: () => false,
+			url: () => loginRequest.url,
+			mainFrame: () => page,
+			mouse: { click: vi.fn() },
+			createCDPSession: async () => ({
+				send: async () => ({ data: "QRDATA" }),
+				detach: async () => {},
+			}),
+			$$: async (s: string) => (s === ".code" ? [qrEl] : []),
+		};
+		const h = makeRuntime("sample", undefined, undefined, async () => ({
+			newPage: async () => page as unknown as Page,
+			close: vi.fn(async () => {}),
+		}));
+		const panel = createLoginPanel("https://login.example.com", controller.signal, () => {});
+		try {
+			const started = await h.ctx.beginBrowserLogin(loginRequest, h.ctx.signal, panel.request);
+			if (!started.ok) throw Error(started.code);
+			const injectedAt = order.indexOf("evaluateOnNewDocument");
+			const navigatedAt = order.indexOf("goto");
+			expect(injectedAt).toBeGreaterThanOrEqual(0);
+			expect(navigatedAt).toBeGreaterThan(injectedAt);
+		} finally {
+			controller.abort();
+			await h.runtime.dispose();
+		}
 	});
 });
 
