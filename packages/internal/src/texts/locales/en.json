@@ -789,5 +789,11 @@
 	"internal.card-skin.177": "Weekly report ranking",
 	"internal.card-skin.178": "Individual commentary",
 	"internal.card-skin.179": "Chat word cloud",
-	"internal.card-skin.rankGuide": "Highlighted message and membership cards have {rankAttr}=\"<rank>\" on the outer frame and each block wrapper. Highlighted messages use ranks 1–6, with 1 the lowest. Membership uses the tier rank starting at 1, lowest first; unranked tiers omit the attribute. To recolor by rank, use attribute selectors: {blockExample} for block CSS and {frameExample} for frame CSS. Tier color variables such as --bn-card-tier-color are set inline by the renderer and cannot be overridden by skin CSS. Set color properties (color / background-color / border-color…) directly on the part to recolor rather than changing the variable."
+	"internal.card-skin.rankGuide": "Highlighted message and membership cards have {rankAttr}=\"<rank>\" on the outer frame and each block wrapper. Highlighted messages use ranks 1–6, with 1 the lowest. Membership uses the tier rank starting at 1, lowest first; unranked tiers omit the attribute. To recolor by rank, use attribute selectors: {blockExample} for block CSS and {frameExample} for frame CSS. Tier color variables such as --bn-card-tier-color are set inline by the renderer and cannot be overridden by skin CSS. Set color properties (color / background-color / border-color…) directly on the part to recolor rather than changing the variable.",
+	"ui.audio.play": "Play",
+	"ui.audio.pause": "Pause",
+	"ui.audio.seek": "Playback progress",
+	"ui.audio.mute": "Mute",
+	"ui.audio.unmute": "Unmute",
+	"ui.audio.volume": "Volume"
 }

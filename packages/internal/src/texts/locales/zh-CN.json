@@ -782,5 +782,11 @@
 	"image.log.renderFinished": "卡片渲染完成",
 	"image.log.imageRefFailed": "图库引用解析失败，使用占位",
 	"image.log.requestsBlocked": "渲染页请求被拦截，相关图片无法显示",
-	"ui.log.avatarFailed": "头像加载失败，使用首字母"
+	"ui.log.avatarFailed": "头像加载失败，使用首字母",
+	"ui.audio.play": "播放",
+	"ui.audio.pause": "暂停",
+	"ui.audio.seek": "播放进度",
+	"ui.audio.mute": "静音",
+	"ui.audio.unmute": "取消静音",
+	"ui.audio.volume": "音量"
 }

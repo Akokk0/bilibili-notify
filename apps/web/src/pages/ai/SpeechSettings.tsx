@@ -7,6 +7,7 @@ import {
 	VOLCENGINE_ARK_SPEECH_URL,
 } from "@bilibili-notify/internal/ai";
 import {
+	AudioPlayer,
 	Btn,
 	DraftSecretInput,
 	EmptyNote,
@@ -16,6 +17,7 @@ import {
 	LoadingBlock,
 	MonoChip,
 	Picker,
+	Spinner,
 	TInput,
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -122,10 +124,11 @@ export function SpeechSettings({
 			(typeof service.apiKey === "object" && typeof savedService.apiKey === "object")) &&
 		(["baseUrl", "model", "voice"] as const).every((key) => service[key] === savedService[key]);
 	const previewControl = (
-		<div className="flex flex-wrap items-center gap-3">
+		<div className="flex flex-wrap items-center gap-3 pt-3">
 			<Btn
 				size="sm"
 				variant="outline"
+				icon={preview.isPending ? <Spinner size={12} /> : <Icon.waveform size={13} />}
 				disabled={!ready || preview.isPending}
 				onClick={() => preview.mutate(serviceId)}
 			>
@@ -139,13 +142,13 @@ export function SpeechSettings({
 			preview.variables === serviceId &&
 			!preview.isPending &&
 			!preview.isError ? (
-				<audio controls src={audio} aria-label={tx("speech.preview")}>
-					<track
-						kind="captions"
-						label={tx("speech.preview")}
-						src={`data:text/vtt;charset=utf-8,${encodeURIComponent(`WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n${tx("speech.sample")}`)}`}
-					/>
-				</audio>
+				<AudioPlayer
+					src={audio}
+					label={tx("speech.preview")}
+					caption={tx("speech.sample")}
+					accent={AI_PURPLE}
+					autoPlay
+				/>
 			) : null}
 			{preview.error && ready && preview.variables === serviceId ? (
 				<ErrorNote>{preview.error.message}</ErrorNote>

@@ -583,3 +583,57 @@ body {
 		}
 	}
 }
+
+/* AudioPlayer 行内音量滑杆:放在 @layer components 内,默认浅/深色呈细轨道+填充进度,
+   皮肤设置 colors.sliderTrack / sliderThumb 时会被 skin-controls.ts 的无层规则盖过。 */
+@layer components {
+	@media (forced-colors: none) {
+		.bn-audio-volume {
+			appearance: none;
+			background: transparent;
+			height: 16px;
+		}
+		.bn-audio-volume::-webkit-slider-runnable-track {
+			height: 4px;
+			border-radius: 999px;
+			background: linear-gradient(
+				to right,
+				var(--bn-audio-accent, var(--color-bn-pink)) 0%,
+				var(--bn-audio-accent, var(--color-bn-pink)) var(--bn-volume-pct, 50%),
+				var(--bn-slider-track, var(--color-bn-text-disabled)) var(--bn-volume-pct, 50%),
+				var(--bn-slider-track, var(--color-bn-text-disabled)) 100%
+			);
+		}
+		.bn-audio-volume::-moz-range-track {
+			height: 4px;
+			border-radius: 999px;
+			background: linear-gradient(
+				to right,
+				var(--bn-audio-accent, var(--color-bn-pink)) 0%,
+				var(--bn-audio-accent, var(--color-bn-pink)) var(--bn-volume-pct, 50%),
+				var(--bn-slider-track, var(--color-bn-text-disabled)) var(--bn-volume-pct, 50%),
+				var(--bn-slider-track, var(--color-bn-text-disabled)) 100%
+			);
+		}
+		.bn-audio-volume::-webkit-slider-thumb {
+			appearance: none;
+			width: 11px;
+			height: 11px;
+			margin-top: -3.5px;
+			box-sizing: border-box;
+			border-radius: 999px;
+			border: 1.5px solid var(--color-bn-surface-strong);
+			background: var(--bn-audio-accent, var(--color-bn-pink));
+			box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+		}
+		.bn-audio-volume::-moz-range-thumb {
+			width: 11px;
+			height: 11px;
+			box-sizing: border-box;
+			border-radius: 999px;
+			border: 1.5px solid var(--color-bn-surface-strong);
+			background: var(--bn-audio-accent, var(--color-bn-pink));
+			box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+		}
+	}
+}

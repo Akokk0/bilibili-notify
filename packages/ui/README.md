@@ -43,6 +43,7 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
 | 组件 | 干什么 / 长什么样 |
 | --- | --- |
 | `Avatar` | 圆头像:有 `url` 显图,没有或图裂了显 `fallbackIcon` 或首字母渐变底(图裂时 `console.warn` 使用当前语言平实说明，地址去凭据与查询参数,地址变了重试);`status` 加 LIVE 角标或呼吸点 |
+| `AudioPlayer` | 紧凑胶囊形声波试听播放器(`bg-bn-surface-muted` + `border-bn-border` + `rounded-bn-pill` 默认主题 token，24 根可点/拖/键盘调进度的声波条 + `tabular-nums` 时长读数 + 静音钮与行内音量滑杆，默认音量 50%)。支持 `accent` / `autoPlay` / `caption`；内部隐藏 `<audio>` 无原生 `controls` 并保留字幕轨；播放/暂停与静音钮复用 `IconButton` 的 `btn btn-icon` 挂点，音量滑杆复用 `data-bn="slider"` 挂点（基础样式置于 `@layer components`，皮肤设置滑杆色时可自然覆盖），未播波形读 `var(--bn-slider-track, var(--color-bn-text-disabled))`，不新开 `SKIN_CSS_HOOKS` |
 | `Btn` | 按钮,7 变体(`primary` 粉实底 / `blue` 蓝实底 / `ghost` / `outline` 中性描边，额外挂 `btn-secondary` / `danger` 纯红字 / `danger-outline` 红描边 / `danger-solid` 红实底)× 3 尺寸。**`danger` 与 `danger-outline` 的区别只在那圈边**(纯红字钮夹在说明文字里认不出可点),行内小钮的底保持透明;`danger-solid` 是确认弹窗「确认销毁」那一档,分量与 `primary` 对等。**实心底档(primary/blue/danger-solid)一律挂 `btn btn-primary` 双挂点、前景走 `on-solid` token** —— 单挂 `btn` 会被皮肤刷成中性底,实底前景浮上去就隐形(爱发电按钮的车;守卫在 web 的 skin-hook-coverage 测试) |
 | `Pill` | 圆角小徽章(**不可点**的 `<span>`);`subtle` = 12% 底色染色字,否则实底白字 |
 | `MonoChip` | 等宽小字的浅灰底胶囊(`<span>`,只收字符串):地址、token、遮住的密钥这种「一串要照抄的东西」装在它里面。宽度 / 截断 / 内边距走 `className`(遮住的密钥那一格是 `min-w-0 flex-1 truncate`) |
@@ -126,7 +127,7 @@ Dashboard 皮肤按词匹配 `data-bn`。普通按钮保留基础词，`blue`、
 | 导出 | 干什么 |
 | --- | --- |
 | `useTriStateTexts` / `TRISTATE_TEXT` | 三态默认文字；组件与图例用 hook 跟随 `UiTextProvider`，非组件消费者读惰性的 `TRISTATE_TEXT` |
-| `Icon` / `IconName` | 内联 SVG 图标注册表(currentColor 染色),几十枚；`folder` 是通用文件夹轮廓图标；`library` 为三本书带搁板的素材库图标，与 `image` 图片图标区分；`neuralNetwork`、`waveform`、`brain` 分别表示模型、声线与记忆；`database` 为存储相关界面统一图标，`users` / `send` / `aiOutline` 与顶栏导航、概览系统状态核心行共用；加新图标进这里，别散落内联 |
+| `Icon` / `IconName` | 内联 SVG 图标注册表(currentColor 染色),几十枚；`folder` 是通用文件夹轮廓图标；`library` 为三本书带搁板的素材库图标，与 `image` 图片图标区分；`neuralNetwork`、`waveform`、`brain` 分别表示模型、声线与记忆；`play` / `pause` / `volume` / `volumeMute` 供音频播放器控制；`database` 为存储相关界面统一图标，`users` / `send` / `aiOutline` 与顶栏导航、概览系统状态核心行共用；加新图标进这里，别散落内联 |
 | `accentRadial` | 右上角强调色径向角光样式工具（收十六进制或 `--color-bn-*` 变量，内部走 `color-mix()`），`GlassPanel` / `GlassBox` / 推送目标卡 / 集成节点卡共用 |
 | `FieldUpdatesProvider` / `useFieldUpdate` / `useFieldReset` | 「字段默认值有更新/可还原」的广播 context;无 Provider 时恒 null |
 | `useDismiss` | 「点外面关掉」的唯一写法(住 popover.tsx)。`enabled` 只在浮层开着时挂监听、`escape` 连 Esc 一起关、`event` 选 mousedown/pointerdown,`insideRefs` 把 portal 菜单等 DOM 也算内部 —— 收编前五份手写行为各漂各的,差异现在是调用点上显式的选项 |
