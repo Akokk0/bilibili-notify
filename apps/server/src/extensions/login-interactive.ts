@@ -14,6 +14,7 @@ export interface InteractiveDiagnostics {
 	pointerDownCount: number;
 	pointerUpCount: number;
 	pointerCancelCount: number;
+	popupClosedCount: number;
 	lastPointer?: { x: number; y: number };
 }
 type View = Region & { view: number; held: boolean };
@@ -134,6 +135,11 @@ async function hasNumberTarget(page: Page, step: View) {
 	return false;
 }
 
+function readLoaderId(frame: Frame): string | undefined {
+	const id = (frame as unknown as { _loaderId?: unknown })._loaderId;
+	return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
 export async function runInteractiveLogin(
 	page: Page,
 	options: InteractiveLoginOptions,
@@ -147,6 +153,7 @@ export async function runInteractiveLogin(
 	const done = new AbortController();
 	const signal = AbortSignal.any([caller, done.signal]);
 	let generation = 0;
+	let mainLoaderId = readLoaderId(page.mainFrame());
 	let interrupt: (() => void) | undefined;
 	let view = 0;
 	let announced = false;
@@ -199,6 +206,16 @@ export async function runInteractiveLogin(
 		screen = undefined;
 	}
 	function navigated(frame: Frame) {
+		if (frame === page.mainFrame()) {
+			const nextLoaderId = readLoaderId(frame);
+			if (nextLoaderId && mainLoaderId && nextLoaderId === mainLoaderId) return;
+			mainLoaderId = nextLoaderId;
+			invalidate();
+			return;
+		}
+		if (frame === screen?.target) invalidate();
+	}
+	function detached(frame: Frame) {
 		if (frame === page.mainFrame() || frame === screen?.target) invalidate();
 	}
 	function present(region: Region) {
@@ -259,7 +276,7 @@ export async function runInteractiveLogin(
 		};
 	}
 	page.on("framenavigated", navigated);
-	page.on("framedetached", navigated);
+	page.on("framedetached", detached);
 	if (confirmation.check) {
 		panel.check = (requested) => {
 			if (!check || requested !== check.view || check.status === "checking" || !valid()) return;
@@ -275,11 +292,11 @@ export async function runInteractiveLogin(
 		const current = () => id === generation && valid();
 		const region = await locate(page, options, frameBlocked);
 		if (!current()) return false;
-		if (screen && !same(screen, region)) {
-			invalidate();
+		if (!region) {
+			if (screen) invalidate();
 			return false;
 		}
-		if (!region) return false;
+		const regionChanged = screen !== undefined && !same(screen, region);
 		if (region.kind !== "viewport") nextOpen = Infinity;
 		if (!lastInput && options.openSelector && Date.now() >= nextOpen) {
 			// Open the login dialog only. Once the user takes over, never click on their behalf.
@@ -302,8 +319,15 @@ export async function runInteractiveLogin(
 		if (await confirmation.changed?.()) return true;
 		if (!current()) return false;
 		// A backlogged socket may drop images. Refresh even static content occasionally.
-		if (screen && previous === data && Date.now() - lastSent < 3000) return false;
-		if (!screen) present(region);
+		if (!regionChanged && screen && previous === data && Date.now() - lastSent < 3000) return false;
+		if (regionChanged) {
+			if (screen?.held) {
+				screen.held = false;
+				void page.mouse.up().catch(() => {});
+			}
+			previous = undefined;
+		}
+		if (!screen || regionChanged) present(region);
 		const sent =
 			panel.send({
 				type: "frame",
@@ -387,7 +411,7 @@ export async function runInteractiveLogin(
 		panel.check = undefined;
 		invalidate(false);
 		page.off("framenavigated", navigated);
-		page.off("framedetached", navigated);
+		page.off("framedetached", detached);
 		void session.detach().catch(() => {});
 	}
 }
