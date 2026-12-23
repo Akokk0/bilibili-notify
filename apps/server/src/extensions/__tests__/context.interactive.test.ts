@@ -607,6 +607,32 @@ it("主框架同文档 SPA 路由变更（_loaderId 不变）不中断画面，�
 	}
 });
 
+it("启动时主帧 _loaderId 尚未就绪但首帧渲染后已填充时，后续同文档 SPA 路由变更不触发 waiting", async () => {
+	const s = fixture();
+	s.setLoaderId(undefined);
+	s.capture.mockImplementationOnce(async () => {
+		s.setLoaderId("loader-late");
+		return { data: "AAAA" };
+	});
+	try {
+		const started = await s.start();
+		if (!started.ok) throw Error(started.code);
+		await vi.waitFor(() =>
+			expect(s.events).toEqual([
+				{ type: "frame", image: "data:image/jpeg;base64,AAAA", interactive: true, view: 1 },
+			]),
+		);
+		s.navigateMain();
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(s.events.map((e) => e.type)).toEqual(["frame"]);
+		s.panel.input({ type: "pointer", view: 1, phase: "down", x: 0.5, y: 0.25 });
+		s.panel.input({ type: "pointer", view: 1, phase: "up", x: 0.5, y: 0.25 });
+		await vi.waitFor(() => expect(s.page.mouse.down).toHaveBeenCalledOnce());
+	} finally {
+		await s.dispose();
+	}
+});
+
 it("官网在同一文档内切换验证时读图卡住，撤掉失效二维码并重新取图", async () => {
 	const s = fixture();
 	const stalled = deferred<unknown[]>();

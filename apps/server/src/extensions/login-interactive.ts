@@ -222,6 +222,7 @@ export async function runInteractiveLogin(
 		if (frame === page.mainFrame() || frame === screen?.target) invalidate();
 	}
 	function present(region: Region) {
+		if (!mainLoaderId) mainLoaderId = readLoaderId(page.mainFrame());
 		view = Math.max(view + 1, check?.view ?? 0);
 		const step: View = { ...region, view, held: false };
 		screen = step;
