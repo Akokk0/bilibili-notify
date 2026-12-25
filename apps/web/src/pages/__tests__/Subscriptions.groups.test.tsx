@@ -583,3 +583,21 @@ it("批量退订整组时明确列出聚合名称，确认信息随成员请求�
 			"/api/subscriptions/" + s.id + "?confirmSubscriptionGroupId=group-1",
 		);
 });
+
+it("聚合弹窗手机端阻止滚动穿透并取消候选账号列表的双层嵌套滚动", async () => {
+	await renderGroup();
+	fireEvent.click(screen.getByText("楚河"));
+	const dialog = screen.getByRole("dialog");
+	const bodyClasses = dialog.querySelector('[data-bn~="modal-body"]')?.className.split(/\s+/) ?? [];
+	expect(bodyClasses).toContain("overscroll-y-contain");
+
+	const candidateRow = within(dialog)
+		.getByRole("checkbox", { name: /UP甲/ })
+		.closest('[data-bn~="option"]');
+	const candidateList = candidateRow?.parentElement;
+	const listClasses = candidateList?.className.split(/\s+/) ?? [];
+	expect(listClasses).toContain("sm:max-h-64");
+	expect(listClasses).toContain("sm:overflow-y-auto");
+	expect(listClasses).not.toContain("max-h-64");
+	expect(listClasses).not.toContain("overflow-y-auto");
+});

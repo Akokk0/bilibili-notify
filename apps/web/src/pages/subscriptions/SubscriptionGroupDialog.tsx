@@ -222,7 +222,7 @@ export function SubscriptionGroupDialog({
 			{/* Fixed header */}
 			<div
 				data-bn="modal-header"
-				className="shrink-0 space-y-3 border-b border-bn-border-subtle px-5 py-4"
+				className="shrink-0 space-y-3 border-b border-bn-border-subtle px-4 py-3.5 sm:px-5 sm:py-4"
 			>
 				<div className="flex items-start justify-between gap-3">
 					<div className="min-w-0">
@@ -253,7 +253,10 @@ export function SubscriptionGroupDialog({
 			</div>
 
 			{/* Scrollable body */}
-			<div data-bn="modal-body" className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+			<div
+				data-bn="modal-body"
+				className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-5"
+			>
 				{tab === "members" ? (
 					<>
 						{/* Basic info card */}
@@ -379,7 +382,7 @@ export function SubscriptionGroupDialog({
 								placeholder={t("subs.groups.search")}
 							/>
 
-							<div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-bn-border bg-bn-surface p-1.5">
+							<div className="space-y-1 rounded-lg border border-bn-border bg-bn-surface p-1.5 sm:max-h-64 sm:overflow-y-auto sm:overscroll-y-contain">
 								{filteredCandidates.length === 0 ? (
 									<EmptyNote size="sm">
 										{q ? t("subs.groups.emptySearch") : t("subs.groups.emptyCandidates")}
@@ -485,7 +488,7 @@ export function SubscriptionGroupDialog({
 			{/* Fixed footer */}
 			<div
 				data-bn="modal-footer"
-				className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-bn-border-subtle bg-bn-surface-muted/40 px-5 py-3.5"
+				className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-bn-border-subtle bg-bn-surface-muted/40 px-4 py-3 sm:px-5 sm:py-3.5"
 			>
 				<div className="min-w-0">
 					{isCreateTargetsStep ? (

@@ -662,13 +662,13 @@ export function SubscriptionDialog({
 		<ModalShell
 			onCancel={requestClose}
 			width={560}
-			bodyClassName="flex max-h-[90vh] flex-col overflow-hidden"
+			bodyClassName="flex flex-col overflow-hidden"
 			customSections
 		>
 			{/* Cover header */}
 			<div
 				data-bn="modal-header"
-				className="relative h-35 px-5 pb-4 pt-4"
+				className="relative shrink-0 px-4 py-3 sm:h-35 sm:px-5 sm:pb-4 sm:pt-4"
 				style={{
 					background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 67%, transparent))`,
 				}}
@@ -681,9 +681,9 @@ export function SubscriptionDialog({
 					size="lg"
 					shape="pill"
 					surface="scrim"
-					className="absolute right-3.5 top-3.5"
+					className="absolute right-3 top-3 sm:right-3.5 sm:top-3.5"
 				/>
-				<div className="absolute inset-x-5 -bottom-7 flex min-w-0 items-end gap-3">
+				<div className="flex min-w-0 items-center gap-3 pr-10 sm:absolute sm:inset-x-5 sm:-bottom-7 sm:items-end sm:pr-0">
 					<Avatar
 						name={previewName}
 						color={color}
@@ -691,7 +691,7 @@ export function SubscriptionDialog({
 						url={createProfile?.avatarUrl ?? profileAvatarUrl(draft.cachedProfile)}
 						ring
 					/>
-					<div className="min-w-0 flex-1 pb-2">
+					<div className="min-w-0 flex-1 sm:pb-2">
 						<div
 							className="flex min-w-0 items-center gap-1.5 text-bn-on-solid"
 							style={{ filter: "drop-shadow(0 1px 2px rgb(0 0 0 / 45%))" }}
@@ -712,7 +712,7 @@ export function SubscriptionDialog({
 								{previewName}
 							</div>
 						</div>
-						<div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-bn-xs font-semibold text-bn-text-secondary">
+						<div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-bn-xs font-semibold text-bn-on-solid/90 drop-shadow-[0_1px_2px_rgb(0_0_0/45%)] sm:text-bn-text-secondary sm:drop-shadow-none">
 							<span className="min-w-0 flex-1 truncate tabular-nums" title={accountLabel}>
 								{accountLabel}
 							</span>
@@ -729,7 +729,7 @@ export function SubscriptionDialog({
 			{/* Body */}
 			<div
 				data-bn="modal-body"
-				className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-5 pt-10"
+				className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain px-4 pb-5 pt-4 sm:px-5 sm:pt-10"
 			>
 				{/* 基础 */}
 				<section>
@@ -920,7 +920,7 @@ export function SubscriptionDialog({
 			{/* Footer */}
 			<div
 				data-bn="modal-footer"
-				className="flex flex-col gap-1.5 border-t border-bn-border px-3.5 py-3"
+				className="flex shrink-0 flex-col gap-1.5 border-t border-bn-border px-3.5 py-3"
 			>
 				{attachedTargets.length === 0 && targets.length > 0 ? (
 					<div className="flex items-start gap-1.5 rounded-md border border-bn-warning-border bg-bn-warning-soft px-2.5 py-1.5 text-bn-xs text-bn-warning-text">
@@ -928,7 +928,7 @@ export function SubscriptionDialog({
 						<span>{tx("sourceUi.pages.up.UpDialog.UpDialog.29")}</span>
 					</div>
 				) : null}
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2">
 					{mode === "edit" ? (
 						<Btn
 							variant="danger"
@@ -1029,7 +1029,7 @@ export function SubscriptionFeatureSwitches({
 					<div className="border-b border-bn-border-subtle bg-bn-surface-muted px-3 py-1.5 text-bn-2xs font-bold uppercase tracking-wider text-bn-text-tertiary">
 						{g.label}
 					</div>
-					<div className="grid grid-cols-2 gap-x-4 gap-y-2 px-3 py-2">
+					<div className="grid grid-cols-1 gap-x-4 gap-y-2.5 px-3 py-2.5 sm:grid-cols-2 sm:gap-y-2 sm:py-2">
 						{g.keys.map(({ key, sub: featSub }) => {
 							const parentOn = effFeature(sub, key, globalFeatures);
 							const featLabel = labelOf(key);
@@ -1055,7 +1055,7 @@ export function SubscriptionFeatureSwitches({
 							);
 						})}
 						{g.keys.some(({ key }) => key === "liveStart" || key === "liveEnd") ? (
-							<div className="col-span-2 border-t border-bn-border-subtle pt-2">
+							<div className="border-t border-bn-border-subtle pt-2 sm:col-span-2">
 								<FeatureToggleRow
 									label={restrictedLabel}
 									sub={tx("sourceUi.config.field.labels.hint.190")}
@@ -1093,7 +1093,7 @@ function BasicRow({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="flex items-center gap-3 border-b border-bn-border-subtle px-3 py-2.5 last:border-b-0">
+		<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-bn-border-subtle px-3 py-2.5 last:border-b-0">
 			<div className="min-w-0 flex-1">
 				<div className="text-bn-sm font-semibold text-bn-text-primary">{label}</div>
 				{sub ? <div className="mt-0.5 text-bn-xs text-bn-text-secondary">{sub}</div> : null}
@@ -1461,7 +1461,7 @@ function TargetRoutingCard({
 			className={member ? "" : "overflow-hidden rounded-lg border border-bn-border bg-bn-surface"}
 		>
 			{/* Header */}
-			<div className="flex items-center gap-2.5 px-3.5 py-2.5">
+			<div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3.5 py-2.5">
 				{member ? (
 					<Avatar name={member.name} color={member.color} url={member.avatarUrl} size={28} />
 				) : null}
@@ -1508,34 +1508,36 @@ function TargetRoutingCard({
 						<div className="mt-1.5">{member.featuresBadge}</div>
 					) : null}
 				</div>
-				{isCustom ? (
-					<span className="text-bn-2xs tabular-nums text-bn-text-tertiary">
-						{enabledCount}/{features.length}
-					</span>
-				) : null}
-				{member ? (
-					<span className="shrink-0 text-bn-2xs text-bn-text-tertiary">
-						{tx("subs.groups.customShort")}
-					</span>
-				) : null}
-				<Toggle
-					value={isCustom}
-					onChange={onToggleMode}
-					ariaLabel={member ? tx("subs.groups.custom", { name: member.name }) : undefined}
-					size="sm"
-				/>
-				<IconButton
-					icon={<Icon.close size={11} />}
-					label={
-						member
-							? tx("subs.groups.removeRoute", { name: member.name })
-							: tx("sourceUi.pages.up.UpDialog.label.47")
-					}
-					size="md"
-					tone="danger"
-					shape="pill"
-					onClick={onDetach}
-				/>
+				<div className="ml-auto flex shrink-0 items-center gap-2">
+					{isCustom ? (
+						<span className="text-bn-2xs tabular-nums text-bn-text-tertiary">
+							{enabledCount}/{features.length}
+						</span>
+					) : null}
+					{member ? (
+						<span className="shrink-0 text-bn-2xs text-bn-text-tertiary">
+							{tx("subs.groups.customShort")}
+						</span>
+					) : null}
+					<Toggle
+						value={isCustom}
+						onChange={onToggleMode}
+						ariaLabel={member ? tx("subs.groups.custom", { name: member.name }) : undefined}
+						size="sm"
+					/>
+					<IconButton
+						icon={<Icon.close size={11} />}
+						label={
+							member
+								? tx("subs.groups.removeRoute", { name: member.name })
+								: tx("sourceUi.pages.up.UpDialog.label.47")
+						}
+						size="md"
+						tone="danger"
+						shape="pill"
+						onClick={onDetach}
+					/>
+				</div>
 			</div>
 
 			{/* Detail (only when custom) */}
@@ -1547,7 +1549,7 @@ function TargetRoutingCard({
 							className="border-b border-bn-border-subtle px-3 py-2 last:border-b-0"
 						>
 							<SectionHeader label={g.label} />
-							<div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+							<div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 sm:gap-y-1.5">
 								{g.keys.map(({ key, sub: featSub }) => {
 									// 这一行下面挂的附加项由注册表说了算:动态 / 开播是 @全体,下播是词云与 AI 总结。
 									const parentOn = sub.routing[key].includes(target.id);
