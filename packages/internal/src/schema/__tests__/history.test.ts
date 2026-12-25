@@ -299,3 +299,54 @@ describe("HistoryEntrySchema — 被过滤的行", () => {
 		expect(countsAsFailure("filtered")).toBe(false);
 	});
 });
+
+describe("HistoryEntrySchema — 聚合资料快照", () => {
+	const GROUP_ID = "55555555-5555-4555-8555-555555555555";
+	const REF = `${"c".repeat(64)}.webp`;
+
+	it("支持可选 groupSnapshot，省略时保持向后兼容", () => {
+		expect(HistoryEntrySchema.parse(BASE)).not.toHaveProperty("groupSnapshot");
+
+		const withAvatar = HistoryEntrySchema.parse({
+			...BASE,
+			groupSnapshot: { subscriptionGroupId: GROUP_ID, name: "楚河", avatar: REF },
+		});
+		expect(withAvatar.groupSnapshot).toEqual({
+			subscriptionGroupId: GROUP_ID,
+			name: "楚河",
+			avatar: REF,
+		});
+
+		const withoutAvatar = HistoryEntrySchema.parse({
+			...BASE,
+			groupSnapshot: { subscriptionGroupId: GROUP_ID, name: "楚河" },
+		});
+		expect(withoutAvatar.groupSnapshot).toEqual({
+			subscriptionGroupId: GROUP_ID,
+			name: "楚河",
+		});
+
+		expect(
+			HistoryEntrySchema.safeParse({
+				...BASE,
+				groupSnapshot: { subscriptionGroupId: "not-a-uuid", name: "楚河" },
+			}).success,
+		).toBe(false);
+		expect(
+			HistoryEntrySchema.safeParse({
+				...BASE,
+				groupSnapshot: { subscriptionGroupId: GROUP_ID, name: "" },
+			}).success,
+		).toBe(false);
+		expect(
+			HistoryEntrySchema.safeParse({
+				...BASE,
+				groupSnapshot: {
+					subscriptionGroupId: GROUP_ID,
+					name: "楚河",
+					avatar: "https://example.com/a.png",
+				},
+			}).success,
+		).toBe(false);
+	});
+});

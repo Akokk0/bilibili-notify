@@ -6,7 +6,11 @@ import type {
 	SubscriptionGroup,
 	SubscriptionTag,
 } from "@bilibili-notify/internal";
-import { IdentitySchema, SubscriptionGroupSchema } from "@bilibili-notify/internal";
+import {
+	DEFAULT_ROAST_SCHEDULE,
+	IdentitySchema,
+	SubscriptionGroupSchema,
+} from "@bilibili-notify/internal";
 import { isGcmBlob } from "@bilibili-notify/storage";
 import { z } from "zod";
 import { t } from "../i18n/index.js";
@@ -32,6 +36,7 @@ import { BackupRejectedError } from "./rejected-error.js";
 
 export const BACKUP_FORMAT = "bilibili-notify-backup" as const;
 /**
+ * 25 = 聚合订阅附带独立定时锐评配置 roastSchedule（ADR-0059 修订）。24 / 23 由导入入口逐版转换。
  * 24 = 订阅附带聚合表，成员以 subscriptionGroupId 引用。上一版由导入入口转换（ADR-0059）。
  * 23 = 联网搜索开关改为 `ai.search.scenes.{post,live,roast}` 以后导出的备份；旧 `engines.dynamic` 不再由现代schema读取。
  * 22 = 文字模板只存改过的以后导出的备份(设置 `defaults.templates` 里没改过的文字格不在,读时按当前语言取出厂;
@@ -88,7 +93,7 @@ export const BACKUP_FORMAT = "bilibili-notify-backup" as const;
  * 1.0 之前(0.x 导出的 1)与开发期的旧版本一律拒收(ADR-0022 决策 6):要恢复就先装 0.12 恢复,再升级到 1.0 走迁移 ——
  * 0.x 的形状只有迁移器认得。
  */
-export const BACKUP_SCHEMA_VERSION = 24 as const;
+export const BACKUP_SCHEMA_VERSION = 25 as const;
 
 /** 0.x 导出的备份的格式版本(0.12 最后一版也是它)。拒收时只有它配得上「先装 0.12 恢复再升级」那句话。 */
 const ZERO_BACKUP_SCHEMA_VERSION = 1;
@@ -145,30 +150,36 @@ export function buildBackup(input: BuildBackupOptions): BackupEnvelope {
 	return env;
 }
 
+const SubscriptionGroupV24Schema = SubscriptionGroupSchema.omit({ roastSchedule: true }).strict();
+
 // The planner reads these fields before ConfigStore validates the merged configuration.
 const objectSection = z.record(z.string(), z.unknown());
 const row = z.object({ id: z.string().min(1) });
-const content = z.object({
-	createdAt: z.string().min(1),
-	sections: z.object({
-		globals: objectSection.optional(),
-		integrations: objectSection.optional(),
-		extensionSettings: objectSection.optional(),
-		subscriptions: z
-			.array(
-				row.extend({
-					identity: IdentitySchema,
-					subscriptionGroupId: z.uuid().optional(),
-					tagIds: z.array(z.string()).optional(),
-				}),
-			)
-			.optional(),
-		subscriptionGroups: SubscriptionGroupSchema.array().optional(),
-		subscriptionTags: z.array(row.extend({ name: z.string() })).optional(),
-		connections: z.array(row).optional(),
-		targets: z.array(row).optional(),
-	}),
-});
+function contentSchemaFor(version: number) {
+	return z.object({
+		createdAt: z.string().min(1),
+		sections: z.object({
+			globals: objectSection.optional(),
+			integrations: objectSection.optional(),
+			extensionSettings: objectSection.optional(),
+			subscriptions: z
+				.array(
+					row.extend({
+						identity: IdentitySchema,
+						subscriptionGroupId: z.uuid().optional(),
+						tagIds: z.array(z.string()).optional(),
+					}),
+				)
+				.optional(),
+			subscriptionGroups: (version === 24 ? SubscriptionGroupV24Schema : SubscriptionGroupSchema)
+				.array()
+				.optional(),
+			subscriptionTags: z.array(row.extend({ name: z.string() })).optional(),
+			connections: z.array(row).optional(),
+			targets: z.array(row).optional(),
+		}),
+	});
+}
 const encrypted = z.object({
 	kdf: z.object({
 		algo: z.literal("scrypt"),
@@ -216,7 +227,11 @@ export function validateBackup(raw: unknown): BackupEnvelope {
 		throw new BackupRejectedError("unsupported", t("backup.envelope.zeroVersion"));
 	}
 	// 比当前旧、又不是 0.x 导出的(开发期的版本,或以后抬了版本以后的旧备份):装 0.12 救不了它,别指那条路。
-	if (o.schemaVersion !== BACKUP_SCHEMA_VERSION && o.schemaVersion !== 23) {
+	if (
+		o.schemaVersion !== BACKUP_SCHEMA_VERSION &&
+		o.schemaVersion !== 24 &&
+		o.schemaVersion !== 23
+	) {
 		throw new BackupRejectedError(
 			"unsupported",
 			t("backup.envelope.olderVersion", {
@@ -225,7 +240,7 @@ export function validateBackup(raw: unknown): BackupEnvelope {
 			}),
 		);
 	}
-	const checked = content.safeParse(o);
+	const checked = contentSchemaFor(o.schemaVersion).safeParse(o);
 	if (!checked.success) {
 		const field = checked.error.issues[0]?.path.join(".") || "sections";
 		throw new BackupRejectedError("invalid", t("backup.envelope.invalidContent", { field }));
@@ -244,7 +259,7 @@ function assertGroupSections(
 	version: number,
 	sections: {
 		subscriptions?: { id: string; subscriptionGroupId?: string }[];
-		subscriptionGroups?: SubscriptionGroup[];
+		subscriptionGroups?: Pick<SubscriptionGroup, "id" | "avatarSubscriptionId">[];
 	},
 ) {
 	const groups = sections.subscriptionGroups;
@@ -273,6 +288,15 @@ function assertGroupSections(
 export function upgradeBackupSections(version: number, sections: BackupSections): BackupSections {
 	assertGroupSections(version, sections);
 	if (version === 23 && sections.subscriptions) return { ...sections, subscriptionGroups: [] };
+	if (version === 24 && sections.subscriptionGroups) {
+		return {
+			...sections,
+			subscriptionGroups: sections.subscriptionGroups.map((group) => ({
+				...group,
+				roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
+			})),
+		};
+	}
 	return sections;
 }
 

@@ -16,6 +16,7 @@ import type {
 	FeatureKey,
 	FollowersRefreshEntry,
 	GlobalSettings,
+	HistoryGroupSnapshot,
 	HistoryPayload,
 	Identity,
 	ImageRef,
@@ -59,6 +60,7 @@ export type {
 	// 面板按「它开的是哪一口」分节,而 web 只认 contract —— 同 CapabilitySupport 那条。
 	ExtensionProvides,
 	FollowersRefreshEntry,
+	HistoryGroupSnapshot,
 	PushMessageRole,
 	PushStatus,
 	SilenceReason,
@@ -620,12 +622,17 @@ export interface SubscriptionGroupDelivery {
 	before: MemberDelivery;
 	after: MemberDelivery;
 }
-export type SubscriptionGroupCreateRequest = SubscriptionGroup & {
+export type SubscriptionGroupCreateRequest = Omit<SubscriptionGroup, "roastSchedule"> & {
+	roastSchedule?: SubscriptionGroup["roastSchedule"];
 	memberIds: string[];
 	deliveries?: SubscriptionGroupDelivery[];
 	newMembers?: Pick<SubscriptionCreateRequest, "id" | "identity" | "cachedProfile">[];
 };
-export type SubscriptionGroupPatchRequest = Partial<Omit<SubscriptionGroupCreateRequest, "id">>;
+export type SubscriptionGroupPatchRequest = Partial<
+	Omit<SubscriptionGroupCreateRequest, "id" | "roastSchedule">
+> & {
+	roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+};
 
 /**
  * `Subscription` 的 wire 形状:internal 域模型 + 服务端 SubscriptionStateStore join
@@ -749,6 +756,7 @@ export interface HistoryEntryView {
 	 */
 	nameSnapshot?: string;
 	avatarSnapshot?: ImageRef;
+	groupSnapshot?: HistoryGroupSnapshot;
 	/**
 	 * 这条作品被哪一类过滤规则挡下的 —— 只有被过滤的行(`status: "filtered"`)带。那种行只是留痕:
 	 * `targetId` 是 null(**不是**无目标行,分哪一种看 `status`)、只有一条文字(摘要与链接)、不能补。

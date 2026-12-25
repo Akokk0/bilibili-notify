@@ -16,6 +16,7 @@ import type {
 	SourceEntry,
 	SubscriptionGroup,
 } from "@bilibili-notify/contract";
+import { DEFAULT_ROAST_SCHEDULE } from "@bilibili-notify/internal/ai";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -865,6 +866,7 @@ describe("首页直播读数的未知态", () => {
 					enabled: false,
 					tagIds: [],
 					overrides: {},
+					roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
 				},
 			],
 		});

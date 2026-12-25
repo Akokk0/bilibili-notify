@@ -180,7 +180,7 @@ describe("数据代接在开机路径上 e2e", () => {
 		await rm(dataDir, { recursive: true, force: true });
 	});
 
-	it("升级格式 1 时保留原代、标签与运行数据，重启只用格式 2", async () => {
+	it("升级格式 1 时保留原代、标签与运行数据，重启只用格式 3", async () => {
 		const old = join(generationsDir(), "1");
 		const next = join(generationsDir(), "2");
 		await mkdir(join(old, "config"), { recursive: true });
@@ -206,12 +206,83 @@ describe("数据代接在开机路径上 e2e", () => {
 			...oldFile,
 			groups: [],
 		});
+		expect(
+			JSON.parse(await readFile(join(next, GENERATION_FILE), "utf8")) as GenerationFile,
+		).toMatchObject({ formatVersion: 3, upgradedFrom: 1 });
 		expect(await readFile(join(next, "history", "marker"), "utf8")).toBe("saved");
 		expect(await readFile(join(old, file), "utf8")).toBe(JSON.stringify(oldFile));
 		expect(await readFile(join(old, GENERATION_FILE), "utf8")).toBe(metadata);
 		await handle.close("restart");
 		handle = await start();
 		expect((await readdir(generationsDir())).sort()).toEqual(["1", "2"]);
+	});
+
+	it("升级格式 2 时保留聚合与原代，补齐 roastSchedule 并写入格式 3", async () => {
+		const old = join(generationsDir(), "1");
+		const next = join(generationsDir(), "2");
+		await mkdir(join(old, "config"), { recursive: true });
+		const metadata = JSON.stringify({
+			formatVersion: 2,
+			migrationRevision: 53,
+			source: { kind: "empty" },
+			createdAt: "2026-12-21",
+			lastActiveAt: "2026-12-21",
+			createdBy: "test",
+		});
+		await writeFile(join(old, GENERATION_FILE), metadata);
+		const group = {
+			id: "00000000-0000-4000-8000-000000000010",
+			name: "楚河",
+			avatarSubscriptionId: "00000000-0000-4000-8000-000000000011",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+		};
+		const oldFile = {
+			tags: [],
+			groups: [group],
+			subscriptions: [
+				{
+					id: "00000000-0000-4000-8000-000000000011",
+					identity: { sourceKey: "bilibili", externalId: "123" },
+					enabled: false,
+					subscriptionGroupId: group.id,
+					routing: {
+						post: [],
+						liveStart: [],
+						liveStreaming: [],
+						liveEnd: [],
+						membership: [],
+						superchat: [],
+						viewerChat: [],
+						viewerEnter: [],
+					},
+					extraTargets: { atAllPost: {}, atAllLiveStart: {}, wordcloud: {}, liveSummary: {} },
+					overrides: {},
+				},
+			],
+		};
+		const file = join("config", "subscriptions.json");
+		await writeFile(join(old, file), JSON.stringify(oldFile));
+		handle = await start();
+		const upgraded = JSON.parse(await readFile(join(next, file), "utf8"));
+		expect(upgraded.groups).toEqual([
+			{
+				...group,
+				roastSchedule: {
+					enabled: false,
+					cron: "0 9 * * 1",
+					days: 7,
+					targets: [],
+					approval: false,
+					notifyOnError: true,
+				},
+			},
+		]);
+		expect(
+			JSON.parse(await readFile(join(next, GENERATION_FILE), "utf8")) as GenerationFile,
+		).toMatchObject({ formatVersion: 3, upgradedFrom: 1 });
+		expect(await readFile(join(old, file), "utf8")).toBe(JSON.stringify(oldFile));
 	});
 
 	it("搬家详情从等待回调到真实第一步,迁完才交运行详情", async () => {
@@ -298,7 +369,7 @@ describe("数据代接在开机路径上 e2e", () => {
 			await readFile(join(generation, GENERATION_FILE), "utf8"),
 		) as GenerationFile;
 		expect(file).toMatchObject({
-			formatVersion: 2,
+			formatVersion: 3,
 			migrationRevision: MIGRATION_REVISION,
 			source: { kind: "zero" },
 		});

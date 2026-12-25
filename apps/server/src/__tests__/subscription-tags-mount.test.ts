@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeEmptySubscription } from "@bilibili-notify/internal";
+import { DEFAULT_ROAST_SCHEDULE, makeEmptySubscription } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createApp, createCardSkinStore } from "../app.js";
 import { settingsSegment } from "../bilibili/settings.js";
@@ -68,7 +68,9 @@ describe("/api/subscriptions", () => {
 			const create = { ...group, memberIds: [a.id, b.id] };
 			expect((await write(base, "POST", create)).status).toBe(201);
 			expect((await write(base, "POST", create)).status).toBe(409);
-			expect(await (await app.request(base)).json()).toEqual([group]);
+			expect(await (await app.request(base)).json()).toEqual([
+				{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+			]);
 			expect((await write(url, "PATCH", { memberIds: [] })).status).toBe(400);
 			expect((await write(url, "PATCH", { enabled: false })).status).toBe(200);
 			expect((await write(url, "PATCH", { name: "楚河直播" })).status).toBe(200);
@@ -92,6 +94,78 @@ describe("/api/subscriptions", () => {
 				(await write(unsub + "?confirmSubscriptionGroupId=" + group.id, "DELETE")).status,
 			).toBe(204);
 			expect(runtime.configStore.getSubscriptionGroups()).toEqual([]);
+		} finally {
+			await runtime.dispose();
+		}
+	});
+
+	it("聚合 roastSchedule PATCH 不覆盖既有设置，开启 approval 时执行主人目标可达校验", async () => {
+		const { app, runtime } = await setup();
+		try {
+			const base = "/api/subscriptions/groups";
+			const write = (url: string, method: string, body?: unknown) =>
+				app.request(url, {
+					method,
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+				});
+			const a = makeEmptySubscription({
+				id: randomUUID(),
+				identity: { sourceKey: "bilibili", externalId: "12345" },
+			});
+			await runtime.configStore.upsertSubscription(a);
+			const groupId = randomUUID();
+			const url = `${base}/${groupId}`;
+
+			// 创建时直接开 approval 但未配主人目标 -> 拦下
+			const badCreate = await write(base, "POST", {
+				id: groupId,
+				name: "楚河",
+				enabled: true,
+				avatarSubscriptionId: a.id,
+				tagIds: [],
+				overrides: {},
+				memberIds: [a.id],
+				roastSchedule: { approval: true },
+			});
+			expect(badCreate.status).toBe(409);
+
+			// 正常创建并设置定时锐评
+			const targetId = randomUUID();
+			const createdRes = await write(base, "POST", {
+				id: groupId,
+				name: "楚河",
+				enabled: true,
+				avatarSubscriptionId: a.id,
+				tagIds: [],
+				overrides: {},
+				memberIds: [a.id],
+				roastSchedule: {
+					enabled: true,
+					cron: "0 21 * * 0",
+					days: 7,
+					targets: [targetId],
+					approval: false,
+					notifyOnError: true,
+				},
+			});
+			expect(createdRes.status).toBe(201);
+
+			// 仅改名不带 roastSchedule -> 不重置
+			expect((await write(url, "PATCH", { name: "楚河直播" })).status).toBe(200);
+			expect(runtime.configStore.getSubscriptionGroups()[0]?.roastSchedule).toEqual({
+				enabled: true,
+				cron: "0 21 * * 0",
+				days: 7,
+				targets: [targetId],
+				approval: false,
+				notifyOnError: true,
+			});
+
+			// PATCH 开 approval 但未配主人目标 -> 拦下
+			const badPatch = await write(url, "PATCH", { roastSchedule: { approval: true } });
+			expect(badPatch.status).toBe(409);
+			expect(runtime.configStore.getSubscriptionGroups()[0]?.roastSchedule.approval).toBe(false);
 		} finally {
 			await runtime.dispose();
 		}

@@ -1,5 +1,6 @@
 import {
 	makeEmptySubscription,
+	RoastScheduleSchema,
 	type Subscription,
 	SubscriptionGroupSchema,
 	SubscriptionOverridesSchema,
@@ -10,6 +11,7 @@ import { z } from "zod";
 import { ConfigValidationError } from "../config/store.js";
 import { readJsonObject } from "./request-body.js";
 import { respondFailure } from "./respond-failure.js";
+import { checkApprovalReachable } from "./roast-approval-guard.js";
 import type { RouteDeps } from "./types.js";
 
 const delivery = z.strictObject({
@@ -33,23 +35,36 @@ const create = SubscriptionGroupSchema.extend({
 		.array(z.strictObject({ id: z.uuid(), before: delivery, after: delivery }))
 		.optional(),
 });
-// PATCH 缺省字段一律沿用当前值。去掉默认值，避免暂停时重置标签和规则。
+// PATCH 缺省字段一律沿用当前值。去掉默认值，避免暂停时重置标签、规则和定时锐评。
 const patch = create
 	.omit({ id: true })
 	.extend({
 		tagIds: create.shape.tagIds.removeDefault(),
 		overrides: create.shape.overrides.removeDefault(),
+		roastSchedule: RoastScheduleSchema.partial(),
 	})
 	.partial();
 
 /** 成员归属只在本路由调整，普通订阅写口不能直接设置 subscriptionGroupId。 */
 export function createSubscriptionGroupsRoute(
-	{ store }: RouteDeps,
+	{ store, runtime }: RouteDeps,
 	prepare: (
 		c: Context,
 		sub: Subscription & { cachedProfile?: unknown },
 	) => Response | { sub: Subscription; seed: () => Promise<void> },
 ): Hono {
+	function checkRoastApproval(
+		approval: boolean | undefined,
+		existingApproval: boolean,
+	): ReturnType<typeof checkApprovalReachable> {
+		return checkApprovalReachable({
+			approvalOn: approval ?? existingApproval,
+			masterTargetId: store.getGlobals().master.targetId,
+			targets: store.getTargets(),
+			connections: store.getConnections(),
+			capabilitiesOf: (connectionId) => runtime.pipeline?.connectionCapabilities(connectionId),
+		});
+	}
 	function additionsFor(c: Context, members: z.infer<typeof create>["newMembers"]) {
 		const additions: Subscription[] = [];
 		const seeds: (() => Promise<void>)[] = [];
@@ -78,6 +93,10 @@ export function createSubscriptionGroupsRoute(
 		const parsed = create.safeParse(read.body);
 		if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 		const { memberIds, deliveries, newMembers, ...group } = parsed.data;
+		if (read.body.roastSchedule !== undefined) {
+			const gate = checkRoastApproval(group.roastSchedule.approval, false);
+			if (!gate.ok) return respondFailure(c, gate);
+		}
 		const pending = additionsFor(c, newMembers);
 		if (pending instanceof Response) return pending;
 		const saved = await store.createSubscriptionGroup(group, memberIds, {
@@ -88,14 +107,23 @@ export function createSubscriptionGroupsRoute(
 		return c.json(saved, 201);
 	});
 	app.patch("/:id", async (c) => {
+		const id = c.req.param("id");
 		const read = await readJsonObject(c);
 		if (!read.ok) return respondFailure(c, read);
 		const parsed = patch.safeParse(read.body);
 		if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 		const { memberIds, deliveries, newMembers, ...changes } = parsed.data;
+		if (read.body.roastSchedule !== undefined && changes.roastSchedule) {
+			const existing = store.getSubscriptionGroups().find((g) => g.id === id);
+			const gate = checkRoastApproval(
+				changes.roastSchedule.approval,
+				existing?.roastSchedule.approval ?? false,
+			);
+			if (!gate.ok) return respondFailure(c, gate);
+		}
 		const pending = additionsFor(c, newMembers);
 		if (pending instanceof Response) return pending;
-		const saved = await store.patchSubscriptionGroup(c.req.param("id"), changes, memberIds, {
+		const saved = await store.patchSubscriptionGroup(id, changes, memberIds, {
 			deliveries,
 			additions: pending.additions,
 		});

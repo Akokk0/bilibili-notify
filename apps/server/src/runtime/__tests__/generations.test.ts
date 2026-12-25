@@ -104,21 +104,112 @@ it("升级不能沿软链改写旧配置，纠正后可重试，旧行默认独�
 	expect(await selectGeneration(options)).toMatchObject({ kind: "use", seq: 2 });
 });
 
+it("升级格式 2 时保留聚合与隔离订阅并补齐默认 roastSchedule，拒绝已含 roastSchedule 的格式 2 聚合", async () => {
+	const from = await placeGeneration(1, { formatVersion: 2 });
+	const config = join(from, "config");
+	await mkdir(config, { recursive: true });
+	const group = {
+		id: "00000000-0000-4000-8000-000000000010",
+		name: "楚河",
+		avatarSubscriptionId: "00000000-0000-4000-8000-000000000011",
+		enabled: true,
+		tagIds: [],
+		overrides: {},
+	};
+	const rawSub = { notes: "保留" };
+	const rawV2 = JSON.stringify({
+		tags: [],
+		groups: [group],
+		subscriptions: [rawSub, null],
+	});
+	await writeFile(join(config, "subscriptions.json"), rawV2);
+
+	const options = { hostRoot, formatVersion: 3, migrationRevision: 7, zeroGenerationExists: true };
+	const selection = await selectGeneration(options);
+	expect(selection).toMatchObject({
+		kind: "create",
+		seq: 2,
+		upgradeFrom: { seq: 1, fromFormatVersion: 2 },
+	});
+	if (selection.kind !== "create" || !selection.upgradeFrom) throw new Error("未选中升级");
+	const source = selection.upgradeFrom;
+	await createGeneration(selection, {
+		...options,
+		createdBy: "test",
+		fill: (dir) => upgradeGeneration(source.dir, dir, source.fromFormatVersion),
+	});
+
+	const upgraded = JSON.parse(
+		await readFile(join(generations, "2", "config", "subscriptions.json"), "utf8"),
+	);
+	expect(upgraded.groups).toHaveLength(1);
+	expect(upgraded.groups[0]).toMatchObject({
+		...group,
+		roastSchedule: { enabled: false, cron: "0 9 * * 1", days: 7, targets: [] },
+	});
+	expect(upgraded.subscriptions).toEqual([rawSub, null]);
+	expect(await readFile(join(config, "subscriptions.json"), "utf8")).toBe(rawV2);
+
+	// 已含 roastSchedule 的格式 2 聚合必须拒收
+	const bad = await placeGeneration(3, { formatVersion: 2 });
+	await mkdir(join(bad, "config"), { recursive: true });
+	await writeFile(
+		join(bad, "config", "subscriptions.json"),
+		JSON.stringify({
+			tags: [],
+			groups: [{ ...group, roastSchedule: { enabled: true } }],
+			subscriptions: [],
+		}),
+	);
+	const badPartial = join(generations, "4.partial");
+	await mkdir(badPartial, { recursive: true });
+	await expect(upgradeGeneration(bad, badPartial, 2)).rejects.toThrow(/roastSchedule/);
+});
+
+it("formatVersion 3 同时支持从格式 1 连续升级到格式 3", async () => {
+	const from = await placeGeneration(1, { formatVersion: 1 });
+	await mkdir(join(from, "config"), { recursive: true });
+	await writeFile(
+		join(from, "config", "subscriptions.json"),
+		JSON.stringify({
+			tags: [],
+			subscriptions: [{ notes: "旧", subscriptionGroupId: "bad" }],
+		}),
+	);
+	const options = { hostRoot, formatVersion: 3, migrationRevision: 7, zeroGenerationExists: true };
+	const selection = await selectGeneration(options);
+	expect(selection).toMatchObject({
+		kind: "create",
+		seq: 2,
+		upgradeFrom: { seq: 1, fromFormatVersion: 1 },
+	});
+	if (selection.kind !== "create" || !selection.upgradeFrom) throw new Error("未选中升级");
+	const source = selection.upgradeFrom;
+	await createGeneration(selection, {
+		...options,
+		createdBy: "test",
+		fill: (dir) => upgradeGeneration(source.dir, dir, source.fromFormatVersion),
+	});
+	expect(
+		JSON.parse(await readFile(join(generations, "2", "config", "subscriptions.json"), "utf8")),
+	).toEqual({ tags: [], groups: [], subscriptions: [{ notes: "旧" }] });
+});
+
 describe("selectGeneration", () => {
 	it.each([
 		[
 			"en",
-			"Generation 1 uses data format version 1, which is older than this version’s 3. Migration between generations is not implemented.",
+			"Generation 1 uses data format version 1, which is older than this version’s 4. Migration between generations is not implemented.",
 			"Generation 1 already exists and cannot be created again: ",
 		],
 		[
 			"ja",
-			"第1世代のデータ形式バージョンは1で、このバージョンの3より古くなっています。世代間の移行は未実装です。",
+			"第1世代のデータ形式バージョンは1で、このバージョンの4より古くなっています。世代間の移行は未実装です。",
 			"第1世代はすでに存在するため、再作成できません：",
 		],
 		[
 			"zh-TW",
-			"第 1 代的資料格式版本為 1，比目前版本的 3 舊，尚未實作資料代之間的遷移。",
+			"第 1 代的資料格式版本為 1，比目前版本的 4 舊，尚未實作資料代之間的遷移。",
 			"第 1 代已存在，無法再次建立：",
 		],
 	] as const)(
@@ -132,7 +223,7 @@ describe("selectGeneration", () => {
 			await expect(
 				selectGeneration({
 					hostRoot,
-					formatVersion: 3,
+					formatVersion: 4,
 					migrationRevision: 7,
 					zeroGenerationExists: false,
 				}),

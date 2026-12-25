@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+	DEFAULT_ROAST_SCHEDULE,
 	type MessageBus,
 	makeEmptySubscription,
 	type ServiceContext,
@@ -137,7 +138,9 @@ describe("聚合订阅", () => {
 		await store.patchSubscriptionGroup(group.id, { enabled: false });
 		const reopened = await open();
 		expect(reopened.getSubscription(live.id, "effective")?.enabled).toBe(false);
-		expect(reopened.getSubscriptionGroups()).toEqual([{ ...group, enabled: false }]);
+		expect(reopened.getSubscriptionGroups()).toEqual([
+			{ ...group, enabled: false, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+		]);
 		await expect(
 			store.patchSubscriptionGroup(group.id, { avatarSubscriptionId: randomUUID() }),
 		).rejects.toMatchObject({ code: "invalid" });
@@ -227,7 +230,9 @@ describe("聚合订阅", () => {
 		await expect(store.deleteSubscription(a.id)).rejects.toMatchObject({ code: "conflict" });
 		await store.replaceSubscriptionTags([]);
 		const restored = await open();
-		expect(restored.getSubscriptionGroups()).toEqual([{ ...group, tagIds: [] }]);
+		expect(restored.getSubscriptionGroups()).toEqual([
+			{ ...group, tagIds: [], roastSchedule: DEFAULT_ROAST_SCHEDULE },
+		]);
 		expect(restored.getSubscription(a.id)?.subscriptionGroupId).toBe(group.id);
 	});
 
@@ -262,7 +267,9 @@ describe("聚合订阅", () => {
 		expect(binding.store.findById(live.id)?.enabled).toBe(false);
 		binding.dispose();
 		const reopened = await open();
-		expect(reopened.getSubscriptionGroups()).toEqual([group]);
+		expect(reopened.getSubscriptionGroups()).toEqual([
+			{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+		]);
 		await reopened.patchSubscriptionGroup(group.id, { enabled: true });
 		expect(reopened.getSubscriptions("effective").map((s) => s.enabled)).toEqual([true, false]);
 	});
@@ -361,5 +368,59 @@ describe("聚合订阅", () => {
 			liveStart: { catchUpOnBoot: false },
 			schedule: { quietHours: [{ start: 1, end: 5 }] },
 		});
+	});
+
+	it("聚合支持独立 roastSchedule：创建默认、局部合并、无关更新不重置，解散保留成员原配置", async () => {
+		const store = await open();
+		const targetId = randomUUID();
+		const memberRoast = {
+			enabled: true,
+			cron: "0 12 * * 1",
+			days: 7,
+			targets: [randomUUID()],
+			approval: false,
+			notifyOnError: false,
+		};
+		const a = { ...sub("1"), roastSchedule: memberRoast };
+		const b = sub("2");
+		await store.upsertSubscription(a);
+		await store.upsertSubscription(b);
+
+		const group = {
+			id: randomUUID(),
+			name: "主播",
+			enabled: true,
+			avatarSubscriptionId: a.id,
+			tagIds: [],
+			overrides: {},
+		};
+		const created = await store.createSubscriptionGroup(group, [a.id, b.id]);
+		expect(created.roastSchedule).toEqual(DEFAULT_ROAST_SCHEDULE);
+
+		const updated = await store.patchSubscriptionGroup(group.id, {
+			roastSchedule: { enabled: true, cron: "0 20 * * 5", days: 14, targets: [targetId] },
+		});
+		expect(updated.roastSchedule).toEqual({
+			...DEFAULT_ROAST_SCHEDULE,
+			enabled: true,
+			cron: "0 20 * * 5",
+			days: 14,
+			targets: [targetId],
+		});
+
+		const toggled = await store.patchSubscriptionGroup(group.id, { enabled: false });
+		expect(toggled.roastSchedule).toEqual(updated.roastSchedule);
+
+		const partial = await store.patchSubscriptionGroup(group.id, {
+			roastSchedule: { enabled: false },
+		});
+		expect(partial.roastSchedule).toEqual({
+			...updated.roastSchedule,
+			enabled: false,
+		});
+
+		await store.dissolveSubscriptionGroup(group.id);
+		expect(store.getSubscription(a.id)?.roastSchedule).toEqual(memberRoast);
+		expect(store.getSubscription(b.id)?.roastSchedule).toEqual(DEFAULT_ROAST_SCHEDULE);
 	});
 });

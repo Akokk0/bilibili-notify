@@ -24,8 +24,8 @@ import { z } from "zod";
 import { t as serverText } from "../i18n/index.js";
 import { dataPath, hostPath } from "./roots.js";
 
-/** 格式 2 在订阅文件中保存聚合及归属（ADR-0059）。 */
-export const FORMAT_VERSION = 2;
+/** 格式 3 在聚合订阅中保存独立的定时锐评配置（ADR-0059 修订）。 */
+export const FORMAT_VERSION = 3;
 
 /** 每一代根上的那份说明。 */
 export const GENERATION_FILE = "generation.json";
@@ -70,7 +70,7 @@ export type GenerationSelection =
 			partialDir: string;
 			source: GenerationSource;
 			/** 格式升级的输入代。source 仍记录这份数据最初来自空代还是 0.x。 */
-			upgradeFrom?: { seq: number; dir: string };
+			upgradeFrom?: { seq: number; dir: string; fromFormatVersion: number };
 			/**
 			 * 主人要求开新代时正在用的那一代:开新代失败就退回去接着用它,不让整个开机失败。
 			 * 不是主人要求的(首次迁移、开发期重迁),或者当时一代都没有,就没有这一格。
@@ -132,13 +132,18 @@ export async function selectGeneration(
 		partialDir: hostPath(opts.hostRoot, "generations", `${seq}.partial`),
 	};
 	if (!current && previous && !pending) {
-		if (previous.file.formatVersion === 1 && opts.formatVersion === 2) {
+		const supported =
+			(previous.file.formatVersion === 1 && opts.formatVersion === 2) ||
+			(previous.file.formatVersion === 1 && opts.formatVersion === 3) ||
+			(previous.file.formatVersion === 2 && opts.formatVersion === 3);
+		if (supported) {
 			return {
 				...next,
 				source: previous.file.source,
 				upgradeFrom: {
 					seq: previous.seq,
 					dir: hostPath(opts.hostRoot, "generations", String(previous.seq)),
+					fromFormatVersion: previous.file.formatVersion,
 				},
 			};
 		}

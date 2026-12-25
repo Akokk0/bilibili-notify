@@ -92,6 +92,13 @@ export const HistoryMessageSchema = z.object({
 });
 export type HistoryMessage = z.infer<typeof HistoryMessageSchema>;
 
+export const HistoryGroupSnapshotSchema = z.object({
+	subscriptionGroupId: z.uuid(),
+	name: z.string().min(1),
+	avatar: ImageRefSchema.optional(),
+});
+export type HistoryGroupSnapshot = z.infer<typeof HistoryGroupSnapshotSchema>;
+
 const HistoryEntryObjectSchema = z.object({
 	/** 行 id。补丁行拿它认亲。 */
 	id: z.uuid(),
@@ -144,6 +151,8 @@ const HistoryEntryObjectSchema = z.object({
 	 */
 	nameSnapshot: z.string().optional(),
 	avatarSnapshot: ImageRefSchema.optional(),
+	/** 写入时若成员属于聚合，记录聚合名称与头像快照，便于解散或移出后保留历史上下文。 */
+	groupSnapshot: HistoryGroupSnapshotSchema.optional(),
 });
 export type HistoryEntry = z.infer<typeof HistoryEntryObjectSchema>;
 

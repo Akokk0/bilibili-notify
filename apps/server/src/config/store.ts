@@ -16,6 +16,7 @@ import {
 	ConnectionShellSchema,
 	createSerialQueue,
 	DEFAULT_MESSAGE_LAYOUT,
+	DEFAULT_ROAST_SCHEDULE,
 	type Disposable,
 	deterministicUuid,
 	EXTRA_KEYS,
@@ -234,13 +235,17 @@ export interface ConfigStore {
 	getSubscriptions(mode?: "effective"): Subscription[];
 	getSubscriptionGroups(): SubscriptionGroup[];
 	createSubscriptionGroup(
-		group: SubscriptionGroup,
+		group: Omit<SubscriptionGroup, "roastSchedule"> & {
+			roastSchedule?: SubscriptionGroup["roastSchedule"];
+		},
 		memberIds: string[],
 		edits?: GroupMemberEdits,
 	): Promise<SubscriptionGroup>;
 	patchSubscriptionGroup(
 		id: string,
-		patch: Partial<Omit<SubscriptionGroup, "id">>,
+		patch: Partial<Omit<SubscriptionGroup, "id" | "roastSchedule">> & {
+			roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+		},
 		memberIds?: string[],
 		edits?: GroupMemberEdits,
 	): Promise<SubscriptionGroup>;
@@ -1764,13 +1769,21 @@ class NodeConfigStore implements ConfigStore {
 		);
 	}
 
-	createSubscriptionGroup(group: SubscriptionGroup, memberIds: string[], edits?: GroupMemberEdits) {
+	createSubscriptionGroup(
+		group: Omit<SubscriptionGroup, "roastSchedule"> & {
+			roastSchedule?: SubscriptionGroup["roastSchedule"];
+		},
+		memberIds: string[],
+		edits?: GroupMemberEdits,
+	) {
 		return this.changeGroup(group.id, group, memberIds, true, edits);
 	}
 
 	patchSubscriptionGroup(
 		id: string,
-		patch: Partial<Omit<SubscriptionGroup, "id">>,
+		patch: Partial<Omit<SubscriptionGroup, "id" | "roastSchedule">> & {
+			roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+		},
 		memberIds?: string[],
 		edits?: GroupMemberEdits,
 	) {
@@ -1779,7 +1792,9 @@ class NodeConfigStore implements ConfigStore {
 
 	private async changeGroup(
 		id: string,
-		patch: Partial<SubscriptionGroup>,
+		patch: Partial<Omit<SubscriptionGroup, "roastSchedule">> & {
+			roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+		},
 		memberIds: string[] | undefined,
 		creating: boolean,
 		{ deliveries = [], additions = [] }: GroupMemberEdits = {},
@@ -1789,7 +1804,19 @@ class NodeConfigStore implements ConfigStore {
 			if (creating && previous) throw groupConflict();
 			if (!creating && !previous) throw missingGroup();
 			// 在同一写锁内取当前成员和规则，单独切开关不会覆盖其他窗口刚做的修改。
-			const parsed = SubscriptionGroupSchema.safeParse({ ...previous, ...patch, id });
+			const roastSchedule =
+				patch.roastSchedule !== undefined
+					? deepMerge(
+							previous?.roastSchedule ?? structuredClone(DEFAULT_ROAST_SCHEDULE),
+							patch.roastSchedule,
+						)
+					: previous?.roastSchedule;
+			const parsed = SubscriptionGroupSchema.safeParse({
+				...previous,
+				...patch,
+				...(roastSchedule !== undefined ? { roastSchedule } : {}),
+				id,
+			});
 			if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			const members =
 				memberIds ??
