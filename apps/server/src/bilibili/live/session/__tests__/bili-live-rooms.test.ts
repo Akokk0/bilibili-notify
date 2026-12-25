@@ -304,6 +304,58 @@ afterEach(() => {
 });
 
 describe("BiliLiveRooms", () => {
+	it("仅订阅房间资料时离线也能刷新，复用房号且不开连接、不抓图", async () => {
+		const h = harness();
+		h.setSubscriptions([
+			{
+				externalId: EXTERNAL_ID,
+				features: new Set(["liveCover", "liveTitle", "liveArea"]),
+				monitorsLive: false,
+			},
+		]);
+		h.setOnline(false);
+		await h.start();
+		await h.setRoomId(ROOM_ID);
+		await h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		expect(h.api.fetchUserInfo).not.toHaveBeenCalled();
+		expect(h.sockets).toHaveLength(0);
+		expect(h.fetched).toHaveLength(0);
+		expect(h.reports).toEqual([
+			{
+				externalId: EXTERNAL_ID,
+				report: {
+					kind: "room",
+					details: {
+						title: "今晚直播",
+						category: "聊天",
+						cover: { url: "https://i0.hdslb.com/bfs/live/cover.jpg" },
+					},
+				},
+			},
+		]);
+		h.rooms.stop();
+	});
+	it("在途房间资料不能覆盖实时标题，未变更的分区和封面仍然接收", async () => {
+		const h = harness();
+		await h.start();
+		const release = h.holdRoomInfo();
+		const request = h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		await settle();
+		await h.frame({ cmd: "ROOM_CHANGE", data: { title: "新标题" } });
+		release();
+		await request;
+		expect(h.reports.slice(-2)).toEqual([
+			{ externalId: EXTERNAL_ID, report: { kind: "room", details: { title: "新标题" } } },
+			{
+				externalId: EXTERNAL_ID,
+				report: {
+					kind: "room",
+					details: { category: "聊天", cover: { url: "https://i0.hdslb.com/bfs/live/cover.jpg" } },
+				},
+			},
+		]);
+		h.rooms.stop();
+	});
 	it("开播帧只报一次 start，带 ISO 开播时刻与图库封面，并写粉丝牌名", async () => {
 		const h = harness();
 		await h.start();

@@ -394,6 +394,7 @@ const SOURCE_MEMBERS = {
 	fetchProfile: ["P37", "P39"],
 	fetchVideoViews: ["P55"],
 	fetchLiveStatus: ["P30", "P36"],
+	fetchLiveCover: ["P29"],
 	liveInteractions: ["P32", "P33"],
 	fetchPreview: ["P51"],
 } as const satisfies Record<keyof Source, readonly RowId[]>;
@@ -909,6 +910,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					routing: {
 						...sub(SUB.alice, EXT.alice).routing,
 						liveStart: [ID.group],
+						liveCover: [ID.group],
 						liveStreaming: [ID.group],
 						liveEnd: [ID.group, ID.master],
 						membership: [ID.group],
@@ -2391,6 +2393,24 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				totalViewers: 7,
 			}),
 		]);
+
+		// 首张固定封面留作对照，重复上报不再抓图。
+		const cover = (url: string) =>
+			probe.reportLive(EXT.alice, {
+				kind: "room",
+				details: { cover: { url } },
+			});
+		await patchCore({ defaults: { features: { liveCover: true } } });
+		try {
+			cover("https://example.invalid/first.jpg");
+			const next = "https://example.invalid/next.jpg";
+			cover(next);
+			cover(next);
+			await waitPushes("liveCover", 1);
+			expect(probe.liveCoverAsked).toEqual(["https://example.invalid/first.jpg", next]);
+		} finally {
+			await patchCore({ defaults: { features: { liveCover: false } } });
+		}
 
 		// 状态:人数换新,仍是这一行;下播:推下播卡(标题从在播表里补),列表里没有了。
 		probe.reportLive(EXT.alice, { kind: "status", isLive: true, details: { totalViewers: 20 } });

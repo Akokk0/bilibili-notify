@@ -2,7 +2,17 @@ import { z } from "zod";
 import { AI_CREATOR_PROMPT_MAX, DEFAULT_ROAST_SCHEDULE } from "../ai";
 // `extrasRecord` 直接从零依赖的词表取:它是内部工具,没必要跟着 EXTRA_KEYS 那批
 // 一起经 ./common 重导出去撑大根入口的 API 面。
-import { EXTRA_KEYS, extrasRecord, FEATURE_KEYS, type FeatureKey, PUSH_EXTRAS } from "../features";
+import {
+	BASE_FEATURE_KEYS,
+	CHANGE_KEYS,
+	type ChangeKey,
+	EXTRA_KEYS,
+	extrasRecord,
+	FEATURE_KEYS,
+	type FeatureKey,
+	featuresRecord,
+	PUSH_EXTRAS,
+} from "../features";
 import { IMAGE_REF_PATTERN } from "../image-ref";
 import { packageText } from "../texts";
 import { CardSkinIdSchema, CardSkinKnobOverridesSchema } from "./card-skin";
@@ -31,14 +41,12 @@ export const EXTERNAL_ID_MAX = 256;
 
 /**
  * 路由：每个特性 → PushTarget.id[]。空数组 = 该特性不推。
- * 用 record + 显式 keys 而不是 partial，便于 UI 始终展示所有特性的开关。
+ * 旧配置可能缺少变更提醒，解析后所有特性都有对应路由。
  */
-const SubscriptionRoutingObjectSchema = z.object(
-	Object.fromEntries(FEATURE_KEYS.map((k) => [k, z.array(z.uuid())])) as {
-		[K in FeatureKey]: z.ZodArray<z.ZodUUID>;
-	},
-);
-export type SubscriptionRouting = z.infer<typeof SubscriptionRoutingObjectSchema>;
+const SubscriptionRoutingObjectSchema = z
+	.object(featuresRecord(() => z.array(z.uuid())))
+	.partial(Object.fromEntries(CHANGE_KEYS.map((key) => [key, true])) as Record<ChangeKey, true>);
+export type SubscriptionRouting = Record<FeatureKey, string[]>;
 
 /**
  * 解析时按 feature 去重 target UUID。重复 UUID 会让同一 feature 对同一目标
@@ -47,7 +55,11 @@ export type SubscriptionRouting = z.infer<typeof SubscriptionRoutingObjectSchema
  */
 export const SubscriptionRoutingSchema = SubscriptionRoutingObjectSchema.transform((r) => {
 	const out = {} as SubscriptionRouting;
-	for (const k of FEATURE_KEYS) out[k] = [...new Set(r[k])];
+	// 旧版「跟随订阅项」的目标登记在所有原有路由里。只让这些目标继承新增项，保留自定义范围。
+	const following = CHANGE_KEYS.some((key) => r[key] === undefined)
+		? r.post.filter((id) => BASE_FEATURE_KEYS.every((k) => r[k].includes(id)))
+		: [];
+	for (const k of FEATURE_KEYS) out[k] = [...new Set(r[k] ?? following)];
 	return out;
 });
 

@@ -161,7 +161,7 @@ const SCALED_ONLY_FAILURES: ReadonlySet<FailureCode> = new Set(["invalid", "not_
  * 抓不到回 `undefined`、记一条 warn(地址不带 query,里头可能是凭据)。抓图服务本身抛了算这一次失败(原因不明,
  * 照旧再试原地址),不往外抛。
  */
-async function fetchRef(url: string, deps: ImagesDeps): Promise<ImageRef | undefined> {
+export async function fetchRef(url: string, deps: ImagesDeps): Promise<ImageRef | undefined> {
 	const scaled = scaledImageUrl(url);
 	const candidates = scaled === url ? [url] : [scaled, url];
 	let lastFailure:

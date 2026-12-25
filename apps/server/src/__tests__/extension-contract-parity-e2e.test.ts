@@ -217,6 +217,10 @@ const SOURCE_ROWS = {
 		},
 	),
 	health: driven(TITLE.health),
+	fetchLiveCover: closed("固定封面由内置来源按需取图，拓展继续上报图库引用。", {
+		file: EXTENSION_SOURCE_TEST,
+		title: "直播封面取图不对拓展开放，运行时多带成员不生效",
+	}),
 	fetchVideoViews: closed("首版仅内置来源实现；SDK没有真实拓展实现者，不扩大契约。", {
 		file: EXTENSION_SOURCE_TEST,
 		title: "累计播放量暂不对拓展开放，运行时多带成员不生效",
@@ -1598,19 +1602,19 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 
 		it("七张行表的行数,与走通 / 不开 / 宿主填各有几行(提交 9 抄进 architecture)", () => {
 			const size = (table: keyof Tables) => Object.keys(TABLES[table]).length;
-			expect(size("Source")).toBe(11);
+			expect(size("Source")).toBe(12);
 			expect(size("SubscriptionCell")).toBe(15);
 			expect(size("SourceContext")).toBe(8);
 			expect(size("PlatformAdapter")).toBe(16);
 			expect(size("PushCell")).toBe(5);
 			expect(size("AdapterContext")).toBe(3);
 			expect(size("IntegrationContext")).toBe(14);
-			expect(entries).toHaveLength(72);
+			expect(entries).toHaveLength(73);
 			const of = (state: Row["state"]) => entries.filter((e) => e.row.state === state);
-			// 本文件驱动40行，引用测试覆盖21行，不开10行，宿主填1行。
+			// 本文件驱动40行，引用测试覆盖21行，不开11行，宿主填1行。
 			expect(of("driven")).toHaveLength(40);
 			expect(of("elsewhere")).toHaveLength(21);
-			expect(of("closed")).toHaveLength(10);
+			expect(of("closed")).toHaveLength(11);
 			expect(of("hostFilled")).toHaveLength(1);
 			expect(
 				of("closed")
@@ -1626,6 +1630,7 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 					"Source.descriptor",
 					"Source.fetchPreview",
 					"Source.fetchVideoViews",
+					"Source.fetchLiveCover",
 					"Source.liveInteractions",
 					"SubscriptionCell.cardSkin",
 				].sort(),

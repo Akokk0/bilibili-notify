@@ -33,7 +33,7 @@ import { watchFollows } from "./follow-sync.js";
 import { GUARD_PROGRAM } from "./guard-program.js";
 import { HEALTH_TEXTS } from "./health-texts.js";
 import { logText, t } from "./i18n.js";
-import { fetchAvatar, IMAGE_REQUEST_HEADERS } from "./images.js";
+import { fetchAvatar, fetchRef, IMAGE_REQUEST_HEADERS } from "./images.js";
 import { createBiliLinkResolver } from "./link-resolver.js";
 import { createRoomIds, type RoomIds } from "./live/room-ids.js";
 import { BiliLiveRooms } from "./live/session/bili-live-rooms.js";
@@ -445,6 +445,15 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 				return ref ? ok({ ref }) : fail("unavailable", "guard icon is unavailable");
 			},
 		},
+		async fetchLiveCover(url, signal) {
+			const ctx = sourceCtx;
+			if (!ctx || signal.aborted) return fail("unavailable", "live cover request is inactive");
+			const ref = await fetchRef(url, {
+				images: { fetchImage: (url, options) => ctx.fetchImage(url, { ...options, signal }) },
+				logger: ctx.logger,
+			});
+			return ref ? ok({ ref }) : fail("unavailable", "live cover is unavailable");
+		},
 		fetchLiveStatus(identity: Identity, signal: AbortSignal): Promise<LiveStatusResult> {
 			if (!rooms) {
 				return Promise.resolve(fail("unavailable", "bilibili live rooms are not running"));
@@ -637,6 +646,8 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 				};
 
 				profileFetcher = createProfileFetcher({
+					refreshRoomProfile: async (externalId, signal) =>
+						rooms?.refreshRoomProfile(externalId, signal),
 					api: biliApi,
 					problems: layers,
 					state: ctx.state,

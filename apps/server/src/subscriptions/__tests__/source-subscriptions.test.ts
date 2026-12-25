@@ -1,4 +1,7 @@
 import {
+	featuresRecord,
+	PROFILE_CHANGE_KEYS,
+	LIVE_CHANGE_KEYS,
 	type GlobalSettings,
 	makeDefaultGlobalSettings,
 	makeEmptySubscription,
@@ -23,6 +26,16 @@ const sub = (
 const defaults = (): GlobalSettings["defaults"] => makeDefaultGlobalSettings().defaults;
 
 describe("sourceSubscriptionViews", () => {
+	it.each([...PROFILE_CHANGE_KEYS, ...LIVE_CHANGE_KEYS])("单独开启 %s 时无需监听直播间", (key) => {
+		const base = defaults();
+		const [view] = sourceSubscriptionViews(
+			[sub("a", "1", { overrides: { features: { [key]: true } } })],
+			KEY,
+			{ ...base, features: { ...base.features, ...featuresRecord(() => false) } },
+		);
+		expect(view?.features).toEqual(new Set([key]));
+		expect(view?.monitorsLive).toBe(false);
+	});
 	it("只列本来源的、启用中的订阅", () => {
 		const views = sourceSubscriptionViews(
 			[

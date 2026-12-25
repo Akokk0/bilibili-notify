@@ -433,10 +433,10 @@ describe("init 与内置那份", () => {
 		});
 	});
 
-	it("默认七张卡全部使用公开模板，导出再导入没有告警或隐式内置块", async () => {
+	it("默认八张卡全部使用公开模板，导出再导入没有告警或隐式内置块", async () => {
 		const original = store.get(DEFAULT_CARD_SKIN_ID);
 		expect(original?.schemaVersion).toBe(3);
-		expect(Object.keys(original?.cards ?? {})).toHaveLength(7);
+		expect(Object.keys(original?.cards ?? {})).toHaveLength(8);
 		for (const card of Object.values(original?.cards ?? {})) {
 			expect(card?.template).toContain("bn-hook");
 			expect(card?.template).not.toContain("bn-block");

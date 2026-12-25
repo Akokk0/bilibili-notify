@@ -49,6 +49,7 @@ import { createPostQueue } from "../posts/post-queue.js";
 import { makePostSettingsReader } from "../posts/post-settings.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import { boundLivePush, boundPostPush } from "../push/bound-push.js";
+import { bindChangePush } from "../push/change-push.js";
 import { createConnectionProbeEngine } from "../push/connection-probe-engine.js";
 import type { PlatformAdapterRegistry } from "../push/registry.js";
 import type { HostTargetDispatcher, SendInterceptHandler } from "../push/target-dispatcher.js";
@@ -280,6 +281,8 @@ export interface PipelineRuntimeOptions {
 	 * 头像、正文小图标都是图库引用,出图前经它转成 data URL。不给 = 引用一律画占位(只测不画图的推送链路时)。
 	 */
 	resolveImageRef?: (ref: ImageRef) => Promise<string | undefined>;
+	/** 房间快照换图前，保护仍要交给变更卡的旧封面。 */
+	keepProfileImage?: (ref: ImageRef) => Promise<boolean>;
 	/**
 	 * 图库引用 → 字节与类型(`runtime.imageStore.read`):AI 点评看只有图库引用的图(拓展作品)时,核心要量字节数
 	 * (超 3 MiB 的跳过)再编成 data URL,所以不复用上面那个回拼好的串的 `resolveImageRef`。必给 —— 漏给是编译不过,不是悄悄不给 AI 看图。
@@ -440,7 +443,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	});
 
 	// ---------- Bus wiring ----------
-	const handles: Disposable[] = [postQueue];
+	const handles: Disposable[] = [postQueue, bindChangePush(opts, push, () => cards.imageRenderer)];
 
 	// 订阅来源的直播(ADR-0019 决策 57 / 58 / 61 / 67):场次(开播 / 下播、断流接续)由 `liveSessions` 算一份,
 	// 推送吃它(ADR-0020 决策 6);开播 / 下播卡由事件触发,周期「正在直播」、重启补推由推送那头的小计时器管;

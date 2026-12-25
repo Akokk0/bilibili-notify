@@ -183,6 +183,7 @@ export interface InProcessProbe {
 	 * 懒取口 `fetchViewerAvatar` 被问过的人(`externalId:viewerId`),按先后。测试用它钉「确定要出卡才取、一次」。
 	 */
 	viewerAvatarAsked: string[];
+	liveCoverAsked: string[];
 	/** 懒取口下次交的头像引用;没摆就回失败(卡照出,只是没有观众头像)。 */
 	viewerAvatarRef: ImageRef | undefined;
 	/** 懒取口 `fetchTierIcon` 被问过的档(`externalId:program:tierKey`),按先后。 */
@@ -261,7 +262,7 @@ function createInProcessSource(options: InProcessOptions = {}): {
 		color: "#336699",
 		icon: `data:image/png;base64,${IN_PROCESS_TIER_ICON_BASE64}`,
 		searchAccepts: ["id", "name"],
-		supportedFeatures: ["post", "liveStart", "liveEnd", "membership"],
+		supportedFeatures: ["post", "liveStart", "liveEnd", "membership", "liveCover"],
 		supportedExtras: ["atAllPost", "liveSummary"],
 		featureHints: { post: "Probe post hint", liveEnd: "Probe end hint" },
 		postTemplates: { postVideo: "{name} · probe video" },
@@ -318,6 +319,7 @@ function createInProcessSource(options: InProcessOptions = {}): {
 		previewAsked: [],
 		previewOutcome: undefined,
 		viewerAvatarAsked: [],
+		liveCoverAsked: [],
 		viewerAvatarRef: undefined,
 		tierIconAsked: [],
 		tierIconRef: undefined,
@@ -387,6 +389,17 @@ function createInProcessSource(options: InProcessOptions = {}): {
 				bio: "现查的来源资料",
 				...(stored.ok ? { avatar: stored.ref } : {}),
 			});
+		},
+		async fetchLiveCover(url) {
+			probe.liveCoverAsked.push(url);
+			const ctx = probe.ctx;
+			if (!ctx) return fail("unavailable", "source stopped");
+			return ctx.storeImage(
+				Buffer.concat([
+					Buffer.from(IN_PROCESS_TIER_ICON_BASE64, "base64"),
+					Buffer.from([probe.liveCoverAsked.length]),
+				]),
+			);
 		},
 		async fetchVideoViews(identity) {
 			probe.videoViewsAsked.push(identity);

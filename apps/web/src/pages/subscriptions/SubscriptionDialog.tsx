@@ -4,6 +4,7 @@ import type {
 	SubscriptionCreateRequest,
 } from "@bilibili-notify/contract";
 import { creatorAccountLabel } from "@bilibili-notify/contract";
+import { PROFILE_CHANGE_KEYS, LIVE_CHANGE_KEYS } from "@bilibili-notify/internal/features";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { DEFAULT_LIVE_START } from "@bilibili-notify/internal/live-monitor";
 import { isPrivateTarget } from "@bilibili-notify/internal/push-target";
@@ -59,6 +60,8 @@ import {
 import { resolveTagNames } from "./tag-edit";
 import { TagEditDialog } from "./TagEditDialog";
 
+type RoomChangeKey = (typeof LIVE_CHANGE_KEYS)[number];
+type FeatureSelection = FeatureKey | readonly RoomChangeKey[];
 type FeatureGroup = {
 	label: string;
 	keys: ReadonlyArray<{ key: FeatureKey; sub?: string }>;
@@ -73,11 +76,16 @@ const featureGroupsOf = (): ReadonlyArray<FeatureGroup> => [
 		keys: [{ key: "post" }],
 	},
 	{
+		label: i18n.t("sources.profileChanges"),
+		keys: PROFILE_CHANGE_KEYS.map((key) => ({ key })),
+	},
+	{
 		label: i18n.t("extension.reportDiscrepancies.kindLive"),
 		keys: [
 			{ key: "liveStart", sub: i18n.t("sourceUi.pages.up.UpDialog.sub.3") },
 			{ key: "liveStreaming", sub: liveStreamingSubOf() },
 			{ key: "liveEnd" },
+			...LIVE_CHANGE_KEYS.map((key) => ({ key })),
 			{ key: "membership" },
 			{ key: "superchat" },
 		],
@@ -297,9 +305,11 @@ export function detachTargetFromDraft(d: Subscription, targetId: string): Subscr
 function setMemberRoute(
 	d: Subscription,
 	targetId: string,
-	k: FeatureKey,
+	k: FeatureSelection,
 	on: boolean,
 ): Subscription {
+	if (typeof k !== "string")
+		return k.reduce((next, key) => setMemberRoute(next, targetId, key, on), d);
 	const list = d.routing[k];
 	const has = list.includes(targetId);
 	const next =
@@ -371,10 +381,12 @@ export function setMemberMode(
 
 export function setMemberFeature(
 	d: Subscription,
-	k: FeatureKey,
+	k: FeatureSelection,
 	on: boolean,
 	globalFeatures: FeatureFlagValues,
 ): Subscription {
+	if (typeof k !== "string")
+		return k.reduce((next, key) => setMemberFeature(next, key, on, globalFeatures), d);
 	const { [k]: _drop, ...rest } = d.overrides.features ?? {};
 	const next: FeaturesOverride = on === globalFeatures[k] ? rest : { ...rest, [k]: on };
 	return { ...d, overrides: { ...d.overrides, features: compactFeatures(next) } };
@@ -536,7 +548,7 @@ export function SubscriptionDialog({
 	 *
 	 * value === global default 时删 override,保持 schema 干净。
 	 */
-	function setFeatureEnabled(k: FeatureKey, on: boolean): void {
+	function setFeatureEnabled(k: FeatureSelection, on: boolean): void {
 		setDraft((d) => (d ? setMemberFeature(d, k, on, globalFeatures) : d));
 	}
 
@@ -554,9 +566,7 @@ export function SubscriptionDialog({
 	}
 
 	/**
-	 * Pull a target into the subscription's push list. Follow-mode 默认 = 加进所有 9 个
-	 * features 的 routing(features 总开关之后再单独控制是否实际推送)。这样用户
-	 * 关掉某 feature 再开回来时,这个 target 不会被遗漏。
+	 * 跟随订阅项的目标默认加入所有路由。这样关掉某项再打开时，目标仍能收到推送。
 	 *
 	 * 不再按 effFeature 过滤添加:routing 是「per-target 收哪些 feature」的意图表达,
 	 * 跟 features 总开关解耦,新加 target 默认意图就是「全部都收」。
@@ -610,7 +620,7 @@ export function SubscriptionDialog({
 	 * Side effect:关掉某把主特性时,同步把该 target 从它名下附加项的三态表里删掉
 	 * ——schema 强制「附加项的 key ⊆ 主特性目标」,留着会 parse 失败。
 	 */
-	function toggleRouteForTarget(targetId: string, k: FeatureKey, on: boolean): void {
+	function toggleRouteForTarget(targetId: string, k: FeatureSelection, on: boolean): void {
 		setDraft((d) => (d ? setMemberRoute(d, targetId, k, on) : d));
 	}
 
@@ -630,7 +640,7 @@ export function SubscriptionDialog({
 	/**
 	 * Flip a target between follow and custom mode.
 	 * - To custom: routing 对齐订阅项生效特性(routingAlignedToFeatures)——「从跟随
-	 *   订阅项现状起步」再由用户在矩阵里微调,而非默认全 9 项全开。
+	 *   订阅项现状起步」再由用户在矩阵里微调,避免默认全开。
 	 * - To follow: 把 target 加回所有主特性的 routing，
 	 *   per-target 的附加项显式覆写一并清掉,回归「跟订阅默认走」。
 	 */
@@ -1009,7 +1019,7 @@ export function SubscriptionFeatureSwitches({
 	globalFeatures: FeatureFlagValues;
 	globalLiveStart: LiveStartSettings;
 	scopeName?: string;
-	onToggleFeature: (k: FeatureKey, on: boolean) => void;
+	onToggleFeature: (k: FeatureSelection, on: boolean) => void;
 	onToggleExtra: (k: ExtraKey, on: boolean) => void;
 	onToggleRestrictedLive: (on: boolean) => void;
 }) {
@@ -1030,7 +1040,18 @@ export function SubscriptionFeatureSwitches({
 						{g.label}
 					</div>
 					<div className="grid grid-cols-2 gap-x-4 gap-y-2 px-3 py-2">
-						{g.keys.map(({ key, sub: featSub }) => {
+						{featureRows(g).map((row) => {
+							if (row.key === "roomChanges")
+								return (
+									<RoomChangeToggles
+										key={row.key}
+										items={row.children}
+										scopeName={scopeName}
+										value={(k) => effFeature(sub, k, globalFeatures)}
+										onChange={onToggleFeature}
+									/>
+								);
+							const { key, sub: featSub } = row;
 							const parentOn = effFeature(sub, key, globalFeatures);
 							const featLabel = labelOf(key);
 							return (
@@ -1103,6 +1124,75 @@ function BasicRow({
 	);
 }
 
+/** 只在面板合并显示，保存和推送仍按各自的特性键处理。 */
+function featureRows(group: FeatureGroup) {
+	const keys = LIVE_CHANGE_KEYS.filter((key) => group.keys.some((row) => row.key === key));
+	type Row =
+		| FeatureGroup["keys"][number]
+		| { key: "roomChanges"; children: readonly RoomChangeKey[] };
+	return group.keys.flatMap<Row>((row) => {
+		if (!keys.some((key) => row.key === key)) return [row];
+		return row.key === keys[0] ? [{ key: "roomChanges", children: keys }] : [];
+	});
+}
+
+function RoomChangeToggles({
+	items,
+	value,
+	onChange,
+	scopeName,
+}: {
+	items: readonly RoomChangeKey[];
+	value: (key: RoomChangeKey) => boolean;
+	onChange: (keys: FeatureSelection, on: boolean) => void;
+	scopeName?: string;
+}) {
+	const tx = useT();
+	const label = tx("sources.roomChanges");
+	const labels = {
+		liveTitle: tx("sources.roomChanges.title"),
+		liveArea: tx("sources.roomChanges.area"),
+		liveCover: tx("sources.roomChanges.cover"),
+	};
+	const selected = items.filter(value);
+	const enabled = selected.length > 0;
+	const previous = useRef<RoomChangeKey[]>([]);
+	const scoped = (name: string) => (scopeName ? `${name} · ${scopeName}` : name);
+	return (
+		<div>
+			<FeatureToggleRow
+				label={label}
+				sub={tx("sources.roomChanges.hint")}
+				ariaLabel={scoped(label)}
+				value={enabled}
+				onChange={(on) => {
+					if (!on) {
+						previous.current = selected;
+						onChange(items, false);
+						return;
+					}
+					const restore = previous.current.filter((key) => items.includes(key));
+					previous.current = [];
+					onChange(restore.length ? restore : items, true);
+				}}
+			/>
+			<div className="mt-0.5 ml-9 flex flex-col gap-1 text-bn-xs">
+				{items.map((key) => (
+					<SubscriptionToggleRow
+						key={key}
+						parentOn={enabled}
+						offHint={tx("sources.roomChanges.offHint")}
+						value={value(key)}
+						onChange={(on) => onChange(key, on)}
+						label={labels[key]}
+						ariaLabel={scoped(`${label} · ${labels[key]}`)}
+					/>
+				))}
+			</div>
+		</div>
+	);
+}
+
 // ── Feature toggle row (used for both subscription master and target custom) ─
 
 function FeatureToggleRow({
@@ -1164,9 +1254,9 @@ function SubscriptionToggleRow({
 	onChange: (on: boolean) => void;
 	label: string;
 	/** 父开着时的 tooltip。 */
-	hint: string;
+	hint?: string;
 	/** 父关着时的 tooltip —— 说清楚「先开哪个」。 */
-	offHint: string;
+	offHint?: string;
 	ariaLabel?: string;
 }) {
 	return (
@@ -1447,7 +1537,7 @@ function TargetRoutingCard({
 	labelOf: FeatureLabelOf;
 	extrasFor: (feature: FeatureKey) => ExtraKey[];
 	onToggleMode: (toCustom: boolean) => void;
-	onToggleRoute: (k: FeatureKey, on: boolean) => void;
+	onToggleRoute: (k: FeatureSelection, on: boolean) => void;
 	onSetExtra: (extraKey: ExtraKey, explicit: boolean | undefined) => void;
 	onDetach: () => void;
 }) {
@@ -1548,7 +1638,18 @@ function TargetRoutingCard({
 						>
 							<SectionHeader label={g.label} />
 							<div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-								{g.keys.map(({ key, sub: featSub }) => {
+								{featureRows(g).map((row) => {
+									if (row.key === "roomChanges")
+										return (
+											<RoomChangeToggles
+												key={row.key}
+												items={row.children}
+												scopeName={member?.name ?? target.name}
+												value={(k) => sub.routing[k].includes(target.id)}
+												onChange={onToggleRoute}
+											/>
+										);
+									const { key, sub: featSub } = row;
 									// 这一行下面挂的附加项由注册表说了算:动态 / 开播是 @全体,下播是词云与 AI 总结。
 									const parentOn = sub.routing[key].includes(target.id);
 									return (

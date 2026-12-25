@@ -1,5 +1,6 @@
 import {
 	fail,
+	type FeatureKey,
 	type Identity,
 	type ImageRef,
 	type Json,
@@ -62,13 +63,17 @@ function setup() {
 	const problems = { reportRisk: vi.fn(), resolveRisk: vi.fn() };
 	const logger = makeLogger();
 	const roster = new Set([UID]);
+	const features = new Set<FeatureKey>();
+	const fetchUpDetails = vi.fn<Api["fetchUpDetails"]>();
+	const refreshRoomProfile = vi.fn(async () => {});
 	const fetcher = createProfileFetcher({
-		api: { fetchUserCard },
+		refreshRoomProfile,
+		api: { fetchUserCard, fetchUpDetails },
 		problems,
 		state,
 		images: { fetchImage },
 		logger,
-		subscriptions: () => [...roster].map((externalId) => ({ externalId })),
+		subscriptions: () => [...roster].map((externalId) => ({ externalId, features })),
 		now: () => now,
 		setTimeout: (fn, ms) => {
 			const timer = setTimeout(() => {
@@ -79,6 +84,9 @@ function setup() {
 		},
 	});
 	return {
+		features,
+		fetchUpDetails,
+		refreshRoomProfile,
 		fetcher,
 		fetchUserCard,
 		fetchImage,
@@ -106,7 +114,7 @@ describe("createProfileFetcher", () => {
 		expect(h.fetchUserCard).toHaveBeenCalledWith(UID);
 	});
 
-	it("简介为空、粉丝数不是非负整数时不带这两格", async () => {
+	it("显式空签名用于清除旧值，无效粉丝数仍省略", async () => {
 		const h = setup();
 		h.fetchUserCard.mockResolvedValueOnce(
 			ok({
@@ -120,7 +128,7 @@ describe("createProfileFetcher", () => {
 
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 
-		expect(result).toEqual(ok({ name: "阿甲", avatar: AVATAR_REF }));
+		expect(result).toEqual(ok({ name: "阿甲", avatar: AVATAR_REF, bio: "" }));
 	});
 
 	it("卡片名字为空时回 unavailable", async () => {
@@ -228,6 +236,63 @@ describe("createProfileFetcher", () => {
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 
 		expect(result).toMatchObject({ ok: true, fanClubName: "甲牌" });
+		expect(h.fetchUpDetails).not.toHaveBeenCalled();
+	});
+
+	it("三项房间资料共用一次刷新，失败不影响用户卡，关闭后不再请求", async () => {
+		vi.useFakeTimers();
+		const h = setup();
+		h.features.add("liveTitle").add("liveArea").add("liveCover");
+		h.refreshRoomProfile.mockRejectedValueOnce(new Error("timeout"));
+		const signal = new AbortController().signal;
+		const request = h.fetcher.fetchProfile(IDENTITY, signal);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(await request).toMatchObject({ ok: true, name: "阿甲" });
+		expect(h.refreshRoomProfile).toHaveBeenCalledWith(UID, signal);
+		h.features.clear();
+		h.advance(200);
+		await h.fetcher.fetchProfile(IDENTITY, signal);
+		expect(h.refreshRoomProfile).toHaveBeenCalledTimes(1);
+		expect(h.fetchUpDetails).not.toHaveBeenCalled();
+	});
+	it("用户卡临时失败仍查房间，触发风控后停止请求", async () => {
+		vi.useFakeTimers();
+		const h = setup();
+		h.features.add("liveTitle");
+		h.fetchUserCard
+			.mockRejectedValueOnce(new Error("timeout"))
+			.mockResolvedValueOnce(fail("rate_limited", "stop"));
+		const signal = new AbortController().signal;
+		const request = h.fetcher.fetchProfile(IDENTITY, signal);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(await request).toMatchObject({ ok: false, code: "unavailable" });
+		expect(h.refreshRoomProfile).toHaveBeenCalledTimes(1);
+		h.advance(200);
+		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toMatchObject({
+			ok: false,
+			code: "rate_limited",
+		});
+		expect(h.refreshRoomProfile).toHaveBeenCalledTimes(1);
+	});
+	it("仅开粉丝牌名时按 UID 刷新，查询失败或空值不清掉已有名称", async () => {
+		vi.useFakeTimers();
+		const h = setup();
+		h.features.add("fanClubName");
+		const response = (medal_name: string) =>
+			({ code: 0, data: { medal_name } }) as Awaited<ReturnType<Api["fetchUpDetails"]>>;
+		h.fetchUpDetails
+			.mockResolvedValueOnce(response("甲牌"))
+			.mockResolvedValueOnce(response("乙牌"))
+			.mockRejectedValueOnce(new Error("timeout"))
+			.mockResolvedValueOnce(response(""));
+		for (const name of ["甲牌", "乙牌", "乙牌", "乙牌"]) {
+			h.advance(200);
+			const result = h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
+			await vi.advanceTimersByTimeAsync(200);
+			expect(await result).toMatchObject({ ok: true, name: "阿甲", fanClubName: name });
+		}
+		expect(h.fetchUpDetails).toHaveBeenCalledTimes(4);
+		expect(h.fetchUpDetails).toHaveBeenCalledWith(UID);
 	});
 
 	it("两次出网不足 200ms 时先等;等待期间 signal 中止就不出网", async () => {

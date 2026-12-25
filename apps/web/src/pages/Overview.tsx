@@ -1,5 +1,6 @@
 import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
 import { displayNameOf } from "@bilibili-notify/contract";
+import { featuresRecord } from "@bilibili-notify/internal/features";
 import { formatAgo, formatCount } from "@bilibili-notify/internal/format";
 import { needsLiveMonitor } from "@bilibili-notify/internal/live-monitor";
 import {
@@ -122,15 +123,7 @@ function liveRowFace(
 function isLiveMonitored(sub: Subscription, globalFeatures?: FeatureFlagValues): boolean {
 	const on = new Set(subscribedFeatures(sub, globalFeatures));
 	return needsLiveMonitor({
-		features: {
-			liveStart: on.has("liveStart"),
-			liveStreaming: on.has("liveStreaming"),
-			liveEnd: on.has("liveEnd"),
-			membership: on.has("membership"),
-			superchat: on.has("superchat"),
-			viewerChat: on.has("viewerChat"),
-			viewerEnter: on.has("viewerEnter"),
-		},
+		features: featuresRecord((key) => on.has(key)),
 		specialViewers: sub.specialViewers,
 	});
 }
@@ -308,7 +301,14 @@ function TrendPanel({ daily }: { daily: DailyHistoryCountView[] }) {
 		return Array.from({ length: HISTORY_DAILY_DAYS }, (_, i) => {
 			const d = new Date();
 			d.setDate(d.getDate() - (HISTORY_DAILY_DAYS - 1 - i));
-			return { d: localDayKey(d).slice(5).replace("-", "/"), live: 0, dyn: 0, sc: 0, guard: 0 };
+			return {
+				d: localDayKey(d).slice(5).replace("-", "/"),
+				live: 0,
+				dyn: 0,
+				sc: 0,
+				guard: 0,
+				profile: 0,
+			};
 		});
 	}, [daily]);
 	const total = daily.reduce((sum, day) => sum + day.total, 0);
@@ -330,12 +330,14 @@ function TrendPanel({ daily }: { daily: DailyHistoryCountView[] }) {
 					dyn: PUSH_TONE.post,
 					sc: PUSH_TONE.superchat,
 					guard: PUSH_TONE.membership,
+					profile: PUSH_TONE.profile,
 				}}
 			/>
 			<div className="mt-3.5 flex flex-wrap items-center gap-3 text-bn-xs text-bn-text-tertiary">
 				{[
 					[tx("extension.reportDiscrepancies.kindLive"), PUSH_TONE.live],
 					[tx("sourceUi.pages.Dashboard.TrendPanel.3"), PUSH_TONE.post],
+					[tx("sources.profileChanges"), PUSH_TONE.profile],
 					["SC", PUSH_TONE.superchat],
 					[tx("sourceUi.pages.Dashboard.TrendPanel.4"), PUSH_TONE.membership],
 				].map(([label, c]) => (

@@ -1,4 +1,7 @@
 {
+	"change.imageFailed": "Could not generate the change card. Using the fallback message.",
+	"change.pushFailed": "Could not send the change notification.",
+	"change.cleared": "Removed",
 	"studio.invalidChat": "Could not read the proposed card edits. Try rephrasing your request.",
 	"cardSkin.templateDirective": "Invalid card template directive or structure ({value0})",
 	"cardSkin.templateFiles": "Missing or duplicate template files, or a mismatch with the manifest",

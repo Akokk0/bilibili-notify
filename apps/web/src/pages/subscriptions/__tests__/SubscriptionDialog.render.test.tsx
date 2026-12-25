@@ -84,6 +84,24 @@ function renderDialog(platform: string, scope?: "group" | "private") {
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
 afterEach(cleanup);
 
+it("自定义目标的直播间资料独立选择，不修改订阅项或其他路由", async () => {
+	const { onSave } = renderDialog("onebot");
+	const area = screen.getByRole("button", { name: "直播间资料 · 分区 · onebot 目标" });
+	expect(area.hasAttribute("disabled")).toBe(true);
+	fireEvent.click(screen.getByRole("button", { name: "直播间资料 · onebot 目标" }));
+	expect(area.hasAttribute("disabled")).toBe(false);
+	fireEvent.click(area);
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
+	const saved = onSave.mock.calls[0]?.[0];
+	expect(saved.routing).toMatchObject({
+		post: ["onebot-1"],
+		liveTitle: ["onebot-1"],
+		liveArea: [],
+		liveCover: ["onebot-1"],
+	});
+	expect(saved.overrides.features).toEqual({ extras: { atAllPost: true } });
+});
+
 it.each([
 	["ja", "ご主人様、削除された送信先への参照が残っています。参照を選ぶと外せますよ。"],
 	["zh-TW", "主人，下列目標已刪除，但還留有參照，點選就能移除參照喔。"],

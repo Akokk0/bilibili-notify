@@ -1,5 +1,12 @@
 import { displayNameOf } from "@bilibili-notify/contract";
-import type { Disposable, Identity, Logger } from "@bilibili-notify/internal";
+import {
+	createSerialQueue,
+	type Disposable,
+	type Identity,
+	type Logger,
+	LIVE_CHANGE_KEYS,
+	resolve,
+} from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { LiveRuntime } from "../live/live-runtime.js";
 import type { PostQueue } from "../posts/post-queue.js";
@@ -13,6 +20,7 @@ import { subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js"
 import { searchSourceCreators } from "../subscriptions/search-source-creators.js";
 import { createSourceStatusReader } from "../subscriptions/source-status.js";
 import type { PipelineRuntime, PipelineRuntimeOptions } from "./pipeline.js";
+import { updateRoomProfile } from "./room-profile.js";
 
 /** 所有读取共享一组串行闸，直播核对也必须使用返回的同一组闸。 */
 export function createSourceAccess(
@@ -84,7 +92,9 @@ export function createSourceRegistrations(
 		| "subscriptionStore"
 		| "configStore"
 		| "bus"
+		| "keepProfileImage"
 		| "profileReports"
+		| "subscriptionStateStore"
 		| "problems"
 	>,
 	postQueue: PostQueue,
@@ -92,6 +102,7 @@ export function createSourceRegistrations(
 	liveLogger: Logger,
 ) {
 	const log = opts.serviceCtx.logger;
+	const roomWrites = createSerialQueue();
 	let disposed = false;
 	// 登记过的内置来源的撤销把手(`registerSource`);关停时先于作品入口收。
 	const sourceRegistrations: Disposable[] = [];
@@ -118,6 +129,40 @@ export function createSourceRegistrations(
 			},
 			// 没接拓展订阅的直播(没有场次引擎)时来源报直播是接线漏了:丢弃并记 error,不静默吞。
 			liveSignals: (signal) => {
+				if (revoked || disposed) return;
+				if (signal.kind === "room") {
+					const { subscriptionId: id, identity, details } = signal;
+					const sub = opts.subscriptionStore.findById(id);
+					if (!sub?.enabled) return;
+					const { features } = resolve(sub, opts.configStore.getGlobals().defaults);
+					if (!LIVE_CHANGE_KEYS.some((key) => features[key])) return;
+					const active = opts.subscriptionStore.activeSignal(id);
+					if (!active || active.aborted) return;
+					opts.serviceCtx.track(
+						roomWrites
+							.run(id, () =>
+								updateRoomProfile(
+									opts.subscriptionStateStore,
+									opts.bus,
+									id,
+									details,
+									active,
+									features.liveCover
+										? {
+												fetch: opts.sources.get(identity.sourceKey)?.fetchLiveCover,
+												keep: opts.keepProfileImage,
+												onError: (error) =>
+													log.warn(logText("log.profile.writeFailed"), { identity, error }),
+											}
+										: undefined,
+								),
+							)
+							.catch((error: unknown) => {
+								log.warn(logText("log.profile.writeFailed"), { identity, error });
+							}),
+					);
+					return;
+				}
 				if (!live) {
 					liveLogger.error(logText("log.pipeline.liveSignalDropped"), {
 						event: "pipeline.live_signal_dropped",
@@ -189,6 +234,7 @@ export function createSourceRegistrations(
 			}
 		}
 		await Promise.all(sourceClosings);
+		await roomWrites.close();
 	}
 	return { registerSource, close };
 }

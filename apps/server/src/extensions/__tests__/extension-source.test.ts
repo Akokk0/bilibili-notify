@@ -1674,6 +1674,12 @@ describe("createExtensionSource:搜人", () => {
 });
 
 describe("createExtensionSource:取资料", () => {
+	it("直播封面取图不对拓展开放，运行时多带成员不生效", async () => {
+		const fetchLiveCover = vi.fn();
+		const made = await make({ fetchLiveCover } as never);
+		expect(made.source.fetchLiveCover).toBeUndefined();
+		expect(fetchLiveCover).not.toHaveBeenCalled();
+	});
 	it("累计播放量暂不对拓展开放，运行时多带成员不生效", async () => {
 		const fetchVideoViews = vi.fn(async () => ok({ views: 123 }));
 		const made = await make({ fetchVideoViews } as never);

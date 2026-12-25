@@ -1,4 +1,7 @@
 {
+	"change.imageFailed": "変更通知カードを生成できなかったため、代替メッセージを使用します",
+	"change.pushFailed": "変更通知を送信できませんでした",
+	"change.cleared": "削除済み",
 	"studio.invalidChat": "AI の変更内容を読み取れませんでした。指示を変えて再試行してください。",
 	"cardSkin.templateDirective": "カードテンプレートの指示または構造が不正です（{value0}）",
 	"cardSkin.templateFiles": "テンプレートファイルの不足、重複、またはマニフェストとの不一致があります",

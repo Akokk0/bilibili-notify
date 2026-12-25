@@ -61,7 +61,7 @@ import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
  * backed by the live `/api/history` route + jsonl-by-day store.
  *
  * 一行 = 一次推送 × 一个目标:首条本体当文案,多条挂「N 条」胶囊,行可展开逐条看
- * (文案 / 图缩略 / 结果);状态四态。八把特性键折进四个家族筛选(直播 / 动态 /
+ * (文案 / 图缩略 / 结果);状态四态。八把特性键折进推送家族筛选(直播 / 动态 /
  * SC / 舰长),与 `services/overview.ts` 同吃 `FEATURE_DESCRIPTORS` 的 family,和概览趋势图对得上。
  *
  * The "重发" column from the design source is intentionally not ported:
@@ -71,13 +71,14 @@ import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
  * that replays a recorded NotificationPayload.
  */
 
-/** 筛选胶囊 = 四个家族(见 FEATURE_DESCRIPTORS 的 family)加一个「全部」。 */
+/** 筛选胶囊 = 各推送家族(见 FEATURE_DESCRIPTORS 的 family)加一个「全部」。 */
 type FilterId = "all" | PushFamily;
 
 const filtersOf = (): ReadonlyArray<{ id: FilterId; label: string; tone: string }> => [
 	{ id: "all", label: i18n.t("subs.tags.all"), tone: "var(--color-bn-inactive)" },
 	{ id: "live", label: i18n.t("extension.reportDiscrepancies.kindLive"), tone: PUSH_TONE.live },
 	{ id: "post", label: i18n.t("sourceUi.pages.Dashboard.TrendPanel.3"), tone: PUSH_TONE.post },
+	{ id: "profile", label: i18n.t("sources.profileChanges"), tone: PUSH_TONE.profile },
 	{ id: "superchat", label: "SC", tone: PUSH_TONE.superchat },
 	{
 		id: "membership",

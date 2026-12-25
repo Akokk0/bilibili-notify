@@ -81,6 +81,7 @@ const KIND_ICONS: Record<CardKind, keyof typeof Icon> = {
 	superchat: "sc",
 	membership: "guard",
 	roastBoard: "trophy",
+	change: "user",
 	roastSolo: "feather",
 	wordcloud: "sparkle",
 };

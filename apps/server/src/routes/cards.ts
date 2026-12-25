@@ -496,6 +496,8 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 			if (!renderer) throw new Error(t("cards.renderer.notReady"));
 			const mime = "image/jpeg";
 			switch (data.kind) {
+				case "change":
+					return { buffer: await renderer.generateChangeCard(data.input, skin), mime };
 				case "membership":
 					return { buffer: await renderer.generateMembershipCard(data.input, skin), mime };
 				case "superchat":

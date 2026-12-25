@@ -2,7 +2,7 @@
  * 附加项(ADR-0016):@全体 / 弹幕词云 / AI 总结是同一种东西 —— 挂在某把主特性下面、与
  * 本体分开发的一条消息。四把键一视同仁住在 `features.extras` 与订阅的 `extraTargets` 上。
  *
- * 能配路由的推送类型是 8 个。0.x 的老形状 —— 第一代(wordcloud / liveSummary 各是一把特性键)、
+ * 0.x 的老形状 —— 第一代(wordcloud / liveSummary 各是一把特性键)、
  * 第二代(`liveEndExtras` 小对象 + 订阅上的 `atAll` / `atAllDefaults`)—— **不在这里认**:它们只在开新代时
  * 由迁移器改写一次(`apps/server/src/migration/features.ts`,用例在 `apps/server/src/migration/__tests__/`),
  * 活 schema 只认新形状。文件末尾那一组钉住这一点。
@@ -38,6 +38,13 @@ const NEW_KEYS = [
 	"superchat",
 	"viewerChat",
 	"viewerEnter",
+	"profileName",
+	"profileAvatar",
+	"profileBio",
+	"fanClubName",
+	"liveTitle",
+	"liveArea",
+	"liveCover",
 ] as const;
 
 /**
@@ -57,16 +64,30 @@ const LEGACY_FLAGS = {
 	viewerEnter: false,
 };
 
-describe("推送类型缩到 8 个", () => {
+describe("推送特性与附加项", () => {
+	it("旧路由只有跟随目标继承新增项，全局默认关且逐条覆盖不补值", () => {
+		const old = Object.fromEntries(
+			NEW_KEYS.slice(0, 8).map((k) => [k, k === "post" ? [T1, T2] : [T1]]),
+		);
+		const routes = SubscriptionRoutingSchema.parse(old);
+		const defaults = makeDefaultGlobalSettings().defaults.features;
+		const flags = FeatureFlagsSchema.parse({ ...LEGACY_FLAGS, extras: defaults.extras });
+		for (const k of NEW_KEYS.slice(8)) {
+			expect(routes[k]).toEqual([T1]);
+			expect(flags[k]).toBe(false);
+		}
+		expect(SubscriptionRoutingSchema.parse({ ...routes, profileName: [] }).profileName).toEqual([]);
+		expect(FeatureFlagsPartialSchema.parse({ post: true })).toEqual({ post: true });
+	});
 	it("FEATURE_KEYS 不再含 wordcloud / liveSummary", () => {
 		expect([...FEATURE_KEYS]).toEqual([...NEW_KEYS]);
 	});
 
-	it("全局特性开关的 schema 是从 FEATURE_KEYS 摊出来的:键 = 八把特性键 + extras,不另手写一份", () => {
+	it("全局特性开关的 schema 是从 FEATURE_KEYS 摊出来的:键 = 特性键 + extras,不另手写一份", () => {
 		expect(Object.keys(FeatureFlagsSchema.shape)).toEqual([...FEATURE_KEYS, "extras"]);
 	});
 
-	it("makeEmptySubscription 的 routing 正好这 8 把键", () => {
+	it("makeEmptySubscription 的 routing 正好所有特性键", () => {
 		expect(Object.keys(SUB_BASE.routing).sort()).toEqual([...NEW_KEYS].sort());
 	});
 
@@ -95,6 +116,13 @@ describe("推送类型缩到 8 个", () => {
 			superchat: false,
 			viewerChat: false,
 			viewerEnter: false,
+			profileName: false,
+			profileAvatar: false,
+			profileBio: false,
+			fanClubName: false,
+			liveTitle: false,
+			liveArea: false,
+			liveCover: false,
 			extras: {
 				atAllPost: false,
 				atAllLiveStart: true,

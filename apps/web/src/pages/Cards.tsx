@@ -5,15 +5,17 @@ import {
 } from "@bilibili-notify/contract";
 import {
 	CARD_KIND_EVENT_NAMES,
+	CARD_PREVIEW_SCENES,
 	DEFAULT_POST_MAX_LINES,
 	POST_MAX_LINES_MAX,
 } from "@bilibili-notify/internal/card-skin";
+import { CHANGE_KEYS, type FeatureKey } from "@bilibili-notify/internal/features";
 /**
  * Cards page — image plugin card preview. Ports `GlassPreviewTab` from
  * `.bn-design/variation-ac.jsx`.
  *
  * A scope switcher (全局默认 / 各 UP) sits on top. Three columns: a left rail
- * (SectionNav) = 全局 + the four card kinds. On the 全局 tab the middle column holds the
+ * (SectionNav) = 全局 + the available card kinds. On the 全局 tab the middle column holds the
  * skin library and its knobs and the right column shows a four-card 全家福; to see
  * one kind you open its tab. On a kind tab the middle column holds the live cover
  * gallery (live only) and 测试推送 + preview-content form, and the right column is
@@ -72,9 +74,14 @@ import { enqueuePreview, PREVIEW_TIMEOUT_MS } from "./cards/preview-queue";
 import { displayName } from "./subscriptions/helpers";
 import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
 
-/** 本页能预览的四种卡(卡种键与全仓同一套,没有页面自己的缩写)。 */
-type PreviewKind = "live" | "post" | "superchat" | "membership";
-const PREVIEW_KINDS = ["live", "post", "superchat", "membership"] as const;
+/** 本页能预览的卡片(卡种键与全仓同一套,没有页面自己的缩写)。 */
+type PreviewKind = (typeof PREVIEW_KINDS)[number];
+function supportsPreview(features: readonly FeatureKey[], kind: PreviewKind) {
+	return kind === "change"
+		? CHANGE_KEYS.some((key) => features.includes(key))
+		: features.includes(kind === "live" ? "liveStart" : kind);
+}
+const PREVIEW_KINDS = ["live", "post", "superchat", "membership", "change"] as const;
 
 /** 预览与测试推送请求里的样式:直播封面 + 作品正文行数上限(字体与玻璃归皮肤的旋钮)。 */
 interface PreviewStyle {
@@ -96,6 +103,7 @@ interface PreviewContent {
 	/** `nth`:作品卡取最近的第几条(1 = 最新那条);挑了订阅才有用。 */
 	post: { nth: number };
 	/** 金额、配色档位、展示时长互相独立，只用于示例。 */
+	change: { scene: string };
 	superchat: { text: string; amount: number; rank: number; durationSec: number };
 	/** `program`:会员体系 id;`tierKey`:那一档在这个体系里的 key。两个一起随预览请求体发给服务端。 */
 	membership: { program: string; text: string; tierKey: string };
@@ -106,6 +114,7 @@ const DEFAULT_PREVIEW_CONTENT: PreviewContent = {
 	subscriptionId: "",
 	post: { nth: 1 },
 	// 留言默认空:服务端画示例留言(一句话只在服务端字典里存一份)。
+	change: { scene: CARD_PREVIEW_SCENES.change[0].id },
 	superchat: { text: "", amount: 30, rank: 1, durationSec: 60 },
 	// membership.text 默认空:挑了订阅时服务端取那个来源登录着的账号名,没挑或没登录才是示例名。
 	membership: { program: "", text: "", tierKey: "" },
@@ -130,6 +139,7 @@ function previewContentOf(
 const KIND_META: Record<PreviewKind, { tone: string; icon: IconName }> = {
 	live: { tone: PUSH_TONE.live, icon: "live" },
 	post: { tone: PUSH_TONE.post, icon: "dyn" },
+	change: { tone: PUSH_TONE.profile, icon: "user" },
 	superchat: { tone: PUSH_TONE.superchat, icon: "sc" },
 	membership: {
 		tone: PUSH_TONE.membership,
@@ -207,7 +217,7 @@ function PreviewImage({
 
 	const query = useQuery({
 		queryKey: ["card-preview", debouncedSpec, locale, voice],
-		// 经串行队列 —— 全家福一屏四张卡,四个请求一起打出去的话,后三个只是挂在服务端
+		// 经串行队列 —— 全家福一次预览多张卡,请求一起打出去的话,后续请求只是挂在服务端
 		// 渲染闸门口空等(服务端本来就串行,见 runtime/serial-gate.ts)。等在浏览器这边
 		// 总耗时一样,但每条连接的存活时间只剩自己那张卡的渲染时间,不会被反代的读超时
 		// 连坐掐断。详见 cards/preview-queue.ts。
@@ -675,7 +685,15 @@ function PreviewContentFields({
 				</>
 			) : null}
 			{/* 卡片类型由左侧「卡片类型」导航选择;此处只显示当前类型的内容字段。 */}
-			{realData ? (
+			{kind === "change" ? (
+				<Field label={t("cards.changeScene")} code="scene">
+					<TSelect
+						value={content.change.scene}
+						onChange={(scene) => setContent((c) => ({ ...c, change: { scene } }))}
+						options={CARD_PREVIEW_SCENES.change.map(({ id, label }) => ({ value: id, label }))}
+					/>
+				</Field>
+			) : realData ? (
 				kind === "post" ? (
 					// per-UP 作品:仍用这条订阅的真实作品,但可选渲染「第几条」。
 					<>
@@ -902,19 +920,17 @@ export default function Cards() {
 		sourceEntries?.filter(
 			(source) =>
 				(source.status === "running" || source.key === defaultSourceKey) &&
-				PREVIEW_KINDS.some((kind) =>
-					source.descriptor.supportedFeatures.includes(kind === "live" ? "liveStart" : kind),
-				),
+				PREVIEW_KINDS.some((kind) => supportsPreview(source.descriptor.supportedFeatures, kind)),
 		) ?? [];
 	const selectedSource = isGlobalScope
 		? (previewSources.find((source) => source.key === sourceKey) ??
 			previewSources.find((source) => source.key === defaultSourceKey))
 		: undefined;
 	const previewSourceKey = isGlobalScope ? (selectedSource?.key ?? defaultSourceKey) : undefined;
-	const previewKinds = selectedSource
-		? PREVIEW_KINDS.filter((k) =>
-				selectedSource.descriptor.supportedFeatures.includes(k === "live" ? "liveStart" : k),
-			)
+	const previewSource =
+		selectedSource ?? sourceEntries?.find((s) => s.key === focusedSub?.identity.sourceKey);
+	const previewKinds = previewSource
+		? PREVIEW_KINDS.filter((k) => supportsPreview(previewSource.descriptor.supportedFeatures, k))
 		: PREVIEW_KINDS;
 	const selectedTab =
 		activeTab !== "__global" && previewKinds.includes(activeTab) ? activeTab : "__global";
@@ -1217,7 +1233,7 @@ export default function Cards() {
 			: (puCover ?? gCards.liveCoverImageIds),
 		...(effPostMaxLines !== undefined ? { postMaxLines: effPostMaxLines } : {}),
 	};
-	// 全局 tab:右侧四张卡「全家福」,逐类型用同一份生效样式 + 各自内容渲染。
+	// 全局 tab:右侧卡片「全家福」,逐类型用同一份生效样式 + 各自内容渲染。
 	const familyPreviews = previewKinds
 		.filter((fk) => fk !== "membership" || membershipAvailable)
 		.map((fk) => ({
@@ -1240,6 +1256,7 @@ export default function Cards() {
 		post: t("cards.kind.postDesc"),
 		superchat: t("cards.kind.superchatDesc"),
 		membership: t("cards.kind.membershipDesc"),
+		change: t("cards.kind.changeDesc"),
 	};
 	const scopeName = isGlobalScope ? t("cards.preview.scopeGlobal") : t("cards.preview.scopeSub");
 
@@ -1338,7 +1355,7 @@ export default function Cards() {
 						<EmptyNote>{t("cards.skin.byCardHint")}</EmptyNote>
 					) : null}
 
-					{/* 卡片皮肤 —— 仅「全局」tab。皮肤是**整套外观**(七种卡一起换),不分卡种,
+					{/* 卡片皮肤 —— 仅「全局」tab。皮肤是**整套外观**(所有卡片一起换),不分卡种,
 					    所以它不该出现在类型 tab 上;旧的「卡片版式」一节正是按卡种各一份,
 					    那一节连同它的数据模型一起退役了(ADR-0014 决策 15 / 20)。 */}
 					{isGlobalTab &&

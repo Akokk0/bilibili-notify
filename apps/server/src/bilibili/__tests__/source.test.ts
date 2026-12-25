@@ -716,6 +716,24 @@ describe("createBiliSource", () => {
 		await source.stop();
 	});
 
+	it("变更提醒的直播封面经来源上下文抓取，缩放失败后取原图", async () => {
+		const { deps } = makeDeps();
+		const source = createBiliSource(deps);
+		const { ctx, fetchImage } = makeCtx([]);
+		await source.start(ctx);
+		fetchImage.mockClear();
+		fetchImage.mockResolvedValueOnce(fail("not_found", "missing"));
+		const signal = new AbortController().signal;
+		const url = "https://i0.hdslb.com/bfs/live/cover.jpg";
+		expect(await source.fetchLiveCover?.(url, signal)).toEqual(ok({ ref: CONTEXT_IMAGE_REF }));
+		expect(fetchImage.mock.calls.map(([path]) => path)).toEqual([
+			expect.stringContaining("cover.jpg@1280w"),
+			url,
+		]);
+		for (const [, options] of fetchImage.mock.calls)
+			expect(options).toMatchObject({ headers: { Referer: "https://www.bilibili.com/" }, signal });
+		await source.stop();
+	});
 	// 接线守卫(4-15):搜人的候选头像经 `ctx.fetchImage` 抓进图库。验红:`searchCreators` 不递抓图口,这条红。
 	it("start 之后搜人的候选头像经 ctx.fetchImage 抓进图库;start 前照样能搜,只是不带头像", async () => {
 		const { deps, login } = makeDeps();

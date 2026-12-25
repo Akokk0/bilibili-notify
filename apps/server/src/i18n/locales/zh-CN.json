@@ -1,4 +1,7 @@
 {
+	"change.imageFailed": "变更卡片生成失败，使用备用消息",
+	"change.pushFailed": "变更提醒推送失败",
+	"change.cleared": "已清空",
 	"studio.invalidChat": "AI 返回的卡片修改无法识别，请换个说法重试。",
 	"cardSkin.templateDirective": "整卡模板指令或结构不合法（{value0}）",
 	"cardSkin.templateFiles": "模板文件缺失、重复或与清单不匹配",

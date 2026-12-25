@@ -123,7 +123,14 @@ export function createSourceRegistry(opts: CreateSourceRegistryOptions = {}): So
 					);
 				}
 			}
-			const { health, fetchLiveStatus, fetchPreview, fetchVideoViews, liveInteractions } = source;
+			const {
+				health,
+				fetchLiveStatus,
+				fetchLiveCover,
+				fetchPreview,
+				fetchVideoViews,
+				liveInteractions,
+			} = source;
 			const claim = table.claim(sourceKey, {
 				sourceKey,
 				descriptor: source.descriptor,
@@ -132,6 +139,9 @@ export function createSourceRegistry(opts: CreateSourceRegistryOptions = {}): So
 				searchCreators: (query, signal) => source.searchCreators(query, signal),
 				// 同 `searchCreators`:逐成员转发,别丢来源自己的 `this`。
 				fetchProfile: (identity, signal) => source.fetchProfile(identity, signal),
+				...(fetchLiveCover
+					? { fetchLiveCover: (url, signal) => fetchLiveCover.call(source, url, signal) }
+					: {}),
 				...(fetchVideoViews
 					? {
 							fetchVideoViews: (identity, signal) => fetchVideoViews.call(source, identity, signal),

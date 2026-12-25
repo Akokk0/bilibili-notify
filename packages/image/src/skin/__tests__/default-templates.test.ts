@@ -1,4 +1,4 @@
-import { type CardKind, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
+import { type CardKind, CARD_PREVIEW_SCENES, DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
 import { JSDOM } from "jsdom";
 import { expect, it } from "vite-plus/test";
 import { sampleCard } from "../../preview/sample-cards";
@@ -139,4 +139,20 @@ it("词云把主播、直播标题与场次放在页眉，两角保留星花，�
 	expect(doc.querySelector("footer")?.textContent).toContain("弹幕 0 条");
 	expect(doc.querySelectorAll('footer [bn-hook="word"]')).toHaveLength(3);
 	expect((await preview("wordcloud")).style("footer").display).toBe("none");
+});
+
+it.each(CARD_PREVIEW_SCENES.change)("变更卡 $id 显示对应字段的前后值", async ({ id, label }) => {
+	const { doc } = await preview("change", id);
+	expect(doc.querySelector(".person small")?.textContent).toBe("06-01 20:00 · " + label);
+	expect(DEFAULT_CARD_SKIN.cards.change?.width).toBe(DEFAULT_CARD_SKIN.cards.post?.width);
+	expect(doc.querySelector(".stack") !== null).toBe(id === "profile-bio" || id === "live-title");
+	const image = id === "live-cover" || id === "profile-avatar";
+	const values = doc.querySelectorAll(image ? ".compare img" : ".compare p");
+	expect(values).toHaveLength(2);
+	const [before, after] = Array.from(values, (v) =>
+		image ? v.getAttribute("src") : v.textContent,
+	);
+	expect(before).toBeTruthy();
+	expect(after).toBeTruthy();
+	expect(before).not.toEqual(after);
 });
