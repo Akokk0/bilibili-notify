@@ -103,6 +103,44 @@ export class BiliLiveRooms implements Disposable {
 		this.stop();
 	}
 
+	async refreshRoomProfile(externalId: string, signal: AbortSignal): Promise<void> {
+		const ctx = this.sourceCtx;
+		const listener = this.listener;
+		if (!ctx || !listener || signal.aborted) return;
+		const resolved = await this.opts.roomIds.resolve(externalId);
+		if (!resolved.ok || signal.aborted || listener !== this.listener) return;
+		const session = listener.sessionFor(externalId);
+		const before = session?.roomRevision;
+		const { code, data } = await this.opts.api.fetchLiveRoomInfo(resolved.roomId);
+		if (
+			code !== 0 ||
+			!data ||
+			signal.aborted ||
+			listener !== this.listener ||
+			session !== listener.sessionFor(externalId)
+		)
+			return;
+		// 在读取期间收到 ROOM_CHANGE 时，只舍弃被新消息覆盖的字段。
+		const after = session?.roomRevision;
+		const title =
+			typeof data.title === "string" && before?.title === after?.title
+				? data.title.trim()
+				: undefined;
+		const category =
+			typeof data.area_name === "string" && before?.category === after?.category
+				? data.area_name.trim()
+				: undefined;
+		const url = typeof data.user_cover === "string" ? data.user_cover.trim() : undefined;
+		ctx.reportLive(externalId, {
+			kind: "room",
+			details: {
+				...(title && { title }),
+				...(category && { category }),
+				...(url && { cover: { url } }),
+			},
+		});
+	}
+
 	async fetchLiveStatus(identity: Identity, signal: AbortSignal): Promise<LiveStatusResult> {
 		if (signal.aborted || !this.sourceCtx) {
 			return fail("unavailable", "bilibili live rooms are not running");

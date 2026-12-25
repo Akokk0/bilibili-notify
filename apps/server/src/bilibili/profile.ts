@@ -9,6 +9,8 @@ import {
 	type Logger,
 	ok,
 	type Result,
+	type SourceSubscriptionView,
+	LIVE_CHANGE_KEYS,
 } from "@bilibili-notify/internal";
 import { errorMessageOf } from "../util/error-message.js";
 import type { Api } from "./api/index.js";
@@ -19,13 +21,13 @@ import { PROBLEM_TEXTS } from "./problem-texts.js";
 /**
  * B 站来源的 `fetchProfile`(`docs/1.0/subscription-sources.md`):核心按资料刷新 cron 一条一条地问,按 id 取人
  * (女仆查没订阅的人)也是它。主人 10-21 定**每轮拉整张用户卡** —— 名字、头像地址、签名、粉丝数一次拿齐,
- * 请求数与从前「稳态只问粉丝数」一样(每条一次),UP 改名换头像下一轮就跟上。
+ * 粉丝牌按 UID 查主播资料，标题、分区和封面共用一次房间查询。两者都按需请求，未开播时也能取到。
  *
  * - **整轮刹车归来源**:撞上 `rate_limited` 就进 B 站风控层(路名 `profile`,只进表不私聊,3b-18 的口径),
  *   之后 {@link RISK_BACKOFF_MS} 里每一条都直接回同一个失败、不出网,核心那头不用懂 B 站的风控;
  * - **出网间隔**留在这里({@link REQUEST_INTERVAL_MS}):核心串行地一条接一条问,B 站不喜欢贴着发;
  * - **头像**先抓进图库再交引用。B 站这头在自己的 `ctx.state` 里每人记一个 `profile:<uid>`:头像来源地址与
- *   引用(地址没变且有引用就不重抓,见 `syncProfileAvatar`)、直播那头取到的粉丝牌名(不为它多发请求);
+ *   引用(地址没变且有引用就不重抓,见 `syncProfileAvatar`)、最近一次取到的粉丝牌名;
  * - **只记名单里的人**:不在订阅名单里的(女仆查的陌生人)照交名字粉丝简介,不抓头像、不写 state;
  *   名单变了删掉不在名单里的键。
  */
@@ -36,20 +38,21 @@ const RISK_BACKOFF_MS = 5 * 60_000;
 const REQUEST_INTERVAL_MS = 200;
 
 export interface ProfileFetcherDeps {
-	api: Pick<Api, "fetchUserCard">;
+	refreshRoomProfile: (externalId: string, signal: AbortSignal) => Promise<void>;
+	api: Pick<Api, "fetchUserCard" | "fetchUpDetails">;
 	problems: {
 		reportRisk(path: string, options: { notify: boolean }): void;
 		resolveRisk(path: string): void;
 	};
 	state: Pick<KeyValueStore, "get" | "set" | "delete">;
-	subscriptions: () => readonly { externalId: string }[];
+	subscriptions: () => readonly Pick<SourceSubscriptionView, "externalId" | "features">[];
 	images: ImagesDeps["images"];
 	logger: Logger;
 	now: () => number;
 	setTimeout: (fn: () => void, ms: number) => Disposable;
 }
 
-/** `ctx.state` 里 `profile:<uid>` 那一份:头像两格同 `syncProfileAvatar` 的规矩,粉丝牌名是直播那头记的。 */
+/** `ctx.state` 里 `profile:<uid>` 那一份:头像两格同 `syncProfileAvatar` 的规矩,粉丝牌名由资料刷新与直播共用。 */
 interface ProfileState extends ProfileAvatarFields {
 	fanClubName?: string;
 }
@@ -90,7 +93,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 	}
 
 	/**
-	 * state 写不进去只丢这一次的记忆(下一轮重抓头像、粉丝牌名等下一场直播):记一句、不拖累交资料。
+	 * state 写不进去只丢这一次的记忆(下一轮重抓头像、粉丝牌名等下次刷新):记一句、不拖累交资料。
 	 * 那一句由调用处写在 `logger.warn` 里,这里只递标准码与原话。
 	 */
 	function logStateFailure(result: Result, warn: (failure: Failure) => void): void {
@@ -122,6 +125,36 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 		});
 	}
 
+	// 房间资料不依赖用户卡的内容。接口暂时不可用时仍查房间，风控退避期间不追加请求。
+	async function refreshRoom(externalId: string, signal: AbortSignal): Promise<void> {
+		const view = deps.subscriptions().find((entry) => entry.externalId === externalId);
+		if (!view || !LIVE_CHANGE_KEYS.some((key) => view.features.has(key))) return;
+		if (!(await waitForInterval(signal))) return;
+		lastNetworkAt = deps.now();
+		try {
+			await deps.refreshRoomProfile(externalId, signal);
+		} catch (error) {
+			deps.logger.warn(logText("log.bilibili.live.roomInfoThrew"), { externalId, error });
+		}
+	}
+
+	// 主播的粉丝牌与用户当前佩戴的勋章是两回事。查询失败时保留上次的名称。
+	async function fetchFanClubName(
+		externalId: string,
+		signal: AbortSignal,
+	): Promise<string | undefined> {
+		const view = deps.subscriptions().find((entry) => entry.externalId === externalId);
+		if (!view?.features.has("fanClubName") || !(await waitForInterval(signal))) return;
+		lastNetworkAt = deps.now();
+		try {
+			const { code, data } = await deps.api.fetchUpDetails(externalId);
+			if (code === 0 && typeof data?.medal_name === "string")
+				return data.medal_name.trim() || undefined;
+		} catch (error) {
+			deps.logger.warn(logText("log.bilibili.live.fanClubThrew"), { externalId, error });
+		}
+	}
+
 	return {
 		async fetchProfile(identity, signal) {
 			if (
@@ -146,8 +179,10 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 					externalId: identity.externalId,
 					error,
 				});
-				return fail("unavailable", message);
+				result = fail("unavailable", message);
 			}
+			if (result.ok || result.code === "unavailable")
+				await refreshRoom(identity.externalId, signal);
 			if (!result.ok) {
 				if (result.code === "rate_limited") {
 					lastRateLimit = result;
@@ -164,6 +199,8 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 				return fail("unavailable", t("bilibili.response.malformed"));
 			}
 
+			const fanClubName = await fetchFanClubName(identity.externalId, signal);
+			if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
 			const next = await stateTask(async () => {
 				const subscribed = deps
 					.subscriptions()
@@ -174,7 +211,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 					images: deps.images,
 					logger: deps.logger,
 				});
-				const merged = { ...current, ...avatarFields };
+				const merged = { ...current, ...avatarFields, ...(fanClubName ? { fanClubName } : {}) };
 				const written = await deps.state.set(`profile:${identity.externalId}`, merged);
 				logStateFailure(written, (reason) =>
 					deps.logger.warn(logText("log.bilibili.profile.avatarWriteFailed"), {
@@ -188,7 +225,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 			return ok({
 				name: card.name,
 				...(next.avatar === undefined ? {} : { avatar: next.avatar }),
-				...(card.sign ? { bio: card.sign } : {}),
+				...(typeof card.sign === "string" ? { bio: card.sign } : {}),
 				...(Number.isInteger(card.fans) && card.fans >= 0 ? { followers: card.fans } : {}),
 				...(next.fanClubName === undefined ? {} : { fanClubName: next.fanClubName }),
 			});

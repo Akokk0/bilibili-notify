@@ -49,6 +49,7 @@ import { createPostQueue } from "../posts/post-queue.js";
 import { makePostSettingsReader } from "../posts/post-settings.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import { boundLivePush, boundPostPush } from "../push/bound-push.js";
+import { bindChangePush } from "../push/change-push.js";
 import { createConnectionProbeEngine } from "../push/connection-probe-engine.js";
 import type { PlatformAdapterRegistry } from "../push/registry.js";
 import type { HostTargetDispatcher, SendInterceptHandler } from "../push/target-dispatcher.js";
@@ -440,7 +441,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	});
 
 	// ---------- Bus wiring ----------
-	const handles: Disposable[] = [postQueue];
+	const handles: Disposable[] = [postQueue, bindChangePush(opts, push)];
 
 	// 订阅来源的直播(ADR-0019 决策 57 / 58 / 61 / 67):场次(开播 / 下播、断流接续)由 `liveSessions` 算一份,
 	// 推送吃它(ADR-0020 决策 6);开播 / 下播卡由事件触发,周期「正在直播」、重启补推由推送那头的小计时器管;

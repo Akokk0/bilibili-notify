@@ -9,6 +9,7 @@ import {
 } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { ImageWriter } from "../images/image-store.js";
+import { reportFieldChange } from "../subscriptions/field-changes.js";
 import { createKeyedCoalescer } from "../util/keyed-coalescer.js";
 import type { SubscriptionStateStore } from "./subscription-state-store.js";
 
@@ -123,7 +124,9 @@ export function createProfileCacheWriter(opts: {
 	}
 
 	async function commit(id: string, update: ProfileCacheUpdate): Promise<boolean> {
-		const prev = opts.subscriptionState.get(id)?.cachedProfile;
+		const state = opts.subscriptionState.get(id);
+		const prev = state?.cachedProfile;
+		const previousBio = prev?.bio ?? (state?.bioCleared ? "" : undefined);
 		const avatar =
 			update.avatar === undefined ? await carryOverAvatar(id, prev?.avatar) : update.avatar;
 		const bio = update.bio === "" ? undefined : (update.bio ?? prev?.bio);
@@ -149,7 +152,25 @@ export function createProfileCacheWriter(opts: {
 		// 栅栏:核订阅在不在与排进资料缓存仓的写队放在**同一个同步段**。删订阅在前 → 这次不写;
 		// 删订阅在后 → 它排的 prune 在这次 patch 之后跑,刚写下的条目当场被清掉。
 		if (opts.subscription(id) === undefined) return false;
-		await opts.subscriptionState.patch(id, { cachedProfile: next });
+		await opts.subscriptionState.patch(id, {
+			cachedProfile: next,
+			...(update.bio !== undefined && (update.bio === "") !== !!state?.bioCleared
+				? { bioCleared: update.bio === "" ? true : undefined }
+				: {}),
+		});
+		// 只比较已有资料。图库淘汰和来源没给的字段都不能算变更。
+		if (prev && !disposed) {
+			reportFieldChange(opts.bus, id, "profileName", prev.name, next.name || undefined);
+			if (prev.avatar && next.avatar && prev.avatar !== next.avatar) {
+				opts.bus.emit("subscription-field-changed", {
+					subscriptionId: id,
+					feature: "profileAvatar",
+					image: { ref: next.avatar },
+				});
+			}
+			reportFieldChange(opts.bus, id, "profileBio", previousBio, update.bio);
+			reportFieldChange(opts.bus, id, "fanClubName", prev.fanClubName, next.fanClubName);
+		}
 		return visiblyChanged(prev, next);
 	}
 

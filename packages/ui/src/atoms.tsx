@@ -1672,18 +1672,19 @@ export interface StatsBarDatum {
 	dyn: number;
 	sc: number;
 	guard: number;
+	profile: number;
 }
 
-/** 四段的颜色。键与 `StatsBarDatum` 的四个计数字段一一对应。 */
-export type StatsBarColors = Record<"live" | "dyn" | "sc" | "guard", string>;
+/** 各段的颜色。键与 `StatsBarDatum` 的计数字段一一对应。 */
+export type StatsBarColors = Record<Exclude<keyof StatsBarDatum, "d">, string>;
 
 /** 由高到低堆叠 —— 上舰在最上,直播在最下。 */
-const STATS_BAR_SEGMENTS = ["guard", "sc", "dyn", "live"] as const;
+const STATS_BAR_SEGMENTS = ["guard", "sc", "profile", "dyn", "live"] as const;
 
 /**
  * 迷你堆叠柱状图。
  *
- * **`colors` 必填,库里不留默认值。** 这四段是推送家族色,而家族色的唯一出处
+ * **`colors` 必填,库里不留默认值。** 各段使用推送家族色,而家族色的唯一出处
  * (`push-features.ts`)是业务侧的东西,平台中立的库取不到 —— 于是「就地抄一份」曾经是
  * 这儿最省事的写法,四个值也就真在这里躺了一整轮:调色板改了它不动,而守卫当时只扫
  * 站点源码,连这个目录都没看过。给个默认值等于把那份副本原样留下,所以不给。
@@ -1697,11 +1698,12 @@ export function StatsBar({
 	colors: StatsBarColors;
 	height?: number;
 }) {
-	const max = Math.max(1, ...data.map((d) => d.live + d.dyn + d.sc + d.guard));
+	const sum = (d: StatsBarDatum) => STATS_BAR_SEGMENTS.reduce((total, key) => total + d[key], 0);
+	const max = Math.max(1, ...data.map(sum));
 	return (
 		<div className="relative flex items-end gap-2.5 pb-4.5" style={{ height }}>
 			{data.map((d) => {
-				const total = d.live + d.dyn + d.sc + d.guard;
+				const total = sum(d);
 				const h = (total / max) * (height - 18);
 				return (
 					<div key={d.d} className="relative flex flex-1 flex-col items-center gap-1">

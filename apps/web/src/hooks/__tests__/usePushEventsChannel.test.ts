@@ -18,6 +18,7 @@
  */
 
 import type { LiveSession, LiveSessionChange } from "@bilibili-notify/internal";
+import { featuresRecord } from "@bilibili-notify/internal/features";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -82,16 +83,7 @@ function pushView(id: string, over: Partial<PushEventView> = {}): PushEventView 
 	};
 }
 
-const zeroCounts = (): DailyHistoryCountView["counts"] => ({
-	post: 0,
-	liveStart: 0,
-	liveStreaming: 0,
-	liveEnd: 0,
-	superchat: 0,
-	membership: 0,
-	viewerChat: 0,
-	viewerEnter: 0,
-});
+const zeroCounts = (): DailyHistoryCountView["counts"] => featuresRecord(() => 0);
 
 describe("handlePushEnvelope — push-events 子事件分发", () => {
 	let h: Harness;

@@ -61,6 +61,40 @@ function streamingToggle(): HTMLButtonElement {
 	return within(row).getByRole("button") as HTMLButtonElement;
 }
 
+it("个人资料与直播变更各自默认关闭，只保存选中的两项", async () => {
+	const { onSave } = renderDialog(biliSub());
+	expect(screen.getByText("个人资料")).toBeTruthy();
+	for (const text of ["昵称变更", "头像变更", "签名变更", "粉丝团名称变更", "直播间资料"]) {
+		const row = screen.getByText(text).parentElement?.parentElement as HTMLElement;
+		const toggle = within(row).getByRole("button");
+		expect(isOn(toggle)).toBe(false);
+		if (text === "签名变更") await userEvent.click(toggle);
+	}
+	const master = screen.getByRole("button", { name: "直播间资料" });
+	const child = (label: string) => screen.getByRole("button", { name: `直播间资料 · ${label}` });
+	expect(screen.getByText("有变化时提醒我")).toBeTruthy();
+	const controls = ["标题", "分区", "封面"].map(child);
+	for (const control of controls) expect(control.hasAttribute("disabled")).toBe(true);
+	await userEvent.click(master);
+	for (const control of controls) {
+		expect(control.hasAttribute("disabled")).toBe(false);
+		expect(isOn(control)).toBe(true);
+	}
+	await userEvent.click(child("标题"));
+	await userEvent.click(child("封面"));
+	await userEvent.click(master);
+	expect(child("分区")).toBe(controls[1]);
+	for (const control of controls) expect(control.hasAttribute("disabled")).toBe(true);
+	await userEvent.click(master);
+	expect(isOn(child("标题"))).toBe(false);
+	expect(isOn(child("分区"))).toBe(true);
+	expect(isOn(child("封面"))).toBe(false);
+	await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+	expect(onSave.mock.calls[0]?.[0].overrides.features).toEqual({
+		profileBio: true,
+		liveArea: true,
+	});
+});
 describe("SubscriptionDialog · B 站订阅的「直播中」", () => {
 	it("直播组里开播之后多一行「直播中」,小字写明它是开播后隔几小时再提醒一次;出厂是关的", () => {
 		renderDialog(biliSub());

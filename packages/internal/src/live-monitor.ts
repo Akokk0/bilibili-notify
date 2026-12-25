@@ -14,7 +14,7 @@ export const DEFAULT_LIVE_START = {
 	isRestrictedLiveFilterEnabled: false,
 } as const;
 
-/** 直播类的五把主开关 —— 任一开着,这条订阅就要监听直播间。 */
+/** 需要房间数据的主开关 —— 任一开着,这条订阅就要监听直播间。 */
 export const LIVE_ROOM_CREATOR_KEYS = [
 	"liveStart",
 	"liveStreaming",
@@ -25,7 +25,7 @@ export const LIVE_ROOM_CREATOR_KEYS = [
 
 export type LiveRoomCreatorKey = (typeof LIVE_ROOM_CREATOR_KEYS)[number];
 
-/** {@link needsLiveMonitor} 要看的开关:五把直播类,加上两把特别开关。 */
+/** {@link needsLiveMonitor} 要看的开关:直播类,加上两把特别开关。 */
 export type LiveMonitorFeatures = Record<
 	LiveRoomCreatorKey | "viewerChat" | "viewerEnter",
 	boolean
@@ -41,7 +41,7 @@ export interface LiveMonitorOptions {
 }
 
 /**
- * 这条订阅要不要监听直播间:五把直播类主开关任一开着,或某把特别开关开着、**且**名单上有人带这一把
+ * 这条订阅要不要监听直播间:直播类主开关任一开着,或某把特别开关开着、**且**名单上有人带这一把
  * (`viewerChat` 对 `viewerChat`,`viewerEnter` 对 `viewerEnter`)。开关关着,名单上有人也不监听;开关开着而名单上
  * 没人带它,同样不监听。只看折好的生效值,不看有没有推送目标、不依赖房间上下文。
  * 拓展订阅没有设置特别关注的入口,名单天然是空。

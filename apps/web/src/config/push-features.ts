@@ -22,7 +22,7 @@ import type { IconName } from "@bilibili-notify/ui";
 import { i18n } from "../i18n";
 import type { FeatureKey } from "../types/domain";
 
-/** 四个主家族的色,外加 SubscriptionCard 给「衍生能力」用的那一档。键与 {@link PushFamily} 同一套说法(特性键那套)。 */
+/** 各推送家族的色,外加 SubscriptionCard 给「衍生能力」用的那一档。键与 {@link PushFamily} 同一套说法(特性键那套)。 */
 export const PUSH_TONE = {
 	live: "#FB7299",
 	post: "#00AEEC",
@@ -30,13 +30,14 @@ export const PUSH_TONE = {
 	membership: "#f2a053",
 	/** 词云 / 总结 / 特别弹幕 / 特别进房 —— SubscriptionCard 把这几档衍生能力统一成紫。 */
 	derived: "#a29bfe",
+	profile: "#14B8A6",
 } as const;
 
-/** 把几把特性归成几组:直播 / 作品 / SC / 上舰。取值用特性键那套的说法(0.x 叫 dynamic / sc / guard)。 */
-export type PushFamily = "live" | "post" | "superchat" | "membership";
+/** 把几把特性归成几组:直播 / 作品 / 个人资料 / SC / 上舰。取值用特性键那套的说法(0.x 叫 dynamic / sc / guard)。 */
+export type PushFamily = "profile" | "live" | "post" | "superchat" | "membership";
 
 export interface FeatureDescriptor {
-	/** 每把一色(toast 口径)。四个主特性直接用家族色,其余衍生特性各有独立色。 */
+	/** 每把一色(toast 口径)。主特性直接用家族色,其余衍生特性各有独立色。 */
 	tone: string;
 	/** 归到哪个家族 —— 列表/时间轴按它上色,见 {@link familyTone}。 */
 	family: PushFamily;
@@ -47,6 +48,19 @@ export interface FeatureDescriptor {
 	icon: IconName;
 }
 
+function changeDescriptor(label: () => string, family: "profile" | "live"): FeatureDescriptor {
+	return {
+		tone: PUSH_TONE[family],
+		family,
+		icon: family === "live" ? "live" : "user",
+		get label() {
+			return label();
+		},
+		get eventLabel() {
+			return this.label;
+		},
+	};
+}
 export const FEATURE_DESCRIPTORS: Record<FeatureKey, FeatureDescriptor> = {
 	post: {
 		tone: PUSH_TONE.post,
@@ -110,6 +124,13 @@ export const FEATURE_DESCRIPTORS: Record<FeatureKey, FeatureDescriptor> = {
 		},
 		icon: "guard",
 	},
+	profileName: changeDescriptor(() => i18n.t("sources.features.profileName"), "profile"),
+	profileAvatar: changeDescriptor(() => i18n.t("sources.features.profileAvatar"), "profile"),
+	profileBio: changeDescriptor(() => i18n.t("sources.features.profileBio"), "profile"),
+	fanClubName: changeDescriptor(() => i18n.t("sources.features.fanClubName"), "profile"),
+	liveTitle: changeDescriptor(() => i18n.t("sources.features.liveTitle"), "live"),
+	liveArea: changeDescriptor(() => i18n.t("sources.features.liveArea"), "live"),
+	liveCover: changeDescriptor(() => i18n.t("sources.features.liveCover"), "live"),
 	viewerChat: {
 		tone: "#10B981",
 		family: "live",
@@ -182,8 +203,6 @@ export const PUSH_STATUS_META: Record<PushStatus, { label: string; tone: string 
 /**
  * 家族归色 —— 时间轴、History 列表、趋势图用这个。
  *
- * 八把特性折成四色:直播家族(开播 / 直播中 / 下播 / 进房 / 弹幕)全归粉。成片的列表里
- * 八种颜色会花掉,归族之后一眼能看出「这段时间主要在直播」。
  */
 export function familyTone(feature: FeatureKey): string {
 	return PUSH_TONE[FEATURE_DESCRIPTORS[feature].family];

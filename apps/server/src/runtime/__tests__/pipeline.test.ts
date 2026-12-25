@@ -335,6 +335,7 @@ function setup(opts?: {
 	/** 主来源之外再登记几个来源。 */
 	extraSources?: Array<{ sourceKey: string; source: ReturnType<typeof makeSource> }>;
 	/** 不给推送链路登记那个假来源(测「来源没在跑」)。 */
+	supportedFeatures?: Source["descriptor"]["supportedFeatures"];
 	noSource?: boolean;
 	/** 数据目录;不给 = 一个不存在的临时目录(不落盘的用例都用它)。 */
 	dataDir?: string;
@@ -359,6 +360,8 @@ function setup(opts?: {
 	const subs = opts?.subs ?? [];
 	const sources = createSourceRegistry();
 	const source = makeSource();
+	if (opts?.supportedFeatures)
+		Object.assign(source.descriptor, { supportedFeatures: opts.supportedFeatures });
 	if (opts?.sourcePostNoun) {
 		Object.assign(source, { descriptor: { ...source.descriptor, postNoun: opts.sourcePostNoun } });
 	}
@@ -380,6 +383,7 @@ function setup(opts?: {
 		configStore: configStore as unknown as ConfigStore,
 		historyStore: (opts?.overrides?.historyStore ?? { record: vi.fn(async () => {}) }) as any,
 		subscriptionStore: {
+			activeSignal: () => new AbortController().signal,
 			list: () => subs,
 			findByIdentity: (identity: Identity) =>
 				subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
@@ -756,6 +760,52 @@ describe("createPipelineRuntime — 拓展作品的图走图库", () => {
 			`data:image/png;base64,${Buffer.from([1, 2, 3]).toString("base64")}`,
 		]);
 	});
+});
+
+it("变更按各自的开关进主消息，头像使用图库，封面获取失败退回文字", async () => {
+	const sub = biliSubOf("1");
+	sub.overrides.features = {
+		profileBio: true,
+		profileAvatar: true,
+		liveCover: true,
+		liveArea: true,
+	};
+	const c = setup({
+		subs: [sub],
+		supportedFeatures: ["profileBio", "profileAvatar", "profileName", "liveCover"],
+		readImage: async () => ({ bytes: Buffer.from("image"), mime: "image/png" }),
+	});
+	active = c;
+	await c.sourceReady;
+	for (const feature of ["profileName", "liveArea", "profileBio"] as const)
+		c.bus.emit("subscription-field-changed", {
+			subscriptionId: sub.id,
+			feature,
+			before: "旧",
+			after: "新",
+		});
+	c.bus.emit("subscription-field-changed", {
+		subscriptionId: sub.id,
+		feature: "profileAvatar",
+		image: { ref: "a".repeat(64) + ".png" },
+	});
+	c.bus.emit("subscription-field-changed", {
+		subscriptionId: sub.id,
+		feature: "liveCover",
+		image: { url: "https://example.invalid/cover.jpg" },
+	});
+	await settleTracked(c);
+	const sent = (H.push[0].push.mock.calls as [import("@bilibili-notify/push").Push][]).map(
+		([s]) => s,
+	);
+	expect(sent.map((s) => s.feature)).toEqual(["profileBio", "profileAvatar", "liveCover"]);
+	expect(await sent[0]?.anchors[0]?.messages).toMatchObject([
+		{ kind: "text", text: expect.stringContaining("旧 → 新") },
+	]);
+	expect(await sent[1]?.anchors[0]?.messages).toMatchObject([
+		{ kind: "composite", segments: [{ kind: "text" }, { kind: "image" }] },
+	]);
+	expect(await sent[2]?.anchors[0]?.messages).toMatchObject([{ kind: "text" }]);
 });
 
 /**

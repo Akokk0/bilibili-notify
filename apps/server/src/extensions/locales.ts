@@ -4,7 +4,7 @@ import {
 	type ExtensionLocaleFile,
 	type ExtensionLocaleIssueCode,
 	type ExtensionManifest,
-	FEATURE_KEYS,
+	BASE_FEATURE_KEYS,
 	type FeatureKey,
 	parseExtensionLocaleFile,
 	type SettingsField,
@@ -293,7 +293,7 @@ export function localizeManifest(
 		layers.map((layer) => layer.contributes?.subscription?.liveTemplates),
 	);
 	const featureHints = { ...subscription?.featureHints };
-	for (const key of FEATURE_KEYS) {
+	for (const key of BASE_FEATURE_KEYS) {
 		const text = pick(layers, (layer) => layer.contributes?.subscription?.featureHints?.[key]);
 		if (text !== undefined) featureHints[key] = text;
 	}

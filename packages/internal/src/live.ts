@@ -2,8 +2,8 @@
  * 直播的中立形状(形状全文在 `docs/1.0/data-model.md`「直播」)。
  *
  * 来源把「一场直播发生了什么」报成 {@link LiveSignalReport},核心按身份展开成每条订阅一份
- * {@link LiveSignal}、喂给场次引擎;在播表的行装的就是 {@link LiveDetails}。核心不认识任何平台:
- * 图一律是图库引用({@link PostImage}),来源先存进图库再交。
+ * {@link LiveSignal}。房间资料独立合并，其余信号交给场次引擎；在播表的行装的就是 {@link LiveDetails}。核心不认识任何平台:
+ * 房间封面按需取图，其他图片先存进图库再交引用。
  */
 
 import type { Identity } from "./identity";
@@ -38,8 +38,12 @@ export interface LiveDetails {
 	isRestricted?: boolean;
 }
 
+/** 独立于场次的房间资料。封面只取主播设置的固定图，不含实时截图。 */
+export type LiveRoomProfile = Pick<LiveDetails, "title" | "category" | "cover">;
+
 /** 来源推送式上报的直播信号:发生了就报,`reportLive(externalId, signal)`。时刻一律是 ISO。 */
 export type LiveSignalReport =
+	| { kind: "room"; details: LiveRoomProfile; startedAt?: never }
 	| { kind: "start"; startedAt?: string; details: LiveDetails }
 	| { kind: "status"; isLive: boolean; startedAt?: string; details: LiveDetails }
 	| { kind: "end"; endedAt: string; startedAt?: string; details?: LiveDetails };

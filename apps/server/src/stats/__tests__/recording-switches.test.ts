@@ -13,7 +13,7 @@ const OFF = {
 };
 
 /**
- * 统计「在记」的直播那一格,用的是监听直播间的同一份判定(ADR-0027 决策 1):五把直播开关任一开着,
+ * 统计「在记」的直播那一格,用的是监听直播间的同一份判定(ADR-0027 决策 1):直播类开关任一开着,
  * 或某把特别开关开着且名单上有人带它。
  *
  * 验红:`recording-switches.ts` 里把名单换成空表 → 「开关开着、名单上有人带它」红;把开关忽略 → 「名单上有人、开关关着」红。
@@ -24,7 +24,7 @@ describe("recordingSwitches", () => {
 		expect(recordingSwitches(OFF, []).posts).toBe(false);
 	});
 
-	it("五把直播开关任一开着 → live 在记,名单空也一样", () => {
+	it("直播类开关任一开着 → live 在记,名单空也一样", () => {
 		expect(recordingSwitches({ ...OFF, superchat: true }, []).live).toBe(true);
 	});
 

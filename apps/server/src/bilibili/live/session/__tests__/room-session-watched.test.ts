@@ -27,6 +27,26 @@ function viewerReports(h: Awaited<ReturnType<typeof ready>>) {
 	);
 }
 
+it("ROOM_CHANGE 始终上报房间资料，只有在播时更新场次", async () => {
+	const h = await ready();
+	const event = { kind: "room-change", title: " 新标题 ", areaName: " 音乐" } as const;
+	await h.dispatch(event);
+	await h.dispatch({ kind: "room-change", title: " ", areaName: " " });
+	h.setReportedLive(false);
+	await h.dispatch(event);
+	const room = {
+		externalId: "u1",
+		report: { kind: "room", details: { title: "新标题", category: "音乐" } },
+	};
+	expect(h.reports).toEqual([
+		room,
+		{
+			externalId: "u1",
+			report: { kind: "status", isLive: true, details: { title: "新标题", category: "音乐" } },
+		},
+		room,
+	]);
+});
 describe("WATCHED_CHANGE 帧 · 存进直播数据的值", () => {
 	it("存的是精确数 num,不是字符串", async () => {
 		const h = await ready();

@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import type { AuthState } from "./auth-state";
+import type { ChangeKey } from "./features";
 import type { HttpClient } from "./http";
 import type { Identity } from "./identity";
 import type { ImageRef } from "./image-ref";
@@ -158,6 +159,13 @@ export type SubscriptionOp =
 	| { kind: "remove"; sub: Subscription }
 	| { kind: "update"; sub: Subscription };
 
+/** 文字提醒展示前后两次的值。图片提醒只发送新图，避免把图库引用当作文案。 */
+export type SubscriptionFieldChange = { subscriptionId: string } & (
+	| { feature: Exclude<ChangeKey, "profileAvatar" | "liveCover">; before: string; after: string }
+	| { feature: "profileAvatar"; image: { ref: ImageRef } }
+	| { feature: "liveCover"; image: PostImage }
+);
+
 /**
  * 总线的事件表:事件名 → 载荷。业务核心唯一事件源,独立端 WS channel 都源自这里。
  *
@@ -205,6 +213,9 @@ export interface BusEvents {
 	 * `GET /api/problems` 过期、自己去取,数据本身不上 bus。
 	 */
 	"problems-changed": { reporter: string };
+	/** 资料或同场直播的单项变更，仅供推送，不转发到面板。 */
+	"subscription-field-changed": SubscriptionFieldChange;
+
 	/**
 	 * 拓展报的资料更新(ADR-0019 决策 7 / 62)落进资料缓存与图库里的头像之后,面板看得见的那几格(名字 /
 	 * 头像 / 粉丝数)真变了的订阅 id。**按窗口合并过**:拓展起来时可能一口气报一百条资料,一阵只发一次。

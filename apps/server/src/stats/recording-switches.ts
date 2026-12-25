@@ -1,4 +1,8 @@
-import { type FeatureFlags, needsLiveMonitor, type SpecialViewer } from "@bilibili-notify/internal";
+import {
+	type LiveMonitorFeatures,
+	needsLiveMonitor,
+	type SpecialViewer,
+} from "@bilibili-notify/internal";
 
 /**
  * 统计「这一项在不在记」要看的开关(ADR-0027 决策 1 / 2):作品开关开着,与直播类开关任一开着
@@ -13,17 +17,7 @@ export interface RecordingSwitches {
 }
 
 export function recordingSwitches(
-	features: Pick<
-		FeatureFlags,
-		| "post"
-		| "liveStart"
-		| "liveStreaming"
-		| "liveEnd"
-		| "membership"
-		| "superchat"
-		| "viewerChat"
-		| "viewerEnter"
-	>,
+	features: LiveMonitorFeatures & { post: boolean },
 	specialViewers: readonly Pick<SpecialViewer, "features">[],
 ): RecordingSwitches {
 	return {

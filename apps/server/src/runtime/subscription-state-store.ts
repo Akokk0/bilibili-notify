@@ -3,6 +3,7 @@ import {
 	type CreatorProfile,
 	createSerialQueue,
 	type ImageRef,
+	type LiveRoomProfile,
 	type Logger,
 } from "@bilibili-notify/internal";
 import { atomicWriteJson } from "@bilibili-notify/storage";
@@ -38,6 +39,10 @@ export interface SubscriptionState {
 	 * 这里只放引用(`avatar`);所以这座仓是图库的一家引用方,见 {@link SubscriptionStateStore.listImageRefs}。
 	 */
 	cachedProfile?: CreatorProfile;
+	/** 房间资料跨场次保留。封面只记去掉查询参数的地址，发送时才取图。 */
+	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & { coverUrl?: string };
+	/** 资料缓存不保留空签名。记录来源明确给过空串，重启后仍能区分首次取得与重新填写。 */
+	bioCleared?: true;
 }
 
 export interface SubscriptionStateStore {

@@ -4,8 +4,8 @@ import { liveDetailsFromRoomInfo, liveTimeToIso } from "../live-card-input.js";
 const ROOM = {
 	room_id: 5001,
 	short_id: 0,
-	title: "周年庆典特别直播",
-	area_name: "虚拟主播",
+	title: " 周年庆典特别直播 ",
+	area_name: " 虚拟主播 ",
 	user_cover: "https://i0.hdslb.com/bfs/live/cover.jpg",
 	keyframe: "https://i0.hdslb.com/bfs/live/keyframe.jpg",
 	description: "<p>每晚八点开播&nbsp;&amp;&nbsp;周末加场</p><br>&lt;b&gt;见动态&lt;/b&gt;",
