@@ -950,6 +950,10 @@ export interface UpStatsRow {
 	lastActivityAt: string | null;
 	/** 当前是否在直播。 */
 	live: boolean;
+	/** 该行代表一个聚合订阅时带其 ID；此时 `subscriptionId` 同为该聚合 ID。 */
+	subscriptionGroupId?: string;
+	/** 聚合行下各成员的独立统计行（按订阅顺序），供详情页展示各账号贡献拆解与逐成员断档净增合计。 */
+	members?: UpStatsRow[];
 }
 
 /**

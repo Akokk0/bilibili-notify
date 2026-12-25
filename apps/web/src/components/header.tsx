@@ -393,7 +393,7 @@ export function GlassHeader() {
 	const subs = useQuery(SUBSCRIPTIONS_QUERY);
 	const targets = useQuery(TARGETS_QUERY);
 	const counts = {
-		subs: subs.data?.length ?? 0,
+		subs: subs.data ? new Set(subs.data.map((s) => s.subscriptionGroupId ?? s.id)).size : 0,
 		targets: targets.data?.length ?? 0,
 	};
 

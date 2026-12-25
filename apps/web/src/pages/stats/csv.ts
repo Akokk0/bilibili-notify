@@ -18,6 +18,7 @@ import { plainPostCount, type UpStatsRow } from "../../services/stats";
 export interface CsvWho {
 	nameOf: (r: UpStatsRow) => string;
 	platformOf: (r: UpStatsRow) => string;
+	identityOf?: (r: UpStatsRow) => string;
 	identityNoun?: string;
 	creatorNoun?: string;
 }
@@ -47,7 +48,10 @@ export function csvColumns(
 		},
 		// 单来源使用描述符叫法，混合来源使用中性列名；身份值保持来源交付的原始字符串。
 		{ header: i18n.t("sourceUi.pages.stats.csv.header.1"), value: (r, who) => who.platformOf(r) },
-		{ header: nouns.identityNoun || "ID", value: (r) => r.identity.externalId },
+		{
+			header: nouns.identityNoun || "ID",
+			value: (r, who) => (who.identityOf ? who.identityOf(r) : r.identity.externalId),
+		},
 		{ header: i18n.t("sourceUi.pages.Stats.CompareTable.8"), value: (r) => cell(r.followers) },
 		{ header: i18n.t("sourceUi.pages.stats.csv.header.2"), value: (r) => cell(r.net7d) },
 		{

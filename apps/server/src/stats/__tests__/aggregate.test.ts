@@ -12,8 +12,11 @@ import {
 	dailyActivityCounts,
 	dailyFansSeries,
 	localDayKey,
+	mergeCarryForwardValues,
+	mergeGroupStatsRow,
 	recordingDays,
 	summarizeLiveSessions,
+	summarizeLiveSessionsWithSamples,
 	windowSinceIso,
 } from "../aggregate.js";
 import type { RecordingKind } from "../store.js";
@@ -529,5 +532,113 @@ describe("summarizeLiveSessions — 跨窗口起始的在播场次", () => {
 	it("不给 sinceMs 时照旧算整场 —— 既有调用方语义不变", () => {
 		const got = summarizeLiveSessions(marathon, { now: NOW, isLive: true });
 		expect(got.hours).toBeCloseTo(30, 5);
+	});
+});
+
+describe("mergeCarryForwardValues & mergeGroupStatsRow", () => {
+	it("carry-forward: 窗口中断档沿用前值，全员缺失保持 null，首次采样前不虚构", () => {
+		const merged = mergeCarryForwardValues([
+			{ values: [100, null, 130, null] },
+			{ baseline: 50, values: [null, null, 60, null] },
+		]);
+		expect(merged).toEqual([150, null, 190, null]);
+
+		const lateJoin = mergeCarryForwardValues([
+			{ values: [100, 110, 120] },
+			{ values: [null, 50, null] },
+		]);
+		expect(lateJoin).toEqual([100, 160, 170]);
+	});
+
+	it("mergeGroupStatsRow: 合计粉丝与净增、热力图并集求和、观看数按样本场次加权平均", () => {
+		const m1 = summarizeLiveSessionsWithSamples(
+			[
+				{ startedAt: CN(15, 10), endedAt: CN(15, 12), peakTotalViewers: 100 },
+				{ startedAt: CN(15, 14), endedAt: CN(15, 16), peakTotalViewers: 100 },
+				{ startedAt: CN(15, 18), endedAt: CN(15, 20), peakTotalViewers: 100 },
+			],
+			{ now: new Date(CN(16, 20)) },
+		);
+		const m2 = summarizeLiveSessionsWithSamples(
+			[{ startedAt: CN(16, 10), endedAt: CN(16, 12), peakTotalViewers: 500 }],
+			{ now: new Date(CN(16, 20)) },
+		);
+		const row1 = {
+			subscriptionId: "s1",
+			identity: { sourceKey: "bilibili", externalId: "1" },
+			followers: 1000,
+			net1d: 10,
+			net7d: 50,
+			netWindow: 100,
+			series: [null, 10],
+			cumulative: [1000, 1010],
+			activity: [1, null],
+			recording: { posts: [true, false], live: [true, false], followers: [true, true] },
+			videoPosts: 2,
+			posts: 5,
+			liveSessions: m1.sessions,
+			liveHours: m1.hours,
+			liveTimedSessions: m1.timedSessions,
+			maxViewers: m1.maxViewers,
+			avgViewers: m1.avgViewers,
+			lastActivityAt: "2026-05-15T10:00:00.000Z",
+			live: false,
+		};
+		const row2 = {
+			subscriptionId: "s2",
+			identity: { sourceKey: "douyin", externalId: "d1" },
+			followers: null,
+			net1d: null,
+			net7d: null,
+			netWindow: null,
+			series: [null, null],
+			cumulative: [null, null],
+			activity: [null, 2],
+			recording: { posts: [false, true], live: [false, true], followers: [false, false] },
+			videoPosts: 1,
+			posts: 2,
+			liveSessions: m2.sessions,
+			liveHours: m2.hours,
+			liveTimedSessions: m2.timedSessions,
+			maxViewers: m2.maxViewers,
+			avgViewers: m2.avgViewers,
+			lastActivityAt: "2026-05-16T10:00:00.000Z",
+			live: true,
+		};
+		const grouped = mergeGroupStatsRow({ id: "g1", avatarSubscriptionId: "s2" }, [
+			{
+				row: row1,
+				liveRecorded: true,
+				viewerSampleCount: m1.viewerSampleCount,
+				viewerSum: m1.viewerSum,
+			},
+			{
+				row: row2,
+				liveRecorded: true,
+				viewerSampleCount: m2.viewerSampleCount,
+				viewerSum: m2.viewerSum,
+			},
+		]);
+		expect(grouped.subscriptionId).toBe("g1");
+		expect(grouped.subscriptionGroupId).toBe("g1");
+		expect(grouped.identity).toEqual(row2.identity);
+		expect(grouped.followers).toBe(1000);
+		expect(grouped.net1d).toBe(10);
+		expect(grouped.activity).toEqual([1, 2]);
+		expect(grouped.recording).toEqual({
+			posts: [true, true],
+			live: [true, true],
+			followers: [true, true],
+		});
+		expect(grouped.posts).toBe(7);
+		expect(grouped.videoPosts).toBe(3);
+		expect(grouped.liveSessions).toBe(4);
+		expect(grouped.liveHours).toBe(8);
+		expect(grouped.maxViewers).toBe(500);
+		// True weighted mean: (3*100 + 1*500) / 4 = 200 (not (100+500)/2 = 300)
+		expect(grouped.avgViewers).toBe(200);
+		expect(grouped.lastActivityAt).toBe("2026-05-16T10:00:00.000Z");
+		expect(grouped.live).toBe(true);
+		expect(grouped.members).toEqual([row1, row2]);
 	});
 });

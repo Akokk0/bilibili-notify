@@ -117,6 +117,16 @@ describe("csvColumns", () => {
 			"最后活动",
 		]);
 	});
+
+	it("支持自定义 identityOf 导出聚合的多账号拼接 ID", () => {
+		const row = sentinel({ subscriptionGroupId: "g1" });
+		const out = buildCsv([row], 30, {
+			nameOf: () => "楚河",
+			platformOf: () => "B 站 / 抖音",
+			identityOf: () => "111 / d222",
+		});
+		expect(out.split("\n")[1]).toContain("楚河,B 站 / 抖音,111 / d222,1,");
+	});
 });
 
 describe("buildCsv", () => {

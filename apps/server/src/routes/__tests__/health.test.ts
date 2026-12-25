@@ -451,4 +451,20 @@ describe("GET /api/health/details — 回应的格子", () => {
 		};
 		expect(body.modules).toEqual({ dynamic: false, live: false, image: false, ai: false });
 	});
+
+	it("健康详情按逻辑订阅计数:2 个同组成员 + 1 个独立订阅 = 2", async () => {
+		const app = detailsApp(null, meta, {}, {
+			getSubscriptions: () => [
+				{ id: "s1", identity: { sourceKey: "demo", externalId: "1" }, subscriptionGroupId: "g1" },
+				{ id: "s2", identity: { sourceKey: "demo", externalId: "2" }, subscriptionGroupId: "g1" },
+				{ id: "s3", identity: { sourceKey: "demo", externalId: "3" } },
+			],
+			getSubscriptionGroups: () => [{ id: "g1" }],
+		} as unknown as Partial<RouteDeps["store"]>);
+		const body = (await (await app.request("/details")).json()) as RunningHealthDetailsResponse;
+		expect(body.configScopes.subscriptions.count).toBe(2);
+		expect(body.core.items.find((item) => item.key === "subscription")).toMatchObject({
+			count: 2,
+		});
+	});
 });

@@ -2,6 +2,7 @@ import {
 	type ExtensionEntryView,
 	type FollowersGrain,
 	type SourceEntry,
+	type SubscriptionGroup,
 	sourceNounsOf,
 } from "@bilibili-notify/contract";
 import { type FormatCountOptions, formatAgo, formatCount } from "@bilibili-notify/internal/format";
@@ -45,7 +46,7 @@ import {
 	statsQueryKey,
 	type UpStatsRow,
 } from "../services/stats";
-import { identityColor, type Subscription } from "../types/domain";
+import { identityColor } from "../types/domain";
 import { historyRowIdentity } from "../utils/creator-display";
 import type { SignTone } from "./stats/chart-utils";
 import { dash, signTone } from "./stats/chart-utils";
@@ -72,8 +73,12 @@ import { RoastCard } from "./stats/RoastCard";
 import { RoastScheduleBox } from "./stats/RoastScheduleBox";
 import { SoloRoastCard } from "./stats/SoloRoastCard";
 import { SoloRoastScheduleBox } from "./stats/SoloRoastScheduleBox";
-import { displayName, profileAvatarUrl } from "./subscriptions/helpers";
-import { createSubscriptionLookup } from "./subscriptions/subscription-lookup";
+import { displayName, profileAvatarUrl, subscriptionColor } from "./subscriptions/helpers";
+import { useSubscriptionGroups } from "./subscriptions/subscription-groups";
+import {
+	createSubscriptionLookup,
+	type SubscriptionLookup,
+} from "./subscriptions/subscription-lookup";
 import {
 	type SubscriptionPlatform,
 	subscriptionPlatformOf,
@@ -133,47 +138,106 @@ interface UpMeta {
 	 * 外部 id(ADR-0020 决策 3,同历史页的 ADR-0019 决策 73)。
 	 */
 	identity: { label: string; id: string };
-	/** 来源图形与完整名称；未知来源由图形兜底，保留来源键用于提示。 */
+	/** 来源图形与完整名称；聚合行包含去重后的全部成员来源。 */
 	platform?: SubscriptionPlatform;
+	platforms: SubscriptionPlatform[];
+	isGroup?: boolean;
+	group?: SubscriptionGroup;
+	memberCount?: number;
 }
 
 /** 订阅列表还没回来(或对不上)时,也画得出一个认得出的人:B 站写 UID,拓展写外部 id。 */
 function upMetaOf(
 	r: UpStatsRow,
-	sub: Subscription | undefined,
+	lookup: SubscriptionLookup,
+	groupById: ReadonlyMap<string, SubscriptionGroup>,
 	sources: readonly SourceEntry[] | undefined,
 	_extensions: readonly ExtensionEntryView[] | undefined,
 ): UpMeta {
-	const base = {
-		color: identityColor(r.identity, subscriptionPlatformOf(r.identity, sources)),
-		avatar: profileAvatarUrl(sub?.cachedProfile),
-	};
-	const { externalId } = r.identity;
+	if (r.subscriptionGroupId) {
+		const group = groupById.get(r.subscriptionGroupId);
+		const memberRows = r.members ?? [];
+		const avatarSub = group
+			? lookup.byId(group.avatarSubscriptionId)
+			: lookup.byId(memberRows[0]?.subscriptionId ?? "");
+		const uniquePlatforms = [
+			...new Map(
+				(memberRows.length ? memberRows : [r]).map((m) => [
+					m.identity.sourceKey,
+					subscriptionPlatformOf(m.identity, sources),
+				]),
+			).values(),
+		];
+		const badgePlatforms = uniquePlatforms.filter((p) => p.showBadge);
+		const avatarPlatform = avatarSub
+			? subscriptionPlatformOf(avatarSub.identity, sources)
+			: subscriptionPlatformOf(r.identity, sources);
+		const color = avatarSub
+			? subscriptionColor(avatarSub, avatarPlatform)
+			: identityColor(r.identity, avatarPlatform);
+		return {
+			sourceKey: r.identity.sourceKey,
+			nouns: avatarPlatform,
+			name:
+				group?.name ??
+				(avatarSub
+					? displayName(avatarSub, avatarPlatform)
+					: historyRowIdentity(r, avatarPlatform)),
+			color,
+			avatar: profileAvatarUrl(avatarSub?.cachedProfile),
+			identity: {
+				label: i18n.t("stats.groupAccounts", { count: memberRows.length }),
+				id: memberRows
+					.map((m) => {
+						const mSub = lookup.byId(m.subscriptionId);
+						return mSub?.cachedProfile?.displayId || m.identity.externalId;
+					})
+					.join(" · "),
+			},
+			platform: badgePlatforms[0],
+			platforms: badgePlatforms,
+			isGroup: true,
+			group,
+			memberCount: memberRows.length,
+		};
+	}
+	const sub = lookup.byId(r.subscriptionId);
 	const platform = subscriptionPlatformOf(r.identity, sources);
+	const badge = platform.showBadge ? platform : undefined;
 	return {
-		...base,
+		color: identityColor(r.identity, platform),
+		avatar: profileAvatarUrl(sub?.cachedProfile),
 		sourceKey: r.identity.sourceKey,
 		nouns: platform,
 		name: sub ? displayName(sub, platform) : historyRowIdentity(r, platform),
-		identity: { label: platform.externalIdNoun?.trim() || platform.label, id: externalId },
-		platform: platform.showBadge ? platform : undefined,
+		identity: {
+			label: platform.externalIdNoun?.trim() || platform.label,
+			id: r.identity.externalId,
+		},
+		platform: badge,
+		platforms: badge ? [badge] : [],
 	};
 }
 
 /** 名字旁的平台图形，与概览和历史沿用相同的描述符图标。 */
 function PlatformMark({ meta }: { meta: UpMeta }) {
-	if (!meta.platform) return null;
+	if (!meta.platforms.length) return null;
 	return (
-		<DescriptorIcon
-			descriptor={{
-				...meta.platform,
-				shortLabel: meta.platform.shortLabel ?? meta.platform.label,
-				color: meta.platform.color ?? "var(--color-bn-inactive)",
-			}}
-			label={meta.platform.label}
-			fallbackIcon="globe"
-			size={14}
-		/>
+		<>
+			{meta.platforms.map((platform) => (
+				<DescriptorIcon
+					key={platform.label}
+					descriptor={{
+						...platform,
+						shortLabel: platform.shortLabel ?? platform.label,
+						color: platform.color ?? "var(--color-bn-inactive)",
+					}}
+					label={platform.label}
+					fallbackIcon="globe"
+					size={14}
+				/>
+			))}
+		</>
 	);
 }
 
@@ -186,11 +250,13 @@ function PlatformMark({ meta }: { meta: UpMeta }) {
 function exportCsv(
 	rows: UpStatsRow[],
 	metaOf: (r: UpStatsRow) => UpMeta,
+	lookup: SubscriptionLookup,
 	days: number,
 	sources: readonly SourceEntry[] | undefined,
 ): void {
-	const platforms = [...new Set(rows.map((row) => row.identity.sourceKey))].map((sourceKey) =>
-		subscriptionPlatformOf({ sourceKey }, sources),
+	const allMemberRows = rows.flatMap((row) => row.members ?? [row]);
+	const platforms = [...new Set(allMemberRows.map((row) => row.identity.sourceKey))].map(
+		(sourceKey) => subscriptionPlatformOf({ sourceKey }, sources),
 	);
 	const nouns = sourceNounsOf(platforms, {
 		creatorNoun: i18n.t("subs.new.creatorNoun"),
@@ -199,7 +265,24 @@ function exportCsv(
 	});
 	const csv = buildCsv(rows, days, {
 		nameOf: (r) => metaOf(r).name,
-		platformOf: (r) => subscriptionPlatformOf(r.identity, sources).label,
+		platformOf: (r) => {
+			if (r.members?.length) {
+				return [
+					...new Set(r.members.map((m) => subscriptionPlatformOf(m.identity, sources).label)),
+				].join(" / ");
+			}
+			return subscriptionPlatformOf(r.identity, sources).label;
+		},
+		identityOf: (r) => {
+			if (r.members?.length) {
+				return r.members
+					.map(
+						(m) => lookup.byId(m.subscriptionId)?.cachedProfile?.displayId || m.identity.externalId,
+					)
+					.join(" / ");
+			}
+			return r.identity.externalId;
+		},
 		creatorNoun: nouns.creatorNoun,
 		identityNoun: platforms.length === 1 ? platforms[0]?.externalIdNoun?.trim() || "ID" : "ID",
 	});
@@ -628,6 +711,7 @@ function StatsContent() {
 		},
 	});
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
+	const groups = useSubscriptionGroups(subsQuery.data);
 	// 拓展行的平台名与徽章照来源表里的描述符(取自装着的拓展清单);没回来时写拓展 id。
 	const extensions = useExtensions({ retry: false }).data?.extensions;
 	const sources = useSources().data?.sources;
@@ -636,16 +720,16 @@ function StatsContent() {
 	// B 站 uid 时,按 uid 对就会把另一个平台上的另一个人认成那位 B 站 UP。
 	const res = statsQuery.data;
 	const rows = res?.rows ?? [];
+	const lookup = useMemo(() => createSubscriptionLookup(subsQuery.data ?? []), [subsQuery.data]);
 	const meta = useMemo(() => {
-		const lookup = createSubscriptionLookup(subsQuery.data ?? []);
 		const m = new Map<string, UpMeta>();
 		for (const r of statsQuery.data?.rows ?? []) {
-			m.set(r.subscriptionId, upMetaOf(r, lookup.byId(r.subscriptionId), sources, extensions));
+			m.set(r.subscriptionId, upMetaOf(r, lookup, groups.byId, sources, extensions));
 		}
 		return m;
-	}, [statsQuery.data, subsQuery.data, sources, extensions]);
+	}, [statsQuery.data, lookup, groups.byId, sources, extensions]);
 	const metaOf = (r: UpStatsRow): UpMeta =>
-		meta.get(r.subscriptionId) ?? upMetaOf(r, undefined, sources, extensions);
+		meta.get(r.subscriptionId) ?? upMetaOf(r, lookup, groups.byId, sources, extensions);
 	const axis = useMemo(() => dayAxis(days), [days]);
 	const xLabels = sparseLabels(axis);
 	const totals = useMemo(() => (res ? computeTotals(res) : null), [res]);
@@ -709,13 +793,21 @@ function StatsContent() {
 						</div>
 						<div className="mt-1 text-bn-sm text-bn-text-secondary">
 							{focusedMeta ? (
-								// 名字已经在上面的标题里了,这行改说「这是谁」:B 站写 UID —— 昵称会改,UID 不会,
-								// 主人对着后台核对时要的是这个;拓展写平台名 + 外部 id(ADR-0020 决策 3)。
-								<>
-									{focusedMeta.identity.label}{" "}
-									<b style={{ color: focusColor }}>{focusedMeta.identity.id}</b>
-									{tx("sourceUi.pages.Stats.Stats.23")}
-								</>
+								focusedMeta.isGroup ? (
+									<span className="inline-flex flex-wrap items-center gap-1.5">
+										<PlatformMark meta={focusedMeta} />
+										<span>{focusedMeta.identity.label}</span>
+										<span>{tx("sourceUi.pages.Stats.Stats.23")}</span>
+									</span>
+								) : (
+									// 名字已经在上面的标题里了,这行改说「这是谁」:B 站写 UID —— 昵称会改,UID 不会,
+									// 主人对着后台核对时要的是这个;拓展写平台名 + 外部 id(ADR-0020 决策 3)。
+									<>
+										{focusedMeta.identity.label}{" "}
+										<b style={{ color: focusColor }}>{focusedMeta.identity.id}</b>
+										{tx("sourceUi.pages.Stats.Stats.23")}
+									</>
+								)
 							) : (
 								<>
 									{tx("sourceUi.pages.Stats.Stats.24")}
@@ -878,6 +970,7 @@ function StatsContent() {
 						followersTrend={followersTrend}
 						videoViewsTrend={res?.videoViewsTrend}
 						subscription={subsQuery.data?.find((sub) => sub.id === focused.subscriptionId)}
+						group={focusedMeta?.group}
 					/>
 				) : (
 					<GlassPanel
@@ -886,7 +979,11 @@ function StatsContent() {
 						accent={PINK}
 						icon={<Icon.list width={15} height={15} />}
 						right={
-							<Btn size="sm" variant="ghost" onClick={() => exportCsv(rows, metaOf, days, sources)}>
+							<Btn
+								size="sm"
+								variant="ghost"
+								onClick={() => exportCsv(rows, metaOf, lookup, days, sources)}
+							>
 								{tx("sourceUi.pages.Stats.right.39")}
 							</Btn>
 						}
@@ -973,8 +1070,14 @@ function StatsContent() {
 							<NetBars
 								data={
 									focused
-										? netFromCumulative(focused.cumulative)
-										: sumNetPoints(rows.map((r) => netFromCumulative(r.cumulative)))
+										? focused.members
+											? sumNetPoints(focused.members.map((m) => netFromCumulative(m.cumulative)))
+											: netFromCumulative(focused.cumulative)
+										: sumNetPoints(
+												rows
+													.flatMap((r) => r.members ?? [r])
+													.map((m) => netFromCumulative(m.cumulative)),
+											)
 								}
 								days={axis}
 								width={w}
@@ -1109,6 +1212,107 @@ function StatsContent() {
 					</GlassPanel>
 				)}
 			</div>
+
+			{/* 聚合聚焦下的轻量化成员贡献拆解 */}
+			{focused?.members && focused.members.length > 0 ? (
+				<GlassPanel
+					title={tx("stats.groupBreakdown.title")}
+					subtitle={tx("stats.groupBreakdown.subtitle", {
+						count: focused.members.length,
+						days,
+					})}
+					accent={focusColor}
+					icon={<Icon.list width={15} height={15} />}
+				>
+					<div className="overflow-x-auto">
+						<table className="w-full border-collapse text-bn-sm">
+							<thead>
+								<tr className="border-b border-bn-border text-bn-xs font-bold text-bn-text-secondary">
+									<th className="px-2.5 py-2 text-left">
+										{tx("sourceUi.pages.Stats.CompareTable.7")}
+									</th>
+									<th className="px-2.5 py-2 text-right">
+										{tx("sourceUi.pages.Stats.CompareTable.8")}
+									</th>
+									<th className="px-2.5 py-2 text-right">{tx("sourceUi.pages.Stats.footer.27")}</th>
+									<th className="px-2.5 py-2 text-right">
+										{tx("sourceUi.pages.Stats.ContentMix.13")}
+									</th>
+									<th className="px-2.5 py-2 text-right">
+										{tx("sourceUi.pages.Stats.plainPosts")}
+									</th>
+									<th className="px-2.5 py-2 text-right">{tx("sourceUi.pages.Stats.Stats.55")}</th>
+									<th className="px-2.5 py-2 text-right">{tx("sourceUi.pages.Stats.Stats.57")}</th>
+								</tr>
+							</thead>
+							<tbody>
+								{focused.members.map((member) => {
+									const mSub = lookup.byId(member.subscriptionId);
+									const mPlatform = subscriptionPlatformOf(member.identity, sources);
+									const mName = mSub
+										? displayName(mSub, mPlatform)
+										: historyRowIdentity(member, mPlatform);
+									const mColor = identityColor(member.identity, mPlatform);
+									return (
+										<tr
+											key={member.subscriptionId}
+											className="border-b border-bn-border-subtle last:border-b-0"
+										>
+											<td className="px-2.5 py-2">
+												<div className="flex items-center gap-2">
+													<Avatar
+														name={mName}
+														color={mColor}
+														size={24}
+														url={profileAvatarUrl(mSub?.cachedProfile)}
+														status={member.live ? "living" : undefined}
+													/>
+													{mPlatform.showBadge ? (
+														<DescriptorIcon
+															descriptor={{
+																...mPlatform,
+																shortLabel: mPlatform.shortLabel ?? mPlatform.label,
+																color: mPlatform.color ?? "var(--color-bn-inactive)",
+															}}
+															label={mPlatform.label}
+															fallbackIcon="globe"
+															size={13}
+														/>
+													) : null}
+													<span className="truncate font-semibold text-bn-text-primary">
+														{mName}
+													</span>
+													<span className="truncate text-bn-2xs tabular-nums text-bn-text-secondary">
+														{mSub?.cachedProfile?.displayId || member.identity.externalId}
+													</span>
+												</div>
+											</td>
+											<td className="px-2.5 py-2 text-right tabular-nums text-bn-text-primary">
+												{num(member.followers)}
+											</td>
+											<td className="px-2.5 py-2 text-right">
+												<DeltaTag v={member.net7d} size={11.5} />
+											</td>
+											<td className="px-2.5 py-2 text-right tabular-nums text-bn-text-primary">
+												{dash(member.videoPosts)}
+											</td>
+											<td className="px-2.5 py-2 text-right tabular-nums text-bn-text-primary">
+												{dash(plainPostCount(member))}
+											</td>
+											<td className="px-2.5 py-2 text-right tabular-nums text-bn-text-primary">
+												{dash(member.liveSessions)}
+											</td>
+											<td className="px-2.5 py-2 text-right tabular-nums text-bn-text-primary">
+												{dash(member.liveHours, hours)}
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
+				</GlassPanel>
+			) : null}
 
 			{/* AI 锐评 —— 两张不同的卡:榜单需要对照组,单人只就自己的数据说话 */}
 			{/* 定时配置与手动生成并排:同一件事的两种触发方式,配置在左、现在就生成在右。

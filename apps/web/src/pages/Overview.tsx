@@ -60,7 +60,12 @@ import {
 import { historyRowIdentity, resolveHistoryRowDisplay } from "../utils/creator-display";
 import { headlineOf, messageCountOf } from "../utils/push-row";
 import { DeltaTag, Sparkline } from "./stats/charts";
-import { displayName, profileAvatarUrl, subscribedFeatures } from "./subscriptions/helpers";
+import {
+	displayName,
+	profileAvatarUrl,
+	subscribedFeatures,
+	subscriptionColor,
+} from "./subscriptions/helpers";
 import {
 	inheritedFeatures,
 	subscriptionItems,
@@ -134,6 +139,144 @@ function isLiveMonitored(sub: Subscription, globalFeatures?: FeatureFlagValues):
 	});
 }
 
+function groupLiveEntries(
+	live: readonly LiveListeningEntry[],
+	lookup: SubscriptionLookup,
+	groupById: ReadonlyMap<string, SubscriptionGroup>,
+): Array<{ key: string; group?: SubscriptionGroup; entries: LiveListeningEntry[] }> {
+	const out: Array<{ key: string; group?: SubscriptionGroup; entries: LiveListeningEntry[] }> = [];
+	const byGroup = new Map<
+		string,
+		{ key: string; group: SubscriptionGroup; entries: LiveListeningEntry[] }
+	>();
+	for (const entry of live) {
+		const sub = lookup.byId(entry.subscriptionId);
+		const group = sub?.subscriptionGroupId ? groupById.get(sub.subscriptionGroupId) : undefined;
+		if (!group) {
+			out.push({ key: entry.subscriptionId, entries: [entry] });
+			continue;
+		}
+		let bucket = byGroup.get(group.id);
+		if (!bucket) {
+			bucket = { key: `group:${group.id}`, group, entries: [] };
+			byGroup.set(group.id, bucket);
+			out.push(bucket);
+		}
+		bucket.entries.push(entry);
+	}
+	return out;
+}
+
+function liveViewersSum(entries: readonly LiveListeningEntry[]): string {
+	if (entries.length === 1) return formatViewers(entries[0]?.totalViewers);
+	let sum = 0;
+	let seen = false;
+	for (const e of entries) {
+		if (typeof e.totalViewers === "number" && Number.isFinite(e.totalViewers)) {
+			sum += e.totalViewers;
+			seen = true;
+		}
+	}
+	return seen ? formatCount(sum) : "—";
+}
+
+function groupFansEntries(
+	entries: readonly FollowersRefreshEntry[],
+	lookup: SubscriptionLookup,
+	groupById: ReadonlyMap<string, SubscriptionGroup>,
+	sources: readonly SourceEntry[] | undefined,
+): Array<{
+	key: string;
+	name: string;
+	color: string;
+	avatar?: string;
+	platforms: SubscriptionPlatform[];
+	current: number;
+	deltaSubscribed: number | null;
+	delta24h: number | null;
+	delta7d: number | null;
+}> {
+	const sumOpt = (values: ReadonlyArray<number | null>): number | null => {
+		let sum = 0;
+		let seen = false;
+		for (const v of values) {
+			if (v === null) continue;
+			sum += v;
+			seen = true;
+		}
+		return seen ? sum : null;
+	};
+	const grouped: Array<{
+		key: string;
+		group?: SubscriptionGroup;
+		entries: FollowersRefreshEntry[];
+	}> = [];
+	const byGroup = new Map<
+		string,
+		{ key: string; group: SubscriptionGroup; entries: FollowersRefreshEntry[] }
+	>();
+	for (const e of entries) {
+		const sub = lookup.byId(e.subscriptionId);
+		const group = sub?.subscriptionGroupId ? groupById.get(sub.subscriptionGroupId) : undefined;
+		if (!group) {
+			grouped.push({ key: e.subscriptionId, entries: [e] });
+			continue;
+		}
+		let bucket = byGroup.get(group.id);
+		if (!bucket) {
+			bucket = { key: `group:${group.id}`, group, entries: [] };
+			byGroup.set(group.id, bucket);
+			grouped.push(bucket);
+		}
+		bucket.entries.push(e);
+	}
+	return grouped.flatMap((item) => {
+		const first = item.entries[0];
+		if (!first) return [];
+		if (!item.group) {
+			const face = fansRowFace(first, lookup, sources, undefined);
+			return [
+				{
+					key: item.key,
+					name: face.name,
+					color: face.color,
+					avatar: face.avatar,
+					platforms: face.platform ? [face.platform] : [],
+					current: first.current,
+					deltaSubscribed: first.deltaSubscribed,
+					delta24h: first.delta24h,
+					delta7d: first.delta7d,
+				},
+			];
+		}
+		const avatarSub =
+			lookup.byId(item.group.avatarSubscriptionId) ?? lookup.byId(first.subscriptionId);
+		const platforms = [
+			...new Map(
+				item.entries.map((e) => [
+					e.identity.sourceKey,
+					subscriptionPlatformOf(e.identity, sources),
+				]),
+			).values(),
+		].filter((p) => p.showBadge);
+		return [
+			{
+				key: item.key,
+				name: item.group.name,
+				color: avatarSub
+					? subscriptionColor(avatarSub, subscriptionPlatformOf(avatarSub.identity, sources))
+					: identityColor(first.identity, subscriptionPlatformOf(first.identity, sources)),
+				avatar: profileAvatarUrl(avatarSub?.cachedProfile),
+				platforms,
+				current: item.entries.reduce((sum, e) => sum + e.current, 0),
+				deltaSubscribed: sumOpt(item.entries.map((e) => e.deltaSubscribed)),
+				delta24h: sumOpt(item.entries.map((e) => e.delta24h)),
+				delta7d: sumOpt(item.entries.map((e) => e.delta7d)),
+			},
+		];
+	});
+}
+
 export function LiveNowPanel({
 	live,
 	liveStatus = "success",
@@ -160,16 +303,22 @@ export function LiveNowPanel({
 	// 在播快照带着订阅自己的 id(ADR-0019 决策 50),按它对订阅 —— 同一个 UP 配了几条订阅时,
 	// 按身份对不出这间直播间是替哪一条开的。
 	const lookup = useMemo(() => createSubscriptionLookup(subs), [subs]);
-	// 按启用中的订阅项数关闭的直播监听设置,不合并身份,也不代表来源的运行状态。
-	// empty state 里露出 hint 让用户知道该去哪开。「开着」只看开关,不看有没有推送目标。
+	const groupedLive = useMemo(
+		() => groupLiveEntries(live, lookup, groups ?? EMPTY_GROUPS),
+		[live, lookup, groups],
+	);
+	// 按逻辑订阅项数未开启直播监听的设置：启用中的聚合仅当所有启用成员均未监听时才算 1 项。
 	const unmonitoredCount = useMemo(
 		() =>
 			countStatus === "success"
-				? subs.filter((s) => {
-						if (!s.enabled) return false;
-						if (!s.subscriptionGroupId) return !isLiveMonitored(s, globalFeatures);
-						const group = groups?.get(s.subscriptionGroupId);
-						return group?.enabled && !isLiveMonitored(s, inheritedFeatures(group, globalFeatures));
+				? subscriptionItems(subs, groups ?? EMPTY_GROUPS).filter((item) => {
+						if (!item.enabled) return false;
+						if (!item.group) {
+							const solo = item.members[0];
+							return solo ? !isLiveMonitored(solo, globalFeatures) : false;
+						}
+						const base = inheritedFeatures(item.group, globalFeatures);
+						return item.members.filter((m) => m.enabled).every((m) => !isLiveMonitored(m, base));
 					}).length
 				: undefined,
 		[subs, globalFeatures, countStatus, groups],
@@ -182,7 +331,9 @@ export function LiveNowPanel({
 			subtitle={tx("dashboard.live.refresh")}
 			right={
 				<Pill color="var(--color-bn-pink)" size="sm">
-					{liveStatus === "success" ? tx("dashboard.live.count", { count: live.length }) : "—"}
+					{liveStatus === "success"
+						? tx("dashboard.live.count", { count: groupedLive.length })
+						: "—"}
 				</Pill>
 			}
 		>
@@ -194,7 +345,7 @@ export function LiveNowPanel({
 				/>
 			) : liveStatus === "error" ? (
 				<ErrorNote>{tx("dashboard.live.readFailed")}</ErrorNote>
-			) : live.length === 0 ? (
+			) : groupedLive.length === 0 ? (
 				<EmptyNote>
 					{tx("dashboard.live.empty")}
 					{countStatus === "success" && subs.length > 0 ? (
@@ -237,18 +388,73 @@ export function LiveNowPanel({
 				// chip 少时高度自然撑;chip ≥4 时超出部分被 overflow-hidden 裁掉,
 				// header 的 「● N 人在播」 Pill 仍显示真实数量。
 				<div className="grid max-h-60 grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-2.5 overflow-hidden">
-					{live.map((r) => {
-						const { name, color, avatar, viewers, platform } = liveRowFace(
-							r,
-							lookup,
-							sources,
-							extensions,
-						);
-						// 数据小卡同款视觉语法(淡染色渐变 + 同色细描边),单层直接画在
-						// 区块玻璃上 —— 旧的「渐变包裹 + 白底内层」在行条透明化后会整块露色。
+					{groupedLive.map((item) => {
+						const primary = item.entries[0];
+						if (!primary) return null;
+						if (!item.group) {
+							const { name, color, avatar, viewers, platform } = liveRowFace(
+								primary,
+								lookup,
+								sources,
+								extensions,
+							);
+							return (
+								<Link
+									key={item.key}
+									to="/subs"
+									className="flex items-center gap-3 rounded-xl border p-2.5"
+									style={{
+										background: `linear-gradient(135deg, color-mix(in srgb, ${color} 12%, transparent), color-mix(in srgb, ${color} 4%, transparent))`,
+										borderColor: `color-mix(in srgb, ${color} 20%, transparent)`,
+									}}
+								>
+									<Avatar name={name} color={color} size={44} status="living" url={avatar} />
+									<div className="min-w-0 flex-1">
+										<div className="mb-0.5 flex items-center gap-2">
+											{platform ? (
+												<DescriptorIcon
+													descriptor={{
+														...platform,
+														shortLabel: platform.shortLabel ?? platform.label,
+														color: platform.color ?? "var(--color-bn-inactive)",
+													}}
+													label={platform.label}
+													fallbackIcon="globe"
+													size={14}
+												/>
+											) : null}
+											<span className="text-bn-base font-bold text-bn-text-primary">{name}</span>
+											{primary.category ? (
+												<Pill color="var(--color-bn-pink)" subtle size="sm">
+													{primary.category}
+												</Pill>
+											) : null}
+										</div>
+										<div className="truncate text-bn-sm text-bn-text-tertiary">
+											{primary.title ?? tx("dashboard.live.noTitle")}
+										</div>
+									</div>
+									<div className="flex flex-col items-end gap-1">
+										<span className="inline-flex items-center gap-1 text-bn-xs font-bold text-bn-pink">
+											<Icon.eye size={11} />
+											{viewers}
+										</span>
+									</div>
+								</Link>
+							);
+						}
+						const avatarSub =
+							lookup.byId(item.group.avatarSubscriptionId) ?? lookup.byId(primary.subscriptionId);
+						const color = avatarSub
+							? subscriptionColor(avatarSub, subscriptionPlatformOf(avatarSub.identity, sources))
+							: identityColor(primary.identity, subscriptionPlatformOf(primary.identity, sources));
+						const avatar = profileAvatarUrl(avatarSub?.cachedProfile);
+						const viewers = liveViewersSum(item.entries);
+						const title = item.entries.find((e) => e.title)?.title;
+						const category = item.entries.find((e) => e.category)?.category;
 						return (
 							<Link
-								key={r.subscriptionId}
+								key={item.key}
 								to="/subs"
 								className="flex items-center gap-3 rounded-xl border p-2.5"
 								style={{
@@ -256,30 +462,52 @@ export function LiveNowPanel({
 									borderColor: `color-mix(in srgb, ${color} 20%, transparent)`,
 								}}
 							>
-								<Avatar name={name} color={color} size={44} status="living" url={avatar} />
+								<Avatar
+									name={item.group.name}
+									color={color}
+									size={44}
+									status="living"
+									url={avatar}
+								/>
 								<div className="min-w-0 flex-1">
-									<div className="mb-0.5 flex items-center gap-2">
-										{platform ? (
-											<DescriptorIcon
-												descriptor={{
-													...platform,
-													shortLabel: platform.shortLabel ?? platform.label,
-													color: platform.color ?? "var(--color-bn-inactive)",
-												}}
-												label={platform.label}
-												fallbackIcon="globe"
-												size={14}
-											/>
-										) : null}
-										<span className="text-bn-base font-bold text-bn-text-primary">{name}</span>
-										{r.category ? (
+									<div className="mb-0.5 flex flex-wrap items-center gap-1.5">
+										{item.entries.map((entry) => {
+											const platform = subscriptionPlatformOf(entry.identity, sources);
+											if (!platform.showBadge && item.entries.length <= 1) return null;
+											const memberSub = lookup.byId(entry.subscriptionId);
+											const memberName = memberSub
+												? displayName(memberSub, platform)
+												: historyRowIdentity(entry, platform);
+											return (
+												<DescriptorIcon
+													key={entry.subscriptionId}
+													descriptor={{
+														...platform,
+														shortLabel: platform.shortLabel ?? platform.label,
+														color: platform.color ?? "var(--color-bn-inactive)",
+													}}
+													label={`${platform.label} · ${memberName}`}
+													fallbackIcon="globe"
+													size={14}
+												/>
+											);
+										})}
+										<span className="text-bn-base font-bold text-bn-text-primary">
+											{item.group.name}
+										</span>
+										{item.entries.length > 1 ? (
 											<Pill color="var(--color-bn-pink)" subtle size="sm">
-												{r.category}
+												{tx("dashboard.live.simulcast", { count: item.entries.length })}
+											</Pill>
+										) : null}
+										{category ? (
+											<Pill color="var(--color-bn-pink)" subtle size="sm">
+												{category}
 											</Pill>
 										) : null}
 									</div>
 									<div className="truncate text-bn-sm text-bn-text-tertiary">
-										{r.title ?? tx("dashboard.live.noTitle")}
+										{title ?? tx("dashboard.live.noTitle")}
 									</div>
 								</div>
 								<div className="flex flex-col items-end gap-1">
@@ -562,10 +790,12 @@ function FansDeltaCol({ label, value }: { label: string; value: number | null })
 
 export function FansPanel({
 	subs,
+	groups,
 	sources,
-	extensions,
+	extensions: _extensions,
 }: {
 	subs: Subscription[];
+	groups?: ReadonlyMap<string, SubscriptionGroup>;
 	/** 来源表 —— 拓展行的平台徽章照描述符(取自清单);没回来时徽章写拓展名或拓展 id。 */
 	sources?: readonly SourceEntry[];
 	/** 装着的拓展 —— 来源表里没有时退它的名字。 */
@@ -585,14 +815,18 @@ export function FansPanel({
 		() => fansQuery.data?.entries ?? [],
 		[fansQuery.data?.entries],
 	);
+	const mergedEntries = useMemo(
+		() => groupFansEntries(entries, lookup, groups ?? EMPTY_GROUPS, sources),
+		[entries, lookup, groups, sources],
+	);
 	const sorted = useMemo(() => {
 		// 按 |deltaSubscribed| 降序;null delta 沉底。
-		return [...entries].sort((a, b) => {
+		return [...mergedEntries].sort((a, b) => {
 			const ax = Math.abs(a.deltaSubscribed ?? -1);
 			const bx = Math.abs(b.deltaSubscribed ?? -1);
 			return bx - ax;
 		});
-	}, [entries]);
+	}, [mergedEntries]);
 
 	return (
 		<GlassPanel
@@ -602,11 +836,11 @@ export function FansPanel({
 			icon={<Icon.heart width={15} height={15} />}
 			right={
 				<Pill color="var(--color-bn-pink)" size="sm">
-					{tx("dashboard.fans.subscriptions", { count: entries.length })}
+					{tx("dashboard.fans.subscriptions", { count: mergedEntries.length })}
 				</Pill>
 			}
 		>
-			{entries.length === 0 ? (
+			{mergedEntries.length === 0 ? (
 				<EmptyNote>
 					{tx("sourceUi.pages.Dashboard.FansPanel.17")}
 					<br />
@@ -619,46 +853,44 @@ export function FansPanel({
 				// 内滚动,bn-no-scrollbar 隐藏滚动条不破坏卡片视觉。N 少时高度自然撑,
 				// 跟同行「正在直播」由 grid row-stretch 拉到等高。
 				<div className="bn-no-scrollbar grid max-h-60 grid-cols-1 gap-2 overflow-y-auto">
-					{sorted.map((e) => {
-						const { name, color, avatar, platform } = fansRowFace(e, lookup, sources, extensions);
-						return (
-							<div
-								key={e.subscriptionId}
-								className="flex items-center gap-3 rounded-lg border border-bn-list-row-border bg-bn-list-row px-3 py-2.5 text-bn-sm"
-							>
-								<Avatar name={name} color={color} size={32} url={avatar} />
-								<div className="min-w-0 flex-1">
-									<div className="flex min-w-0 items-center gap-1.5">
-										{platform ? (
-											<DescriptorIcon
-												descriptor={{
-													...platform,
-													shortLabel: platform.shortLabel ?? platform.label,
-													color: platform.color ?? "var(--color-bn-inactive)",
-												}}
-												label={platform.label}
-												fallbackIcon="globe"
-												size={14}
-											/>
-										) : null}
-										<span className="truncate font-bold text-bn-text-primary">{name}</span>
-									</div>
-									<div className="tabular-nums text-bn-xs text-bn-text-tertiary">
-										{tx("dashboard.fans.total", {
-											count: e.current,
-											value: formatCount(e.current),
-										})}
-									</div>
+					{sorted.map((e) => (
+						<div
+							key={e.key}
+							className="flex items-center gap-3 rounded-lg border border-bn-list-row-border bg-bn-list-row px-3 py-2.5 text-bn-sm"
+						>
+							<Avatar name={e.name} color={e.color} size={32} url={e.avatar} />
+							<div className="min-w-0 flex-1">
+								<div className="flex min-w-0 items-center gap-1.5">
+									{e.platforms.map((platform) => (
+										<DescriptorIcon
+											key={platform.label}
+											descriptor={{
+												...platform,
+												shortLabel: platform.shortLabel ?? platform.label,
+												color: platform.color ?? "var(--color-bn-inactive)",
+											}}
+											label={platform.label}
+											fallbackIcon="globe"
+											size={14}
+										/>
+									))}
+									<span className="truncate font-bold text-bn-text-primary">{e.name}</span>
 								</div>
-								<FansDeltaCol
-									label={tx("sourceUi.pages.Dashboard.label.20")}
-									value={e.deltaSubscribed}
-								/>
-								<FansDeltaCol label="24h" value={e.delta24h} />
-								<FansDeltaCol label="7d" value={e.delta7d} />
+								<div className="tabular-nums text-bn-xs text-bn-text-tertiary">
+									{tx("dashboard.fans.total", {
+										count: e.current,
+										value: formatCount(e.current),
+									})}
+								</div>
 							</div>
-						);
-					})}
+							<FansDeltaCol
+								label={tx("sourceUi.pages.Dashboard.label.20")}
+								value={e.deltaSubscribed}
+							/>
+							<FansDeltaCol label="24h" value={e.delta24h} />
+							<FansDeltaCol label="7d" value={e.delta7d} />
+						</div>
+					))}
 				</div>
 			)}
 		</GlassPanel>
@@ -733,6 +965,15 @@ export default function Overview() {
 		() => subscriptionItems(subsQuery.data ?? [], groups.byId),
 		[subsQuery.data, groups.byId],
 	);
+	const groupedLive = useMemo(
+		() =>
+			groupLiveEntries(
+				liveQuery.data ?? [],
+				createSubscriptionLookup(subsQuery.data ?? []),
+				groups.byId,
+			),
+		[liveQuery.data, subsQuery.data, groups.byId],
+	);
 	const subCountsReady = subStatus === "success";
 	// 「今日」= 按日聚合窗口的最后一个桶(客户端时区口径,后端聚合)。此前用
 	// limit=100 的 listing 在前端数,单日推送超 100 条就会低估。
@@ -753,6 +994,10 @@ export default function Overview() {
 					{(() => {
 						// 与「正在直播」那块同一口径:按快照里的订阅 id 对(ADR-0019 决策 50)。
 						const sub = subs.find((s) => s.id === tipLive?.subscriptionId);
+						const tipGroup = sub?.subscriptionGroupId
+							? groups.byId.get(sub.subscriptionGroupId)
+							: undefined;
+						if (tipGroup) return tipGroup.name;
 						if (sub) return displayName(sub, subscriptionPlatformOf(sub.identity, sources));
 						// 订阅还没回来时按来源描述符展示身份(同「正在直播」那块)。
 						if (!tipLive) return "";
@@ -784,10 +1029,10 @@ export default function Overview() {
 			<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
 				<GlassStatCard
 					label={tx("dashboard.live.title")}
-					value={liveQuery.isSuccess ? live.length : "—"}
-					suffix={`/ ${subsQuery.isSuccess ? subs.length : "—"}`}
+					value={liveQuery.isSuccess ? groupedLive.length : "—"}
+					suffix={`/ ${subCountsReady ? items.length : "—"}`}
 					color="var(--color-bn-pink)"
-					pulse={liveQuery.isSuccess && live.length > 0}
+					pulse={liveQuery.isSuccess && groupedLive.length > 0}
 				/>
 				<GlassStatCard
 					label={tx("sourceUi.pages.Dashboard.label.62")}
@@ -845,7 +1090,12 @@ export default function Overview() {
 					extensions={extensionsQuery.data?.extensions}
 					globalFeatures={globalsQuery.data?.defaults?.features}
 				/>
-				<FansPanel subs={subs} sources={sources} extensions={extensionsQuery.data?.extensions} />
+				<FansPanel
+					subs={subs}
+					groups={groups.byId}
+					sources={sources}
+					extensions={extensionsQuery.data?.extensions}
+				/>
 			</div>
 
 			{/* AI insight strip */}

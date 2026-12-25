@@ -106,6 +106,20 @@ export function createHealthRoute(
 	app.get("/details", async (c) => {
 		await options.settle?.();
 		const subs = deps.store.getSubscriptions();
+		const groups = deps.store.getSubscriptionGroups?.() ?? [];
+		const groupIds = new Set(groups.map((g) => g.id));
+		const seenGroups = new Set<string>();
+		let subscriptionCount = 0;
+		for (const sub of subs) {
+			if (sub.subscriptionGroupId && groupIds.has(sub.subscriptionGroupId)) {
+				if (!seenGroups.has(sub.subscriptionGroupId)) {
+					seenGroups.add(sub.subscriptionGroupId);
+					subscriptionCount += 1;
+				}
+			} else {
+				subscriptionCount += 1;
+			}
+		}
 		const targets = deps.store.getTargets();
 		const problems = deps.runtime.problems.list();
 		const modules = deps.runtime.pipeline?.getModuleState() ?? NO_MODULES;
@@ -125,7 +139,7 @@ export function createHealthRoute(
 					versions: MODULE_VERSIONS,
 					modules,
 					pipelineReady: deps.runtime.pipeline !== null,
-					subscriptions: subs.length,
+					subscriptions: subscriptionCount,
 					targets: targets.length,
 				}),
 				problemCount: problems.filter((problem) => problem.reporter === "core").length,
@@ -135,7 +149,7 @@ export function createHealthRoute(
 			modules,
 			configScopes: {
 				globals: deps.store.getGlobalsMeta(),
-				subscriptions: { ...deps.store.getSubscriptionsMeta(), count: subs.length },
+				subscriptions: { ...deps.store.getSubscriptionsMeta(), count: subscriptionCount },
 				targets: { ...deps.store.getTargetsMeta(), count: targets.length },
 			},
 		};

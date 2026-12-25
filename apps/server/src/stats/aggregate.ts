@@ -1,4 +1,4 @@
-import type { FollowersGrain, FollowersTrend } from "@bilibili-notify/contract";
+import type { FollowersGrain, FollowersTrend, UpStatsRow } from "@bilibili-notify/contract";
 import type { FollowersAt } from "../followers/lookup.js";
 import type { LiveSessionEntry, PostEntry, RecordingEntry, RecordingKind } from "./store.js";
 import type { VideoViewsSample } from "./video-views-store.js";
@@ -269,10 +269,27 @@ export interface LiveStatsView {
 	avgViewers: number | null;
 }
 
+export interface LiveStatsWithSamples extends LiveStatsView {
+	viewerSampleCount: number;
+	viewerSum: number;
+}
+
 export function summarizeLiveSessions(
 	sessions: readonly LiveSessionEntry[],
 	opts: { now?: Date; isLive?: boolean; sinceMs?: number } = {},
 ): LiveStatsView {
+	const {
+		viewerSampleCount: _count,
+		viewerSum: _sum,
+		...view
+	} = summarizeLiveSessionsWithSamples(sessions, opts);
+	return view;
+}
+
+export function summarizeLiveSessionsWithSamples(
+	sessions: readonly LiveSessionEntry[],
+	opts: { now?: Date; isLive?: boolean; sinceMs?: number } = {},
+): LiveStatsWithSamples {
 	const nowMs = (opts.now ?? new Date()).getTime();
 	let hours = 0;
 	let timedSessions = 0;
@@ -325,11 +342,155 @@ export function summarizeLiveSessions(
 			peaks.push(s.peakTotalViewers);
 		}
 	}
+	const viewerSum = peaks.reduce((a, b) => a + b, 0);
 	return {
 		sessions: sessions.length,
 		hours,
 		timedSessions,
 		maxViewers: peaks.length ? Math.max(...peaks) : null,
-		avgViewers: peaks.length ? peaks.reduce((a, b) => a + b, 0) / peaks.length : null,
+		avgViewers: peaks.length ? viewerSum / peaks.length : null,
+		viewerSampleCount: peaks.length,
+		viewerSum,
+	};
+}
+
+function sumNullable(values: ReadonlyArray<number | null>): number | null {
+	let sum = 0;
+	let seen = false;
+	for (const v of values) {
+		if (v === null) continue;
+		sum += v;
+		seen = true;
+	}
+	return seen ? sum : null;
+}
+
+/**
+ * 合并多成员总量曲线（Q5）：
+ * - 任一成员窗口中断档时沿用其最近已知值（可由窗口前 baseline 初始化）；
+ * - 成员首次采样前不虚构；
+ * - 某桶全员都无新采样时保留 `null`（诚实表达整站停机断档）。
+ */
+export function mergeCarryForwardValues(
+	memberSeries: ReadonlyArray<{ baseline?: number; values: ReadonlyArray<number | null> }>,
+): Array<number | null> {
+	const len = memberSeries.reduce((max, item) => Math.max(max, item.values.length), 0);
+	const lastKnown: Array<number | undefined> = memberSeries.map((item) =>
+		typeof item.baseline === "number" && Number.isFinite(item.baseline) && item.baseline >= 0
+			? item.baseline
+			: undefined,
+	);
+	const out: Array<number | null> = [];
+	for (let i = 0; i < len; i++) {
+		let anyFresh = false;
+		for (let k = 0; k < memberSeries.length; k++) {
+			const val = memberSeries[k]?.values[i];
+			if (val !== null && val !== undefined) {
+				lastKnown[k] = val;
+				anyFresh = true;
+			}
+		}
+		if (!anyFresh) {
+			out.push(null);
+			continue;
+		}
+		let sum = 0;
+		let seen = false;
+		for (const known of lastKnown) {
+			if (known === undefined) continue;
+			sum += known;
+			seen = true;
+		}
+		out.push(seen ? sum : null);
+	}
+	return out;
+}
+
+export function mergeGroupTrend(
+	subscriptionGroupId: string,
+	members: ReadonlyArray<{ baseline?: number; values: ReadonlyArray<number | null> }>,
+): { subscriptionId: string; values: Array<number | null> } {
+	return {
+		subscriptionId: subscriptionGroupId,
+		values: mergeCarryForwardValues(members),
+	};
+}
+
+export interface GroupStatsMemberInput {
+	row: UpStatsRow;
+	baselineFollowers?: number;
+	liveRecorded: boolean;
+	viewerSampleCount: number;
+	viewerSum: number;
+}
+
+export function mergeGroupStatsRow(
+	group: { id: string; avatarSubscriptionId: string },
+	members: ReadonlyArray<GroupStatsMemberInput>,
+): UpStatsRow {
+	const first = members[0];
+	if (!first) {
+		throw new Error(`Cannot merge empty subscription group ${group.id}`);
+	}
+	const avatarMember =
+		members.find((m) => m.row.subscriptionId === group.avatarSubscriptionId) ?? first;
+	const days = first.row.series.length;
+	let maxViewers: number | null = null;
+	let viewerSampleCount = 0;
+	let viewerSum = 0;
+	let lastActivityAt: string | null = null;
+	for (const m of members) {
+		if (m.row.maxViewers !== null && (maxViewers === null || m.row.maxViewers > maxViewers)) {
+			maxViewers = m.row.maxViewers;
+		}
+		if (m.liveRecorded) {
+			viewerSampleCount += m.viewerSampleCount;
+			viewerSum += m.viewerSum;
+		}
+		if (
+			m.row.lastActivityAt !== null &&
+			(lastActivityAt === null || m.row.lastActivityAt > lastActivityAt)
+		) {
+			lastActivityAt = m.row.lastActivityAt;
+		}
+	}
+	return {
+		subscriptionId: group.id,
+		subscriptionGroupId: group.id,
+		identity: avatarMember.row.identity,
+		followers: sumNullable(members.map((m) => m.row.followers)),
+		net1d: sumNullable(members.map((m) => m.row.net1d)),
+		net7d: sumNullable(members.map((m) => m.row.net7d)),
+		netWindow: sumNullable(members.map((m) => m.row.netWindow)),
+		series: Array.from({ length: days }, (_, i) =>
+			sumNullable(members.map((m) => m.row.series[i] ?? null)),
+		),
+		cumulative: mergeCarryForwardValues(
+			members.map((m) => ({ baseline: m.baselineFollowers, values: m.row.cumulative })),
+		),
+		activity: Array.from({ length: days }, (_, i) =>
+			sumNullable(members.map((m) => m.row.activity[i] ?? null)),
+		),
+		recording: {
+			posts: Array.from({ length: days }, (_, i) =>
+				members.some((m) => m.row.recording.posts[i] === true),
+			),
+			live: Array.from({ length: days }, (_, i) =>
+				members.some((m) => m.row.recording.live[i] === true),
+			),
+			followers: Array.from({ length: days }, (_, i) =>
+				members.some((m) => m.row.recording.followers[i] === true),
+			),
+		},
+		videoPosts: sumNullable(members.map((m) => m.row.videoPosts)),
+		posts: sumNullable(members.map((m) => m.row.posts)),
+		liveSessions: sumNullable(members.map((m) => m.row.liveSessions)),
+		liveHours: sumNullable(members.map((m) => m.row.liveHours)),
+		liveTimedSessions: sumNullable(members.map((m) => m.row.liveTimedSessions)),
+		maxViewers,
+		avgViewers: viewerSampleCount > 0 ? viewerSum / viewerSampleCount : null,
+		lastActivityAt,
+		live: members.some((m) => m.row.live),
+		members: members.map((m) => m.row),
 	};
 }

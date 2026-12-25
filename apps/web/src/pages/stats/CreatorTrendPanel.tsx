@@ -1,6 +1,7 @@
 import type {
 	FollowersGrain,
 	FollowersTrend,
+	SubscriptionGroup,
 	SubscriptionView,
 	UpStatsRow,
 	VideoViewsTrend,
@@ -13,6 +14,7 @@ import { useT } from "../../i18n";
 import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
 import { cumulativeFans, dayAxis, followersTrendLabels, sparseLabels } from "../../services/stats";
+import { GROUPS_QUERY_KEY } from "../subscriptions/subscription-groups";
 import { ResponsiveChart, TrendChart } from "./charts";
 
 export type CreatorTrendMetric = "followers" | "videoViews";
@@ -33,6 +35,7 @@ interface CreatorTrendPanelProps {
 	followersTrend?: FollowersTrend;
 	videoViewsTrend?: VideoViewsTrend;
 	subscription?: SubscriptionView;
+	group?: SubscriptionGroup;
 }
 
 export function CreatorTrendPanel({
@@ -46,6 +49,7 @@ export function CreatorTrendPanel({
 	followersTrend,
 	videoViewsTrend,
 	subscription,
+	group,
 	metric,
 	onMetricChange,
 	scope,
@@ -58,9 +62,10 @@ export function CreatorTrendPanel({
 	const isVideo = metric === "videoViews";
 	const supported = video?.supported;
 	const allEnabled = settings.data?.defaults.stats?.videoViews === true;
-	const own = subscription?.overrides.stats?.videoViews;
+	const own = group ? group.overrides.stats?.videoViews : subscription?.overrides.stats?.videoViews;
 	const enabled = own ?? allEnabled;
 	const hasVideoSamples = video?.values.some((value) => value !== null) === true;
+	const canEdit = Boolean(subscription || group);
 	const save = useMutation({
 		mutationFn: async ({
 			id,
@@ -74,6 +79,23 @@ export function CreatorTrendPanel({
 			if (scope === "all") {
 				const saved = await patchCoreSettings({ defaults: { stats: { videoViews: enabled } } });
 				qc.setQueryData(SETTINGS_KEY, saved);
+			} else if (group) {
+				const nextOverrides = { ...group.overrides };
+				if (enabled === null) {
+					const nextStats = { ...nextOverrides.stats };
+					delete nextStats.videoViews;
+					if (Object.keys(nextStats).length === 0) delete nextOverrides.stats;
+					else nextOverrides.stats = nextStats;
+				} else {
+					nextOverrides.stats = { ...nextOverrides.stats, videoViews: enabled };
+				}
+				const saved = await api.patch<SubscriptionGroup>(
+					`/api/subscriptions/groups/${encodeURIComponent(group.id)}`,
+					{ overrides: nextOverrides },
+				);
+				qc.setQueryData<SubscriptionGroup[]>(GROUPS_QUERY_KEY, (old) =>
+					old?.map((one) => (one.id === group.id ? saved : one)),
+				);
 			} else {
 				const saved = await api.patch<SubscriptionView>(
 					`/api/subscriptions/${encodeURIComponent(id)}`,
@@ -84,12 +106,18 @@ export function CreatorTrendPanel({
 				);
 			}
 		},
-		onSuccess: () => qc.invalidateQueries({ queryKey: ["stats"] }),
+		onSuccess: () => {
+			qc.invalidateQueries({ queryKey: ["stats"] });
+			if (group) {
+				qc.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+				qc.invalidateQueries({ queryKey: ["subscriptions"] });
+			}
+		},
 	});
 	const controls = (
 		<>
 			<fieldset
-				disabled={save.isPending || !subscription}
+				disabled={save.isPending || !canEdit}
 				className="flex flex-wrap items-center justify-center gap-3 disabled:opacity-60"
 				aria-label={tx("stats.videoViews.collection")}
 			>
@@ -107,7 +135,7 @@ export function CreatorTrendPanel({
 					{tx("stats.videoViews.collect")}
 					<Toggle
 						value={scope === "all" ? allEnabled : enabled}
-						disabled={save.isPending || !subscription}
+						disabled={save.isPending || !canEdit}
 						onChange={(enabled) => save.mutate({ id: row.subscriptionId, scope, enabled })}
 						ariaLabel={tx("stats.videoViews.collect")}
 					/>

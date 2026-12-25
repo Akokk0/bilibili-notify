@@ -878,7 +878,7 @@ describe("首页直播读数的未知态", () => {
 				),
 			);
 			expect(screen.getByText("涉及 2 个账号")).toBeTruthy();
-			expect(screen.getAllByText("正在直播")[0]?.parentElement?.textContent).toBe("正在直播0/ 2");
+			expect(screen.getAllByText("正在直播")[0]?.parentElement?.textContent).toBe("正在直播0/ 1");
 			expect(screen.queryByRole("link", { name: /没开直播监听/ })).toBeNull();
 		} finally {
 			qc.clear();

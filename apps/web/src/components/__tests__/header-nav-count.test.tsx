@@ -120,4 +120,29 @@ describe("顶栏计数气泡", () => {
 		expect(badge.className).toContain("bg-bn-code-bg");
 		expect(badge.className).toContain("text-bn-text-secondary");
 	});
+
+	it("聚合订阅在顶栏计数中算作 1 项", async () => {
+		apiGet.mockImplementation(async (path: string) => {
+			if (path === "/api/health") return { status: "ok", uptime: 1 };
+			if (path === "/api/subscriptions") {
+				return [
+					{
+						id: "s1",
+						subscriptionGroupId: "g1",
+						identity: { sourceKey: "bilibili", externalId: "1" },
+					},
+					{
+						id: "s2",
+						subscriptionGroupId: "g1",
+						identity: { sourceKey: "douyin", externalId: "2" },
+					},
+					{ id: "s3", identity: { sourceKey: "bilibili", externalId: "3" } },
+				];
+			}
+			if (path === "/api/targets") return [{ id: "a" }];
+			return null;
+		});
+		await mountAtSubs();
+		await vi.waitFor(() => expect(countBadge("订阅").textContent).toBe("2"));
+	});
 });
