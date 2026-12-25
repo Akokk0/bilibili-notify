@@ -27,3 +27,16 @@ export type CardColorOptions = {
 
 /** 只管「用哪套皮肤、这位 UP 怎么拧它」的那两格 —— 词云这类不收别的样式的卡用它。 */
 export type CardSkinChoice = Pick<CardColorOptions, "cardSkin" | "cardSkinKnobs">;
+
+/** 图像由宿主从图库解析成 data URL，卡片和皮肤预览均不访问网络。 */
+export interface ChangeCardInput {
+	creator: { name: string; avatar?: string };
+	label: string;
+	time: string;
+	before?: string;
+	after?: string;
+	beforeImage?: string;
+	afterImage?: string;
+	avatar?: boolean;
+	long?: boolean;
+}

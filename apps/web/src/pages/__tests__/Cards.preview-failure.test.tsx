@@ -63,11 +63,11 @@ function failPreviewWith(fail: () => Promise<unknown>) {
 const AUTO_DETECT = { name: /自动探测 Chrome/ };
 
 /**
- * 全家福四张卡各自防抖 500ms、请求还排着串行队列,错误是一张一张冒出来的 —— 等到四张都失败了
+ * 全家福五张卡各自防抖 500ms、请求还排着串行队列,错误是一张一张冒出来的 —— 等到五张都失败了
  * 再断言,不然「不摆挂件」这种反向断言可能在后面几张还没出来时就白过了。
  */
 async function allFourFailed(text: string | RegExp): Promise<void> {
-	await waitFor(() => expect(screen.getAllByText(text).length).toBe(4), { timeout: 8000 });
+	await waitFor(() => expect(screen.getAllByText(text).length).toBe(5), { timeout: 8000 });
 }
 
 beforeEach(() => {
@@ -143,7 +143,7 @@ describe("预览失败:挂件与标题按码挑", () => {
 		renderCards();
 
 		await allFourFailed("尚未配置渲染浏览器");
-		expect(screen.getAllByRole("button", AUTO_DETECT)).toHaveLength(4);
+		expect(screen.getAllByRole("button", AUTO_DETECT)).toHaveLength(5);
 	}, 12_000);
 
 	it("引擎还没就绪(unavailable,503)→ 只说原话,不摆配 Chrome 的挂件(从前同一个 503 会误摆)", async () => {
@@ -153,7 +153,7 @@ describe("预览失败:挂件与标题按码挑", () => {
 		renderCards();
 
 		await allFourFailed(NOT_READY);
-		expect(screen.getAllByText("渲染失败")).toHaveLength(4);
+		expect(screen.getAllByText("渲染失败")).toHaveLength(5);
 		expect(screen.queryByRole("button", AUTO_DETECT)).toBeNull();
 		expect(screen.queryByText("尚未配置渲染浏览器")).toBeNull();
 	}, 12_000);
@@ -175,7 +175,7 @@ describe("预览失败:挂件与标题按码挑", () => {
 		renderCards();
 
 		await allFourFailed("尚未配置渲染浏览器");
-		expect(screen.getAllByRole("button", AUTO_DETECT)).toHaveLength(4);
+		expect(screen.getAllByRole("button", AUTO_DETECT)).toHaveLength(5);
 	}, 12_000);
 });
 

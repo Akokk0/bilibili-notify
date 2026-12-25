@@ -1254,6 +1254,30 @@ describe("cards route — /preview sc/guard 示例消息", () => {
 		});
 	}
 
+	it("变更卡使用选中的示例场景和订阅资料", async () => {
+		const spy = vi
+			.spyOn(ImageRenderer.prototype, "generateChangeCard")
+			.mockResolvedValue(Buffer.from("x"));
+		try {
+			const app = createCardsRoute({
+				deps: makeDeps(bilibiliLikeSources({ accountName: "登录名" }), { subscribed: true }),
+				puppeteer: makeFakePuppeteer(),
+			});
+			const res = await postPreview(app, {
+				kind: "change",
+				style: STYLE,
+				content: { scene: "live-cover", subscriptionId: "11111111-1111-1111-1111-111111111111" },
+			});
+			expect(res.status).toBe(200);
+			expect(spy.mock.calls[0]?.[0]).toMatchObject({
+				creator: { name: "真实UP" },
+				beforeImage: expect.stringMatching(/^data:image/),
+				afterImage: expect.stringMatching(/^data:image/),
+			});
+		} finally {
+			spy.mockRestore();
+		}
+	});
 	it("sc:挑了订阅 → 付款人取那个来源登录着的账号名,收的人取订阅资料名", async () => {
 		const spy = vi
 			.spyOn(ImageRenderer.prototype, "generateSuperchatCard")

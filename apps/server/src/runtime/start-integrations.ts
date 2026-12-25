@@ -102,6 +102,7 @@ export async function startBuiltinPipeline(
 		profileReports: runtime.profileReports,
 		// 核心抓会员自定义图走宿主自己的抓图口(BN 自己的请求客户端,不借 B 站集成的)。
 		imageFetcher: runtime.imageFetcher,
+		keepProfileImage: (ref) => runtime.profileImages.keep(ref),
 		resolveImageRef: imageRefDataUrl(runtime.imageStore),
 		// AI 点评看只有图库引用的图(拓展作品)时核心要量字节数,读口回字节与类型。
 		readImage: (ref) => runtime.imageStore.read(ref),

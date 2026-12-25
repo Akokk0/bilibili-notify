@@ -90,6 +90,15 @@ function metric(field: string, label: string, path: string, size = 15) {
 	return `<span bn-if="${field}"><svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="currentColor"><title>${label} {${field}}</title><path fill-rule="evenodd" d="${path}"></path></svg>{${field}}</span>`;
 }
 
+const authorStyles = `.paper{gap:0;color:#18191c;box-shadow:0 4px 16px rgba(0,0,0,.12)}
+.person{gap:12px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid rgba(0,0,0,.06)}
+.person>div{min-width:0}
+.person img{width:52px;height:52px}
+.person strong{font-size:17px;font-weight:700;line-height:1}
+.person .premium{color:#fb7299}
+.person small{margin-top:3px;color:#999}
+`;
+
 function post(frame: string) {
 	const author = `{creator.name}<span bn-if="post.isReposted"><span bn-if="post.label"> {post.label}</span></span>`;
 	return card(
@@ -147,14 +156,7 @@ function post(frame: string) {
   ${metric("stats.saves", t("internal.card-skin.saveCount"), "M5 2h10a1 1 0 0 1 1 1v15l-6-3.5L4 18V3a1 1 0 0 1 1-1Z")}
 </footer>`,
 		`
-.paper{gap:0;color:#18191c;box-shadow:0 4px 16px rgba(0,0,0,.12)}
-.person{gap:12px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid rgba(0,0,0,.06)}
-.person>div{min-width:0}
-.person img{width:52px;height:52px}
-.person strong{font-size:17px;font-weight:700;line-height:1}
-.person .premium{color:#fb7299}
-.person small{margin-top:3px;color:#999}
-.paper figure{position:relative}
+${authorStyles}.paper figure{position:relative}
 .paper figure img{display:block;width:100%}
 .paper figure b{position:absolute;bottom:6px;right:6px;padding:2px 6px;color:white;background:#0009;border-radius:4px;font-size:12px}
 .paper figure b:empty{display:none}
@@ -303,6 +305,43 @@ const report = `
 .person>div{min-width:0}
 .person strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
 `;
+function change(frame: string) {
+	return card(
+		600,
+		frame,
+		`
+<header class="person">
+  <img bn-if="creator.avatar" src="{creator.avatar}" alt="${t("image.blocks.post.1")}" bn-hook="avatar" bn-edit="diameter radius stroke">
+  <div>
+    <strong bn-hook="name" bn-edit="size color weight font">{creator.name}</strong>
+    <small bn-hook="time" bn-edit="size color">{change.time} · <span bn-hook="label" bn-edit="color size weight">{change.label}</span></small>
+  </div>
+</header>
+<section class="compare">
+  <div class="value old" bn-if="change.before"><small class="stack" bn-if="change.long">${t("internal.change.before")}</small><p bn-hook="before" bn-edit="size weight color">{change.before}</p></div>
+  <div class="value old" bn-if="change.beforeImage"><small>${t("internal.change.before")}</small><img src="{change.beforeImage}" alt="" bn-hook="beforeImage" bn-edit="radius opacity"></div>
+  <span bn-if="change.before" class="arrow">→</span>
+  <div class="value new" bn-if="change.after"><small bn-if="change.long">${t("internal.change.after")}</small><p bn-hook="after" bn-edit="size weight color">{change.after}</p></div>
+  <div class="value new" bn-if="change.afterImage"><small>${t("internal.change.after")}</small><img src="{change.afterImage}" alt="" bn-hook="afterImage" bn-edit="radius opacity"></div>
+  <span bn-if="change.avatar" class="portrait"></span>
+</section>`,
+		`
+${authorStyles}.compare{display:flex;gap:16px;align-items:center;padding:4px 0}
+.value{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1;align-items:center}
+.value p{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
+.old{color:#61666d}
+.new p{font-weight:600}
+.arrow{font-size:20px;color:#9499a0}
+.value img{width:100%;aspect-ratio:16/9;border-radius:8px;object-fit:contain}
+.compare:has(.portrait) img{width:112px;height:112px;border-radius:50%;object-fit:cover}
+.portrait{display:none}
+.compare:has(.stack) .arrow{display:none}
+.compare:has(.stack){flex-direction:column;align-items:stretch;gap:12px}
+.compare:has(.stack) .value{align-items:flex-start}
+`,
+	);
+}
+
 function roastSolo(frame: string) {
 	return card(
 		430,
@@ -452,6 +491,9 @@ export function defaultTemplates(frame: string, paid: string): CardSkinManifest[
 		},
 		get membership() {
 			return membership(paid);
+		},
+		get change() {
+			return change(frame);
 		},
 		get roastSolo() {
 			return roastSolo(frame);

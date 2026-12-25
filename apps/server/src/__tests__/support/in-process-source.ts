@@ -394,7 +394,12 @@ function createInProcessSource(options: InProcessOptions = {}): {
 			probe.liveCoverAsked.push(url);
 			const ctx = probe.ctx;
 			if (!ctx) return fail("unavailable", "source stopped");
-			return ctx.storeImage(Buffer.from(IN_PROCESS_TIER_ICON_BASE64, "base64"));
+			return ctx.storeImage(
+				Buffer.concat([
+					Buffer.from(IN_PROCESS_TIER_ICON_BASE64, "base64"),
+					Buffer.from([probe.liveCoverAsked.length]),
+				]),
+			);
 		},
 		async fetchVideoViews(identity) {
 			probe.videoViewsAsked.push(identity);

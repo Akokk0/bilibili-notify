@@ -97,4 +97,4 @@ export type {
 	RoastSoloCardInput,
 } from "./templates/roast-card";
 export type { SuperchatCardInput, SuperchatCardView } from "./templates/superchat-card";
-export type { CardColorOptions, CardSkinChoice } from "./types";
+export type { ChangeCardInput, CardColorOptions, CardSkinChoice } from "./types";

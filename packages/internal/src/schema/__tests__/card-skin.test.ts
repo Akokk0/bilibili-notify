@@ -503,11 +503,11 @@ describe("DEFAULT_CARD_SKIN", () => {
 	// 锐评两张与词云原来长在旧默认皮肤上、由出厂默认展开继承,旧默认删掉时它们差点跟着
 	// 静默消失:这三种整张是一个固定内置块,没有原子块、也不在「拆得开的复合块」表里,
 	// 四种可编辑卡的门一条都照不到它们,出图时只会悄悄回落兜底 —— 真机才看得见。
-	it("七种卡一张都不少", () => {
+	it("八种卡一张都不少", () => {
 		expect(Object.keys(DEFAULT_CARD_SKIN.cards).sort()).toEqual([...CARD_KINDS].sort());
 	});
 
-	it("七种卡的外框底色都由皮肤 CSS 写(frame 规则),不靠外框自画", () => {
+	it("八种卡的外框底色都由皮肤 CSS 写(frame 规则),不靠外框自画", () => {
 		for (const kind of CARD_KINDS) {
 			expect(DEFAULT_CARD_SKIN.cards[kind]?.css ?? "").toMatch(
 				/\[data-bn="frame"\]\{[^}]*background:var\(--bn-knob-wallpaper,/,
@@ -520,7 +520,7 @@ describe("DEFAULT_CARD_SKIN", () => {
 	 * 白纱靠的是各卡 CSS 里那个兜底。**逐卡钉死兜底值**:从前三档由变量注入、CSS 共用
 	 * 一句,现在写成同一个数也编译得过、门也绿,只有像素门会红 —— 那太晚了。
 	 */
-	it("七种卡的玻璃层吃旋钮变量,兜底值就是各卡原来的白纱基线", () => {
+	it("八种卡的玻璃层吃旋钮变量,兜底值就是各卡原来的白纱基线", () => {
 		const BASELINE: Record<string, string> = {
 			live: ".82",
 			post: ".82",
@@ -529,6 +529,7 @@ describe("DEFAULT_CARD_SKIN", () => {
 			roastBoard: ".86",
 			roastSolo: ".86",
 			wordcloud: ".82",
+			change: ".82",
 		};
 		for (const kind of CARD_KINDS) {
 			const css = DEFAULT_CARD_SKIN.cards[kind]?.css ?? "";
@@ -558,7 +559,7 @@ describe("DEFAULT_CARD_SKIN", () => {
 		for (const v of used) expect(declared, v).toContain(v);
 	});
 
-	it("七种卡都在,id 是保留字", () => {
+	it("八种卡都在,id 是保留字", () => {
 		for (const kind of CARD_KINDS) expect(DEFAULT_CARD_SKIN.cards[kind], kind).toBeDefined();
 		expect(DEFAULT_CARD_SKIN_ID).toBe("default");
 	});
@@ -1386,6 +1387,18 @@ const FIELDS: Record<string, string[]> = {
 		"membership.announcement:text",
 	],
 	roastBoard: ["report.days:number"],
+	change: [
+		"creator.name:text",
+		"creator.avatar:image",
+		"change.label:text",
+		"change.time:text",
+		"change.before:text",
+		"change.after:text",
+		"change.beforeImage:image",
+		"change.afterImage:image",
+		"change.avatar:bool",
+		"change.long:bool",
+	],
 	roastSolo: ["creator.name:text", "creator.avatar:image", "report.days:number"],
 	wordcloud: ["creator.name:text", "creator.avatar:image"],
 };
@@ -1446,6 +1459,7 @@ const BLOCKS: Record<string, Record<string, string[]>> = {
 	roastBoard: {
 		body: [],
 	},
+	change: { body: [] },
 	roastSolo: {
 		body: [],
 	},
@@ -1502,7 +1516,7 @@ it("读入旧直播皮肤时复用原有的人气和观众块，同一行的粉�
 	]);
 });
 describe("㉔ 词表全集:卡种键、字段、块、挂点", () => {
-	it("七个卡种键(顺序也钉)", () => {
+	it("八个卡种键(顺序也钉)", () => {
 		expect([...CARD_KINDS]).toEqual([
 			"live",
 			"post",
@@ -1511,10 +1525,11 @@ describe("㉔ 词表全集:卡种键、字段、块、挂点", () => {
 			"roastBoard",
 			"roastSolo",
 			"wordcloud",
+			"change",
 		]);
 	});
 
-	it("卡种键只有一套 `CardKind`(㉔e 把从前的四种卡与七种卡两套收成了一套):七个键一个不多一个不少", () => {
+	it("卡种键只有一套 `CardKind`(㉔e 把从前的四种卡与七种卡两套收成了一套):八个键一个不多一个不少", () => {
 		expect([...CardKindSchema.options]).toEqual([
 			"live",
 			"post",
@@ -1523,6 +1538,7 @@ describe("㉔ 词表全集:卡种键、字段、块、挂点", () => {
 			"roastBoard",
 			"roastSolo",
 			"wordcloud",
+			"change",
 		]);
 	});
 

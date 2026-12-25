@@ -40,6 +40,7 @@ import {
 	rowMapOf,
 } from "@bilibili-notify/internal";
 import { h, type VNode } from "vue";
+import { CHANGE_BLOCKS } from "../blocks/change";
 import { type CardPropsByKind, FRAMES, type FrameExtra, rankAttrs } from "../blocks/frames";
 import { LIVE_BLOCKS } from "../blocks/live";
 import { MEMBERSHIP_BLOCKS } from "../blocks/membership";
@@ -70,6 +71,7 @@ const BLOCK_TABLES: Record<CardKind, Record<string, BlockRenderer<never>>> = {
 	live: LIVE_BLOCKS,
 	post: POST_BLOCKS,
 	superchat: SUPERCHAT_BLOCKS,
+	change: CHANGE_BLOCKS,
 	membership: MEMBERSHIP_BLOCKS,
 	roastBoard: ROAST_BOARD_BLOCKS,
 	roastSolo: ROAST_SOLO_BLOCKS,

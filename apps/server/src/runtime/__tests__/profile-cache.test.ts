@@ -103,6 +103,7 @@ describe("profile-cache", () => {
 		await writer.write(A, update);
 		keep.mockResolvedValue(false);
 		await writer.write(A, { followers: 11 });
+		expect(changes.mock.calls[1]?.[0].previousImage).toBe(OLD_AVATAR);
 		expect(changes.mock.calls.map(([v]) => [v.feature, v.before, v.image?.ref ?? v.after])).toEqual(
 			[
 				["profileName", "甲", "乙"],
@@ -359,4 +360,50 @@ it("房间资料独立落盘，重启后仅提醒实际变化，局部更新、�
 		["liveCover", undefined, next.cover.url],
 	]);
 	await restored.close();
+});
+
+it("固定封面只存当前引用，同图换址不提醒，获取失败后补图不重推", async () => {
+	const changes = vi.fn();
+	bus.on("subscription-field-changed", changes);
+	const controller = new AbortController();
+	const second = "b".repeat(64) + ".png";
+	const fetch = vi.fn(async () => ({ ok: true as const, ref: OLD_AVATAR }));
+	const keep = vi.fn(async () => true);
+	const onError = vi.fn();
+	const report = (file: string) =>
+		updateRoomProfile(
+			subscriptionState,
+			bus,
+			A,
+			{ cover: { url: "https://example.invalid/" + file } },
+			controller.signal,
+			{ fetch, keep, onError },
+		);
+	await report("a");
+	await report("a?v=1");
+	expect(fetch).toHaveBeenCalledTimes(1);
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
+	await report("b");
+	expect(changes).not.toHaveBeenCalled();
+	fetch.mockResolvedValueOnce({ ok: true, ref: second });
+	await report("c");
+	expect(keep).toHaveBeenCalledWith(OLD_AVATAR);
+	expect(changes.mock.calls[0]?.[0]).toMatchObject({
+		previousImage: OLD_AVATAR,
+		image: { ref: second },
+	});
+	expect(await subscriptionState.listImageRefs()).toEqual([second]);
+	fetch.mockRejectedValueOnce(new Error("下载失败"));
+	await report("d");
+	expect(onError).toHaveBeenCalledOnce();
+	expect(await subscriptionState.listImageRefs()).toEqual([]);
+	await report("d");
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
+	expect(changes).toHaveBeenCalledTimes(2);
+	fetch.mockImplementationOnce(async () => {
+		controller.abort();
+		return { ok: true, ref: second };
+	});
+	await report("e");
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
 });

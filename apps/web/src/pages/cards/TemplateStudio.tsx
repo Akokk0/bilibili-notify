@@ -377,6 +377,8 @@ function starter(
 							'<header><img src="{viewer.avatar}">{viewer.name} {superchat.amount}</header><p bn-hook="message">{superchat.text}</p>',
 						membership:
 							'<header><img src="{viewer.avatar}">{viewer.name}</header><h2 bn-hook="tier">{membership.tierName}</h2><p>{membership.announcement}</p>',
+						change:
+							'<header><img bn-if="creator.avatar" src="{creator.avatar}">{creator.name} · {change.label}</header><small>{change.time}</small><p bn-if="change.before">{change.before}</p><img bn-if="change.beforeImage" src="{change.beforeImage}"><p>{change.after}</p><img bn-if="change.afterImage" src="{change.afterImage}">',
 						roastSolo:
 							'<h2>{creator.name} · {report.score}%</h2><p bn-hook="verdict">{report.verdict}</p><p bn-for="report.highlights"><b>{item.label}</b> {item.comment}</p>',
 						roastBoard:

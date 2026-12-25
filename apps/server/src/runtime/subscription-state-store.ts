@@ -39,8 +39,11 @@ export interface SubscriptionState {
 	 * 这里只放引用(`avatar`);所以这座仓是图库的一家引用方,见 {@link SubscriptionStateStore.listImageRefs}。
 	 */
 	cachedProfile?: CreatorProfile;
-	/** 房间资料跨场次保留。封面只记去掉查询参数的地址，发送时才取图。 */
-	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & { coverUrl?: string };
+	/** 房间资料跨场次保留。固定封面记去掉查询参数的地址，开启封面提醒时再存图库引用。 */
+	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & {
+		coverUrl?: string;
+		cover?: ImageRef;
+	};
 	/** 资料缓存不保留空签名。记录来源明确给过空串，重启后仍能区分首次取得与重新填写。 */
 	bioCleared?: true;
 }
@@ -66,7 +69,7 @@ export interface SubscriptionStateStore {
 	load(): Promise<void>;
 	/**
 	 * 所有订阅资料里存进图库的头像(去重)—— 图库清扫要的「这一家引用着谁」,装配时登记成引用方交出去。
-	 * 两支订阅的 `avatar` 都算;B 站头像的来源网址不在核心资料缓存里,不算。
+	 * 资料头像和直播间固定封面都算;B 站头像的来源网址不在核心资料缓存里,不算。
 	 *
 	 * 读的是内存里最新的那一份(patch 在写盘之前就换了它)。还没载入就被问,先把盘上的载进来再答 ——
 	 * 清扫要是赶在开机载入之前,拿一份空名单去删图,所有拓展订阅的头像过了宽限期就没了。
@@ -205,6 +208,8 @@ export function createSubscriptionStateStore(
 				const avatar = record.cachedProfile?.avatar;
 				// 盘上是裸 JSON.parse 读出来的,不是字符串的不当引用。
 				if (typeof avatar === "string") refs.add(avatar);
+				const cover = record.cachedLiveRoom?.cover;
+				if (typeof cover === "string") refs.add(cover);
 			}
 			return [...refs];
 		},

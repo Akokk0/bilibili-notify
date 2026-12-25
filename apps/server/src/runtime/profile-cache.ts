@@ -129,6 +129,8 @@ export function createProfileCacheWriter(opts: {
 		const previousBio = prev?.bio ?? (state?.bioCleared ? "" : undefined);
 		const avatar =
 			update.avatar === undefined ? await carryOverAvatar(id, prev?.avatar) : update.avatar;
+		const previousImage =
+			avatar && avatar !== prev?.avatar ? await carryOverAvatar(id, prev?.avatar) : undefined;
 		const bio = update.bio === "" ? undefined : (update.bio ?? prev?.bio);
 		const followers = update.followers ?? prev?.followers;
 		const fanClubName = update.fanClubName ?? prev?.fanClubName;
@@ -166,6 +168,7 @@ export function createProfileCacheWriter(opts: {
 					subscriptionId: id,
 					feature: "profileAvatar",
 					image: { ref: next.avatar },
+					...(previousImage && { previousImage }),
 				});
 			}
 			reportFieldChange(opts.bus, id, "profileBio", previousBio, update.bio);

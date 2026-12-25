@@ -2394,7 +2394,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			}),
 		]);
 
-		// 初次取得固定封面不抓图，开关启用后只为变化的新图取一次引用。
+		// 首张固定封面留作对照，重复上报不再抓图。
 		const cover = (url: string) =>
 			probe.reportLive(EXT.alice, {
 				kind: "room",
@@ -2407,7 +2407,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			cover(next);
 			cover(next);
 			await waitPushes("liveCover", 1);
-			expect(probe.liveCoverAsked).toEqual([next]);
+			expect(probe.liveCoverAsked).toEqual(["https://example.invalid/first.jpg", next]);
 		} finally {
 			await patchCore({ defaults: { features: { liveCover: false } } });
 		}

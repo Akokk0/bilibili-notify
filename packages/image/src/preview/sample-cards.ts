@@ -44,6 +44,7 @@ import {
 	SVG_AVATAR_BLUE,
 	SVG_AVATAR_PINK,
 	SVG_COVER,
+	SVG_PREVIOUS_COVER,
 } from "./sample-images";
 
 /** 一份示例 props 就是该卡种的真 props。 */
@@ -419,8 +420,65 @@ function roastSoloSample(): SampleProps<"roastSolo"> {
 	};
 }
 
-// ── 词云卡 ────────────────────────────────────────────────────────────────────
+// ── 变更提醒卡 ────────────────────────────────────────────────────────────────────
 
+function changeSample(scene: string, options: SampleCardOptions): SampleProps<"change"> {
+	const creator = {
+		name: options.creator?.creatorName ?? packageText("image.preview.sample-cards.3"),
+		avatar: options.creator?.creatorAvatarUrl ?? SVG_AVATAR_BLUE,
+	};
+	const base = {
+		creator,
+		label: resolvePreviewScene("change", scene).label,
+		time: "06-01 20:00",
+	};
+	switch (scene) {
+		case "profile-avatar":
+			return {
+				...base,
+				creator: { ...creator, avatar: SVG_AVATAR_PINK },
+				avatar: true,
+				beforeImage: SVG_AVATAR_BLUE,
+				afterImage: SVG_AVATAR_PINK,
+			};
+		case "live-cover":
+			return {
+				...base,
+				beforeImage: SVG_PREVIOUS_COVER,
+				afterImage: SVG_COVER,
+			};
+		case "profile-bio":
+			return {
+				...base,
+				long: true,
+				before: packageText("internal.change.oldBio"),
+				after: packageText("internal.change.newBio"),
+			};
+		case "fan-club-name":
+			return {
+				...base,
+				before: packageText("internal.change.oldClub"),
+				after: packageText("internal.change.newClub"),
+			};
+		case "live-title":
+			return {
+				...base,
+				long: true,
+				before: packageText("internal.change.oldTitle"),
+				after: packageText("internal.change.newTitle"),
+			};
+		case "live-area":
+			return {
+				...base,
+				before: packageText("internal.change.oldArea"),
+				after: packageText("internal.change.newArea"),
+			};
+		default:
+			return { ...base, before: creator.name + " 01", after: creator.name };
+	}
+}
+
+// ── 词云卡 ────────────────────────────────────────────────────────────────────
 function wordCloudSample(): SampleProps<"wordcloud"> {
 	// 画布上的词由 `wordCloudInitScript` 另行追加(几百 KB 的脚本),卡壳这一半不带词 ——
 	// 预览里那块画布是空的,皮肤能改的也正是卡壳这一半。
@@ -441,6 +499,7 @@ const SAMPLES: {
 	membership: (_scene, options) => membershipSample(options.membershipTier),
 	roastBoard: roastBoardSample,
 	roastSolo: roastSoloSample,
+	change: changeSample,
 	wordcloud: wordCloudSample,
 };
 

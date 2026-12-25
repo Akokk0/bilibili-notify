@@ -6,7 +6,7 @@ import { packageText } from "../texts";
 /**
  * 卡片皮肤契约（ADR-0014、ADR-0058）。v2 使用块布局，v3 可按卡种编写完整模板。
  * 公开字段与变量在这里声明，HTML、CSS 和资源引用在服务端校验。
- * 默认七张卡也必须能按第三方包的格式无损导入、编辑和导出。
+ * 所有默认卡片也必须能按第三方包的格式无损导入、编辑和导出。
  */
 
 // ---- 版本 -------------------------------------------------------------------
@@ -1549,6 +1549,11 @@ export const BLOCK_CARD_SKIN: CardSkinManifest = {
 			css: `${FRAME_BG_USER}${FRAME_PAD}${GLASS_ROAST}`,
 			blocks: [at("body", full(1))],
 		},
+		change: {
+			width: 600,
+			css: `${FRAME_BG_USER}${FRAME_PAD}${GLASS_ROAST}`,
+			blocks: [at("body", full(1))],
+		},
 		roastSolo: {
 			width: 430,
 			css: `${FRAME_BG_USER}${FRAME_PAD}${GLASS_ROAST}`,
@@ -1583,7 +1588,7 @@ export function fallbackCard(
 	version: CardSkinManifest["schemaVersion"],
 ): CardSkinCard {
 	const skin = version === 2 ? BLOCK_CARD_SKIN : DEFAULT_CARD_SKIN;
-	// oxlint-disable-next-line typescript/no-non-null-assertion -- 两份出厂皮肤都覆盖七个卡种
+	// oxlint-disable-next-line typescript/no-non-null-assertion -- 两份出厂皮肤都覆盖所有卡种
 	return skin.cards[kind]!;
 }
 

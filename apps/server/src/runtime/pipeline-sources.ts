@@ -92,6 +92,7 @@ export function createSourceRegistrations(
 		| "subscriptionStore"
 		| "configStore"
 		| "bus"
+		| "keepProfileImage"
 		| "profileReports"
 		| "subscriptionStateStore"
 		| "problems"
@@ -140,7 +141,21 @@ export function createSourceRegistrations(
 					opts.serviceCtx.track(
 						roomWrites
 							.run(id, () =>
-								updateRoomProfile(opts.subscriptionStateStore, opts.bus, id, details, active),
+								updateRoomProfile(
+									opts.subscriptionStateStore,
+									opts.bus,
+									id,
+									details,
+									active,
+									features.liveCover
+										? {
+												fetch: opts.sources.get(identity.sourceKey)?.fetchLiveCover,
+												keep: opts.keepProfileImage,
+												onError: (error) =>
+													log.warn(logText("log.profile.writeFailed"), { identity, error }),
+											}
+										: undefined,
+								),
 							)
 							.catch((error: unknown) => {
 								log.warn(logText("log.profile.writeFailed"), { identity, error });

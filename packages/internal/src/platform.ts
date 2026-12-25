@@ -162,8 +162,8 @@ export type SubscriptionOp =
 /** 文字提醒展示前后两次的值。图片提醒只发送新图，避免把图库引用当作文案。 */
 export type SubscriptionFieldChange = { subscriptionId: string } & (
 	| { feature: Exclude<ChangeKey, "profileAvatar" | "liveCover">; before: string; after: string }
-	| { feature: "profileAvatar"; image: { ref: ImageRef } }
-	| { feature: "liveCover"; image: PostImage }
+	| { feature: "profileAvatar"; previousImage?: ImageRef; image: { ref: ImageRef } }
+	| { feature: "liveCover"; previousImage?: ImageRef; image: PostImage }
 );
 
 /**
