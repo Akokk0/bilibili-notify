@@ -107,9 +107,26 @@ export function createPipelineDelivery(
 		subscriptionOf: (subscriptionId) => {
 			const subscription = opts.subscriptionStore.findById(subscriptionId);
 			if (!subscription) return undefined;
+			const group = subscription.subscriptionGroupId
+				? opts.configStore
+						.getSubscriptionGroups()
+						.find((item) => item.id === subscription.subscriptionGroupId)
+				: undefined;
+			const groupAvatar = group
+				? opts.subscriptionStateStore.get(group.avatarSubscriptionId)?.cachedProfile?.avatar
+				: undefined;
 			return {
 				subscription,
 				profile: opts.subscriptionStateStore.get(subscription.id)?.cachedProfile,
+				...(group
+					? {
+							group: {
+								subscriptionGroupId: group.id,
+								name: group.name,
+								...(groupAvatar ? { avatar: groupAvatar } : {}),
+							},
+						}
+					: {}),
 			};
 		},
 	};

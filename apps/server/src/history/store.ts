@@ -8,7 +8,7 @@ import type {
 	DeliveryResult,
 	FeatureKey,
 	HistoryEntry,
-	HistoryRowIdentity,
+	HistoryGroupSnapshot,
 	HistoryMessage,
 	HistoryPayload,
 	Identity,
@@ -88,6 +88,8 @@ export interface NewHistoryEntry {
 	 * 写行前先续期 —— 续不上(图已经不在了)这一格就不写,行照写。
 	 */
 	avatarSnapshot?: ImageRef;
+	/** 写入时若成员属于聚合，记录聚合名称与头像快照；头像引用同样经图库续期。 */
+	groupSnapshot?: HistoryGroupSnapshot;
 }
 
 /**
@@ -103,7 +105,9 @@ interface HistoryQuery {
 	limit?: number;
 	since?: string;
 	feature?: FeatureKey;
-	matchesSubscription?: (row: HistoryRowIdentity) => boolean;
+	matchesSubscription?: (
+		row: Pick<HistoryEntry, "subscriptionId" | "identity" | "groupSnapshot">,
+	) => boolean;
 }
 
 interface DailyAggregateOptions {
@@ -525,6 +529,14 @@ export function createHistoryStore(opts: CreateHistoryStoreOptions): HistoryStor
 			const createdAt = new Date().toISOString();
 			const messages = await reduceAll(input.messages, id, 0, input.feature);
 			const avatarSnapshot = await keptAvatar(input.avatarSnapshot);
+			const groupAvatar = await keptAvatar(input.groupSnapshot?.avatar);
+			const groupSnapshot = input.groupSnapshot
+				? {
+						subscriptionGroupId: input.groupSnapshot.subscriptionGroupId,
+						name: input.groupSnapshot.name,
+						...(groupAvatar ? { avatar: groupAvatar } : {}),
+					}
+				: undefined;
 			// 键的顺序就是盘上的顺序,与迁移器(`migration/history.ts`)改出来的老行同一个排法。
 			const entry = validated({
 				id,
@@ -539,6 +551,7 @@ export function createHistoryStore(opts: CreateHistoryStoreOptions): HistoryStor
 				messages,
 				nameSnapshot: input.nameSnapshot,
 				avatarSnapshot,
+				...(groupSnapshot ? { groupSnapshot } : {}),
 			});
 			await appendJsonl(dayFile(createdAt), [entry]);
 			if (input.filteredBy === undefined) open.set(key, entry);
@@ -1003,8 +1016,13 @@ export async function collectImageRefs(path: string): Promise<ImageRef[]> {
 	for (const line of await readAllLinesStrict(path)) {
 		const record = tryParse(line);
 		if (typeof record !== "object" || record === null) continue;
-		const { messages, avatarSnapshot } = record as { messages?: unknown; avatarSnapshot?: unknown };
+		const { messages, avatarSnapshot, groupSnapshot } = record as {
+			messages?: unknown;
+			avatarSnapshot?: unknown;
+			groupSnapshot?: unknown;
+		};
 		take(avatarSnapshot);
+		take((groupSnapshot as { avatar?: unknown } | undefined)?.avatar);
 		if (!Array.isArray(messages)) continue;
 		for (const message of messages) {
 			const payload = (message as { payload?: { image?: unknown } } | null)?.payload;

@@ -24,6 +24,7 @@ import {
 	type DailyHistoryCountView,
 	type FollowersRefreshEntry,
 	type FollowersResponse,
+	groupHistoryKey,
 	HISTORY_DAILY_QUERY_KEY,
 	type HistoryDailyResponse,
 	type HistoryEntryView,
@@ -862,6 +863,21 @@ describe("handlePushEnvelope — push-events 子事件分发", () => {
 			expect(h.qc.getQueryData(HISTORY_DAILY_QUERY_KEY)).toBeUndefined();
 			expect(h.invalidate).not.toHaveBeenCalled();
 		});
+	});
+
+	it("history-recorded 携带 groupSnapshot 时会写入对应聚合历史缓存", () => {
+		const key = groupHistoryKey("g1", ["member-a"]);
+		h.qc.setQueryData<HistoryResponse>(key, { entries: [] });
+		const view = pushView("hg1", {
+			subscriptionId: "member-other",
+			groupSnapshot: { subscriptionGroupId: "g1", name: "楚河" },
+		});
+		handlePushEnvelope(
+			env({ type: "push-events", event: "history-recorded", data: view }),
+			h.qc,
+			h.toast,
+		);
+		expect(h.qc.getQueryData<HistoryResponse>(key)?.entries).toEqual([view]);
 	});
 
 	it("不识别的 event:不 push,不动 qc", () => {

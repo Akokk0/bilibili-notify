@@ -51,6 +51,7 @@ export function toHistoryView(
 		})),
 		nameSnapshot: entry.nameSnapshot,
 		avatarSnapshot: entry.avatarSnapshot,
+		...(entry.groupSnapshot ? { groupSnapshot: entry.groupSnapshot } : {}),
 	};
 }
 

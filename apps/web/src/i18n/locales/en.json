@@ -145,6 +145,7 @@
 	"semanticFilter.unconfiguredNotice": "Jev API Key is not configured yet, so semantic filtering will fail open until you configure it under Maid AI -> Jev.",
 	"history.group": "Subscription group",
 	"history.allSubscriptions": "All subscriptions",
+	"history.triggerAccount": "Triggered by",
 	"history.semanticFilter": "Semantic filter",
 	"history.silence.globalMute": "Global mute",
 	"history.silence.globalQuietHours": "Global quiet hours",

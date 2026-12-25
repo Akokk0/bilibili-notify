@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+	type ImageRef,
 	type PostFilterReason,
 	type Subscription,
 	subscriptionIdentityOf,
@@ -18,6 +19,7 @@ export interface PushHistoryReader {
 		| {
 				subscription: Subscription;
 				profile?: { name?: string; avatar?: string };
+				group?: { subscriptionGroupId: string; name: string; avatar?: ImageRef };
 		  }
 		| undefined;
 }
@@ -58,6 +60,7 @@ export function historyRecordFromSend(
 		messages: info.messages,
 		nameSnapshot: row.nameSnapshot,
 		...(row.avatarSnapshot ? { avatarSnapshot: row.avatarSnapshot } : {}),
+		...(row.groupSnapshot ? { groupSnapshot: row.groupSnapshot } : {}),
 	};
 }
 
@@ -90,6 +93,7 @@ export function historyRecordFromFilteredPost(
 		messages: [{ payload: { kind: "text", text }, role: "main" }],
 		nameSnapshot: row.nameSnapshot,
 		...(row.avatarSnapshot ? { avatarSnapshot: row.avatarSnapshot } : {}),
+		...(row.groupSnapshot ? { groupSnapshot: row.groupSnapshot } : {}),
 	};
 }
 
@@ -97,15 +101,25 @@ export function historyRecordFromFilteredPost(
 function rowIdentityOf(
 	subscriptionId: string,
 	lookups: PushHistoryReader,
-): Pick<NewHistoryEntry, "identity" | "nameSnapshot" | "avatarSnapshot"> | null {
+): Pick<NewHistoryEntry, "identity" | "nameSnapshot" | "avatarSnapshot" | "groupSnapshot"> | null {
 	const found = lookups.subscriptionOf(subscriptionId);
 	if (found === undefined) return null;
-	const { subscription, profile } = found;
+	const { subscription, profile, group } = found;
 	const identity = subscriptionIdentityOf(subscription);
+	const groupName = filled(group?.name);
 	return {
 		identity,
 		nameSnapshot: filled(profile?.name),
 		...(profile?.avatar ? { avatarSnapshot: profile.avatar } : {}),
+		...(group && groupName
+			? {
+					groupSnapshot: {
+						subscriptionGroupId: group.subscriptionGroupId,
+						name: groupName,
+						...(group.avatar ? { avatar: group.avatar } : {}),
+					},
+				}
+			: {}),
 	};
 }
 

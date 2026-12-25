@@ -6,7 +6,8 @@
  * B 站行「UID xxx」,拓展行「平台名 · 外部 id」—— 平台名照已装拓展的清单,拓展卸载了取不到就写拓展 id。
  */
 
-import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
+import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
+import { DEFAULT_ROAST_SCHEDULE } from "@bilibili-notify/internal/ai";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -85,6 +86,7 @@ function renderPanel(
 	entries: HistoryEntryView[],
 	subs: Subscription[] = [],
 	extensions?: readonly ExtensionEntryView[],
+	groups?: ReadonlyMap<string, SubscriptionGroup>,
 ) {
 	return render(
 		<MemoryRouter initialEntries={["/"]}>
@@ -92,6 +94,7 @@ function renderPanel(
 				entries={entries}
 				subs={subs}
 				targets={[]}
+				groups={groups}
 				sources={[
 					makeSource(),
 					...(extensions?.flatMap((one) => (one.id === DOUYIN.id ? [DOUYIN_SOURCE] : [])) ?? []),
@@ -316,5 +319,48 @@ describe("最近推送活动 · 不列被挡下的行", () => {
 		expect(screen.getByText("第九条")).toBeTruthy();
 		expect(screen.queryByText("过滤0")).toBeNull();
 		expect(screen.queryByText("已过滤")).toBeNull();
+	});
+});
+
+describe("最近推送活动 · 聚合订阅", () => {
+	it("成员当前在聚合内时显示当前聚合名（包括加入前没有 groupSnapshot 的记录）", () => {
+		const member: Subscription = {
+			...makeEmptySubscription({ sourceKey: "bilibili", externalId: "u1" }),
+			id: "s1",
+			subscriptionGroupId: "g1",
+			cachedProfile: { name: "成员A", refreshedAt: "t" },
+		};
+		const group: SubscriptionGroup = {
+			id: "g1",
+			name: "当前聚合名",
+			avatarSubscriptionId: "s1",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+			roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
+		};
+		renderPanel(
+			[row({ subscriptionId: "s1", nameSnapshot: "旧成员名" })],
+			[member],
+			undefined,
+			new Map([[group.id, group]]),
+		);
+		expect(screen.getByText("当前聚合名")).toBeTruthy();
+		expect(screen.queryByText("旧成员名")).toBeNull();
+	});
+
+	it("聚合解散或成员删除后回退到 groupSnapshot", () => {
+		renderPanel([
+			row({
+				subscriptionId: "s-deleted",
+				nameSnapshot: "旧成员名",
+				groupSnapshot: {
+					subscriptionGroupId: "g-old",
+					name: "快照聚合名",
+				},
+			}),
+		]);
+		expect(screen.getByText("快照聚合名")).toBeTruthy();
+		expect(screen.queryByText("旧成员名")).toBeNull();
 	});
 });

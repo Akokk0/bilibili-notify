@@ -206,8 +206,13 @@ export function handlePushEnvelope(env: WsEnvelope, qc: QueryClient, toast: Push
 		{
 			queryKey: GROUP_HISTORY_PREFIX,
 			predicate: ({ queryKey }) => {
+				const subscriptionGroupId = queryKey[2];
 				const memberIds = queryKey[3];
-				return Array.isArray(memberIds) && memberIds.includes(data.subscriptionId);
+				return (
+					(Array.isArray(memberIds) && memberIds.includes(data.subscriptionId)) ||
+					(typeof subscriptionGroupId === "string" &&
+						data.groupSnapshot?.subscriptionGroupId === subscriptionGroupId)
+				);
 			},
 		},
 		patchHistory,

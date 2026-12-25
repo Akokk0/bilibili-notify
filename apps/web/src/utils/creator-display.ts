@@ -8,9 +8,16 @@ import {
 	creatorAccountLabel,
 	displayNameOf,
 	type HistoryEntryView,
+	type SourceEntry,
+	type SubscriptionGroup,
 	subscriptionIdentityLabel,
 } from "@bilibili-notify/contract";
 import type { HistoryRowIdentity } from "@bilibili-notify/internal";
+import type { SubscriptionLookup } from "../pages/subscriptions/subscription-lookup";
+import {
+	type SubscriptionPlatform,
+	subscriptionPlatformOf,
+} from "../pages/subscriptions/subscription-source";
 import { identityColor, type Subscription, subscriptionIdentityOf } from "../types/domain";
 import { imageUrl } from "./image-url";
 
@@ -78,4 +85,88 @@ export function historyRowIdentity(
 	platform: { label: string; externalIdNoun?: string },
 ): string {
 	return subscriptionIdentityLabel(row.identity, platform);
+}
+
+export interface HistoryRowDisplay {
+	name: string;
+	avatar: string | undefined;
+	color: string;
+	platform: SubscriptionPlatform;
+	isGrouped: boolean;
+	currentGroup: SubscriptionGroup | undefined;
+	triggerMember: {
+		name: string;
+		accountLabel: string;
+		sub: Subscription | undefined;
+	};
+}
+
+/**
+ * 历史行 / 时间轴的统一展示解析（Q2/Q3）：
+ * - 触发成员仍在某个聚合内 → 用当前聚合名与头像（含入组前的历史记录）；
+ * - 否则若记录带 `groupSnapshot` → 回退写入时的聚合名与头像（过了保留期不用快照图）；
+ * - 否则按普通订阅展示。
+ * 平台图标始终表示触发本次推送的来源账号。
+ */
+export function resolveHistoryRowDisplay(
+	entry: HistoryEntryView,
+	subs: SubscriptionLookup,
+	groupById: ReadonlyMap<string, SubscriptionGroup>,
+	sources: readonly SourceEntry[] | undefined,
+): HistoryRowDisplay {
+	const sub = subs.forRow(entry);
+	const platform = subscriptionPlatformOf(entry.identity, sources);
+	const accountLabel = creatorAccountLabel(entry.identity, platform, sub?.cachedProfile?.displayId);
+	const memberName = displayNameOf(
+		{ eventName: entry.nameSnapshot, profileName: sub?.cachedProfile?.name },
+		accountLabel,
+	);
+	const memberAvatar = historyRowAvatarUrl(entry, sub?.cachedProfile);
+	const memberColor = historyRowColor(entry, platform);
+	const currentGroup = sub?.subscriptionGroupId
+		? groupById.get(sub.subscriptionGroupId)
+		: undefined;
+	if (currentGroup) {
+		const avatarSub = subs.byId(currentGroup.avatarSubscriptionId);
+		const groupSnapshotAvatar =
+			!entry.isPastRetention &&
+			entry.groupSnapshot?.subscriptionGroupId === currentGroup.id &&
+			entry.groupSnapshot.avatar
+				? imageUrl(entry.groupSnapshot.avatar)
+				: undefined;
+		return {
+			name: currentGroup.name,
+			avatar: profileAvatarUrl(avatarSub?.cachedProfile) ?? groupSnapshotAvatar,
+			color: avatarSub
+				? subscriptionColor(avatarSub, subscriptionPlatformOf(avatarSub.identity, sources))
+				: memberColor,
+			platform,
+			isGrouped: true,
+			currentGroup,
+			triggerMember: { name: memberName, accountLabel, sub },
+		};
+	}
+	if (entry.groupSnapshot) {
+		return {
+			name: entry.groupSnapshot.name,
+			avatar:
+				entry.groupSnapshot.avatar && !entry.isPastRetention
+					? imageUrl(entry.groupSnapshot.avatar)
+					: undefined,
+			color: memberColor,
+			platform,
+			isGrouped: true,
+			currentGroup: undefined,
+			triggerMember: { name: memberName, accountLabel, sub },
+		};
+	}
+	return {
+		name: memberName,
+		avatar: memberAvatar,
+		color: memberColor,
+		platform,
+		isGrouped: false,
+		currentGroup: undefined,
+		triggerMember: { name: memberName, accountLabel, sub },
+	};
 }

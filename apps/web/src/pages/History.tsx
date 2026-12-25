@@ -1,9 +1,8 @@
 import {
-	creatorAccountLabel,
-	displayNameOf,
 	type ExtensionEntryView,
 	type SilenceReason,
 	type SourceEntry,
+	type SubscriptionGroup,
 } from "@bilibili-notify/contract";
 import {
 	Avatar,
@@ -43,8 +42,8 @@ import {
 	historyQueryKey,
 	groupHistoryKey,
 } from "../services/overview";
-import type { PushTarget, Subscription } from "../types/domain";
-import { historyRowAvatarUrl, historyRowColor } from "../utils/creator-display";
+import type { PushTarget } from "../types/domain";
+import { type HistoryRowDisplay, resolveHistoryRowDisplay } from "../utils/creator-display";
 import { imageUrl } from "../utils/image-url";
 import { hasDetails, headlineOf, messageCountOf } from "../utils/push-row";
 import { displayName } from "./subscriptions/helpers";
@@ -169,6 +168,8 @@ export default function History() {
 				e.id,
 				[
 					e.identity.externalId,
+					e.nameSnapshot ?? "",
+					e.groupSnapshot?.name ?? "",
 					sub?.cachedProfile?.displayId ?? "",
 					sub?.subscriptionGroupId ? groupById.get(sub.subscriptionGroupId)?.name : "",
 					sub ? displayName(sub, subscriptionPlatformOf(sub.identity, sources)) : "",
@@ -250,6 +251,7 @@ export default function History() {
 				<HistoryTable
 					entries={filtered}
 					subs={subs}
+					groupById={groupById}
 					targetById={targetById}
 					sources={sources}
 					extensions={extensionsQuery.data?.extensions}
@@ -262,12 +264,14 @@ export default function History() {
 function HistoryTable({
 	entries,
 	subs,
+	groupById,
 	targetById,
 	sources,
 	extensions,
 }: {
 	entries: HistoryEntryView[];
 	subs: SubscriptionLookup;
+	groupById: ReadonlyMap<string, SubscriptionGroup>;
 	targetById: Map<string, PushTarget>;
 	sources: readonly SourceEntry[] | undefined;
 	extensions: readonly ExtensionEntryView[] | undefined;
@@ -298,7 +302,8 @@ function HistoryTable({
 						<HistoryRow
 							key={e.id}
 							entry={e}
-							sub={subs.forRow(e)}
+							subs={subs}
+							groupById={groupById}
 							target={e.targetId ? targetById.get(e.targetId) : undefined}
 							sources={sources}
 							extensions={extensions}
@@ -346,14 +351,16 @@ function targetLabelOf(entry: HistoryEntryView, target: PushTarget | undefined):
 
 function HistoryRow({
 	entry,
-	sub,
+	subs,
+	groupById,
 	target,
 	sources,
 	extensions: _extensions,
 	isLast,
 }: {
 	entry: HistoryEntryView;
-	sub: Subscription | undefined;
+	subs: SubscriptionLookup;
+	groupById: ReadonlyMap<string, SubscriptionGroup>;
 	target: PushTarget | undefined;
 	sources: readonly SourceEntry[] | undefined;
 	extensions: readonly ExtensionEntryView[] | undefined;
@@ -369,20 +376,12 @@ function HistoryRow({
 			? silenceLabelOf(entry.messages.find((m) => m.ok === undefined && m.isSilenced))
 			: undefined;
 	// 平台显隐由来源投影决定，作者信息按头像、平台图标、名称排列。
-	const platform = subscriptionPlatformOf(entry.identity, sources);
-	// 优先 entry 写入期的 snapshot,订阅事后被删也能稳定显示。都没有就优先可读账号 / 身份标签(B 站行就是
-	// uid,抖音优先抖音号,ADR-0019 决策 73 / ADR-0050)。
-	const upName = displayNameOf(
-		{ eventName: entry.nameSnapshot, profileName: sub?.cachedProfile?.name },
-		creatorAccountLabel(entry.identity, platform, sub?.cachedProfile?.displayId),
-	);
-	// 头像快照是图库引用(只有拓展行有);没有快照 / 过了保留期就退到订阅现在的头像,再没有就是默认占位。
-	const upAvatar = historyRowAvatarUrl(entry, sub?.cachedProfile);
-	// 颜色跟着人走,与订阅卡同一个颜色(决策 73)。
-	const creatorColor = historyRowColor(entry, platform);
+	// 聚合内成员统一显示当前聚合名与头像（或解散/移出后的 groupSnapshot），展开后可见触发账号。
+	const display = resolveHistoryRowDisplay(entry, subs, groupById, sources);
+	const { name: upName, avatar: upAvatar, color: creatorColor, platform } = display;
 	const headline = headlineOf(entry);
 	const count = messageCountOf(entry);
-	const expandable = hasDetails(entry);
+	const expandable = hasDetails(entry) || display.isGrouped;
 	const targetLabel = targetLabelOf(entry, target);
 	// 画不画按钮**只看这一行带没带 `repush`**(ADR-0017 决策 6):服务端给「有目标、且行里还有没送到的
 	// 或被挡下的消息」的行带这一格,REST 与 WS 来的都带。不看行的状态 —— 本体补完、附加项还没发的行
@@ -479,7 +478,7 @@ function HistoryRow({
 			{repushOpen && repushCounts ? (
 				<RepushBar entry={entry} counts={repushCounts} onClose={() => setRepushOpen(false)} />
 			) : null}
-			{open ? <MessageList entry={entry} /> : null}
+			{open ? <MessageList entry={entry} display={display} /> : null}
 		</div>
 	);
 }
@@ -591,27 +590,51 @@ function RepushBar({
  * ⚠️ 「每一号只认它**最后那次**尝试」的判定**只在服务端有一份**(决策 16),面板不重做
  * 一遍。「这条被顶掉了」用的是本地就看得见的那件事:**后面还有一条补这一号的**。
  */
-function MessageList({ entry }: { entry: HistoryEntryView }) {
+function MessageList({ entry, display }: { entry: HistoryEntryView; display: HistoryRowDisplay }) {
+	const tx = useT();
 	return (
-		<ol
+		<div
 			data-bn="list-detail"
 			className="space-y-1.5 border-t border-bn-border-subtle bg-bn-surface-muted/50 px-4 py-2.5 pl-38"
 		>
-			{entry.messages.map((m, i) => {
-				const no = m.repushOf ?? i;
-				return (
-					<MessageItem
-						// oxlint-disable-next-line react/no-array-index-key -- 行内消息按序追加、从不重排删除,位置就是它在这一行里的身份
-						key={`${entry.id}-${i}`}
-						no={no}
-						message={m}
-						superseded={entry.messages.some((o, j) => j > i && o.repushOf === no)}
-						pastRetention={entry.isPastRetention === true}
-						filteredBy={entry.filteredBy}
-					/>
-				);
-			})}
-		</ol>
+			{display.isGrouped ? (
+				<div className="flex flex-wrap items-center gap-1.5 text-bn-xs text-bn-text-tertiary">
+					<span>{tx("history.triggerAccount")}</span>
+					{display.platform.showBadge ? (
+						<DescriptorIcon
+							descriptor={{
+								...display.platform,
+								shortLabel: display.platform.shortLabel ?? display.platform.label,
+								color: display.platform.color ?? "var(--color-bn-inactive)",
+							}}
+							label={display.platform.label}
+							fallbackIcon="globe"
+							size={13}
+						/>
+					) : null}
+					<span className="font-semibold text-bn-text-secondary">{display.triggerMember.name}</span>
+					{display.triggerMember.accountLabel !== display.triggerMember.name ? (
+						<span className="tabular-nums">· {display.triggerMember.accountLabel}</span>
+					) : null}
+				</div>
+			) : null}
+			<ol className="space-y-1.5">
+				{entry.messages.map((m, i) => {
+					const no = m.repushOf ?? i;
+					return (
+						<MessageItem
+							// oxlint-disable-next-line react/no-array-index-key -- 行内消息按序追加、从不重排删除,位置就是它在这一行里的身份
+							key={`${entry.id}-${i}`}
+							no={no}
+							message={m}
+							superseded={entry.messages.some((o, j) => j > i && o.repushOf === no)}
+							pastRetention={entry.isPastRetention === true}
+							filteredBy={entry.filteredBy}
+						/>
+					);
+				})}
+			</ol>
+		</div>
 	);
 }
 

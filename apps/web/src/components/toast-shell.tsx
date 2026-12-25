@@ -1,4 +1,4 @@
-import { creatorAccountLabel } from "@bilibili-notify/contract";
+import { creatorAccountLabel, type SubscriptionGroup } from "@bilibili-notify/contract";
 import { Btn, Icon, NoticeCard, NoticeStack, Pill } from "@bilibili-notify/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { FEATURE_DESCRIPTORS, PUSH_STATUS_META } from "../config/push-features";
 import { useSources } from "../hooks/useSources";
 import { i18n, useT } from "../i18n";
+import { GROUPS_QUERY_KEY } from "../pages/subscriptions/subscription-groups";
 import { subscriptionPlatformOf } from "../pages/subscriptions/subscription-source";
 import { SUBSCRIPTIONS_QUERY } from "../services/list-queries";
 import {
@@ -16,6 +17,7 @@ import {
 	useToastStore,
 } from "../store/notifications";
 import { headlineOf, messageCountOf } from "../utils/push-row";
+import { DescriptorIcon } from "./platform-meta";
 
 /**
  * 推送 toast 层(右下角)。卡与栈的壳子在 ui 的 NoticeCard / NoticeStack;
@@ -163,14 +165,35 @@ function ExtensionRowWho({ view }: { view: PushEventView }) {
 	const sub = qc
 		.getQueryData(SUBSCRIPTIONS_QUERY.queryKey)
 		?.find((item) => item.id === view.subscriptionId);
+	const groups = qc.getQueryData<SubscriptionGroup[]>(GROUPS_QUERY_KEY);
+	const platform = subscriptionPlatformOf(view.identity, sources);
+	const currentGroup = sub?.subscriptionGroupId
+		? groups?.find((group) => group.id === sub.subscriptionGroupId)
+		: undefined;
+	const groupName = currentGroup?.name ?? view.groupSnapshot?.name;
+	if (groupName) {
+		return (
+			<span className="flex min-w-0 items-center gap-1">
+				{platform.showBadge ? (
+					<DescriptorIcon
+						descriptor={{
+							...platform,
+							shortLabel: platform.shortLabel ?? platform.label,
+							color: platform.color ?? "var(--color-bn-inactive)",
+						}}
+						label={platform.label}
+						fallbackIcon="globe"
+						size={13}
+					/>
+				) : null}
+				<span className="min-w-0 truncate">{groupName}</span>
+			</span>
+		);
+	}
 	return (
 		// 外部 id 可以很长(抖音的 sec_uid 七八十个字符),截断而不是把「N 条」胶囊挤出卡外。
 		<span className="min-w-0 truncate tabular-nums">
-			{creatorAccountLabel(
-				view.identity,
-				subscriptionPlatformOf(view.identity, sources),
-				sub?.cachedProfile?.displayId,
-			)}
+			{creatorAccountLabel(view.identity, platform, sub?.cachedProfile?.displayId)}
 		</span>
 	);
 }

@@ -145,6 +145,7 @@
 	"semanticFilter.unconfiguredNotice": "尚未設定 Jev API 金鑰，語義過濾暫不會實際攔截；請前往「女僕 AI → Jev」填寫後生效。",
 	"history.group": "聚合訂閱",
 	"history.allSubscriptions": "所有訂閱",
+	"history.triggerAccount": "觸發帳號",
 	"history.semanticFilter": "語義過濾",
 	"history.silence.globalMute": "全域靜音",
 	"history.silence.globalQuietHours": "全域勿擾時段",

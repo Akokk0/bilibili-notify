@@ -1,5 +1,4 @@
 import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
-import { displayNameOf } from "@bilibili-notify/contract";
 import { formatAgo, formatCount } from "@bilibili-notify/internal/format";
 import { needsLiveMonitor } from "@bilibili-notify/internal/live-monitor";
 import {
@@ -58,7 +57,7 @@ import {
 	type PushTarget,
 	type Subscription,
 } from "../types/domain";
-import { historyRowAvatarUrl, historyRowColor, historyRowIdentity } from "../utils/creator-display";
+import { historyRowIdentity, resolveHistoryRowDisplay } from "../utils/creator-display";
 import { headlineOf, messageCountOf } from "../utils/push-row";
 import { DeltaTag, Sparkline } from "./stats/charts";
 import { displayName, profileAvatarUrl, subscribedFeatures } from "./subscriptions/helpers";
@@ -374,16 +373,20 @@ function AiInsightStrip({ tip }: { tip: React.ReactNode }) {
 	);
 }
 
+const EMPTY_GROUPS: ReadonlyMap<string, SubscriptionGroup> = new Map();
+
 export function TimelinePanel({
 	entries,
 	subs,
 	targets,
+	groups,
 	sources,
 	extensions: _extensions,
 }: {
 	entries: HistoryEntryView[];
 	subs: Subscription[];
 	targets: PushTarget[];
+	groups?: ReadonlyMap<string, SubscriptionGroup>;
 	/** 来源表 —— 拓展行对不上名字时写「平台名 · 外部 id」,平台名照描述符(取自清单)。没回来时写拓展 id。 */
 	sources?: readonly SourceEntry[];
 	/** 装着的拓展 —— 来源表里没有时退它的名字。 */
@@ -398,8 +401,6 @@ export function TimelinePanel({
 		for (const t of targets) m.set(t.id, t);
 		return m;
 	}, [targets]);
-	const platformFor = (identity: { sourceKey: string }) =>
-		subscriptionPlatformOf(identity, sources);
 	// 这一栏说的是发出去的推送:被静音 / 免扰挡下的行、被过滤的作品留的行都不算推送,不列(历史页照列),
 	// 也不占这六个位子。
 	const recent = entries
@@ -440,21 +441,12 @@ export function TimelinePanel({
 						}}
 					/>
 					{recent.map((h) => {
-						const sub = lookup.forRow(h);
-						// 优先 entry 自带的写入期 snapshot —— 订阅后续被删除仍能正确显示。都对不上就写身份:
-						// B 站行「UID xxx」,拓展行「平台名 · 外部 id」(决策 73)。
-						const name = displayNameOf(
-							{ profileName: h.nameSnapshot },
-							sub
-								? displayName(sub, platformFor(sub.identity))
-								: historyRowIdentity(h, platformFor(h.identity)),
+						const { name, avatar, color, platform } = resolveHistoryRowDisplay(
+							h,
+							lookup,
+							groups ?? EMPTY_GROUPS,
+							sources,
 						);
-						// 头像快照是图库引用(只有拓展行有);没有快照 / 过了保留期就退到订阅现在的头像,再没有就是默认占位。
-						const avatar = historyRowAvatarUrl(h, sub?.cachedProfile);
-						// 颜色跟着人走,与订阅卡同一个颜色(决策 73)。
-						const color = historyRowColor(h, platformFor(h.identity));
-						// 平台徽章显隐沿用来源投影：已知单来源且命中当前项时隐藏。
-						const platform = platformFor(h.identity);
 						const tone = familyTone(h.feature);
 						const status = PUSH_STATUS_META[h.status];
 						const marked = h.status !== "delivered";
@@ -866,6 +858,7 @@ export default function Overview() {
 					entries={history}
 					subs={subs}
 					targets={targets}
+					groups={groups.byId}
 					sources={sources}
 					extensions={extensionsQuery.data?.extensions}
 				/>

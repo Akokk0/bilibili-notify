@@ -49,7 +49,13 @@ const afterGrace = () => new Date(Date.now() + IMAGE_GRACE_MS + 60 * 60 * 1000);
 const imagesOnDisk = () => readdir(dataPath(dataDir, "images"));
 
 /** 记一行带一张图的历史(有目标,所以留重推原件),回行与图的引用。 */
-async function recordImageRow(bytes: Buffer, extra: { avatarSnapshot?: string } = {}) {
+async function recordImageRow(
+	bytes: Buffer,
+	extra: {
+		avatarSnapshot?: string;
+		groupSnapshot?: { subscriptionGroupId: string; name: string; avatar?: string };
+	} = {},
+) {
 	const entry = await runtime.historyStore.record({
 		pushId: crypto.randomUUID(),
 		feature: "post",
@@ -161,5 +167,41 @@ describe("createAppRuntime 里的推送历史与重推原件", () => {
 		const { ref: viaStore } = await recordImageRow(PNG_BYTES);
 		expect(viaStore).toBe(viaRuntime);
 		expect(await imagesOnDisk()).toEqual([viaRuntime]);
+	});
+
+	it("聚合头像快照来自另一条订阅:清掉资料缓存后,保留期内仍留住;水位线推过且原件删除后才收走", async () => {
+		const AVATAR_SUB = "e0000000-0000-4000-8000-000000000002";
+		const GROUP_ID = "55000000-0000-4000-8000-000000000001";
+		const groupAvatar = await putImage(runtime.profileImages, distinctPng(99));
+		await runtime.subscriptionStateStore.patch(AVATAR_SUB, {
+			cachedProfile: {
+				name: "聚合头像来源",
+				avatar: groupAvatar,
+				refreshedAt: "2026-10-04T00:00:00.000Z",
+			},
+		});
+		const { entry, day } = await recordImageRow(distinctPng(6), {
+			groupSnapshot: {
+				subscriptionGroupId: GROUP_ID,
+				name: "楚河",
+				avatar: groupAvatar,
+			},
+		});
+		expect(entry.groupSnapshot).toEqual({
+			subscriptionGroupId: GROUP_ID,
+			name: "楚河",
+			avatar: groupAvatar,
+		});
+		await runtime.subscriptionStateStore.prune([]);
+
+		const kept = await runtime.imageStore.sweep({ now: afterGrace() });
+		expect(kept.removed).not.toContain(groupAvatar);
+		expect(await imagesOnDisk()).toContain(groupAvatar);
+
+		await pushWatermark(day);
+		await rm(dataPath(dataDir, "history", "repush", day), { recursive: true });
+		const swept = await runtime.imageStore.sweep({ now: afterGrace() });
+		expect(swept.removed).toContain(groupAvatar);
+		expect(await imagesOnDisk()).not.toContain(groupAvatar);
 	});
 });

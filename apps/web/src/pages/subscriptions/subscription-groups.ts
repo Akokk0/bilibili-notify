@@ -11,9 +11,10 @@ import { displayName } from "./helpers";
 import type { SubscriptionPlatform } from "./subscription-source";
 
 export const GROUPS_PATH = "/api/subscriptions/groups";
+export const GROUPS_QUERY_KEY = ["subscriptions", "groups"] as const;
 export function useSubscriptionGroups(subs: readonly Subscription[] | undefined) {
 	const query = useQuery({
-		queryKey: ["subscriptions", "groups"],
+		queryKey: GROUPS_QUERY_KEY,
 		queryFn: () => api.get<SubscriptionGroup[]>(GROUPS_PATH),
 		enabled: subs?.some((sub) => sub.subscriptionGroupId) ?? false,
 	});

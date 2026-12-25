@@ -145,6 +145,7 @@
 	"semanticFilter.unconfiguredNotice": "尚未配置 Jev API 密钥，语义过滤暂不会真正拦截；请前往「女仆 AI → Jev」填写后生效。",
 	"history.group": "聚合订阅",
 	"history.allSubscriptions": "所有订阅",
+	"history.triggerAccount": "触发账号",
 	"history.semanticFilter": "语义过滤",
 	"history.silence.globalMute": "全局静音",
 	"history.silence.globalQuietHours": "全局免扰时段",

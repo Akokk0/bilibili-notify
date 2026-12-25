@@ -145,6 +145,7 @@
 	"semanticFilter.unconfiguredNotice": "Jev API キーが未設定のため、今はそのまま通過します。「メイド AI → Jev」で設定すると有効になります。",
 	"history.group": "購読グループ",
 	"history.allSubscriptions": "すべての購読",
+	"history.triggerAccount": "トリガーアカウント",
 	"history.semanticFilter": "セマンティックフィルター",
 	"history.silence.globalMute": "全体ミュート",
 	"history.silence.globalQuietHours": "全体の通知しない時間帯",
