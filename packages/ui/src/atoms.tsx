@@ -1024,7 +1024,7 @@ export interface CheckRowProps {
 
 /** 多选列表的选项行:粉色勾选方块 + 文本,checkbox 本体 sr-only。 */
 export function CheckRow({ checked, onChange, children, aside }: CheckRowProps) {
-	const shellCls = `flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-bn-base transition ${
+	const surfaceCls = `rounded-lg border px-2.5 py-2 text-bn-base transition ${
 		checked
 			? "border-bn-pink/60 bg-bn-pink/10 font-semibold text-bn-text-primary"
 			: "border-bn-border bg-bn-surface text-bn-text-secondary hover:border-bn-pink/40 hover:bg-bn-surface-muted"
@@ -1051,11 +1051,16 @@ export function CheckRow({ checked, onChange, children, aside }: CheckRowProps) 
 	);
 	if (aside !== undefined) {
 		return (
-			<div data-bn={hook} className={shellCls}>
+			<div
+				data-bn={hook}
+				className={`flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-2.5 ${surfaceCls}`}
+			>
 				<label className="relative flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
 					{inner}
 				</label>
-				<div className="flex shrink-0 items-center gap-1">{aside}</div>
+				<div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:justify-start">
+					{aside}
+				</div>
 			</div>
 		);
 	}
@@ -1064,7 +1069,7 @@ export function CheckRow({ checked, onChange, children, aside }: CheckRowProps) 
 			// 多选列表的一行 = 候选行。是 `<label>` 而不是 `<button>`(覆盖守卫扫不到
 			// 它),但形态与下拉菜单行、搜索结果同族,共用 option 不新造词。
 			data-bn={hook}
-			className={`relative cursor-pointer ${shellCls}`}
+			className={`relative flex cursor-pointer items-center gap-2.5 ${surfaceCls}`}
 		>
 			{inner}
 		</label>

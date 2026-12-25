@@ -26,6 +26,33 @@ import { useUiText } from "./texts";
 export const MODAL_HOOK = "modal";
 export const MODAL_SELECTOR = `[data-bn="${MODAL_HOOK}"]`;
 
+let openModalCount = 0;
+let savedBodyOverflow: string | null = null;
+let savedRootOverscrollY: string | null = null;
+
+function acquireScrollLock(): () => void {
+	if (typeof document === "undefined") return () => {};
+	if (openModalCount === 0) {
+		savedBodyOverflow = document.body.style.overflow;
+		savedRootOverscrollY = document.documentElement.style.overscrollBehaviorY;
+		document.body.style.overflow = "hidden";
+		document.documentElement.style.overscrollBehaviorY = "none";
+	}
+	openModalCount += 1;
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		openModalCount = Math.max(0, openModalCount - 1);
+		if (openModalCount === 0) {
+			document.body.style.overflow = savedBodyOverflow ?? "";
+			document.documentElement.style.overscrollBehaviorY = savedRootOverscrollY ?? "";
+			savedBodyOverflow = null;
+			savedRootOverscrollY = null;
+		}
+	};
+}
+
 export interface ModalShellProps {
 	children: ReactNode;
 	onCancel: () => void;
@@ -55,7 +82,11 @@ export function ModalShell({
 	customSections = false,
 }: ModalShellProps) {
 	const tx = useUiText();
-	const overflowCls = /\boverflow(?:-[xy])?-\S+/.test(bodyClassName) ? "" : "overflow-y-auto";
+	const overflowCls = /\boverflow(?:-[xy])?-\S+/.test(bodyClassName)
+		? ""
+		: "overflow-y-auto overscroll-y-contain";
+
+	useEffect(() => acquireScrollLock(), []);
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -67,7 +98,7 @@ export function ModalShell({
 	if (typeof document === "undefined") return null;
 	return createPortal(
 		<div
-			className="fixed inset-0 z-bn-modal flex items-center justify-center px-4 pb-4 pt-22"
+			className="fixed inset-0 z-bn-modal flex h-dvh items-end justify-center overscroll-contain pt-6 sm:items-center sm:px-4 sm:pb-4 sm:pt-22"
 			role="presentation"
 		>
 			<button
@@ -86,8 +117,8 @@ export function ModalShell({
 				// inline 压过一切 author 样式,等于皮肤给弹窗写的 max-height / overflow
 				// 永远失效。改成让调用方走 bodyClassName,这里只留必需的 width(运行时值)。
 				// 磨砂遮罩保持静止；只移动卡片，避免透明度动画使背景采样层反复切换。
-				className={`bn-anim-page-in relative max-h-full ${overflowCls} rounded-bn-card bg-bn-surface-strong text-bn-text-primary shadow-bn-elev ${bodyClassName}`}
-				style={{ width }}
+				className={`bn-anim-page-in relative max-h-[calc(100dvh-1.5rem)] w-full max-w-full ${overflowCls} rounded-t-bn-card rounded-b-none bg-bn-surface-strong text-bn-text-primary shadow-bn-elev sm:max-h-[calc(100dvh-6.5rem)] sm:w-[var(--bn-modal-w)] sm:rounded-bn-card ${bodyClassName}`}
+				style={{ "--bn-modal-w": `${width}px` } as CSSProperties}
 			>
 				{title || description ? (
 					// 有说明时整块留 mb-4、标题与说明之间只留 mt-1.5:说明是标题的下半句,
@@ -109,6 +140,7 @@ export function ModalShell({
 					</div>
 				) : null}
 				{customSections ? children : <div data-bn="modal-body">{children}</div>}
+				<div aria-hidden="true" className="h-[env(safe-area-inset-bottom)] shrink-0 sm:hidden" />
 			</div>
 		</div>,
 		document.body,

@@ -86,6 +86,70 @@ describe("ModalShell 的标题槽", () => {
 		shell();
 		const defaultClasses = screen.getByRole("dialog").className.split(/\s+/);
 		expect(defaultClasses).toContain("overflow-y-auto");
+		expect(defaultClasses).toContain("overscroll-y-contain");
+		expect(customClasses).not.toContain("overscroll-y-contain");
+	});
+
+	it("挂载时锁定页面滚动并阻止下拉穿透，卸载时恢复原有样式", () => {
+		document.body.style.overflow = "clip";
+		document.documentElement.style.overscrollBehaviorY = "auto";
+		const { unmount } = shell();
+		expect(document.body.style.overflow).toBe("hidden");
+		expect(document.documentElement.style.overscrollBehaviorY).toBe("none");
+		unmount();
+		expect(document.body.style.overflow).toBe("clip");
+		expect(document.documentElement.style.overscrollBehaviorY).toBe("auto");
+		document.body.style.overflow = "";
+		document.documentElement.style.overscrollBehaviorY = "";
+	});
+
+	it("多层弹窗叠加时按引用计数锁滚动，只关内层不提前解锁", () => {
+		document.body.style.overflow = "";
+		document.documentElement.style.overscrollBehaviorY = "";
+		const outer = shell({ title: "外层" });
+		const inner = shell({ title: "内层" });
+		expect(document.body.style.overflow).toBe("hidden");
+		expect(document.documentElement.style.overscrollBehaviorY).toBe("none");
+
+		inner.unmount();
+		expect(document.body.style.overflow).toBe("hidden");
+		expect(document.documentElement.style.overscrollBehaviorY).toBe("none");
+
+		outer.unmount();
+		expect(document.body.style.overflow).toBe("");
+		expect(document.documentElement.style.overscrollBehaviorY).toBe("");
+	});
+
+	it("手机端使用贴底动态视口抽屉并限制宽高，桌面端恢复居中定宽卡片", () => {
+		shell({ width: 400 });
+		const dialog = screen.getByRole("dialog");
+		const overlayClasses = dialog.parentElement?.className.split(/\s+/) ?? [];
+		for (const cls of [
+			"h-dvh",
+			"overscroll-contain",
+			"items-end",
+			"pt-6",
+			"sm:items-center",
+			"sm:px-4",
+			"sm:pb-4",
+			"sm:pt-22",
+		]) {
+			expect([cls, overlayClasses.includes(cls)]).toEqual([cls, true]);
+		}
+		const dialogClasses = dialog.className.split(/\s+/);
+		for (const cls of [
+			"max-h-[calc(100dvh-1.5rem)]",
+			"sm:max-h-[calc(100dvh-6.5rem)]",
+			"w-full",
+			"max-w-full",
+			"sm:w-[var(--bn-modal-w)]",
+			"rounded-t-bn-card",
+			"rounded-b-none",
+			"sm:rounded-bn-card",
+		]) {
+			expect([cls, dialogClasses.includes(cls)]).toEqual([cls, true]);
+		}
+		expect(dialog.style.getPropertyValue("--bn-modal-w")).toBe("400px");
 	});
 });
 
