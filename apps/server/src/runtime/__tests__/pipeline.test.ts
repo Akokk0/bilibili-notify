@@ -805,6 +805,27 @@ it("变更卡沿用订阅皮肤，旧图缺失只画新图，出图失败仍发�
 	]);
 });
 
+it("固定房间资料独立于场次，开启受限直播过滤不会因额外监听直播而漏掉标题变更", async () => {
+	const sub = biliSubOf("1");
+	sub.overrides = {
+		features: { liveTitle: true },
+		liveStart: { isRestrictedLiveFilterEnabled: true },
+	};
+	const liveTable = memoryLiveTable();
+	const c = setup({ subs: [sub], liveTable, supportedFeatures: ["liveTitle"] });
+	active = c;
+	await c.sourceReady;
+	liveTable.replace(sub.id, "bilibili", undefined, { isRestricted: true });
+	c.bus.emit("subscription-field-changed", {
+		subscriptionId: sub.id,
+		feature: "liveTitle",
+		before: "早场",
+		after: "晚场",
+	});
+	await settleTracked(c);
+	expect(await mainTexts()).toEqual([expect.stringContaining("早场 → 晚场")]);
+});
+
 it("变更按各自的开关进主消息，头像使用图库，封面获取失败退回文字", async () => {
 	const sub = biliSubOf("1");
 	sub.overrides.features = {

@@ -1,7 +1,6 @@
 import type { CardSkinChoice, ChangeCardInput, ImageRenderer } from "@bilibili-notify/image";
 import {
 	CHANGE_LABELS,
-	LIVE_CHANGE_KEYS,
 	type SubscriptionFieldChange,
 	type ImageRef,
 	type Disposable,
@@ -23,7 +22,6 @@ type Options = Pick<
 	| "subscriptionStateStore"
 	| "serviceCtx"
 	| "configStore"
-	| "liveTable"
 	| "readImage"
 	| "resolveImageRef"
 >;
@@ -107,12 +105,6 @@ export function bindChangePush(
 		const { defaults, timezone } = opts.configStore.getGlobals();
 		const eff = resolve(sub, defaults);
 		if (!eff.features[feature]) return;
-		if (
-			LIVE_CHANGE_KEYS.some((k) => k === feature) &&
-			eff.liveStart.isRestrictedLiveFilterEnabled &&
-			opts.liveTable?.get(id)?.details.isRestricted
-		)
-			return;
 		const profile = opts.subscriptionStateStore.get(id)?.cachedProfile;
 		const creator = { name: profile?.name || identity.externalId, avatar: profile?.avatar };
 		const skin = { cardSkin: eff.cardSkin, cardSkinKnobs: sub.overrides.cardSkinKnobs };
