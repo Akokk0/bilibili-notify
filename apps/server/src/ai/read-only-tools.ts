@@ -17,8 +17,10 @@ import {
 	ok,
 	type Result,
 	type Subscription,
+	type SubscriptionGroup,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
+import { GROUP_MEMORY_SOURCE_KEY, parseGroupMemoryIdentity } from "./creator-memory-store.js";
 import { CREATOR_READER_TEXTS } from "./creator-reader-texts.js";
 import type { CreatorStatsReader } from "./creator-stats.js";
 
@@ -69,6 +71,7 @@ export function attachReadOnlyTools(
 		timezone: () => string;
 		subscriptionStore: SubscriptionReader;
 		subscriptionStateStore: ProfileSource;
+		listGroups?: () => readonly SubscriptionGroup[];
 		/** 订阅所属平台的叫法(问来源登记表,见 `subscriptions/platform-label.ts`)。 */
 		platformLabel: (sourceKey: string) => string;
 		/** 订阅的身份标签(问来源登记表与拓展装载器,见 `subscriptions/platform-label.ts`)。 */
@@ -96,15 +99,36 @@ export function attachReadOnlyTools(
 			const identity = subscriptionIdentityOf(sub);
 			return creatorOf(identity.sourceKey, identity.externalId) === creator;
 		});
-	/** 作品与统计共用的前置:订阅着、统计读口接着、总开关开着。过了回订阅与读口,没过回失败。 */
+	/** 按 `creator` (`__group:<id>`) 找启用的聚合及其中启用的成员。 */
+	const enabledGroupBy = (
+		creator: string,
+	): { group: SubscriptionGroup; members: Subscription[] } | undefined => {
+		const identity = parseCreator(creator);
+		const subscriptionGroupId = identity ? parseGroupMemoryIdentity(identity) : undefined;
+		if (!subscriptionGroupId) return undefined;
+		const group = stores.listGroups?.().find((g) => g.id === subscriptionGroupId);
+		if (!group || !group.enabled) return undefined;
+		const members = stores.subscriptionStore
+			.list()
+			.filter((s) => s.enabled && s.subscriptionGroupId === group.id);
+		return members.length > 0 ? { group, members } : undefined;
+	};
+	/** 作品与统计共用的前置:订阅着或聚合启用着、统计读口接着、总开关开着。 */
 	const statsGate = (
 		creator: string,
-	): { sub: Subscription; stats: CreatorStatsReader } | Failure => {
-		const sub = subscribedBy(creator);
-		if (!sub) return fail("not_found", CREATOR_READER_TEXTS.notSubscribed(creator));
+	):
+		| {
+				sub?: Subscription;
+				group?: { group: SubscriptionGroup; members: Subscription[] };
+				stats: CreatorStatsReader;
+		  }
+		| Failure => {
+		const group = enabledGroupBy(creator);
+		const sub = group ? undefined : subscribedBy(creator);
+		if (!group && !sub) return fail("not_found", CREATOR_READER_TEXTS.notSubscribed(creator));
 		if (!stores.stats) return fail("unavailable", CREATOR_READER_TEXTS.statsUnwired);
 		if (!stores.stats.isEnabled()) return fail("not_configured", CREATOR_READER_TEXTS.statsOff);
-		return { sub, stats: stores.stats };
+		return { ...(group ? { group } : {}), ...(sub ? { sub } : {}), stats: stores.stats };
 	};
 	// 每次工具调用现取,不是接线那一刻的快照:接线发生在启动时,订阅却是
 	// 运行期随时增删的。
@@ -117,6 +141,7 @@ export function attachReadOnlyTools(
 				stores.platformLabel,
 				stores.identityLabel,
 				stores.liveNow,
+				stores.listGroups,
 			),
 		async searchCreators(sourceKey, query) {
 			const found = await stores.searchCreators(sourceKey, query);
@@ -132,6 +157,33 @@ export function attachReadOnlyTools(
 			});
 		},
 		async profile(creator) {
+			const grouped = enabledGroupBy(creator);
+			if (grouped) {
+				const profiles = grouped.members.map(
+					(m) => stores.subscriptionStateStore.get(m.id)?.cachedProfile,
+				);
+				let followerSum = 0;
+				let hasFollowers = false;
+				for (const profile of profiles) {
+					if (profile?.followers !== undefined) {
+						followerSum += profile.followers;
+						hasFollowers = true;
+					}
+				}
+				const avatarIdx = grouped.members.findIndex(
+					(m) => m.id === grouped.group.avatarSubscriptionId,
+				);
+				const bio =
+					(avatarIdx >= 0 ? profiles[avatarIdx]?.bio : undefined) ||
+					profiles.find((p) => p?.bio)?.bio;
+				return ok({
+					profile: {
+						name: grouped.group.name,
+						...(hasFollowers ? { followers: followerSum } : {}),
+						...(bio ? { bio } : {}),
+					},
+				});
+			}
 			const sub = subscribedBy(creator);
 			const cached = sub?.enabled
 				? stores.subscriptionStateStore.get(sub.id)?.cachedProfile
@@ -167,12 +219,30 @@ export function attachReadOnlyTools(
 		async recentPosts(creator, limit) {
 			const gate = statsGate(creator);
 			if ("code" in gate) return gate;
-			return ok({ posts: await gate.stats.recentPosts(gate.sub.id, limit) });
+			let memberIds: string[];
+			if (gate.group) {
+				memberIds = gate.group.members.map((m) => m.id);
+			} else if (gate.sub?.subscriptionGroupId) {
+				const sameGroup = stores.subscriptionStore
+					.list()
+					.filter((s) => s.enabled && s.subscriptionGroupId === gate.sub?.subscriptionGroupId)
+					.map((s) => s.id);
+				memberIds = sameGroup.length > 0 ? sameGroup : [gate.sub.id];
+			} else {
+				memberIds = gate.sub ? [gate.sub.id] : [];
+			}
+			const lists = await Promise.all(memberIds.map((id) => gate.stats.recentPosts(id, limit)));
+			const posts = lists
+				.flat()
+				.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+				.slice(0, limit);
+			return ok({ posts });
 		},
 		async stats(creator, days) {
 			const gate = statsGate(creator);
 			if ("code" in gate) return gate;
-			const row = await gate.stats.statsRow(gate.sub.id, days);
+			const targetId = gate.group ? gate.group.group.id : (gate.sub?.id ?? "");
+			const row = await gate.stats.statsRow(targetId, days);
 			if (!row) return fail("not_found", CREATOR_READER_TEXTS.noStatsRow(creator));
 			return ok({ stats: { days, ...row } });
 		},
@@ -217,25 +287,100 @@ export function aiSubscriptionViews(
 	platformLabel: (sourceKey: string) => string,
 	identityLabel: (identity: Identity) => string,
 	liveNowReader?: LiveNowReader,
+	listGroups?: () => readonly SubscriptionGroup[],
 ): AiSubscriptionView[] {
-	const view: AiSubscriptionView[] = [];
+	const groups = listGroups?.() ?? [];
+	const groupById = new Map(groups.map((g) => [g.id, g]));
+	type Slot =
+		| { kind: "solo"; sub: Subscription }
+		| { kind: "group"; group: SubscriptionGroup; members: Subscription[] };
+	const slots: Slot[] = [];
+	const groupSlots = new Map<string, Extract<Slot, { kind: "group" }>>();
 	for (const sub of subscriptionStore.list()) {
 		// 停用的订阅不进视图:主人把某个 UP 关掉了,女仆的答案里就不该还有他。
 		if (!sub.enabled) continue;
-		const identity = subscriptionIdentityOf(sub);
-		const liveNow: LiveNowView | undefined =
-			liveNowReader && liveNowFromTable(liveNowReader, sub.id, identity.sourceKey);
+		const group = sub.subscriptionGroupId ? groupById.get(sub.subscriptionGroupId) : undefined;
+		if (!group) {
+			slots.push({ kind: "solo", sub });
+			continue;
+		}
+		if (!group.enabled) continue;
+		let slot = groupSlots.get(group.id);
+		if (!slot) {
+			slot = { kind: "group", group, members: [] };
+			groupSlots.set(group.id, slot);
+			slots.push(slot);
+		}
+		slot.members.push(sub);
+	}
+	const view: AiSubscriptionView[] = [];
+	for (const slot of slots) {
+		if (slot.kind === "solo") {
+			const sub = slot.sub;
+			const identity = subscriptionIdentityOf(sub);
+			const liveNow: LiveNowView | undefined =
+				liveNowReader && liveNowFromTable(liveNowReader, sub.id, identity.sourceKey);
+			view.push({
+				creator: creatorOf(identity.sourceKey, identity.externalId),
+				name: displayNameOf(
+					{
+						profileName: subscriptionStateStore.get(sub.id)?.cachedProfile?.name,
+					},
+					identityLabel(identity),
+				),
+				platform: platformLabel(identity.sourceKey),
+				post: sub.routing.post.length > 0,
+				live: sub.routing.liveStart.length > 0 || sub.routing.liveStreaming.length > 0,
+				...(liveNow ? { liveNow } : {}),
+			});
+			continue;
+		}
+		const { group, members } = slot;
+		const liveRouted = members.filter(
+			(m) => m.routing.liveStart.length > 0 || m.routing.liveStreaming.length > 0,
+		);
+		let liveNow: LiveNowView | undefined;
+		if (liveNowReader) {
+			const candidates = liveRouted.length > 0 ? liveRouted : members;
+			const states = candidates.map((m) => ({
+				sub: m,
+				state: liveNowFromTable(liveNowReader, m.id, subscriptionIdentityOf(m).sourceKey),
+			}));
+			const liveStates = states.filter(
+				(s): s is { sub: Subscription; state: Extract<LiveNowView, { state: "live" }> } =>
+					s.state.state === "live",
+			);
+			if (liveStates.length > 0) {
+				const avatarLive = liveStates.find((s) => s.sub.id === group.avatarSubscriptionId);
+				const title = (avatarLive ?? liveStates[0])?.state.title;
+				const startTimes = liveStates
+					.map((s) => s.state.startedAt)
+					.filter((v): v is number => v !== undefined);
+				const viewersList = liveStates
+					.map((s) => s.state.totalViewers)
+					.filter((v): v is number => v !== undefined);
+				liveNow = {
+					state: "live",
+					...(title !== undefined ? { title } : {}),
+					...(startTimes.length > 0 ? { startedAt: Math.min(...startTimes) } : {}),
+					...(viewersList.length > 0
+						? { totalViewers: viewersList.reduce((sum, v) => sum + v, 0) }
+						: {}),
+				};
+			} else if (states.some((s) => s.state.state === "idle")) {
+				liveNow = { state: "idle" };
+			} else {
+				liveNow = { state: "unknown" };
+			}
+		}
 		view.push({
-			creator: creatorOf(identity.sourceKey, identity.externalId),
-			name: displayNameOf(
-				{
-					profileName: subscriptionStateStore.get(sub.id)?.cachedProfile?.name,
-				},
-				identityLabel(identity),
-			),
-			platform: platformLabel(identity.sourceKey),
-			post: sub.routing.post.length > 0,
-			live: sub.routing.liveStart.length > 0 || sub.routing.liveStreaming.length > 0,
+			creator: creatorOf(GROUP_MEMORY_SOURCE_KEY, group.id),
+			name: group.name,
+			platform: [
+				...new Set(members.map((m) => platformLabel(subscriptionIdentityOf(m).sourceKey))),
+			].join(" / "),
+			post: members.some((m) => m.routing.post.length > 0),
+			live: liveRouted.length > 0,
 			...(liveNow ? { liveNow } : {}),
 		});
 	}

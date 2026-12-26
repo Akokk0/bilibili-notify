@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type {
 	CreatorMemoryItemView,
@@ -23,9 +23,22 @@ import { logText, t } from "../i18n/index.js";
 import { dataPath } from "../runtime/roots.js";
 
 const CREATOR_MEMORY_DIR = ["ai", "memory"] as const;
+const GROUP_MEMORY_DIR = "groups";
+const SAFE_GROUP_STEM_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+export const GROUP_MEMORY_SOURCE_KEY = "__group";
 const LIST_IDENTITIES_BATCH_SIZE = 16;
 const POST_SUMMARY_MAX_CHARS = 240;
 const RECENT_COMMENT_MAX_CHARS = 500;
+
+export function groupMemoryIdentity(subscriptionGroupId: string): Identity {
+	return { sourceKey: GROUP_MEMORY_SOURCE_KEY, externalId: subscriptionGroupId };
+}
+
+export function parseGroupMemoryIdentity(identity: Identity): string | undefined {
+	if (identity.sourceKey !== GROUP_MEMORY_SOURCE_KEY) return undefined;
+	const trimmed = identity.externalId.trim();
+	return trimmed ? trimmed : undefined;
+}
 
 export interface CreatorMemoryState {
 	identity: Identity;
@@ -82,7 +95,61 @@ export interface CreatorMemoryStore {
 	): Promise<void>;
 	deleteComment(identity: Identity, postId: string): Promise<Result>;
 	clearComments(identity: Identity): Promise<void>;
+	mergeIntoGroup(subscriptionGroupId: string, sourceIdentities: readonly Identity[]): Promise<void>;
+	copyGroupToMembers(
+		subscriptionGroupId: string,
+		targetIdentities: readonly Identity[],
+		opts?: { removeGroupFile?: boolean },
+	): Promise<void>;
 	close(): Promise<void>;
+}
+
+function mergeMemoryItems(
+	sources: readonly (readonly CreatorMemoryItemView[])[],
+): CreatorMemoryItemView[] {
+	const tagged: Array<{ item: CreatorMemoryItemView; sourceIndex: number }> = [];
+	sources.forEach((items, sourceIndex) => {
+		for (const item of items) tagged.push({ item, sourceIndex });
+	});
+	tagged.sort((a, b) => {
+		const byTime = b.item.updatedAt.localeCompare(a.item.updatedAt);
+		return byTime !== 0 ? byTime : a.sourceIndex - b.sourceIndex;
+	});
+	const seenContent = new Set<string>();
+	const seenIds = new Set<string>();
+	const out: CreatorMemoryItemView[] = [];
+	for (const { item } of tagged) {
+		const key = normalizeMemoryKey(item.content);
+		if (seenContent.has(key)) continue;
+		seenContent.add(key);
+		const id = seenIds.has(item.id) ? randomUUID() : item.id;
+		seenIds.add(id);
+		out.push(id === item.id ? item : { ...item, id });
+		if (out.length >= AI_MEMORY_MAX_ITEMS) break;
+	}
+	return out;
+}
+
+function mergeRecentComments(
+	sources: readonly (readonly CreatorRecentCommentView[])[],
+): CreatorRecentCommentView[] {
+	const tagged: Array<{ item: CreatorRecentCommentView; sourceIndex: number }> = [];
+	sources.forEach((items, sourceIndex) => {
+		for (const item of items) tagged.push({ item, sourceIndex });
+	});
+	tagged.sort((a, b) => {
+		const byTime = b.item.createdAt.localeCompare(a.item.createdAt);
+		return byTime !== 0 ? byTime : a.sourceIndex - b.sourceIndex;
+	});
+	const seenPosts = new Set<string>();
+	const out: CreatorRecentCommentView[] = [];
+	for (const { item } of tagged) {
+		if (seenPosts.has(item.postId)) continue;
+		seenPosts.add(item.postId);
+		out.push(item);
+		if (out.length >= AI_RECENT_COMMENTS_MAX) break;
+	}
+	return out;
 }
 
 function normalizeMemoryKey(text: string): string {
@@ -111,8 +178,20 @@ export function createCreatorMemoryStore(opts: {
 	const dir = dataPath(dataRoot, ...CREATOR_MEMORY_DIR);
 	const writes = createSerialQueue();
 
-	const fileOf = (identity: Identity): string => join(dir, `${creatorHashKey(identity)}.json`);
-	const queueKey = (identity: Identity): string => creatorHashKey(identity);
+	const fileOf = (identity: Identity): string => {
+		const subscriptionGroupId = parseGroupMemoryIdentity(identity);
+		if (subscriptionGroupId) {
+			const stem = SAFE_GROUP_STEM_RE.test(subscriptionGroupId)
+				? subscriptionGroupId
+				: creatorHashKey(identity);
+			return join(dir, GROUP_MEMORY_DIR, `${stem}.json`);
+		}
+		return join(dir, `${creatorHashKey(identity)}.json`);
+	};
+	const queueKey = (identity: Identity): string => {
+		const subscriptionGroupId = parseGroupMemoryIdentity(identity);
+		return subscriptionGroupId ? `group:${subscriptionGroupId}` : creatorHashKey(identity);
+	};
 
 	const emptyFile = (identity: Identity): CreatorMemoryFile => ({
 		version: 1,
@@ -299,6 +378,54 @@ export function createCreatorMemoryStore(opts: {
 				if (rec.recentComments.length === 0) return;
 				await writeRecord(identity, { ...rec, recentComments: [] });
 			});
+		},
+
+		async mergeIntoGroup(subscriptionGroupId, sourceIdentities) {
+			if (sourceIdentities.length === 0) return;
+			const sourceRecords = await Promise.all(
+				sourceIdentities.map((id) =>
+					writes.run(queueKey(id), () => readFileRecord(fileOf(id), id)),
+				),
+			);
+			const target = groupMemoryIdentity(subscriptionGroupId);
+			await writes.run(queueKey(target), async () => {
+				const existing = await readFileRecord(fileOf(target), target);
+				const memories = mergeMemoryItems([
+					existing?.memories ?? [],
+					...sourceRecords.map((r) => r?.memories ?? []),
+				]);
+				const recentComments = mergeRecentComments([
+					existing?.recentComments ?? [],
+					...sourceRecords.map((r) => r?.recentComments ?? []),
+				]);
+				if (!existing && memories.length === 0 && recentComments.length === 0) return;
+				await writeRecord(target, { ...(existing ?? emptyFile(target)), memories, recentComments });
+			});
+		},
+
+		async copyGroupToMembers(subscriptionGroupId, targetIdentities, copyOpts) {
+			const groupTarget = groupMemoryIdentity(subscriptionGroupId);
+			const groupRec = await writes.run(queueKey(groupTarget), () =>
+				readFileRecord(fileOf(groupTarget), groupTarget),
+			);
+			if (groupRec && (groupRec.memories.length > 0 || groupRec.recentComments.length > 0)) {
+				for (const memberIdentity of targetIdentities) {
+					await writes.run(queueKey(memberIdentity), async () => {
+						const current = await readForWrite(memberIdentity);
+						const memories = mergeMemoryItems([groupRec.memories, current.memories]);
+						const recentComments = mergeRecentComments([
+							groupRec.recentComments,
+							current.recentComments,
+						]);
+						await writeRecord(memberIdentity, { ...current, memories, recentComments });
+					});
+				}
+			}
+			if (copyOpts?.removeGroupFile) {
+				await writes.run(queueKey(groupTarget), async () => {
+					await rm(fileOf(groupTarget), { force: true });
+				});
+			}
 		},
 
 		close() {

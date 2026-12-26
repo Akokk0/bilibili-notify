@@ -15,6 +15,7 @@ import {
 	isTargetPaused,
 	type NotificationPayload,
 	type Subscription,
+	type SubscriptionGroup,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { logText, t } from "../i18n/index.js";
@@ -76,6 +77,10 @@ async function storedAvatar(deps: RoastDeliverDeps, subscriptionId: string) {
 	}
 }
 
+function readGroups(store: RoastDeliverDeps["store"]): SubscriptionGroup[] {
+	return typeof store.getSubscriptionGroups === "function" ? store.getSubscriptionGroups() : [];
+}
+
 /** 一条订阅在卡上的样子。颜色跟着人走,与面板同一个算法(`identityColor`,ADR-0020 决策 15)。 */
 async function cardUp(
 	deps: RoastDeliverDeps,
@@ -93,19 +98,40 @@ async function cardUp(
 	return { name, avatar: await storedAvatar(deps, sub.id), color };
 }
 
+/** 一个聚合在卡上的样子:名称取聚合名,头像与配色跟着头像成员走。 */
+async function cardGroup(
+	deps: RoastDeliverDeps,
+	group: SubscriptionGroup,
+	subById: ReadonlyMap<string, Subscription>,
+): Promise<RoastCardCreator> {
+	const avatarSub = subById.get(group.avatarSubscriptionId);
+	const identity = avatarSub ? subscriptionIdentityOf(avatarSub) : undefined;
+	const descriptor = identity
+		? deps.runtime.sourceRegistry?.getRunView?.(identity.sourceKey)?.descriptor
+		: undefined;
+	const color = identity ? identityColor(identity, descriptor) : colorFromSeed(group.id);
+	const avatar = avatarSub ? await storedAvatar(deps, avatarSub.id) : undefined;
+	return { name: group.name, avatar, color };
+}
+
 /**
- * 订阅 id → 名称 / 头像 / 配色(两支订阅都行,ADR-0020 决策 18)。名字走 `roast-subject.ts`(与提示词里的
- * 同一份);头像要读盘,所以先把这份锐评提到的人一次备齐,返回的查表是同步的。
+ * 订阅 id / 聚合 id → 名称 / 头像 / 配色(两支订阅与聚合都行)。名字走 `roast-subject.ts` 或聚合名;
+ * 头像要读盘,所以先把这份锐评提到的人一次备齐,返回的查表是同步的。
  */
 async function makeUpMeta(
 	deps: RoastDeliverDeps,
 	subscriptionIds: Iterable<string>,
 ): Promise<(subscriptionId: string) => RoastCardCreator> {
 	const subById = new Map(deps.store.getSubscriptions().map((s) => [s.id, s]));
+	const groupById = new Map(readGroups(deps.store).map((g) => [g.id, g]));
 	const metas = new Map<string, RoastCardCreator>();
 	await Promise.all(
 		[...new Set(subscriptionIds)].map(async (id) => {
-			metas.set(id, await cardUp(deps, id, subById.get(id)));
+			const group = groupById.get(id);
+			metas.set(
+				id,
+				group ? await cardGroup(deps, group, subById) : await cardUp(deps, id, subById.get(id)),
+			);
 		}),
 	);
 	return (id) =>
@@ -188,16 +214,30 @@ export async function buildRoastPayload(
 	opts: { kind: "board" | "solo"; result: BoardLike | SoloLike; days: number },
 ): Promise<RoastPayload> {
 	const ids = mentionedIds(opts.kind, opts.result);
-	const subById = new Map(deps.store.getSubscriptions().map((sub) => [sub.id, sub]));
+	const subs = deps.store.getSubscriptions();
+	const subById = new Map(subs.map((sub) => [sub.id, sub]));
+	const groupById = new Map(readGroups(deps.store).map((group) => [group.id, group]));
 	const sources = new Map<string | undefined, SourceNounsView>();
-	for (const id of ids) {
-		const sub = subById.get(id);
-		const key = sub ? subscriptionIdentityOf(sub).sourceKey : undefined;
-		// 失去订阅的参与者也占一个未知来源,不能把混合榜误称成剩下那一家的榜。
+	const addSource = (key: string | undefined) => {
 		sources.set(
 			key,
-			key === undefined ? {} : (deps.runtime.sourceRegistry.get(key)?.descriptor ?? {}),
+			key === undefined ? {} : (deps.runtime.sourceRegistry?.get(key)?.descriptor ?? {}),
 		);
+	};
+	for (const id of ids) {
+		const group = groupById.get(id);
+		if (group) {
+			const members = subs.filter((sub) => sub.subscriptionGroupId === group.id);
+			if (members.length === 0) {
+				addSource(undefined);
+			} else {
+				for (const member of members) addSource(subscriptionIdentityOf(member).sourceKey);
+			}
+			continue;
+		}
+		const sub = subById.get(id);
+		// 失去订阅的参与者也占一个未知来源,不能把混合榜误称成剩下那一家的榜。
+		addSource(sub ? subscriptionIdentityOf(sub).sourceKey : undefined);
 	}
 	const { creatorNoun } = sourceNounsOf([...sources.values()], {
 		creatorNoun: t("nouns.creator"),

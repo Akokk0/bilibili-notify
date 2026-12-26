@@ -17,7 +17,14 @@ import type {
 	StatsSoloRoastResult,
 	UpStatsRow,
 } from "@bilibili-notify/contract";
-import { type Failure, fail, ok, type Result, type Subscription } from "@bilibili-notify/internal";
+import {
+	type Failure,
+	fail,
+	ok,
+	type Result,
+	type Subscription,
+	type SubscriptionGroup,
+} from "@bilibili-notify/internal";
 import { promptNounsOf } from "../ai/prompt-nouns.js";
 import { t } from "../i18n/index.js";
 import type { RouteDeps } from "../routes/types.js";
@@ -75,22 +82,37 @@ const GEN_FAILURE = {
 	},
 } as const;
 
+function readGroups(store: RoastGenDeps["store"]): SubscriptionGroup[] {
+	return typeof store.getSubscriptionGroups === "function" ? store.getSubscriptionGroups() : [];
+}
+
+function rowSourceKeys(row: UpStatsRow): string[] {
+	return row.members && row.members.length > 0
+		? row.members.map((m) => m.identity.sourceKey)
+		: [row.identity.sourceKey];
+}
+
 /**
  * overview 的一行 → 喂给 prompt 的输入。两处生成同一套字段。
  *
  * 两支订阅的行都收(ADR-0020 决策 12:一张榜混着比):回指的键是行的键 —— 订阅 id(决策 18);名字走
- * `roast-subject.ts` 那两条链(决策 3),平台一列 B 站写「B 站」、拓展写清单里的平台名。`sub` 对不上
- * (取完数这一刻订阅被删了)时名字按行上带的身份兜底。
+ * `roast-subject.ts` 那两条链(决策 3),平台一列 B 站写「B 站」、拓展写清单里的平台名。聚合行用聚合名
+ * 与去重拼接的成员平台名。`sub` 对不上(取完数这一刻订阅被删了)时名字按行上带的身份兜底。
  */
 function toRoastInput(
 	deps: RoastGenDeps,
 	row: UpStatsRow,
 	sub: Subscription | undefined,
+	group?: SubscriptionGroup,
 ): RoastInput {
+	const platform =
+		row.members && row.members.length > 0
+			? [...new Set(row.members.map((m) => roastPlatformLabel(deps, m.identity)))].join(" / ")
+			: roastPlatformLabel(deps, row.identity);
 	return {
 		subscriptionId: row.subscriptionId,
-		platform: roastPlatformLabel(deps, row.identity),
-		name: roastRowName(deps, row, sub),
+		platform,
+		name: group ? group.name : roastRowName(deps, row, sub),
 		net7d: row.net7d,
 		netWindow: row.netWindow,
 		videoPosts: row.videoPosts,
@@ -152,9 +174,22 @@ export async function generateBoardRoast(
 
 	// 行与订阅都以订阅 id 为键(ADR-0020 决策 1 的 🔗):按它对,外部 id 恰好等于某个 uid 也不串。
 	const subById = new Map(deps.store.getSubscriptions().map((s) => [s.id, s]));
-	const ups = overview.rows.map((r) => toRoastInput(deps, r, subById.get(r.subscriptionId)));
+	const groupById = new Map(readGroups(deps.store).map((g) => [g.id, g]));
+	const activeRows = overview.rows.filter((r) => {
+		if (!r.subscriptionGroupId) return true;
+		const group = groupById.get(r.subscriptionGroupId);
+		return group ? group.enabled : true;
+	});
+	const ups = activeRows.map((r) =>
+		toRoastInput(
+			deps,
+			r,
+			subById.get(r.subscriptionId),
+			r.subscriptionGroupId ? groupById.get(r.subscriptionGroupId) : undefined,
+		),
+	);
 	if (ups.length < 2) return GEN_FAILURE.tooFewUps();
-	const sourceKeys = [...new Set(overview.rows.map((r) => r.identity.sourceKey))];
+	const sourceKeys = [...new Set(activeRows.flatMap(rowSourceKeys))];
 	const nouns = promptNounsOf(deps)(sourceKeys);
 
 	const generator = makeRoastGenerator(deps, aiSettings, builtinPersonasOf(globals));
@@ -191,10 +226,13 @@ export async function generateSoloRoast(
 	const pipeline = deps.runtime.pipeline;
 	if (!pipeline) return GEN_FAILURE.notReady();
 
-	// 先确认这条订阅真的在。不校验的话,任何人构造一个 id 就能让我们拿着
+	// 先确认这条聚合或订阅真的在。不校验的话,任何人构造一个 id 就能让我们拿着
 	// 一份空数据去请求模型 —— 白烧 token,还会渲染出一张查无此人的卡。
-	const sub = deps.store.getSubscriptions("effective").find((s) => s.id === opts.subscriptionId);
-	if (!sub) return GEN_FAILURE.notSubscribed();
+	const group = readGroups(deps.store).find((g) => g.id === opts.subscriptionId);
+	const sub = group
+		? undefined
+		: deps.store.getSubscriptions("effective").find((s) => s.id === opts.subscriptionId);
+	if (!group && !sub) return GEN_FAILURE.notSubscribed();
 
 	const globals = deps.store.getGlobals();
 	const aiSettings = globals.ai;
@@ -203,17 +241,22 @@ export async function generateSoloRoast(
 
 	const overview = await opts.fetchOverview(opts.days, opts.tz);
 	if (!overview) return GEN_FAILURE.overviewFailed();
-	const row = overview.rows.find((r) => r.subscriptionId === sub.id);
+	const targetId = group ? group.id : (sub as Subscription).id;
+	const row = overview.rows.find((r) => r.subscriptionId === targetId);
 	if (!row) return GEN_FAILURE.noData();
 
-	const up = toRoastInput(deps, row, sub);
-	const sourceKeys = [row.identity.sourceKey];
+	const up = toRoastInput(deps, row, sub, group);
+	const sourceKeys = [...new Set(rowSourceKeys(row))];
 	const nouns = promptNounsOf(deps)(sourceKeys);
 
 	const generator = makeRoastGenerator(deps, aiSettings, builtinPersonasOf(globals));
-	// per-UP 人格:与动态点评 / 下播总结同源。评的就是这一位 UP,主人给他单配的
-	// 人格没有理由不算数。
-	const aiOverride = resolveAiOverride(sub, aiSettings, builtinPersonasOf(globals));
+	// per-UP / 聚合人格:与动态点评 / 下播总结同源。评的就是这一位创作者(或聚合),
+	// 主人单配的人格没有理由不算数。
+	const aiOverride = resolveAiOverride(
+		group ?? (sub as Subscription),
+		aiSettings,
+		builtinPersonasOf(globals),
+	);
 	let reply: string;
 	try {
 		// scene / imageUrls 留空:锐评既不属于 dynamic 也不属于 liveSummary,更没有图。

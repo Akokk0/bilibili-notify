@@ -158,4 +158,79 @@ describe("SubscriptionDialog · 标签一行", () => {
 			true,
 		);
 	});
+
+	it("手机端使用紧凑头部、单一滚动正文和单列开关网格", () => {
+		const sub = subWith([]);
+		sub.routing.post = ["target-1"];
+		const qc = new QueryClient({
+			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+		});
+		render(
+			<QueryClientProvider client={qc}>
+				<SubscriptionDialog
+					platform={subscriptionPlatformOf(sub.identity, [makeSource()])}
+					sub={sub}
+					targets={[
+						{
+							id: "target-1",
+							name: "测试群",
+							connectionId: "conn-1",
+							enabled: true,
+							kind: "session",
+							scope: "group",
+							address: "123",
+						},
+					]}
+					connections={[
+						{
+							id: "conn-1",
+							adapterKey: "onebot",
+							platform: "onebot",
+							enabled: true,
+						} as never,
+					]}
+					tags={[]}
+					onClose={vi.fn()}
+					onSave={vi.fn()}
+					onDelete={vi.fn()}
+					saving={false}
+				/>
+			</QueryClientProvider>,
+		);
+
+		const dialog = screen.getByRole("dialog");
+		const dialogClasses = dialog.className.split(/\s+/);
+		expect(dialogClasses).toContain("flex");
+		expect(dialogClasses).toContain("flex-col");
+		expect(dialogClasses).toContain("overflow-hidden");
+		expect(dialogClasses).not.toContain("max-h-[90vh]");
+
+		const headerClasses =
+			dialog.querySelector('[data-bn~="modal-header"]')?.className.split(/\s+/) ?? [];
+		expect(headerClasses).toContain("shrink-0");
+		expect(headerClasses).toContain("sm:h-35");
+		expect(headerClasses).not.toContain("h-35");
+
+		const bodyClasses =
+			dialog.querySelector('[data-bn~="modal-body"]')?.className.split(/\s+/) ?? [];
+		expect(bodyClasses).toContain("min-h-0");
+		expect(bodyClasses).toContain("flex-1");
+		expect(bodyClasses).toContain("overflow-y-auto");
+		expect(bodyClasses).toContain("overscroll-y-contain");
+
+		const footerClasses =
+			dialog.querySelector('[data-bn~="modal-footer"]')?.className.split(/\s+/) ?? [];
+		expect(footerClasses).toContain("shrink-0");
+
+		const featureGrids = [...dialog.querySelectorAll(".grid")].filter((el) =>
+			el.className.includes("grid-cols-2"),
+		);
+		expect(featureGrids.length).toBeGreaterThanOrEqual(2);
+		for (const grid of featureGrids) {
+			const classes = grid.className.split(/\s+/);
+			expect(classes).toContain("grid-cols-1");
+			expect(classes).toContain("sm:grid-cols-2");
+			expect(classes).not.toContain("grid-cols-2");
+		}
+	});
 });

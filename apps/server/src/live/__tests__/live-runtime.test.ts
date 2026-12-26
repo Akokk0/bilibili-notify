@@ -290,4 +290,80 @@ describe("createLiveRuntime — 直播设置读口的接线", () => {
 			i18n.set({ locale: "zh-CN", voice: "maid" });
 		}
 	});
+
+	it("直播总结记忆开关尊重全局关 + 单订阅开(memoryEnabled: true)", async () => {
+		const globals = makeDefaultGlobalSettings();
+		globals.ai.enabled = true;
+		globals.ai.memory = { enabled: false };
+		globals.defaults.cards.enabled = false;
+		globals.defaults.features.liveStart = false;
+		globals.defaults.features.liveEnd = true;
+		globals.defaults.features.extras = {
+			...globals.defaults.features.extras,
+			liveSummary: true,
+		};
+		const subWithMem: Subscription = {
+			...SUB,
+			routing: { ...SUB.routing, liveEnd: ["t1"] },
+			overrides: { ai: { memoryEnabled: true } },
+		};
+		const readCreatorMemory = vi.fn(async () => ({
+			memories: [
+				{
+					id: "m1",
+					content: "记忆内容",
+					source: "manual" as const,
+					createdAt: "2026-12-01T00:00:00.000Z",
+					updatedAt: "2026-12-01T00:00:00.000Z",
+				},
+			],
+		}));
+		const commentary = {
+			comment: vi.fn(async () => "下播总结"),
+		} as unknown as LiveRuntimeOptions["commentary"];
+		const sendFor = vi.fn((): LiveNotifySend => async (batches) => {
+			for (const batch of batches) {
+				if ("messages" in batch) await batch.messages;
+				if ("aiMessages" in batch) await batch.aiMessages;
+			}
+		});
+		const { runtime, ctx } = setup({
+			globals: () => globals,
+			subscriptionStore: {
+				findById: (id) => (id === subWithMem.id ? subWithMem : undefined),
+				list: () => [subWithMem],
+			},
+			targetIds: () => ["t1"],
+			commentary,
+			readCreatorMemory,
+			sendFor,
+		});
+		try {
+			runtime.applySignal({
+				kind: "start",
+				subscriptionId: subWithMem.id,
+				identity: subWithMem.identity,
+				startedAt: new Date(Date.now() - 60_000).toISOString(),
+				details: { url: "https://example.com/live/1", title: "测试直播" },
+			});
+			for (let i = 1; i <= 5; i += 1) {
+				runtime.applyInteraction(subWithMem.id, {
+					kind: "viewerChat",
+					viewer: { id: `v${i}`, name: `观众${i}` },
+					text: `主播今天状态真不错 ${i}`,
+				});
+			}
+			runtime.applySignal({
+				kind: "end",
+				subscriptionId: subWithMem.id,
+				identity: subWithMem.identity,
+				endedAt: new Date().toISOString(),
+				details: { url: "https://example.com/live/1", title: "测试直播" },
+			});
+			await ctx.settled();
+			expect(readCreatorMemory).toHaveBeenCalledOnce();
+		} finally {
+			runtime.dispose();
+		}
+	});
 });

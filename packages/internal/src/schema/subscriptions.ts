@@ -181,6 +181,7 @@ export const SubscriptionGroupSchema = z.strictObject({
 	enabled: z.boolean(),
 	tagIds: z.array(z.uuid()).default([]),
 	overrides: SubscriptionOverridesSchema.default({}),
+	roastSchedule: RoastScheduleSchema.default(() => structuredClone(DEFAULT_ROAST_SCHEDULE)),
 });
 export type SubscriptionGroup = z.infer<typeof SubscriptionGroupSchema>;
 

@@ -410,3 +410,109 @@ describe("historyRecordFromFilteredPost", () => {
 		expect(message).not.toHaveProperty("isSilenced");
 	});
 });
+
+describe("groupSnapshot 写入", () => {
+	const GROUP_ID = "55555555-5555-4555-8555-555555555555";
+	const GROUP_AVATAR = `${"c".repeat(64)}.png`;
+
+	it("聚合内推送与被过滤作品都携带 groupSnapshot（含可选 avatar）", () => {
+		const groupedLookups = {
+			subscriptionOf: (id: string) => {
+				const found = lookups.subscriptionOf(id);
+				if (!found) return undefined;
+				return {
+					...found,
+					group: {
+						subscriptionGroupId: GROUP_ID,
+						name: "楚河",
+						avatar: GROUP_AVATAR,
+					},
+				};
+			},
+		};
+		const sendInput = historyRecordFromSend(
+			{
+				pushId: "pg1",
+				subscriptionId: SUB_ID,
+				feature: "post",
+				target,
+				messages: [],
+			},
+			groupedLookups,
+		);
+		expect(sendInput?.groupSnapshot).toEqual({
+			subscriptionGroupId: GROUP_ID,
+			name: "楚河",
+			avatar: GROUP_AVATAR,
+		});
+
+		const filteredInput = historyRecordFromFilteredPost(
+			{
+				subscriptionId: SUB_ID,
+				filteredBy: "blocked-keyword",
+				text: "屏蔽",
+				url: "https://t.bilibili.com/2",
+			},
+			groupedLookups,
+		);
+		expect(filteredInput?.groupSnapshot).toEqual({
+			subscriptionGroupId: GROUP_ID,
+			name: "楚河",
+			avatar: GROUP_AVATAR,
+		});
+	});
+
+	it("聚合没有头像时省略 avatar，空白聚合名或未聚合时省略 groupSnapshot", () => {
+		const noAvatar = historyRecordFromSend(
+			{
+				pushId: "pg2",
+				subscriptionId: SUB_ID,
+				feature: "post",
+				target,
+				messages: [],
+			},
+			{
+				subscriptionOf: (id: string) => {
+					const found = lookups.subscriptionOf(id);
+					return found && { ...found, group: { subscriptionGroupId: GROUP_ID, name: "无头像组" } };
+				},
+			},
+		);
+		expect(noAvatar?.groupSnapshot).toEqual({ subscriptionGroupId: GROUP_ID, name: "无头像组" });
+		expect(noAvatar?.groupSnapshot).not.toHaveProperty("avatar");
+
+		const blankName = historyRecordFromSend(
+			{
+				pushId: "pg3",
+				subscriptionId: SUB_ID,
+				feature: "post",
+				target,
+				messages: [],
+			},
+			{
+				subscriptionOf: (id: string) => {
+					const found = lookups.subscriptionOf(id);
+					return (
+						found && {
+							...found,
+							group: { subscriptionGroupId: GROUP_ID, name: "  ", avatar: GROUP_AVATAR },
+						}
+					);
+				},
+			},
+		);
+		expect(blankName).not.toHaveProperty("groupSnapshot");
+
+		const ungrouped = historyRecordFromSend(
+			{
+				pushId: "pg4",
+				subscriptionId: SUB_ID,
+				feature: "post",
+				target,
+				messages: [],
+			},
+			lookups,
+		);
+		expect(ungrouped).not.toHaveProperty("groupSnapshot");
+	});
+});

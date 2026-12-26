@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { SubscriptionGroup } from "@bilibili-notify/contract";
+import { DEFAULT_ROAST_SCHEDULE } from "@bilibili-notify/internal/ai";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -40,6 +41,7 @@ function makeGroup(overrides: SubscriptionGroup["overrides"] = {}): Subscription
 		tagIds: [],
 		enabled: true,
 		overrides,
+		roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
 	};
 }
 

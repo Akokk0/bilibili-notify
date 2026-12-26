@@ -6,12 +6,14 @@
  * 单开一个文件:`toast-shell.test.tsx` 里有假定时器,这里要等拓展清单回来(`findBy*`)。
  */
 
-import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
+import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
+import { DEFAULT_ROAST_SCHEDULE } from "@bilibili-notify/internal/ai";
 import { act, cleanup, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
 import { makeSource } from "../../pages/rules/__tests__/fixtures";
+import { GROUPS_QUERY_KEY } from "../../pages/subscriptions/subscription-groups";
 import { SUBSCRIPTIONS_QUERY } from "../../services/list-queries";
 import { type PushEventView, useToastStore } from "../../store/notifications";
 import { makeEmptySubscription, type Subscription } from "../../types/domain";
@@ -69,9 +71,10 @@ function extView(over: Partial<PushEventView> = {}): PushEventView {
 	return pushView({ identity: { sourceKey: "douyin", externalId: "sec-1" }, ...over });
 }
 
-function renderShell(subs?: Subscription[]) {
+function renderShell(subs?: Subscription[], groups?: SubscriptionGroup[]) {
 	const qc = createTestQueryClient();
 	if (subs) qc.setQueryData(SUBSCRIPTIONS_QUERY.queryKey, subs);
+	if (groups) qc.setQueryData(GROUPS_QUERY_KEY, groups);
 	return renderWithQueryClient(
 		<MemoryRouter initialEntries={["/"]}>
 			<ToastShell />
@@ -134,5 +137,53 @@ describe("推送小卡 · 这是谁", () => {
 		act(() => useToastStore.getState().push(extView({ subscriptionId: "s1" })));
 		expect(await screen.findByText("抖音号 chenze_42")).toBeTruthy();
 		expect(apiGet).not.toHaveBeenCalledWith("/api/subscriptions");
+	});
+
+	it("聚合行没有缓存时使用 groupSnapshot.name，不触发 /api/subscriptions/groups 请求", async () => {
+		renderShell();
+		act(() =>
+			useToastStore.getState().push(
+				extView({
+					groupSnapshot: {
+						subscriptionGroupId: "g1",
+						name: "快照聚合名",
+					},
+				}),
+			),
+		);
+		expect(await screen.findByText("快照聚合名")).toBeTruthy();
+		expect(apiGet).not.toHaveBeenCalledWith("/api/subscriptions/groups");
+	});
+
+	it("缓存里已有聚合且成员仍在该聚合内时优先显示当前聚合名", async () => {
+		const cachedSub: Subscription = {
+			...makeEmptySubscription({ sourceKey: "douyin", externalId: "sec-1" }),
+			id: "s1",
+			subscriptionGroupId: "g1",
+			cachedProfile: { name: "陈泽", followers: 0, refreshedAt: "t" },
+		};
+		const cachedGroup: SubscriptionGroup = {
+			id: "g1",
+			name: "改名后聚合",
+			avatarSubscriptionId: "s1",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+			roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
+		};
+		renderShell([cachedSub], [cachedGroup]);
+		act(() =>
+			useToastStore.getState().push(
+				extView({
+					subscriptionId: "s1",
+					groupSnapshot: {
+						subscriptionGroupId: "g1",
+						name: "旧聚合名",
+					},
+				}),
+			),
+		);
+		expect(await screen.findByText("改名后聚合")).toBeTruthy();
+		expect(screen.queryByText("旧聚合名")).toBeNull();
 	});
 });

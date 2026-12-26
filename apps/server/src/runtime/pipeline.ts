@@ -31,7 +31,7 @@ import { textSettingsOf } from "@bilibili-notify/internal/i18n";
 import type { PushRouter } from "@bilibili-notify/push";
 import type { SubscriptionStore } from "@bilibili-notify/subscription";
 import { type CommentaryDeps, createCommentary, reloadCommentary } from "../ai/commentary.js";
-import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
+import { type CreatorMemoryStore, groupMemoryIdentity } from "../ai/creator-memory-store.js";
 import type { CreatorStatsReader } from "../ai/creator-stats.js";
 import { evaluateJevRules } from "../ai/jev.js";
 import { CREATOR_MEMORY_TOOL_TEXTS } from "../ai/memory-chat-tool-texts.js";
@@ -339,6 +339,10 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		logger: log,
 		subscriptionStore: opts.subscriptionStore,
 		subscriptionStateStore: opts.subscriptionStateStore,
+		listGroups: () =>
+			typeof opts.configStore.getSubscriptionGroups === "function"
+				? opts.configStore.getSubscriptionGroups()
+				: [],
 		sources: opts.sources,
 		extensionPlatformLabel: opts.extensionPlatformLabel,
 		extensionPostNoun: opts.extensionPostNoun,
@@ -366,6 +370,15 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 		opts.subscriptionStateStore.get(subscriptionId)?.cachedProfile?.avatar;
 
 	const creatorMemoryStore = opts.creatorMemoryStore;
+	const memoryTargetOf = (identity: Identity): Identity => {
+		const matches = opts.subscriptionStore.listByIdentity(identity);
+		const grouped =
+			matches.find((s) => s.enabled && s.subscriptionGroupId) ??
+			matches.find((s) => s.subscriptionGroupId);
+		return grouped?.subscriptionGroupId
+			? groupMemoryIdentity(grouped.subscriptionGroupId)
+			: identity;
+	};
 	// 与热更新共用已应用的全局快照。getGlobals() 深拷贝整份配置，读图、读记忆等回问不必重复拷贝。
 	let appliedGlobals = initialGlobals;
 	const postQueue = createPostQueue({
@@ -408,12 +421,13 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				opts.bus.emit("pipeline-error", { source: "post-delivery", message }),
 			...(creatorMemoryStore
 				? {
-						readCreatorMemory: (identity) => creatorMemoryStore.get(identity),
+						readCreatorMemory: (identity) => creatorMemoryStore.get(memoryTargetOf(identity)),
 						recordPostComment: (identity, entry) =>
-							creatorMemoryStore.recordComment(identity, entry),
+							creatorMemoryStore.recordComment(memoryTargetOf(identity), entry),
 						applyCreatorMemoryOp: async (identity, op) => {
+							const target = memoryTargetOf(identity);
 							if (op.action === "add") {
-								const res = await creatorMemoryStore.addMemory(identity, {
+								const res = await creatorMemoryStore.addMemory(target, {
 									content: op.content,
 									source: "comment",
 								});
@@ -425,7 +439,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 								});
 							}
 							if (op.action === "update") {
-								const res = await creatorMemoryStore.updateMemory(identity, op.id, {
+								const res = await creatorMemoryStore.updateMemory(target, op.id, {
 									content: op.content,
 								});
 								if (!res.ok) return res;
@@ -433,7 +447,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 									message: CREATOR_MEMORY_TOOL_TEXTS.updated(res.item.id, res.item.content),
 								});
 							}
-							const res = await creatorMemoryStore.deleteMemory(identity, op.id);
+							const res = await creatorMemoryStore.deleteMemory(target, op.id);
 							if (!res.ok) return res;
 							return ok({ message: CREATOR_MEMORY_TOOL_TEXTS.deleted(op.id) });
 						},
@@ -471,7 +485,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 				readImage: opts.readImage,
 				sendFor: (id) => boundLivePush(push, id),
 				...(creatorMemoryStore
-					? { readCreatorMemory: (identity) => creatorMemoryStore.get(identity) }
+					? { readCreatorMemory: (identity) => creatorMemoryStore.get(memoryTargetOf(identity)) }
 					: {}),
 			})
 		: undefined;

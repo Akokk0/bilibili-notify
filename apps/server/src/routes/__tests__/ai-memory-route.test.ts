@@ -388,4 +388,108 @@ describe("POST /conversations/:id/chat memory tool wiring", () => {
 			expect(res.text).toContain("抖音号 chenze_42");
 		}
 	});
+
+	it("wires memory tools using effective group overrides even when global memory is disabled", async () => {
+		const dataDir = await mkdtemp(join(tmpdir(), "bn-memroute-grp-"));
+		const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+		const globals = makeDefaultGlobalSettings();
+		globals.ai = {
+			...globals.ai,
+			enabled: true,
+			activeProfile: "p",
+			providers: {
+				p: {
+					provider: "custom",
+					label: "test",
+					apiKey: "sk-test",
+					baseUrl: "https://api.test/v1",
+					model: "gpt-test",
+					apiFlavor: "chat",
+					enableThinking: false,
+					thinkingLevel: "medium",
+					extraParams: "",
+					enableVision: false,
+				},
+			},
+			memory: { enabled: false },
+		};
+		const m1 = {
+			...makeEmptySubscription({
+				id: "s1",
+				identity: { sourceKey: "bilibili", externalId: "1001" },
+			}),
+			subscriptionGroupId: "grp-1",
+		};
+		const group = {
+			id: "grp-1",
+			name: "楚河",
+			avatarSubscriptionId: "s1",
+			tagIds: [],
+			enabled: true,
+			overrides: { ai: { memoryEnabled: true, prompt: "叫他楚大" } },
+		};
+		const memoryStore = createCreatorMemoryStore({ dataRoot: dataDir, logger });
+		const deps = {
+			store: {
+				getGlobals: () => globals,
+				getSubscriptions: (mode?: "effective") =>
+					mode === "effective"
+						? [{ ...m1, enabled: m1.enabled && group.enabled, overrides: { ...group.overrides } }]
+						: [m1],
+				getSubscriptionGroups: () => [group],
+				getTargets: () => [],
+			},
+			runtime: {
+				dataRoot: dataDir,
+				serviceCtx: { logger },
+				conversationStore: createConversationStore({ dataRoot: dataDir, logger }),
+				creatorMemoryStore: memoryStore,
+				subscriptionStateStore: { get: () => ({ cachedProfile: { name: "B站楚河" } }) },
+				sourceRegistry: {
+					get: () => ({ descriptor: { label: "B 站", externalIdNoun: "UID" } }),
+				},
+				pipeline: { commentary: { chatStatelessStream } },
+			},
+		} as unknown as RouteDeps;
+		const skinStore = new SkinStore({ skinsDir: join(dataDir, "skins") });
+		await skinStore.init();
+		const skillStore = new MaidSkillStore({ dir: join(dataDir, "maid-skills") });
+		await skillStore.ensureReady();
+		const app = createAiRoute(deps, {
+			skinStore,
+			skillReader: createMaidSkillReader({
+				store: skillStore,
+				providers: createAiToolProviderRegistry(),
+				logger,
+				nouns: () => ({ creatorNoun: "UP", postNoun: "动态", sources: "B 站" }),
+			}),
+		});
+
+		const list = (await (await app.request("/memories")).json()) as any;
+		expect(list.creators).toHaveLength(1);
+		expect(list.creators[0]).toMatchObject({
+			identity: { sourceKey: "__group", externalId: "grp-1" },
+			subscriptionGroupId: "grp-1",
+			displayName: "楚河",
+			memoryEnabled: true,
+		});
+
+		const addRes = await app.request("/memories/__group/grp-1/items", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ content: "共享条目" }),
+		});
+		expect(addRes.status).toBe(200);
+		const memberDetail = (await (await app.request("/memories/bilibili/1001")).json()) as any;
+		expect(memberDetail.creator.memories.map((m: any) => m.content)).toEqual(["共享条目"]);
+
+		await say(app, { message: "记住楚河" });
+		expect(toolNames()).toContain(AI_TOOL_CREATOR_MEMORY_GET);
+
+		group.enabled = false;
+		H.lastOpts = null;
+		await say(app, { message: "再问一次" });
+		expect(toolNames()).not.toContain(AI_TOOL_CREATOR_MEMORY_GET);
+		await memoryStore.close();
+	});
 });

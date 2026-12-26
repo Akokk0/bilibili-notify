@@ -636,7 +636,11 @@ describe("Dock 挂点", () => {
 		expect(label?.className.split(/\s+/)).toContain("relative");
 		const actionBtn = screen.getByRole("button", { name: "行尾操作" });
 		expect(label?.contains(actionBtn)).toBe(false);
-		expect(actionBtn.closest('[data-bn~="option"]')).toBeTruthy();
+		const row = actionBtn.closest('[data-bn~="option"]');
+		expect(row).toBeTruthy();
+		const rowClasses = row?.className.split(/\s+/) ?? [];
+		expect(rowClasses).toContain("flex-col");
+		expect(rowClasses).toContain("sm:flex-row");
 		actionBtn.click();
 		expect(toggles).toBe(0);
 		expect(screen.getByTestId("ico")).toBeTruthy();

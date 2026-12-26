@@ -322,7 +322,11 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
 					createdBy: APP_VERSION,
 					fill: async (partialDir) => {
 						if (generation.upgradeFrom) {
-							await upgradeGeneration(generation.upgradeFrom.dir, partialDir);
+							await upgradeGeneration(
+								generation.upgradeFrom.dir,
+								partialDir,
+								generation.upgradeFrom.fromFormatVersion,
+							);
 							return;
 						}
 						report = await migrateZeroGeneration({

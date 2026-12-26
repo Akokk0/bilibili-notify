@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { makeEmptySubscription, type Subscription } from "@bilibili-notify/internal";
+import {
+	DEFAULT_ROAST_SCHEDULE,
+	makeEmptySubscription,
+	type Subscription,
+} from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { validateBackup } from "../backup/envelope.js";
 import { createBackupService } from "../backup/service.js";
@@ -69,9 +73,12 @@ describe("聚合订阅", () => {
 				await svc.exportBackup({ kind, pin, sections: { subscriptions: true } }),
 			);
 			expect(envelope.sections.subscriptionGroups).toEqual([
-				{ ...group, avatarSubscriptionId: good.id },
+				{ ...group, avatarSubscriptionId: good.id, roastSchedule: DEFAULT_ROAST_SCHEDULE },
 			]);
-			expect(store.getSubscriptionGroups()).toEqual([group, empty]);
+			expect(store.getSubscriptionGroups()).toEqual([
+				{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+				{ ...empty, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+			]);
 		},
 	);
 	it("旧档缺订阅分区不改变聚合，也不能借既有 ID 把历史和归属交给另一账号", async () => {
@@ -103,7 +110,9 @@ describe("聚合订阅", () => {
 			await svc.importBackup({ envelope: validateBackup(backup), mode });
 			expect(store.getSubscriptionTags()).toEqual([label]);
 			expect(store.getSubscription(a.id)?.tagIds).toEqual([label.id]);
-			expect(store.getSubscriptionGroups()).toEqual([group]);
+			expect(store.getSubscriptionGroups()).toEqual([
+				{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+			]);
 			expect(store.getSubscription(a.id)?.subscriptionGroupId).toBe(group.id);
 		}
 		const forged = { ...backup, sections: { subscriptions: [{ ...sub("123"), id: a.id }] } };
@@ -278,7 +287,9 @@ describe("聚合订阅", () => {
 			expect(preview.subscriptions.deleted).toBe(0);
 			expect(preview.groupImpact).toMatchObject({ removed: ["楚河"], resumed: [account.identity] });
 			await expect(svc.importBackup(req)).rejects.toMatchObject({ code: "conflict" });
-			expect(store.getSubscriptionGroups()).toEqual([group]);
+			expect(store.getSubscriptionGroups()).toEqual([
+				{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+			]);
 			await svc.importBackup({ ...req, confirmImpact: preview.groupImpact?.revision });
 			expect(store.getSubscriptionGroups()).toEqual([]);
 			expect(store.getSubscription(account.id, "effective")?.enabled).toBe(true);
@@ -311,8 +322,10 @@ describe("聚合订阅", () => {
 					JSON.stringify(await svc.exportBackup({ kind, pin, sections: { subscriptions: true } })),
 				),
 			);
-			expect(envelope.schemaVersion).toBe(24);
-			expect(envelope.sections.subscriptionGroups).toEqual([group]);
+			expect(envelope.schemaVersion).toBe(25);
+			expect(envelope.sections.subscriptionGroups).toEqual([
+				{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+			]);
 			await store.deleteSubscription(account.id, group.id);
 			const local = sub("998");
 			await store.upsertSubscription(local);
@@ -332,9 +345,59 @@ describe("聚合订阅", () => {
 			});
 			const reopened = await open();
 			expect(reopened.getSubscriptionGroups()).toEqual([
-				{ ...group, avatarSubscriptionId: local.id },
+				{ ...group, avatarSubscriptionId: local.id, roastSchedule: DEFAULT_ROAST_SCHEDULE },
 			]);
 			expect(reopened.getSubscription(local.id)?.subscriptionGroupId).toEqual(group.id);
+		},
+	);
+
+	it.each(["full", "sanitized"] as const)(
+		"版本 24 的 %s 备份导入自动补齐 roastSchedule，且未改动的聚合不误报 replaced",
+		async (kind) => {
+			const store = await open();
+			const account = sub("998");
+			await store.upsertSubscription(account);
+			const group = {
+				id: randomUUID(),
+				name: "楚河",
+				avatarSubscriptionId: account.id,
+				enabled: true,
+				tagIds: [],
+				overrides: {},
+			};
+			await store.createSubscriptionGroup(group, [account.id]);
+			const svc = createBackupService({
+				configStore: store,
+				integrationSecrets: fakeIntegrationSecrets(),
+			});
+			const pin = "123456";
+			const exported = await svc.exportBackup({ kind, pin, sections: { subscriptions: true } });
+			const v24 = {
+				...exported,
+				schemaVersion: 24,
+				sections: {
+					...exported.sections,
+					subscriptionGroups: exported.sections.subscriptionGroups?.map(
+						({ roastSchedule: _drop, ...rest }) => rest,
+					),
+				},
+			};
+			const raw = JSON.stringify(v24);
+			const envelope = validateBackup(JSON.parse(raw));
+			const dryMerge = await svc.importBackup({ envelope, pin, mode: "merge", dryRun: true });
+			expect(dryMerge.groupImpact).toBeUndefined();
+			const dryOverwrite = await svc.importBackup({
+				envelope,
+				pin,
+				mode: "overwrite",
+				dryRun: true,
+			});
+			expect(dryOverwrite.groupImpact).toBeUndefined();
+			await svc.importBackup({ envelope, pin, mode: "overwrite" });
+			expect(store.getSubscriptionGroups()).toEqual([
+				{ ...group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+			]);
+			expect(JSON.stringify(envelope)).toBe(raw);
 		},
 	);
 });

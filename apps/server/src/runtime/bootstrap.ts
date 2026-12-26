@@ -362,6 +362,13 @@ export function createAppRuntime(
 		},
 	});
 	serviceCtx.onDispose(() => problems.dispose(), "stop");
+	// 🔴 顺序承重:creatorMemoryStore 的关闭必须先于 configStore 登记(同段 LIFO,后登记的先跑)——
+	// configStore 的聚合变更回调会 await 记忆同步,关停时必须先排空 configStore,再关 creatorMemoryStore。
+	const creatorMemoryStore = createCreatorMemoryStore({
+		dataRoot,
+		logger: serviceCtx.logger,
+	});
+	serviceCtx.onDispose(() => creatorMemoryStore.close(), "flush");
 	// 各集成的设置段由组装根交进来(`compose.ts`),这里不认得是哪个集成。
 	const configStore = createConfigStore({
 		bootstrap,
@@ -380,6 +387,16 @@ export function createAppRuntime(
 				() => configStore.getInvalidSettings().map(({ path, issues }) => ({ path, issues })),
 				serviceCtx.logger,
 			),
+		onSubscriptionGroupMembershipChanged: async (change) => {
+			if (change.added.length > 0) {
+				await creatorMemoryStore.mergeIntoGroup(change.subscriptionGroupId, change.added);
+			}
+			if (change.removed.length > 0 || change.groupRemoved) {
+				await creatorMemoryStore.copyGroupToMembers(change.subscriptionGroupId, change.removed, {
+					removeGroupFile: change.groupRemoved,
+				});
+			}
+		},
 	});
 	// 连接没了,关于它的问题跟着清(不补「已恢复」)。路由删除与恢复备份整表换都发 `config-changed { connections }`,
 	// 事件不带改动内容,所以拿此刻的连接 id 集合比一遍;先看表里有没有连接支,没有就不拷整张连接表。
@@ -567,11 +584,6 @@ export function createAppRuntime(
 		logger: serviceCtx.logger,
 	});
 	serviceCtx.onDispose(() => conversationStore.close(), "flush");
-	const creatorMemoryStore = createCreatorMemoryStore({
-		dataRoot,
-		logger: serviceCtx.logger,
-	});
-	serviceCtx.onDispose(() => creatorMemoryStore.close(), "flush");
 	// 女仆对话是图库的一家引用方:会话里的图由会话库交名单,清扫据此留下还在对话里的图。关停顺序没有承重点 ——
 	// 登记只是把名单口交给图库,会话库不往图库写;清扫登记在 track 里,关停先等它跑完才进 flush 段。
 	const chatImages = imageStore.register({

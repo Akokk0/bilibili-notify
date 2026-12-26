@@ -15,6 +15,7 @@ import {
 	ROAST_MIN_DAYS,
 	resolveCreatorStats,
 	type Subscription,
+	type SubscriptionGroup,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { type Context, Hono } from "hono";
@@ -26,8 +27,11 @@ import {
 	dailyActivityCounts,
 	dailyFansSeries,
 	followersTrend,
+	type GroupStatsMemberInput,
+	mergeGroupStatsRow,
+	mergeGroupTrend,
 	recordingDays,
-	summarizeLiveSessions,
+	summarizeLiveSessionsWithSamples,
 	videoViewsTrend,
 	windowSinceIso,
 } from "../stats/aggregate.js";
@@ -167,6 +171,8 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 		// 两支订阅都列(ADR-0020):停用的照样列 —— 统计页看的是「他这段时间做了什么」;拓展没在跑的
 		// 也照样列,它仍是一条订阅。行的顺序跟着订阅列表走。
 		const subs = deps.store.getSubscriptions("effective");
+		const groups = deps.store.getSubscriptionGroups?.() ?? [];
+		const groupById = new Map(groups.map((g) => [g.id, g]));
 		// 以下是**内存快照**,不经 jsonl —— 也就是说它们跟 TTL 没有半点关系,
 		// 必须自己进 key(见下方 key 的说明)。放在缓存查询之前取。
 		//
@@ -202,7 +208,8 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 		const timeBucket = Math.floor(
 			(now.getTime() - tzOffsetMin * 60_000) / (followersGrain === "hour" ? 3_600_000 : 86_400_000),
 		);
-		const key = `${days}:${tzOffsetMin}:${followersGrain ?? ""}:${timeBucket}:${subs.map((s) => s.id).join(",")}|${liveKey}|${fansKey}|${JSON.stringify(viewSettings)}:${deps.runtime.videoViewsRefresh?.getRevision() ?? 0}`;
+		const groupKey = groups.map((g) => `${g.id}:${g.avatarSubscriptionId}:${g.name}`).join(",");
+		const key = `${days}:${tzOffsetMin}:${followersGrain ?? ""}:${timeBucket}:${subs.map((s) => `${s.id}:${s.subscriptionGroupId ?? ""}`).join(",")}|${groupKey}|${liveKey}|${fansKey}|${JSON.stringify(viewSettings)}:${deps.runtime.videoViewsRefresh?.getRevision() ?? 0}`;
 
 		const hit = cache.get(key);
 		if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
@@ -242,7 +249,7 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 			}),
 		);
 
-		const rows = perSub.map((one): UpStatsRow => {
+		const rowDetails = perSub.map((one, index) => {
 			const { sub, samples, baseline, events, sessions, ledger } = one;
 			const identity = subscriptionIdentityOf(sub);
 			// 基线要能回溯到窗口之前:只给窗口内的样本的话,窗口里第一个有样本的日子没有前一天可比,净增是
@@ -271,7 +278,7 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 			});
 			const counts = countPosts(events);
 			// 在播状态来自引擎(唯一权威;拓展是场次模块),用来区分「这场正在播」与「end 帧丢了」。
-			const live = summarizeLiveSessions(sessions, { isLive: one.live, sinceMs });
+			const live = summarizeLiveSessionsWithSamples(sessions, { isLive: one.live, sinceMs });
 
 			// 最后活动 = 最近一条作品 与 最近一次开播 里更晚的那个。两者都没有
 			// 就是 null —— 这正是设计稿「鸽子榜」要的信号,不能拿窗口起点顶替。
@@ -291,7 +298,7 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 						: lastLive
 					: (lastDynamic ?? lastLive);
 
-			return {
+			const row: UpStatsRow = {
 				// 键是订阅 id,身份随行带着(ADR-0020 决策 1 的 🔗 / 18,同推送历史)。
 				subscriptionId: sub.id,
 				identity,
@@ -319,31 +326,110 @@ export function createStatsOverview(deps: StatsOverviewDeps): StatsOverview {
 				lastActivityAt,
 				live: one.live,
 			};
+			return {
+				index,
+				sub,
+				row,
+				baselineFollowers: baseline?.followers,
+				liveRecorded,
+				viewerSampleCount: live.viewerSampleCount,
+				viewerSum: live.viewerSum,
+			} satisfies GroupStatsMemberInput & { index: number; sub: Subscription };
 		});
+
+		// 按首次出现的订阅顺序折叠聚合行；未入组或聚合元信息缺失的成员保持独立行。
+		type RowSlot =
+			| { kind: "solo"; detail: (typeof rowDetails)[number] }
+			| { kind: "group"; group: SubscriptionGroup; members: (typeof rowDetails)[number][] };
+		const slots: RowSlot[] = [];
+		const groupSlots = new Map<string, Extract<RowSlot, { kind: "group" }>>();
+		for (const detail of rowDetails) {
+			const group = detail.sub.subscriptionGroupId
+				? groupById.get(detail.sub.subscriptionGroupId)
+				: undefined;
+			if (!group) {
+				slots.push({ kind: "solo", detail });
+				continue;
+			}
+			let slot = groupSlots.get(group.id);
+			if (!slot) {
+				slot = { kind: "group", group, members: [] };
+				groupSlots.set(group.id, slot);
+				slots.push(slot);
+			}
+			slot.members.push(detail);
+		}
+		const rows: UpStatsRow[] = slots.map((slot) =>
+			slot.kind === "solo" ? slot.detail.row : mergeGroupStatsRow(slot.group, slot.members),
+		);
 
 		const payload: StatsOverviewResponse = { days, rows };
 		if (followersGrain) {
-			payload.followersTrend = followersTrend(
+			const rawFollowers = followersTrend(
 				perSub.map(({ sub, samples }) => ({ subscriptionId: sub.id, samples })),
 				{ grain: followersGrain, sinceMs, nowMs: now.getTime() },
 			);
+			const rawFollowersById = new Map(rawFollowers.rows.map((r) => [r.subscriptionId, r]));
+			payload.followersTrend = {
+				...rawFollowers,
+				rows: slots.map((slot) => {
+					if (slot.kind === "solo") {
+						const row = rawFollowersById.get(slot.detail.sub.id);
+						if (!row) throw new Error("followers trend and subscriptions are out of sync");
+						return row;
+					}
+					return mergeGroupTrend(
+						slot.group.id,
+						slot.members.map((m) => ({
+							baseline: m.baselineFollowers,
+							values: rawFollowersById.get(m.sub.id)?.values ?? [],
+						})),
+					);
+				}),
+			};
 			const samples = await Promise.all(
 				subs.map(async (sub) => ({
 					subscriptionId: sub.id,
 					samples: await deps.runtime.videoViewsStore.listSamplesSince(sub.id, since),
 				})),
 			);
-			const trend = videoViewsTrend(samples, {
+			const rawViews = videoViewsTrend(samples, {
 				grain: followersGrain,
 				sinceMs,
 				nowMs: now.getTime(),
 			});
+			const rawViewsById = new Map(rawViews.rows.map((r) => [r.subscriptionId, r]));
 			payload.videoViewsTrend = {
-				...trend,
-				rows: trend.rows.map((row, i) => {
-					const settings = viewSettings[i];
-					if (!settings) throw new Error("video view settings and subscriptions are out of sync");
-					return { ...row, ...settings };
+				...rawViews,
+				rows: slots.map((slot) => {
+					if (slot.kind === "solo") {
+						const settings = viewSettings[slot.detail.index];
+						const raw = rawViewsById.get(slot.detail.sub.id);
+						if (!settings || !raw)
+							throw new Error("video view settings and subscriptions are out of sync");
+						return { ...raw, ...settings };
+					}
+					const memberSettings = slot.members.map((m) => {
+						const settings = viewSettings[m.index];
+						if (!settings) throw new Error("video view settings and subscriptions are out of sync");
+						return settings;
+					});
+					const supported = memberSettings.some((s) => s.supported === true)
+						? true
+						: memberSettings.every((s) => s.supported === false)
+							? false
+							: null;
+					const failure = memberSettings.find((s) => s.failure)?.failure;
+					return {
+						...mergeGroupTrend(
+							slot.group.id,
+							slot.members.map((m) => ({ values: rawViewsById.get(m.sub.id)?.values ?? [] })),
+						),
+						supported,
+						enabled: memberSettings.some((s) => s.enabled),
+						active: memberSettings.some((s) => s.active),
+						...(failure ? { failure } : {}),
+					};
 				}),
 			};
 		}

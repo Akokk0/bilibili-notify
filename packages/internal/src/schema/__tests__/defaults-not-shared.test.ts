@@ -12,7 +12,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { FEATURE_KEYS } from "../../features";
 import { GlobalSettingsSchema, makeDefaultGlobalSettings } from "../globals";
-import { makeEmptySubscription, SubscriptionSchema } from "../subscriptions";
+import {
+	makeEmptySubscription,
+	SubscriptionGroupSchema,
+	SubscriptionSchema,
+} from "../subscriptions";
 
 /** 值里能被原地改的容器,连同它在树里的路径。 */
 function containers(value: unknown, path = "$", out = new Map<object, string>()) {
@@ -89,5 +93,20 @@ describe("出厂配置与解析结果不共用可变容器", () => {
 		const a = SubscriptionSchema.parse(diskRow(identity));
 		const b = SubscriptionSchema.parse(diskRow(identity));
 		expect(sharedPaths(a, b)).toEqual([]);
+	});
+
+	it("缺 roastSchedule 的聚合解析两次不共用可变容器", () => {
+		const row = {
+			id: "11111111-1111-4111-8111-111111111111",
+			name: "聚合",
+			avatarSubscriptionId: "22222222-2222-4222-8222-222222222222",
+			enabled: true,
+		};
+		const a = SubscriptionGroupSchema.parse(row);
+		const b = SubscriptionGroupSchema.parse(row);
+		expect(a.roastSchedule).toBeDefined();
+		expect(sharedPaths(a, b)).toEqual([]);
+		a.roastSchedule.targets.push("33333333-3333-4333-8333-333333333333");
+		expect(b.roastSchedule.targets).toEqual([]);
 	});
 });

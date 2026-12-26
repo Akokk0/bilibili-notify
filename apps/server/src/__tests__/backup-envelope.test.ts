@@ -1,10 +1,15 @@
-import { makeEmptySubscription, type Subscription } from "@bilibili-notify/internal";
+import {
+	DEFAULT_ROAST_SCHEDULE,
+	makeEmptySubscription,
+	type Subscription,
+} from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	BACKUP_FORMAT,
 	BACKUP_SCHEMA_VERSION,
 	buildBackup,
 	parseBackup,
+	upgradeBackupSections,
 } from "../backup/envelope.js";
 import { BackupRejectedError } from "../backup/rejected-error.js";
 import { i18n } from "../i18n/index.js";
@@ -34,11 +39,11 @@ describe("backup envelope", () => {
 				kind: "The backup kind is not recognized (only full and sanitized are supported).",
 				missing: "The backup is missing its format version (schemaVersion).",
 				newer:
-					"This backup uses format version 25, newer than the highest supported version (24). Upgrade bilibili-notify before restoring it.",
+					"This backup uses format version 26, newer than the highest supported version (25). Upgrade bilibili-notify before restoring it.",
 				legacy:
 					"This backup was exported before 1.0 and cannot be restored directly in 1.0. Install 0.12, restore it there, then upgrade to 1.0; the old data will be migrated automatically.",
 				older:
-					"This backup uses format version 22, older than the supported version (24). This build cannot restore it.",
+					"This backup uses format version 22, older than the supported version (25). This build cannot restore it.",
 			},
 		],
 		[
@@ -48,11 +53,11 @@ describe("backup envelope", () => {
 				kind: "バックアップの種類を認識できません（fullとsanitizedのみ対応しています）。",
 				missing: "バックアップに形式バージョン（schemaVersion）がありません。",
 				newer:
-					"このバックアップの形式バージョン25は、対応する上限の24より新しいため、復元する前にbilibili-notifyを更新してください。",
+					"このバックアップの形式バージョン26は、対応する上限の25より新しいため、復元する前にbilibili-notifyを更新してください。",
 				legacy:
 					"これは1.0より前にエクスポートされたバックアップのため、1.0で直接復元できません。まず0.12をインストールして復元し、その後1.0へ更新してください。旧データは自動的に移行されます。",
 				older:
-					"このバックアップの形式バージョン22は、対応するバージョン24より古いため、このビルドでは復元できません。",
+					"このバックアップの形式バージョン22は、対応するバージョン25より古いため、このビルドでは復元できません。",
 			},
 		],
 		[
@@ -62,10 +67,10 @@ describe("backup envelope", () => {
 				kind: "無法辨識備份類型（只支援 full 與 sanitized）。",
 				missing: "備份檔案缺少格式版本號（schemaVersion）。",
 				newer:
-					"此備份的格式版本為 25，比目前支援的最高版本 24 更新，請先更新 bilibili-notify 再還原。",
+					"此備份的格式版本為 26，比目前支援的最高版本 25 更新，請先更新 bilibili-notify 再還原。",
 				legacy:
 					"這是 1.0 之前匯出的備份，無法直接在 1.0 還原。請先安裝 0.12 並還原此備份，再更新至 1.0，舊資料會自動移轉。",
-				older: "此備份的格式版本為 22，比目前支援的版本 24 更舊，此組建無法還原。",
+				older: "此備份的格式版本為 22，比目前支援的版本 25 更舊，此組建無法還原。",
 			},
 		],
 	] as const)(
@@ -82,7 +87,7 @@ describe("backup envelope", () => {
 				[{ original: "not a backup" }, "invalid", text.format],
 				[{ ...env, kind: "unknown" }, "invalid", text.kind],
 				[{ ...env, schemaVersion: undefined }, "invalid", text.missing],
-				[{ ...env, schemaVersion: 25 }, "unsupported", text.newer],
+				[{ ...env, schemaVersion: 26 }, "unsupported", text.newer],
 				[{ ...env, schemaVersion: 1 }, "unsupported", text.legacy],
 				[{ ...env, schemaVersion: 22 }, "unsupported", text.older],
 			] as const) {
@@ -170,8 +175,52 @@ describe("backup envelope —— 1.0 之前的备份", () => {
 		expect(err.message).toMatch(/1\.0/);
 	});
 
-	it("聚合订阅加入后导出的备份是版本 24", () => {
-		expect(BACKUP_SCHEMA_VERSION).toBe(24);
+	it("聚合定时锐评加入后导出的备份是版本 25", () => {
+		expect(BACKUP_SCHEMA_VERSION).toBe(25);
+	});
+
+	it("版本 24 备份允许无 roastSchedule 的聚合，拒绝夹带 roastSchedule，并无损升到 25", () => {
+		const subId = "11111111-1111-4111-8111-111111111111";
+		const groupId = "22222222-2222-4222-8222-222222222222";
+		const v24Group = {
+			id: groupId,
+			name: "楚河",
+			avatarSubscriptionId: subId,
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+		};
+		const sub = { ...makeSub("111"), id: subId, subscriptionGroupId: groupId };
+		const env24 = {
+			format: BACKUP_FORMAT,
+			schemaVersion: 24,
+			kind: "sanitized",
+			createdAt: "2026-12-22T00:00:00.000Z",
+			sections: { subscriptions: [sub], subscriptionGroups: [v24Group] },
+		};
+		const parsed = parseBackup(JSON.stringify(env24));
+		expect(parsed.schemaVersion).toBe(24);
+
+		const smuggled = {
+			...env24,
+			sections: {
+				...env24.sections,
+				subscriptionGroups: [{ ...v24Group, roastSchedule: DEFAULT_ROAST_SCHEDULE }],
+			},
+		};
+		expect(thrownBy(() => parseBackup(JSON.stringify(smuggled)))).toBeInstanceOf(
+			BackupRejectedError,
+		);
+
+		const before = JSON.stringify(parsed.sections);
+		const upgraded = upgradeBackupSections(24, parsed.sections);
+		expect(JSON.stringify(parsed.sections)).toBe(before);
+		expect(upgraded.subscriptionGroups).toEqual([
+			{ ...v24Group, roastSchedule: DEFAULT_ROAST_SCHEDULE },
+		]);
+
+		const upgraded23 = upgradeBackupSections(23, { subscriptions: [makeSub("111")] });
+		expect(upgraded23.subscriptionGroups).toEqual([]);
 	});
 
 	it("版本 21 的备份(文字模板整份存着默认原文)→ unsupported:整份拒收", () => {
