@@ -11,7 +11,7 @@ import {
 import { packageText } from "@bilibili-notify/internal/texts";
 import type { PushRouter } from "@bilibili-notify/push";
 import { DateTime } from "luxon";
-import { t } from "../i18n/index.js";
+import { logText, t } from "../i18n/index.js";
 import type { PipelineRuntimeOptions } from "../runtime/pipeline.js";
 
 type Options = Pick<
@@ -84,7 +84,10 @@ async function messages(
 			return [{ kind: "image", image: { buffer, mime: "image/jpeg" } }];
 		}
 	} catch (error) {
-		opts.serviceCtx.logger.warn(t("change.imageFailed"), { feature: change.feature, error });
+		opts.serviceCtx.logger.warn(logText("log.change.imageFailed"), {
+			feature: change.feature,
+			error,
+		});
 	}
 	return [fallback];
 }
@@ -129,7 +132,7 @@ export function bindChangePush(
 					],
 				})
 				.catch((error: unknown) => {
-					opts.serviceCtx.logger.error(t("change.pushFailed"), {
+					opts.serviceCtx.logger.error(logText("log.change.pushFailed"), {
 						subscriptionId: id,
 						feature,
 						error,
