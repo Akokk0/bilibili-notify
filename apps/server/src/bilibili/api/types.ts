@@ -106,6 +106,7 @@ export const FOLLOWED_ATTRIBUTES: ReadonlySet<number> = new Set([2, 6]);
 
 export interface LiveRoomResponse {
 	code: number;
+	message?: string;
 	data: {
 		uid: number;
 		room_id: number;
@@ -147,6 +148,7 @@ export interface LiveRoomDanmakuResponse {
 
 export interface LiveUpResponse {
 	code: number;
+	message?: string;
 	data: {
 		info: {
 			uid: number;

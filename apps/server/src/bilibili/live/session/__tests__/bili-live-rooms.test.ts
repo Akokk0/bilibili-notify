@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { memoryKeyValueStores } from "../../../../__tests__/support/memory-key-value-store.js";
 import { deferred } from "../../../../__tests__/support/track-context.js";
+import { RiskControlError } from "../../../api/risk-control.js";
 import payloads from "../../protocol/__tests__/fixtures/payloads.json" with { type: "json" };
 import { encodePacket, WsOp } from "../../protocol/codec.js";
 import { createRoomIds } from "../../room-ids.js";
@@ -304,6 +305,35 @@ afterEach(() => {
 });
 
 describe("BiliLiveRooms", () => {
+	it.each(["房号解析", "房间资料", "HTTP 412"])(
+		"%s 的风控交给资料刷新退避，不报房间变更",
+		async (stage) => {
+			const h = harness();
+			h.setSubscriptions([]);
+			await h.start();
+			if (stage === "房号解析") {
+				await h.setRoomId(undefined);
+				h.api.fetchUserInfo.mockResolvedValueOnce(
+					fail("rate_limited", "风控", { upstreamCode: -352 }) as never,
+				);
+			} else {
+				h.api.fetchLiveRoomInfo = async () => {
+					if (stage === "HTTP 412") throw new RiskControlError("HTTP 412");
+					return { code: -412, message: "风控", data: {} };
+				};
+			}
+
+			const result = await h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+			expect(result).toEqual(
+				stage === "HTTP 412"
+					? fail("rate_limited", "HTTP 412")
+					: fail("rate_limited", "风控", { upstreamCode: stage === "房号解析" ? -352 : -412 }),
+			);
+			expect(h.reports).toEqual([]);
+			h.rooms.stop();
+		},
+	);
+
 	it("仅订阅房间资料时离线也能刷新，复用房号且不开连接、不抓图", async () => {
 		const h = harness();
 		h.setSubscriptions([
@@ -918,7 +948,11 @@ describe("BiliLiveRooms", () => {
 		const h = harness();
 		await h.setRoomId(undefined);
 		await h.start();
-		expect(h.api.fetchUserInfo).toHaveBeenCalledWith(EXTERNAL_ID);
+		expect(h.api.fetchUserInfo).toHaveBeenCalledWith(
+			EXTERNAL_ID,
+			undefined,
+			expect.any(AbortSignal),
+		);
 		expect(h.roomIds.get(EXTERNAL_ID)).toBe(ROOM_ID);
 		h.rooms.stop();
 	});

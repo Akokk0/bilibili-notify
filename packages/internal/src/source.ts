@@ -214,6 +214,13 @@ export interface CreatorProfileReport {
 	fanClubName?: string;
 }
 
+/** 仅内部来源的轮询结果。图片下载失败仍可按不含地址的版本标识检测头像变化。 */
+export interface SourceProfileReport extends CreatorProfileReport {
+	avatarRevision?: string;
+	/** 查询没有返回新值时，可以继续展示旧牌名，但不能把它当成这轮的观察结果。 */
+	fanClubNameFromCache?: true;
+}
+
 /** 订阅源搜人输入框接受的输入种类;提示句按这份声明拼(contract 的 `creatorSearchHint`),不让来源自己写一句。 */
 export const CREATOR_SEARCH_KINDS = ["id", "link", "name"] as const;
 export type CreatorSearchKind = (typeof CREATOR_SEARCH_KINDS)[number];
@@ -270,7 +277,7 @@ export interface Source {
 	 * 当一时的、下一轮照问;撞了风控整轮刹车是来源自己的事。`signal` 中止(宿主不等了)后来源应尽快收手。
 	 * 核心对同一来源串行调用。
 	 */
-	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<CreatorProfileReport>>;
+	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<SourceProfileReport>>;
 	/** 创作者全部视频的累计播放量。仅显式开启统计后调用；缺失或失败不能返回零。 */
 	fetchVideoViews?(identity: Identity, signal: AbortSignal): Promise<Result<{ views: number }>>;
 	/**

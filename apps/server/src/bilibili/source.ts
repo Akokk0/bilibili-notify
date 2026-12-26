@@ -514,7 +514,11 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 					logger: deps.serviceCtx.logger,
 				});
 				problems = layers;
+				const lifetime = new AbortController();
+				mine.push({ dispose: () => lifetime.abort() });
+				const sourceSignal = AbortSignal.any([ctx.signal, lifetime.signal]);
 				roomIds = createRoomIds({
+					signal: sourceSignal,
 					api: biliApi,
 					state: ctx.state,
 					subscriptions: () => ctx.subscriptions(),
@@ -645,9 +649,11 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 					}
 				};
 
+				const liveRooms = rooms;
 				profileFetcher = createProfileFetcher({
-					refreshRoomProfile: async (externalId, signal) =>
-						rooms?.refreshRoomProfile(externalId, signal),
+					signal: sourceSignal,
+					refreshRoomProfile: (externalId, signal) =>
+						liveRooms.refreshRoomProfile(externalId, signal),
 					api: biliApi,
 					problems: layers,
 					state: ctx.state,

@@ -15,7 +15,8 @@ import {
 import { LOOKUP_TIMEOUT_MS } from "../../../integrations/lookup-timeout.js";
 import { errorMessageOf } from "../../../util/error-message.js";
 import type { Api } from "../../api/index.js";
-import { failureFromBili } from "../../error-codes.js";
+import { RiskControlError } from "../../api/risk-control.js";
+import { liveResponseFailure } from "../../error-codes.js";
 import { logText, t } from "../../i18n.js";
 import { isLoginLost, watchLoginEdges } from "../../login-edges.js";
 import { PROBLEM_TEXTS } from "../../problem-texts.js";
@@ -103,23 +104,30 @@ export class BiliLiveRooms implements Disposable {
 		this.stop();
 	}
 
-	async refreshRoomProfile(externalId: string, signal: AbortSignal): Promise<void> {
+	async refreshRoomProfile(externalId: string, signal: AbortSignal): Promise<Result> {
 		const ctx = this.sourceCtx;
 		const listener = this.listener;
-		if (!ctx || !listener || signal.aborted) return;
-		const resolved = await this.opts.roomIds.resolve(externalId);
-		if (!resolved.ok || signal.aborted || listener !== this.listener) return;
+		const expired = () => fail("indeterminate", "room profile request expired");
+		if (!ctx || !listener || signal.aborted) return expired();
+		const resolved = await this.opts.roomIds.resolve(externalId, signal);
+		if (signal.aborted || listener !== this.listener) return expired();
+		if (!resolved.ok) return resolved;
 		const session = listener.sessionFor(externalId);
 		const before = session?.roomRevision;
-		const { code, data } = await this.opts.api.fetchLiveRoomInfo(resolved.roomId);
-		if (
-			code !== 0 ||
-			!data ||
-			signal.aborted ||
-			listener !== this.listener ||
-			session !== listener.sessionFor(externalId)
-		)
-			return;
+		let response: Awaited<ReturnType<Api["fetchLiveRoomInfo"]>>;
+		try {
+			response = await this.opts.api.fetchLiveRoomInfo(resolved.roomId, signal);
+		} catch (error) {
+			if (signal.aborted || listener !== this.listener) return expired();
+			if (error instanceof RiskControlError) return error.toFailure();
+			ctx.logger.warn(logText("log.bilibili.live.roomInfoThrew"), { externalId, error });
+			return fail("unavailable", errorMessageOf(error));
+		}
+		if (signal.aborted || listener !== this.listener) return expired();
+		if (response.code !== 0) return liveResponseFailure(response);
+		if (session !== listener.sessionFor(externalId)) return expired();
+		const data = response.data;
+		if (!data) return fail("unavailable", t("bilibili.response.malformed"));
 		// 在读取期间收到 ROOM_CHANGE 时，只舍弃被新消息覆盖的字段。
 		const after = session?.roomRevision;
 		const title =
@@ -139,6 +147,7 @@ export class BiliLiveRooms implements Disposable {
 				...(url && { cover: { url } }),
 			},
 		});
+		return ok();
 	}
 
 	async fetchLiveStatus(identity: Identity, signal: AbortSignal): Promise<LiveStatusResult> {
@@ -230,15 +239,7 @@ export class BiliLiveRooms implements Disposable {
 		try {
 			const response = await this.opts.api.fetchLiveRoomInfo(resolved.roomId);
 			if (signal.aborted) return fail("indeterminate", "live preview request was aborted");
-			if (response.code !== 0) {
-				const message = (response as { message?: unknown }).message;
-				return failureFromBili(
-					response.code,
-					typeof message === "string" && message !== ""
-						? message
-						: t("bilibili.response.codeOnly", { code: response.code }),
-				);
-			}
+			if (response.code !== 0) return liveResponseFailure(response);
 			const data = response.data;
 			if (!data) return fail("unavailable", t("bilibili.preview.roomInfoMissing"));
 			const startedAt = liveTimeToIso(data.live_time);

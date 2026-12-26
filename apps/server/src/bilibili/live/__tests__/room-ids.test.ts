@@ -7,6 +7,7 @@ import {
 } from "@bilibili-notify/internal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { memoryKeyValueStores } from "../../../__tests__/support/memory-key-value-store.js";
+import { deferred } from "../../../__tests__/support/track-context.js";
 import type { UserInfoResponse } from "../../api/index.js";
 import { createRoomIds } from "../room-ids.js";
 
@@ -15,7 +16,11 @@ const ROOM_ID = 5050;
 function harness(subscribed = ["42"]) {
 	const state = memoryKeyValueStores("state");
 	const fetchUserInfo = vi.fn(
-		async (_externalId: string): Promise<Result<{ data: UserInfoResponse["data"] }>> =>
+		async (
+			_externalId: string,
+			_griskId?: string,
+			_signal?: AbortSignal,
+		): Promise<Result<{ data: UserInfoResponse["data"] }>> =>
 			ok({ data: { live_room: { roomid: ROOM_ID } } }),
 	);
 	let subscriptions: string[] = subscribed;
@@ -95,6 +100,29 @@ describe("RoomIds", () => {
 		]);
 		expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
 	});
+
+	it.each([true, false])(
+		"资料查询中止时只在没有共用者时取消房号请求（共用=%s）",
+		async (shared) => {
+			vi.useFakeTimers();
+			const h = harness();
+			const reply = deferred<Result<{ data: UserInfoResponse["data"] }>>();
+			h.fetchUserInfo.mockReturnValueOnce(reply.promise);
+			const profile = new AbortController();
+			const first = h.ids.resolve("42", profile.signal);
+			const second = shared ? h.ids.resolve("42") : undefined;
+			await vi.advanceTimersByTimeAsync(0);
+			profile.abort();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(h.fetchUserInfo.mock.calls[0]?.[2]?.aborted).toBe(!shared);
+			expect(await first).toMatchObject({ ok: false, code: "indeterminate" });
+			reply.resolve(ok({ data: { live_room: { roomid: ROOM_ID } } }));
+			await vi.advanceTimersByTimeAsync(0);
+			if (shared) expect(await second).toEqual(ok({ roomId: "5050" }));
+			expect(h.state.get("room:42")).toBe(shared ? "5050" : undefined);
+			expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("两个人的请求之间隔 300ms", async () => {
 		vi.useFakeTimers();

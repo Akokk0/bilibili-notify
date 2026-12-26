@@ -763,12 +763,19 @@ export class Api {
 	 *
 	 * 整段包在 {@link wbiBreaker} 里:持续风控开闸之后当场回 {@link RiskControlError},不出网、也不清 wbiKeys。
 	 */
-	private async wbiGet(endpoint: string, params: Record<string, string | number | object>) {
+	private async wbiGet(
+		endpoint: string,
+		params: Record<string, string | number | object>,
+		signal?: AbortSignal,
+	) {
 		return this.wbiBreaker.run(async () => {
 			const once = async () => {
+				signal?.throwIfAborted();
 				const wbi = await this.getWbi(params);
+				// ticket 由多个调用共用。等到它的时候本次房号解析可能已经过期。
+				signal?.throwIfAborted();
 				// oxlint-disable-next-line typescript/no-explicit-any -- 保持 axios 时代的宽松返回契约,下游各自 cast 收窄
-				return (await this.client.get(`${endpoint}?${wbi}`)) as any;
+				return (await this.client.get(`${endpoint}?${wbi}`, { signal })) as any;
 			};
 			const data = await once();
 			if (data && typeof data === "object" && data.code === -352) {
@@ -791,8 +798,9 @@ export class Api {
 
 	// ---- Request helpers ----
 
-	private retry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+	private retry<T>(fn: () => Promise<T>, label: string, signal?: AbortSignal): Promise<T> {
 		return retryUtil(() => fn(), {
+			signal,
 			attempts: 4, // 1 initial + 3 retries
 			baseDelayMs: 200,
 			shouldRetry: (error) => !(error instanceof RiskControlError),
@@ -820,8 +828,9 @@ export class Api {
 		label: string,
 		own?: Readonly<Record<number, FailureCode>>,
 		successCodes?: ReadonlySet<number>,
+		signal?: AbortSignal,
 	): Promise<Result<{ data: D }>> {
-		return this.requestResult(this.retry(request, label), label, own, successCodes);
+		return this.requestResult(this.retry(request, label, signal), label, own, successCodes);
 	}
 
 	private async requestResult<D>(
@@ -834,10 +843,7 @@ export class Api {
 			return this.resultOf<D>(await request, label, own, successCodes);
 		} catch (error) {
 			if (!(error instanceof RiskControlError)) throw error;
-			const upstreamCode = error.upstreamCode;
-			return upstreamCode === undefined
-				? fail("rate_limited", error.message)
-				: fail("rate_limited", error.message, { upstreamCode });
+			return error.toFailure();
 		}
 	}
 
@@ -847,7 +853,9 @@ export class Api {
 	 * 改成 unknown 会波及全部调用方签名。
 	 */
 	// oxlint-disable-next-line typescript/no-explicit-any -- 见上,兼容旧返回契约
-	private fetchJson<T = any>(url: string, label: string): Promise<T> {
+	private fetchJson<T = any>(url: string, label: string, signal?: AbortSignal): Promise<T> {
+		// 资料刷新的补充查询自带短时限，只发一次，取消后不再进入重试队列。
+		if (signal) return this.client.get(url, { signal }) as Promise<T>;
 		return this.retry(async () => (await this.client.get(url)) as T, label);
 	}
 
@@ -957,35 +965,48 @@ export class Api {
 		return this.selfInfoCache.get();
 	}
 
-	async fetchUserCard(uid: string): Promise<Result<{ data: UserCardResponse["data"] }>> {
+	async fetchUserCard(
+		uid: string,
+		signal?: AbortSignal,
+	): Promise<Result<{ data: UserCardResponse["data"] }>> {
 		return this.retryResult<UserCardResponse["data"]>(
-			() => this.client.get(`${EP.USER_CARD_URL}?mid=${encodeURIComponent(uid)}`),
+			() => this.client.get(`${EP.USER_CARD_URL}?mid=${encodeURIComponent(uid)}`, { signal }),
 			"fetchUserCard",
 			{ [-404]: "not_found", [-403]: "rate_limited" },
+			undefined,
+			signal,
 		);
 	}
 
 	async fetchUserInfo(
 		uid: string,
 		griskId?: string,
+		signal?: AbortSignal,
 	): Promise<Result<{ data: UserInfoResponse["data"] }>> {
-		return this.retryResult<UserInfoResponse["data"]>(async () => {
-			if (uid === BANGUMI_TRIP_UID) {
-				return {
-					code: 0,
-					data: { live_room: { roomid: BANGUMI_TRIP_ROOM_ID } },
-				};
-			}
-			const params: Record<string, string> = { mid: uid };
-			if (griskId) params.grisk_id = griskId;
-			return this.wbiGet(EP.USER_INFO_URL, params);
-		}, "fetchUserInfo");
+		return this.retryResult<UserInfoResponse["data"]>(
+			async () => {
+				if (uid === BANGUMI_TRIP_UID) {
+					return {
+						code: 0,
+						data: { live_room: { roomid: BANGUMI_TRIP_ROOM_ID } },
+					};
+				}
+				const params: Record<string, string> = { mid: uid };
+				if (griskId) params.grisk_id = griskId;
+				return this.wbiGet(EP.USER_INFO_URL, params, signal);
+			},
+			"fetchUserInfo",
+			undefined,
+			undefined,
+			signal,
+		);
 	}
 
-	async fetchLiveRoomInfo(roomId: string): Promise<LiveRoomResponse> {
+	async fetchLiveRoomInfo(roomId: string, signal?: AbortSignal): Promise<LiveRoomResponse> {
 		return this.fetchJson(
 			`${EP.LIVE_ROOM_INFO_URL}?room_id=${encodeURIComponent(roomId)}`,
 			"fetchLiveRoomInfo",
+			signal,
 		);
 	}
 
@@ -1034,8 +1055,12 @@ export class Api {
 		return "";
 	}
 
-	async fetchUpDetails(uid: string): Promise<LiveUpResponse> {
-		return this.fetchJson(`${EP.LIVE_UP_URL}?uid=${encodeURIComponent(uid)}`, "fetchUpDetails");
+	async fetchUpDetails(uid: string, signal?: AbortSignal): Promise<LiveUpResponse> {
+		return this.fetchJson(
+			`${EP.LIVE_UP_URL}?uid=${encodeURIComponent(uid)}`,
+			"fetchUpDetails",
+			signal,
+		);
 	}
 
 	async fetchLiveRoomInfoStreamKey(

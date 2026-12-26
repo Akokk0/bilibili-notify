@@ -1,4 +1,5 @@
 import { type Failure, type FailureCode, fail } from "@bilibili-notify/internal";
+import { t } from "./i18n.js";
 
 /**
  * B 站「数字码 → BN 标准码」对照(ADR-0026 决策 4 下 10-14 的 🔗):风控 / 限流、没登录这两类要分得出来,
@@ -27,4 +28,21 @@ export function standardCodeOfBili(code: number): FailureCode | undefined {
  */
 export function failureFromBili(code: number, message: string): Failure {
 	return fail(standardCodeOfBili(code) ?? "unknown", message, { upstreamCode: code });
+}
+
+/** 仍返回原始响应体的直播接口遇到非零码时，与请求层共用相同的翻译。 */
+export function liveResponseFailure({
+	code,
+	message,
+}: {
+	code: number;
+	message?: string;
+}): Failure {
+	if (typeof code !== "number") return fail("unavailable", t("bilibili.response.malformed"));
+	return failureFromBili(
+		code,
+		typeof message === "string" && message !== ""
+			? message
+			: t("bilibili.response.codeOnly", { code }),
+	);
 }

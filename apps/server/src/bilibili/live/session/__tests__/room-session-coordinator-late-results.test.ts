@@ -30,12 +30,12 @@ describe("预检在途时会话被停掉,迟到的结果不上报", () => {
 	it("停掉这位 UP 之后才放行「被拦」:没有风控路留下,之后别的失败照常进表", async () => {
 		const gate = deferred<boolean>();
 		const h = makeRoomSessionCoordinatorHarness({ listener: async () => gate.promise });
-		const sync = h.sync(["u1"]);
-		await h.settle();
+		await h.sync(["u1"]);
+		expect(h.startLiveRoomListener).toHaveBeenCalledTimes(1);
 		h.manager.stop("u1");
 		h.problems.reportRisk.mockClear();
 		gate.reject(new LiveRoomPreflightBlockedError("B 站返回 code=-352"));
-		await sync;
+		await h.settle();
 		expect(h.problems.reportRisk).not.toHaveBeenCalled();
 	});
 
@@ -54,12 +54,12 @@ describe("预检在途时会话被停掉,迟到的结果不上报", () => {
 	it("停掉这位 UP 之后才放行「受限」:表里不多一条,也没有上报过", async () => {
 		const gate = deferred<boolean>();
 		const h = makeRoomSessionCoordinatorHarness({ listener: async () => gate.promise });
-		const sync = h.sync(["u1"]);
-		await h.settle();
+		await h.sync(["u1"]);
+		expect(h.startLiveRoomListener).toHaveBeenCalledTimes(1);
 		h.manager.stop("u1");
 		h.problems.reportFailure.mockClear();
 		gate.reject(new LiveRoomAccessDeniedError("B 站未返回弹幕 token"));
-		await sync;
+		await h.settle();
 		expect(h.problems.reportFailure).not.toHaveBeenCalled();
 	});
 
@@ -74,22 +74,22 @@ describe("预检在途时会话被停掉,迟到的结果不上报", () => {
 	it("停掉这位 UP 之后才放行「没连上」:表里不多一条,也没有上报过", async () => {
 		const gate = deferred<boolean>();
 		const h = makeRoomSessionCoordinatorHarness({ listener: async () => gate.promise });
-		const sync = h.sync(["u1"]);
-		await h.settle();
+		await h.sync(["u1"]);
+		expect(h.startLiveRoomListener).toHaveBeenCalledTimes(1);
 		h.manager.stop("u1");
 		h.problems.reportFailure.mockClear();
 		gate.resolve(false);
-		await sync;
+		await h.settle();
 		expect(h.problems.reportFailure).not.toHaveBeenCalled();
 	});
 
 	it("对照:不停会话,连上后取房间信息失败 → 表里有「停止监听」", async () => {
 		const gate = deferred<Record<string, unknown> | undefined>();
 		const h = makeRoomSessionCoordinatorHarness({ roomInfo: async () => gate.promise });
-		const sync = h.sync(["u1"]);
-		await h.settle();
+		await h.sync(["u1"]);
+		expect(h.fetchRoomInfo).toHaveBeenCalledTimes(1);
 		gate.resolve(undefined);
-		await sync;
+		await h.settle();
 		expect(h.problems.reportFailure).toHaveBeenCalledWith(
 			expect.objectContaining({ externalId: "u1", code: "live_monitor_stopped" }),
 		);
@@ -98,26 +98,25 @@ describe("预检在途时会话被停掉,迟到的结果不上报", () => {
 	it("连上之后、取房间信息在途时停掉:迟到的失败不上报", async () => {
 		const gate = deferred<Record<string, unknown> | undefined>();
 		const h = makeRoomSessionCoordinatorHarness({ roomInfo: async () => gate.promise });
-		const sync = h.sync(["u1"]);
-		await h.settle();
+		await h.sync(["u1"]);
+		expect(h.fetchRoomInfo).toHaveBeenCalledTimes(1);
 		h.manager.stop("u1");
 		h.problems.reportFailure.mockClear();
 		gate.resolve(undefined);
-		await sync;
+		await h.settle();
 		expect(h.problems.reportFailure).not.toHaveBeenCalled();
 	});
 
 	it("整批停掉(disposeAll)之后才放行:同样什么都不报", async () => {
 		const gate = deferred<boolean>();
 		const h = makeRoomSessionCoordinatorHarness({ listener: async () => gate.promise });
-		const first = h.sync(["u1"]);
-		const second = h.sync(["u2"]);
-		await h.settle();
+		await Promise.all([h.sync(["u1"]), h.sync(["u2"])]);
+		expect(h.startLiveRoomListener).toHaveBeenCalledTimes(2);
 		h.manager.dispose();
 		h.problems.reportFailure.mockClear();
 		h.problems.reportRisk.mockClear();
 		gate.reject(new LiveRoomPreflightBlockedError("B 站返回 code=-352"));
-		await Promise.all([first, second]);
+		await h.settle();
 		expect(h.problems.reportFailure).not.toHaveBeenCalled();
 		expect(h.problems.reportRisk).not.toHaveBeenCalled();
 	});

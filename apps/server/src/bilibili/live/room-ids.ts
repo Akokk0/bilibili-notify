@@ -8,6 +8,7 @@ import {
 } from "@bilibili-notify/internal";
 import { errorMessageOf } from "../../util/error-message.js";
 import type { Api } from "../api/index.js";
+import { waitForResponse } from "../api/wait-for-response.js";
 import { logText } from "../i18n.js";
 
 /**
@@ -20,7 +21,7 @@ export interface RoomIds {
 	/** 同步读这个人的房号缓存;只认正整数串。 */
 	get(externalId: string): string | undefined;
 	/** 读缓存或请求用户信息解析房号;同一个人的在途请求合并成一发。 */
-	resolve(externalId: string): Promise<Result<{ roomId: string }>>;
+	resolve(externalId: string, signal?: AbortSignal): Promise<Result<{ roomId: string }>>;
 	/** 名单变了:删掉不在名单里的人留下的 `room:<uid>`。 */
 	syncSubscriptions(): void;
 }
@@ -30,6 +31,7 @@ function positiveIntegerString(value: unknown): string | undefined {
 }
 
 export function createRoomIds(opts: {
+	signal?: AbortSignal;
 	api: Pick<Api, "fetchUserInfo">;
 	state: Pick<KeyValueStore, "get" | "set" | "delete">;
 	subscriptions: () => readonly { externalId: string }[];
@@ -43,7 +45,14 @@ export function createRoomIds(opts: {
 	let lastNetworkAt: number | undefined;
 	let networkTail = Promise.resolve();
 	let stateTail = Promise.resolve();
-	const inFlight = new Map<string, Promise<Result<{ roomId: string }>>>();
+	const inFlight = new Map<
+		string,
+		{
+			readers: number;
+			controller: AbortController;
+			result: Promise<Result<{ roomId: string }>>;
+		}
+	>();
 
 	/** 状态写的读改删排成一条队,免得解析写缓存和名单删除交错后把刚删的键写回来。 */
 	function stateTask<T>(task: () => Promise<T>): Promise<T> {
@@ -55,7 +64,7 @@ export function createRoomIds(opts: {
 		return made;
 	}
 
-	function wait(ms: number): Promise<void> {
+	function wait(ms: number, signal: AbortSignal): Promise<void> {
 		return new Promise((resolve) => {
 			let timer: Disposable | undefined;
 			let settled = false;
@@ -63,20 +72,24 @@ export function createRoomIds(opts: {
 				if (settled) return;
 				settled = true;
 				timer?.dispose();
+				signal.removeEventListener("abort", finish);
 				resolve();
 			};
+			signal.addEventListener("abort", finish, { once: true });
 			timer = opts.setTimeout(finish, ms);
 			if (settled) timer.dispose();
 		});
 	}
 
 	/** 所有出网共享一条队;后一发从上一次出网开始计时,隔够 300ms 才发。 */
-	function runNetwork<T>(task: () => Promise<T>): Promise<T> {
+	function runNetwork<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
 		const made = networkTail.then(async () => {
+			signal.throwIfAborted();
 			if (lastNetworkAt !== undefined) {
 				const waitMs = Math.max(0, REQUEST_INTERVAL_MS - (now() - lastNetworkAt));
-				if (waitMs > 0) await wait(waitMs);
+				if (waitMs > 0) await wait(waitMs, signal);
 			}
+			signal.throwIfAborted();
 			lastNetworkAt = now();
 			return await task();
 		});
@@ -91,10 +104,15 @@ export function createRoomIds(opts: {
 		return positiveIntegerString(opts.state.get(`room:${externalId}`));
 	}
 
-	async function request(externalId: string): Promise<Result<{ roomId: string }>> {
+	async function request(
+		externalId: string,
+		signal: AbortSignal,
+	): Promise<Result<{ roomId: string }>> {
 		let result: Awaited<ReturnType<Api["fetchUserInfo"]>>;
 		try {
-			result = await runNetwork(() => opts.api.fetchUserInfo(externalId));
+			result = await runNetwork(signal, () =>
+				opts.api.fetchUserInfo(externalId, undefined, signal),
+			);
 		} catch (error) {
 			return fail("unavailable", errorMessageOf(error));
 		}
@@ -106,7 +124,9 @@ export function createRoomIds(opts: {
 		}
 		const resolved = String(roomId);
 		if (subscribedIds().has(externalId)) {
-			const written = await stateTask(() => opts.state.set(`room:${externalId}`, resolved));
+			const written = await stateTask(() =>
+				signal.aborted ? Promise.resolve(ok()) : opts.state.set(`room:${externalId}`, resolved),
+			);
 			if (!written.ok) {
 				opts.logger.warn(logText("log.bilibili.live.roomIdWriteFailed"), {
 					externalId,
@@ -120,17 +140,31 @@ export function createRoomIds(opts: {
 
 	return {
 		get,
-		resolve(externalId) {
+		async resolve(externalId, caller) {
+			const signal =
+				caller && opts.signal ? AbortSignal.any([caller, opts.signal]) : (caller ?? opts.signal);
+			const cancelled = () => fail("indeterminate", "room id request was cancelled");
+			if (signal?.aborted) return cancelled();
 			const cached = get(externalId);
-			if (cached) return Promise.resolve(ok({ roomId: cached }));
-			const running = inFlight.get(externalId);
-			if (running) return running;
-			const made = request(externalId);
-			inFlight.set(externalId, made);
-			void made.finally(() => {
-				if (inFlight.get(externalId) === made) inFlight.delete(externalId);
-			});
-			return made;
+			if (cached) return ok({ roomId: cached });
+			let running = inFlight.get(externalId);
+			if (!running) {
+				const controller = new AbortController();
+				running = { controller, readers: 0, result: request(externalId, controller.signal) };
+				inFlight.set(externalId, running);
+			}
+			// 资料刷新的短时限不能取消直播监听仍在等的同一发请求。
+			running.readers++;
+			try {
+				return signal
+					? ((await waitForResponse(running.result, signal)) ?? cancelled())
+					: await running.result;
+			} finally {
+				if (--running.readers === 0) {
+					inFlight.delete(externalId);
+					if (signal?.aborted) running.controller.abort();
+				}
+			}
 		},
 		syncSubscriptions() {
 			const current = subscribedIds();
