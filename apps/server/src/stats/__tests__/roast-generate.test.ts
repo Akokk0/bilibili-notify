@@ -722,3 +722,111 @@ describe("overview 行 → 提示词:「投稿」取 videoPosts、「动态」�
 		expect([data.投稿, data.动态]).toEqual([3, 5]);
 	});
 });
+
+describe("聚合订阅锐评生成", () => {
+	const GROUP_ID = "group-chuhe";
+	const DY: ExtFixture = {
+		id: "ext-dy",
+		extensionId: "douyin",
+		externalId: "sec-dy",
+		profileName: "抖音乙",
+	};
+	const GROUP_SUB = {
+		id: GROUP_ID,
+		name: "楚河",
+		avatarSubscriptionId: "sub-1",
+		tagIds: [],
+		enabled: true,
+		overrides: { ai: { preset: "maid", prompt: "叫他楚大" } },
+		roastSchedule: {
+			enabled: false,
+			cron: "0 9 * * 1",
+			days: 7,
+			targets: [],
+			approval: false,
+			notifyOnError: true,
+		},
+	};
+	const GROUP_ROW = {
+		subscriptionId: GROUP_ID,
+		subscriptionGroupId: GROUP_ID,
+		identity: { sourceKey: "bilibili", externalId: "1" },
+		net7d: 100,
+		netWindow: 200,
+		videoPosts: 4,
+		posts: 6,
+		liveSessions: 3,
+		liveHours: 8,
+		lastActivityAt: "2026-08-01T00:00:00.000Z",
+		members: [row("1"), extRow(DY)],
+	};
+
+	function makeGroupDeps(groupEnabled: boolean) {
+		const base = makeDeps(["1", "2"], true, [DY]);
+		const group = { ...GROUP_SUB, enabled: groupEnabled };
+		return {
+			...base,
+			store: {
+				...base.store,
+				getSubscriptionGroups: () => [group],
+			},
+		} as unknown as RoastGenDeps;
+	}
+
+	beforeEach(() => {
+		comment.mockClear();
+	});
+
+	it("榜单锐评将启用的聚合算作 1 位创作者，合并多平台标签并展开 sourceKeys", async () => {
+		comment.mockResolvedValueOnce(
+			JSON.stringify({ pigeon: { i: 0, reason: "鸽" }, diligent: { i: 1, reason: "勤" } }),
+		);
+		const r = await generateBoardRoast(makeGroupDeps(true), {
+			days: 7,
+			tz: 0,
+			fetchOverview: async () =>
+				({ rows: [GROUP_ROW, row("2")] }) as unknown as StatsOverviewResponse,
+		});
+		expect(r.ok).toBe(true);
+		const table = JSON.parse(
+			String(comment.mock.calls.at(-1)?.[0]).split("\n")[1] ?? "[]",
+		) as Array<Record<string, unknown>>;
+		expect(table.map((t) => [t.名称, t.平台])).toEqual([
+			["楚河", "B 站 / 抖音"],
+			["UID 2", "B 站"],
+		]);
+		expect(comment.mock.calls.at(-1)?.[4]).toEqual(["bilibili", "douyin"]);
+	});
+
+	it("榜单锐评排除已暂停的聚合，剩余不足 2 位时返回 not_configured", async () => {
+		const r = await generateBoardRoast(makeGroupDeps(false), {
+			days: 7,
+			tz: 0,
+			fetchOverview: async () =>
+				({ rows: [GROUP_ROW, row("2")] }) as unknown as StatsOverviewResponse,
+		});
+		expect(r.ok).toBe(false);
+		if (!r.ok) expect(r.code).toBe("not_configured");
+		expect(comment).not.toHaveBeenCalled();
+	});
+
+	it("单人锐评支持聚合 id，使用聚合名、拼接平台、展开 sourceKeys 并应用聚合 ai 覆盖", async () => {
+		comment.mockResolvedValueOnce(
+			JSON.stringify({ verdict: "稳定", score: 88, highlights: [], pushText: "" }),
+		);
+		const r = await generateSoloRoast(makeGroupDeps(true), {
+			subscriptionId: GROUP_ID,
+			days: 7,
+			tz: 0,
+			fetchOverview: async () =>
+				({ rows: [GROUP_ROW, row("2")] }) as unknown as StatsOverviewResponse,
+		});
+		expect(r.ok && r.result.subscriptionId).toBe(GROUP_ID);
+		const call = comment.mock.calls.at(-1);
+		const data = JSON.parse(String(call?.[0]).split("\n")[1] ?? "{}") as Record<string, unknown>;
+		expect(data.名称).toBe("楚河");
+		expect(data.平台).toBe("B 站 / 抖音");
+		expect(call?.[4]).toEqual(["bilibili", "douyin"]);
+		expect(call?.[3]).toMatchObject({ creatorContext: { prompt: "叫他楚大" } });
+	});
+});

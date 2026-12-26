@@ -126,6 +126,7 @@ const ADAPTER = "a1";
 function makeScheduler(
 	over: {
 		subs?: Array<Record<string, unknown>>;
+		groups?: Array<Record<string, unknown>>;
 		groupSignal?: () => AbortSignal | undefined;
 		/** 订阅 id → 资料缓存(名字)。 */
 		profiles?: Record<string, { name: string }>;
@@ -151,6 +152,7 @@ function makeScheduler(
 		store: {
 			getGlobals: () => globals,
 			getSubscriptions: () => over.subs ?? [],
+			getSubscriptionGroups: () => over.groups ?? [],
 			getTargets: () => targetsTable,
 			getConnections: () => [{ id: ADAPTER, enabled: true }],
 		},
@@ -692,64 +694,162 @@ describe("调度器 — 拓展订阅的单人锐评", () => {
 		},
 	};
 
-	it("暂停后立即恢复，生成中的单人任务仍作废，不带到下个启用周期", async () => {
+	it("聚合暂停后立即恢复，生成中的聚合定时锐评仍作废，不带到下个启用周期", async () => {
+		const group = {
+			id: "group",
+			name: "楚河",
+			avatarSubscriptionId: "e1",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+			roastSchedule: { ...EXT.roastSchedule },
+		};
 		const member = { ...EXT, enabled: true, subscriptionGroupId: "group" };
 		let cycle = new AbortController();
-		const { sched } = makeScheduler({ subs: [member], groupSignal: () => cycle.signal });
+		const { sched } = makeScheduler({
+			subs: [member],
+			groups: [group],
+			groupSignal: () => cycle.signal,
+		});
 		sched.start();
-		const old = sched.runSoloOnce("e1");
-		member.enabled = false;
+		const old = sched.runSoloOnce("group");
+		group.enabled = false;
 		cycle.abort();
 		sched.reconcile();
-		member.enabled = true;
+		group.enabled = true;
 		cycle = new AbortController();
 		sched.reconcile();
 		expect(await old).toMatchObject({ kind: "gen-failed" });
 		expect(deliverRoast).not.toHaveBeenCalled();
-		await sched.runSoloOnce("e1");
+		await sched.runSoloOnce("group");
 		expect(deliverRoast).toHaveBeenCalledOnce();
 	});
 
-	it("暂停整组使审批中的旧草稿作废，恢复后只能审批新一轮", async () => {
-		const member = {
-			...EXT,
+	it("暂停整组使审批中的聚合草稿作废，恢复后只能审批新一轮", async () => {
+		const group = {
+			id: "g",
+			name: "楚河",
+			avatarSubscriptionId: "e1",
 			enabled: true,
-			subscriptionGroupId: "g",
+			tagIds: [],
+			overrides: {},
 			roastSchedule: { ...EXT.roastSchedule, approval: true },
 		};
-		const { sched, drafts } = makeScheduler({ subs: [member] });
+		const member = { ...EXT, enabled: true, subscriptionGroupId: "g" };
+		const { sched, drafts } = makeScheduler({ subs: [member], groups: [group] });
 		sched.start();
-		await sched.runSoloOnce("e1");
+		await sched.runSoloOnce("g");
 		const id = drafts.list()[0]?.id;
 		expect(id).toBeTruthy();
-		member.enabled = false;
+		group.enabled = false;
 		sched.reconcile();
-		member.enabled = true;
+		group.enabled = true;
 		sched.reconcile();
 		await ctx.settled();
 		expect(drafts.list()).toEqual([]);
-		await sched.runSoloOnce("e1");
+		await sched.runSoloOnce("g");
 		expect(drafts.list()).toHaveLength(1);
 		expect(drafts.list()[0]?.id).not.toBe(id);
 	});
-	it("聚合暂停撤掉单人任务，旧回调、审批和生成中的内容都不能送出", async () => {
+
+	it("聚合暂停撤掉聚合定时任务，旧回调、审批和生成中的内容都不能送出", async () => {
+		const group = {
+			id: "group",
+			name: "楚河",
+			avatarSubscriptionId: "e1",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+			roastSchedule: { ...EXT.roastSchedule, approval: true },
+		};
 		const member = { ...EXT, enabled: true, subscriptionGroupId: "group" };
-		const { sched, drafts } = makeScheduler({ subs: [member] });
+		const { sched, drafts } = makeScheduler({ subs: [member], groups: [group] });
 		sched.start();
-		member.roastSchedule = { ...member.roastSchedule, approval: true };
-		await sched.runSoloOnce("e1");
+		await sched.runSoloOnce("group");
 		const draft = drafts.list()[0];
 		if (!draft) throw new Error("没落草稿");
-		member.roastSchedule.approval = false;
-		const generating = sched.runSoloOnce("e1");
-		member.enabled = false;
+		group.roastSchedule.approval = false;
+		const generating = sched.runSoloOnce("group");
+		group.enabled = false;
 		sched.reconcile();
 		expect(cronMock.instances[0]?.stopped).toBe(true);
 		await generating;
 		await sched.deliverApproved(draft);
-		await sched.runSoloOnce("e1");
+		await sched.runSoloOnce("group");
 		expect(generateSoloRoast).toHaveBeenCalledTimes(2);
 		expect(deliverRoast).not.toHaveBeenCalled();
+	});
+
+	it("成员入组期间暂停自己的单人定时锐评并撤销旧待审草稿，离组后自动恢复排程", async () => {
+		const member: Record<string, unknown> = { ...EXT, enabled: true };
+		const { sched, drafts } = makeScheduler({ subs: [member] });
+		sched.start();
+		expect(cronMock.instances).toHaveLength(1);
+		const draft = await drafts.add({
+			kind: "solo",
+			subscriptionId: "e1",
+			days: 7,
+			targets: ["t1"],
+			result: { verdict: "旧", score: 50, highlights: [], pushText: "" },
+		});
+		member.subscriptionGroupId = "grp-join";
+		sched.reconcile();
+		await ctx.settled();
+		expect(cronMock.instances[0]?.stopped).toBe(true);
+		expect(drafts.list()).toEqual([]);
+		await sched.deliverApproved(draft);
+		expect((await sched.runSoloOnce("e1")).kind).toBe("gen-failed");
+		expect(deliverRoast).not.toHaveBeenCalled();
+
+		member.subscriptionGroupId = undefined;
+		sched.reconcile();
+		expect(cronMock.instances).toHaveLength(2);
+		expect(cronMock.instances[1]?.stopped).toBe(false);
+	});
+
+	it("启用的聚合按自己的 roastSchedule 排程，失败通知与审批投递使用聚合名", async () => {
+		generateSoloRoast.mockResolvedValueOnce(NO_DATA);
+		const group = {
+			id: "grp-solo",
+			name: "楚河聚合",
+			avatarSubscriptionId: "e1",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+			roastSchedule: { ...EXT.roastSchedule, approval: true },
+		};
+		const { sched, drafts } = makeScheduler({ groups: [group] });
+		sched.start();
+		expect(cronMock.instances.map((i) => i.cronTime)).toEqual(["0 9 * * 4"]);
+		await sched.runSoloOnce("grp-solo");
+		expect(generateSoloRoast.mock.calls[0]?.[1]).toMatchObject({
+			subscriptionId: "grp-solo",
+			days: 14,
+		});
+		expect(String(tellMaster.mock.calls[0]?.[0])).toContain("楚河聚合 的锐评");
+
+		generateSoloRoast.mockResolvedValueOnce({
+			ok: true,
+			result: {
+				subscriptionId: "grp-solo",
+				verdict: "勤",
+				score: 90,
+				highlights: [],
+				pushText: "p",
+			},
+		});
+		const pending = await sched.runSoloOnce("grp-solo");
+		expect(pending.kind).toBe("pending-approval");
+		const draft = drafts.list()[0];
+		if (!draft) throw new Error("没落草稿");
+		await sched.deliverApproved(draft);
+		expect(deliverRoast).toHaveBeenCalledOnce();
+		expect(deliverRoast.mock.calls[0]?.[1]).toMatchObject({
+			kind: "solo",
+			scheduledSubscriptionId: "grp-solo",
+			days: 14,
+			targetIds: ["t1"],
+		});
 	});
 
 	it("开了就排一条 job;到点按订阅 id 生成、按这条订阅自己的配置发", async () => {

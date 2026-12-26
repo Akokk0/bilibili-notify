@@ -630,13 +630,38 @@ export class PushRouter {
 			.map((outcome) => ({ ...outcome, role: ctx.role }));
 	}
 
-	/** 一次人工补发或单人定时锐评从准备到最后一条共享同一启用周期。独立订阅沿用原行为。 */
+	/** 一次人工补发或单人/聚合定时锐评从准备到最后一条共享同一启用周期。独立订阅沿用原行为。 */
 	groupSignal(id: string): AbortSignal | undefined {
 		const sub = this.store.findById(id);
-		if (!sub?.subscriptionGroupId) return undefined;
-		return isPausedGroupMember(sub)
-			? AbortSignal.abort()
-			: (this.store.activeSignal(id) ?? AbortSignal.abort());
+		if (sub) {
+			if (!sub.subscriptionGroupId) return undefined;
+			return isPausedGroupMember(sub)
+				? AbortSignal.abort()
+				: (this.store.activeSignal(id) ?? AbortSignal.abort());
+		}
+		const members = this.store.list().filter((s) => s.subscriptionGroupId === id);
+		if (members.length === 0) return undefined;
+		const signals = members
+			.filter((m) => !isPausedGroupMember(m))
+			.map((m) => this.store.activeSignal(m.id))
+			.filter((s): s is AbortSignal => s !== undefined);
+		if (signals.length === 0) return AbortSignal.abort();
+		if (signals.length === 1) return signals[0];
+		// 仅在全部成员都被停用（例如暂停整个聚合）时才中止聚合级任务，单个成员停用不影响。
+		const controller = new AbortController();
+		let remaining = signals.length;
+		const onAbort = () => {
+			remaining -= 1;
+			if (remaining <= 0) controller.abort();
+		};
+		for (const sig of signals) {
+			if (sig.aborted) {
+				onAbort();
+			} else {
+				sig.addEventListener("abort", onAbort, { once: true });
+			}
+		}
+		return controller.signal;
 	}
 
 	/** 把一个目标这一段的结果交给 onSend。target 由 dispatcher 反解 id 得到,反解不到就静默跳过。 */

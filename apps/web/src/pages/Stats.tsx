@@ -127,6 +127,7 @@ function hours(h: number): string {
 interface UpMeta {
 	sourceKey: string;
 	nouns: { creatorNoun?: string; postNoun?: string; label?: string };
+	sourceNouns?: ReadonlyArray<{ sourceKey: string; nouns: SubscriptionPlatform }>;
 	/** 名字:订阅卡那条链(`displayName`:资料里的名字 → B 站「UID xxx」/ 拓展的别名 → 外部 id)。 */
 	name: string;
 	/** 跟着人走的颜色(`identityColor`):与订阅卡、历史页同一个颜色。 */
@@ -160,14 +161,15 @@ function upMetaOf(
 		const avatarSub = group
 			? lookup.byId(group.avatarSubscriptionId)
 			: lookup.byId(memberRows[0]?.subscriptionId ?? "");
-		const uniquePlatforms = [
+		const uniqueEntries = [
 			...new Map(
 				(memberRows.length ? memberRows : [r]).map((m) => [
 					m.identity.sourceKey,
 					subscriptionPlatformOf(m.identity, sources),
 				]),
-			).values(),
+			).entries(),
 		];
+		const uniquePlatforms = uniqueEntries.map(([, platform]) => platform);
 		const badgePlatforms = uniquePlatforms.filter((p) => p.showBadge);
 		const avatarPlatform = avatarSub
 			? subscriptionPlatformOf(avatarSub.identity, sources)
@@ -178,6 +180,7 @@ function upMetaOf(
 		return {
 			sourceKey: r.identity.sourceKey,
 			nouns: avatarPlatform,
+			sourceNouns: uniqueEntries.map(([sourceKey, nouns]) => ({ sourceKey, nouns })),
 			name:
 				group?.name ??
 				(avatarSub

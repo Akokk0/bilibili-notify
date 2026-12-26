@@ -523,4 +523,66 @@ describe("buildRoastPayload — 卡上的人", () => {
 		expect(up).toBeDefined();
 		expect(up?.avatar).toBeUndefined();
 	});
+
+	it("聚合 id 在单人/榜单锐评中使用聚合名、头像成员的头像与配色，多平台聚合采用中性称呼", async () => {
+		const base = makeCardDeps();
+		const subs = [
+			{
+				id: "s-bili",
+				identity: { sourceKey: "bilibili", externalId: "12345" },
+				subscriptionGroupId: "grp-1",
+			},
+			{
+				id: "s-dy",
+				identity: { sourceKey: "douyin", externalId: "12345" },
+				subscriptionGroupId: "grp-1",
+			},
+		];
+		const group = {
+			id: "grp-1",
+			name: "楚河聚合",
+			avatarSubscriptionId: "s-dy",
+			tagIds: [],
+			enabled: true,
+			overrides: {},
+		};
+		const deps = {
+			...base.deps,
+			store: {
+				...base.deps.store,
+				getSubscriptions: () => subs,
+				getSubscriptionGroups: () => [group],
+			},
+		} as unknown as RoastDeliverDeps;
+
+		const soloOut = await buildRoastPayload(deps, {
+			kind: "solo",
+			result: { pushText: "", subscriptionId: "grp-1", verdict: "稳", score: 85, highlights: [] },
+			days: 7,
+		});
+		expect(soloOut.mode).toBe("image");
+		const up = (
+			base.generateRoastSoloCard.mock.calls[0]?.[0] as
+				| { creator: Record<string, unknown> }
+				| undefined
+		)?.creator;
+		expect(up?.name).toBe("楚河聚合");
+		expect(up?.avatar).toBe(`data:image/png;base64,${PNG.toString("base64")}`);
+		expect(up?.color).toBe(identityColor({ sourceKey: "douyin", externalId: "12345" }, undefined));
+		expect(soloOut.text).toContain("楚河聚合");
+
+		const boardOut = await buildRoastPayload(deps, {
+			kind: "board",
+			result: {
+				pushText: "",
+				pigeon: { subscriptionId: "grp-1", reason: "鸽" },
+				diligent: { subscriptionId: "grp-1", reason: "勤" },
+				roast: [],
+				scores: [],
+			},
+			days: 7,
+		});
+		expect(boardOut.text).toContain("创作者周报");
+		expect(base.generateRoastBoardCard.mock.calls[0]?.[0]).toMatchObject({ creatorNoun: "创作者" });
+	});
 });

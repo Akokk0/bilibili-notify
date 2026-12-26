@@ -98,7 +98,7 @@ export function webSearchExecutorForAi(ai: AiSettings) {
  * 所以这里不能把全局值折进来冻成快照。
  */
 export function resolveAiOverride(
-	sub: Subscription,
+	sub: Pick<Subscription, "overrides">,
 	ai: AiSettings,
 	builtins: readonly AIBuiltinPresetShape[],
 ): CommentaryCallOverride | undefined {

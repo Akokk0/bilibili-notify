@@ -1,11 +1,11 @@
 import {
 	type FailureCode,
-	isPausedGroupMember,
 	isTargetPaused,
 	type Logger,
 	type NotificationPayload,
 	type RoastSchedule,
 	type Subscription,
+	type SubscriptionGroup,
 	timezoneOffsetMinutes,
 } from "@bilibili-notify/internal";
 /**
@@ -186,8 +186,11 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 						fetchOverview,
 					});
 
-		if (signal?.aborted || (subscriptionId && isPausedGroupMember(findSub(subscriptionId))))
-			return paused();
+		const isPausedNow =
+			subscriptionId !== undefined &&
+			(isPausedGroup(findGroup(subscriptionId)) ||
+				Boolean(findSub(subscriptionId)?.subscriptionGroupId));
+		if (signal?.aborted || isPausedNow) return paused();
 		if (!gen.ok) {
 			// 失败自带给人看的话(码与话在 roast-generate.ts 产生的地方定好);这里只取话。
 			logger.warn(logText("log.roast.generationFailed"), {
@@ -336,9 +339,25 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 		targets: string[];
 		result: unknown;
 	}): Promise<void> {
-		const sub = draft.kind === "solo" ? findSub(draft.subscriptionId ?? "") : undefined;
-		if (isPausedGroupMember(sub)) return;
-		const cfg = draft.kind === "board" ? boardConfig() : sub?.roastSchedule;
+		let cfg: RoastSchedule | undefined;
+		let label: string;
+		if (draft.kind === "board") {
+			cfg = boardConfig();
+			label = t("roastScheduler.boardLabel");
+		} else {
+			const group = findGroup(draft.subscriptionId ?? "");
+			if (group) {
+				if (!group.enabled) return;
+				cfg = group.roastSchedule;
+				label = soloGroupLabel(group);
+			} else {
+				const sub = findSub(draft.subscriptionId ?? "");
+				if (sub?.subscriptionGroupId) return;
+				cfg = sub?.roastSchedule;
+				// 批下来之前订阅被删了:名字对不上,只好写「这份锐评」。
+				label = sub ? soloLabel(sub) : t("roastScheduler.approvedLabel");
+			}
+		}
 		await deliverAndReport(
 			draft.kind,
 			draft.result as BoardLike | SoloLike,
@@ -348,18 +367,31 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				targets: draft.targets,
 				notifyOnError: cfg?.notifyOnError ?? true,
 			},
-			// 批下来之前订阅被删了:名字对不上,只好写「这份锐评」。
-			draft.kind === "board"
-				? t("roastScheduler.boardLabel")
-				: sub
-					? soloLabel(sub)
-					: t("roastScheduler.approvedLabel"),
+			label,
 			draft.subscriptionId,
 		);
 	}
 
 	function boardConfig(): RoastSchedule {
 		return deps.store.getGlobals().roastSchedule;
+	}
+
+	function readGroups(): SubscriptionGroup[] {
+		return typeof deps.store.getSubscriptionGroups === "function"
+			? deps.store.getSubscriptionGroups()
+			: [];
+	}
+
+	function findGroup(id: string): SubscriptionGroup | undefined {
+		return readGroups().find((g) => g.id === id);
+	}
+
+	function isPausedGroup(group: SubscriptionGroup | undefined): boolean {
+		return Boolean(group && !group.enabled);
+	}
+
+	function soloGroupLabel(group: SubscriptionGroup): string {
+		return t("roastScheduler.soloLabel", { name: group.name });
 	}
 
 	/** 单人锐评两支订阅都有(ADR-0020 决策 14),按订阅 id 认。 */
@@ -402,6 +434,7 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 	 */
 	function desired(
 		subscriptions: readonly Subscription[],
+		groups: readonly SubscriptionGroup[],
 	): Map<string, { cron: string; run: () => Promise<unknown> }> {
 		const out = new Map<string, { cron: string; run: () => Promise<unknown> }>();
 		const board = deps.store.getGlobals().roastSchedule;
@@ -412,11 +445,20 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 			});
 		}
 		for (const sub of subscriptions) {
+			// 入组期间暂停成员自己的单人定时锐评；移出/解散后自动恢复。
+			if (sub.subscriptionGroupId) continue;
 			const s = sub.roastSchedule;
-			if (!s?.enabled || isPausedGroupMember(sub)) continue;
+			if (!s?.enabled) continue;
 			out.set(sub.id, {
 				cron: s.cron,
 				run: () => runSoloOnce(sub.id),
+			});
+		}
+		for (const group of groups) {
+			if (!group.enabled || !group.roastSchedule?.enabled) continue;
+			out.set(group.id, {
+				cron: group.roastSchedule.cron,
+				run: () => runSoloOnce(group.id),
 			});
 		}
 		return out;
@@ -438,6 +480,11 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 	}
 
 	async function runSoloOnce(subscriptionId: string): Promise<RoastRunResult> {
+		const group = findGroup(subscriptionId);
+		if (group) {
+			if (!group.enabled) return paused();
+			return await runOnce("solo", group.roastSchedule, soloGroupLabel(group), group.id);
+		}
 		const sub = findSub(subscriptionId);
 		if (!sub) {
 			// 订阅在这一轮之间被删掉了。reconcile 会撤掉这条 job,这里只是兜底。
@@ -448,19 +495,23 @@ export function createRoastScheduler(opts: CreateRoastSchedulerOptions): RoastSc
 				message: t("roastScheduler.subscriptionMissing"),
 			};
 		}
-		if (isPausedGroupMember(sub)) return paused();
+		if (sub.subscriptionGroupId) return paused();
 		return await runOnce("solo", sub.roastSchedule, soloLabel(sub), sub.id);
 	}
 
 	function reconcile(): void {
 		if (stopped) return;
 		const subscriptions = deps.store.getSubscriptions("effective");
-		const want = desired(subscriptions);
-		// 审批草稿会跨重启保留，暂停时从持久化的待审列表撤销。恢复只允许新任务。
-		const pausedIds = new Set(subscriptions.filter(isPausedGroupMember).map((s) => s.id));
-		if (pausedIds.size) {
+		const groups = readGroups();
+		const want = desired(subscriptions, groups);
+		// 审批草稿会跨重启保留:入组成员的旧单人草稿、以及已暂停聚合的待审草稿一并撤销。
+		const revokeIds = new Set<string>([
+			...subscriptions.filter((s) => Boolean(s.subscriptionGroupId)).map((s) => s.id),
+			...groups.filter((g) => !g.enabled).map((g) => g.id),
+		]);
+		if (revokeIds.size) {
 			for (const draft of drafts.list()) {
-				if (draft.kind !== "solo" || !draft.subscriptionId || !pausedIds.has(draft.subscriptionId))
+				if (draft.kind !== "solo" || !draft.subscriptionId || !revokeIds.has(draft.subscriptionId))
 					continue;
 				deps.runtime.serviceCtx.track(
 					drafts
