@@ -1,6 +1,9 @@
 {
 	"cards.changeScene": "Preview example",
 	"cards.kind.changeDesc": "Compare profile and stream details",
+	"sources.alerts.common": "Common alerts",
+	"sources.alerts.interactions": "Live interactions",
+	"sources.alerts.changes": "Profile and stream changes",
 	"sources.roomChanges": "Stream details",
 	"sources.roomChanges.hint": "Notify me when these change",
 	"sources.roomChanges.offHint": "Turn on Stream details first",

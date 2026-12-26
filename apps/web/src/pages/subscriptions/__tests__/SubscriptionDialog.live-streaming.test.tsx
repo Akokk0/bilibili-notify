@@ -63,6 +63,11 @@ function streamingToggle(): HTMLButtonElement {
 
 it("个人资料与直播变更各自默认关闭，只保存选中的两项", async () => {
 	const { onSave } = renderDialog(biliSub());
+	const panel = screen.getByRole("button", { name: "资料变更提醒" });
+	expect(panel.getAttribute("aria-expanded")).toBe("false");
+	expect(panel.textContent).toContain("0/7");
+	expect(screen.queryByRole("button", { name: "签名变更" })).toBeNull();
+	await userEvent.click(panel);
 	expect(screen.getByText("个人资料")).toBeTruthy();
 	for (const text of ["昵称变更", "头像变更", "签名变更", "粉丝团名称变更", "直播间资料"]) {
 		const row = screen.getByText(text).parentElement?.parentElement as HTMLElement;
@@ -89,6 +94,11 @@ it("个人资料与直播变更各自默认关闭，只保存选中的两项", a
 	expect(isOn(child("标题"))).toBe(false);
 	expect(isOn(child("分区"))).toBe(true);
 	expect(isOn(child("封面"))).toBe(false);
+	await userEvent.click(panel);
+	expect(panel.textContent).toContain("2/7");
+	expect(panel.textContent).toContain("签名变更");
+	expect(panel.textContent).toContain("直播分区变更");
+	expect(screen.queryByRole("button", { name: "直播间资料" })).toBeNull();
 	await userEvent.click(screen.getByRole("button", { name: /保存/ }));
 	expect(onSave.mock.calls[0]?.[0].overrides.features).toEqual({
 		profileBio: true,
@@ -163,6 +173,7 @@ describe("SubscriptionDialog · 拓展订阅的「直播中」", () => {
 			}),
 		]);
 		renderDialog(extSub(), { platform });
+		expect(screen.queryByRole("button", { name: "资料变更提醒" })).toBeNull();
 		expect(screen.getByText("直播中")).toBeTruthy();
 		expect(screen.getByText("开播后每隔几小时再提醒一次")).toBeTruthy();
 	});

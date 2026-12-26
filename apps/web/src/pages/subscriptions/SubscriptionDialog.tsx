@@ -22,7 +22,7 @@ import {
 	Pill,
 	Toggle,
 } from "@bilibili-notify/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { TInput } from "../../components/forms";
 import { DescriptorIcon } from "../../components/platform-meta";
 import { TargetLabel, targetDisplay } from "../../components/target-display";
@@ -72,23 +72,12 @@ const liveStreamingSubOf = () => i18n.t("sourceUi.pages.up.UpDialog.text.1");
 
 const featureGroupsOf = (): ReadonlyArray<FeatureGroup> => [
 	{
-		label: featureLabelOf("post", undefined),
-		keys: [{ key: "post" }],
+		label: i18n.t("sources.alerts.common"),
+		keys: [{ key: "post" }, { key: "liveStart" }, { key: "liveStreaming" }, { key: "liveEnd" }],
 	},
 	{
-		label: i18n.t("sources.profileChanges"),
-		keys: PROFILE_CHANGE_KEYS.map((key) => ({ key })),
-	},
-	{
-		label: i18n.t("extension.reportDiscrepancies.kindLive"),
-		keys: [
-			{ key: "liveStart", sub: i18n.t("sourceUi.pages.up.UpDialog.sub.3") },
-			{ key: "liveStreaming", sub: liveStreamingSubOf() },
-			{ key: "liveEnd" },
-			...LIVE_CHANGE_KEYS.map((key) => ({ key })),
-			{ key: "membership" },
-			{ key: "superchat" },
-		],
+		label: i18n.t("sources.alerts.interactions"),
+		keys: [{ key: "membership" }, { key: "superchat" }],
 	},
 	{
 		label: i18n.t("sourceUi.pages.up.UpDialog.label.7"),
@@ -113,11 +102,10 @@ function extrasUnder(feature: FeatureKey): ExtraKey[] {
 function featureGroupsFor(
 	platform: SubscriptionPlatform,
 	visible: readonly FeatureKey[],
-	labelOf: FeatureLabelOf,
 ): ReadonlyArray<FeatureGroup> {
 	return featureGroupsOf()
 		.map((g) => ({
-			label: g.keys.some(({ key }) => key === "post") ? labelOf("post") : g.label,
+			label: g.label,
 			keys: g.keys
 				.filter(({ key }) => visible.includes(key))
 				.map(({ key }) => ({
@@ -509,7 +497,7 @@ export function SubscriptionDialog({
 	const visibleFeatures = visibleFeaturesOf(draft, ext);
 	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, ext);
 	const tagNames = resolveTagNames(draft.tagIds, tags ?? []);
-	const featureGroups = featureGroupsFor(ext, visibleFeatures, labelOf);
+	const featureGroups = featureGroupsFor(ext, visibleFeatures);
 	const extrasFor = (feature: FeatureKey): ExtraKey[] =>
 		extrasUnder(feature).filter((k) => ext.supportedExtras.includes(k));
 	// create 模式下 draft 本身就是「待提交」,无论用户改没改字段都视为 dirty——保存按钮
@@ -1025,7 +1013,8 @@ export function SubscriptionFeatureSwitches({
 }) {
 	const tx = useT();
 	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, platform);
-	const featureGroups = featureGroupsFor(platform, visibleFeaturesOf(sub, platform), labelOf);
+	const visible = visibleFeaturesOf(sub, platform);
+	const featureGroups = featureGroupsFor(platform, visible);
 	const extrasFor = (feature: FeatureKey): ExtraKey[] =>
 		extrasUnder(feature).filter((k) => platform.supportedExtras.includes(k));
 	const restrictedLabel = tx("sourceUi.config.field.labels.label.189");
@@ -1040,18 +1029,7 @@ export function SubscriptionFeatureSwitches({
 						{g.label}
 					</div>
 					<div className="grid grid-cols-1 gap-x-4 gap-y-2.5 px-3 py-2.5 sm:grid-cols-2 sm:gap-y-2 sm:py-2">
-						{featureRows(g).map((row) => {
-							if (row.key === "roomChanges")
-								return (
-									<RoomChangeToggles
-										key={row.key}
-										items={row.children}
-										scopeName={scopeName}
-										value={(k) => effFeature(sub, k, globalFeatures)}
-										onChange={onToggleFeature}
-									/>
-								);
-							const { key, sub: featSub } = row;
+						{g.keys.map(({ key, sub: featSub }) => {
 							const parentOn = effFeature(sub, key, globalFeatures);
 							const featLabel = labelOf(key);
 							return (
@@ -1092,6 +1070,12 @@ export function SubscriptionFeatureSwitches({
 					</div>
 				</div>
 			))}
+			<ChangeSettings
+				features={visible}
+				scopeName={scopeName}
+				value={(key) => effFeature(sub, key, globalFeatures)}
+				onChange={onToggleFeature}
+			/>
 		</div>
 	);
 }
@@ -1124,16 +1108,104 @@ function BasicRow({
 	);
 }
 
-/** 只在面板合并显示，保存和推送仍按各自的特性键处理。 */
-function featureRows(group: FeatureGroup) {
-	const keys = LIVE_CHANGE_KEYS.filter((key) => group.keys.some((row) => row.key === key));
-	type Row =
-		| FeatureGroup["keys"][number]
-		| { key: "roomChanges"; children: readonly RoomChangeKey[] };
-	return group.keys.flatMap<Row>((row) => {
-		if (!keys.some((key) => row.key === key)) return [row];
-		return row.key === keys[0] ? [{ key: "roomChanges", children: keys }] : [];
-	});
+/** 展开只是查看设置。订阅、聚合成员和自定义目标都按各自的选择显示摘要。 */
+function ChangeSettings({
+	features,
+	scopeName,
+	value,
+	onChange,
+}: {
+	features: readonly FeatureKey[];
+	scopeName?: string;
+	value: (key: FeatureKey) => boolean;
+	onChange: (keys: FeatureSelection, on: boolean) => void;
+}) {
+	const tx = useT();
+	const [open, setOpen] = useState(false);
+	const panelId = useId();
+	const profile = PROFILE_CHANGE_KEYS.filter((key) => features.includes(key));
+	const room = LIVE_CHANGE_KEYS.filter((key) => features.includes(key));
+	const items = [...profile, ...room];
+	if (!items.length) return null;
+	const selected = items.filter(value);
+	const label = tx("sources.alerts.changes");
+	const scoped = (name: string) => (scopeName ? `${name} · ${scopeName}` : name);
+	const summary = selected.length
+		? selected.map((key) => featureLabelOf(key, undefined)).join(" · ")
+		: [profile.length && tx("sources.profileChanges"), room.length && tx("sources.roomChanges")]
+				.filter(Boolean)
+				.join(" · ");
+	return (
+		<div
+			data-bn="list"
+			className="overflow-hidden rounded-lg border border-bn-border bg-bn-surface"
+		>
+			<button
+				type="button"
+				data-bn="list-header"
+				aria-label={scoped(label)}
+				aria-expanded={open}
+				aria-controls={panelId}
+				aria-describedby={`${panelId}-count`}
+				onClick={() => setOpen(!open)}
+				className="flex w-full cursor-pointer items-center gap-3 bg-bn-surface-muted px-3 py-2.5 text-left transition hover:bg-bn-hover-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-bn-pink"
+			>
+				<span className="min-w-0 flex-1">
+					<span className="block text-bn-sm font-semibold text-bn-text-primary">{label}</span>
+					{!open && (
+						<span
+							className="mt-0.5 block truncate text-bn-xs text-bn-text-secondary"
+							title={summary}
+						>
+							{summary}
+						</span>
+					)}
+				</span>
+				<span
+					id={`${panelId}-count`}
+					className={`shrink-0 text-bn-xs font-semibold tabular-nums ${selected.length ? "text-bn-pink" : "text-bn-text-tertiary"}`}
+				>
+					{selected.length}/{items.length}
+				</span>
+				<span
+					className={`shrink-0 text-bn-text-tertiary transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+				>
+					<Icon.chevronRight size={14} />
+				</span>
+			</button>
+			<div id={panelId} hidden={!open}>
+				{profile.length > 0 && (
+					<div className="border-t border-bn-border-subtle px-3 py-2.5">
+						<SectionHeader label={tx("sources.profileChanges")} />
+						<div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
+							{profile.map((key) => {
+								const name = featureLabelOf(key, undefined);
+								return (
+									<FeatureToggleRow
+										key={key}
+										label={name}
+										ariaLabel={scoped(name)}
+										value={value(key)}
+										onChange={(on) => onChange(key, on)}
+									/>
+								);
+							})}
+						</div>
+					</div>
+				)}
+				{room.length > 0 && (
+					<div className="border-t border-bn-border-subtle px-3 py-2.5">
+						<RoomChangeToggles
+							items={room}
+							scopeName={scopeName}
+							value={value}
+							onChange={onChange}
+						/>
+					</div>
+				)}
+			</div>
+		</div>
+	);
 }
 
 function RoomChangeToggles({
@@ -1176,7 +1248,7 @@ function RoomChangeToggles({
 					onChange(restore.length ? restore : items, true);
 				}}
 			/>
-			<div className="mt-0.5 ml-9 flex flex-col gap-1 text-bn-xs">
+			<div className="mt-2 ml-9 flex flex-wrap gap-x-5 gap-y-2 text-bn-xs">
 				{items.map((key) => (
 					<SubscriptionToggleRow
 						key={key}
@@ -1479,7 +1551,7 @@ export function GroupMemberTarget({
 			sub={sub}
 			globalFeatures={globalFeatures}
 			features={platform.features}
-			groups={featureGroupsFor(platform, platform.features, labelOf)}
+			groups={featureGroupsFor(platform, platform.features)}
 			labelOf={labelOf}
 			extrasFor={(feature) =>
 				extrasUnder(feature).filter((key) => platform.supportedExtras.includes(key))
@@ -1640,18 +1712,7 @@ function TargetRoutingCard({
 						>
 							<SectionHeader label={g.label} />
 							<div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 sm:gap-y-1.5">
-								{featureRows(g).map((row) => {
-									if (row.key === "roomChanges")
-										return (
-											<RoomChangeToggles
-												key={row.key}
-												items={row.children}
-												scopeName={member?.name ?? target.name}
-												value={(k) => sub.routing[k].includes(target.id)}
-												onChange={onToggleRoute}
-											/>
-										);
-									const { key, sub: featSub } = row;
+								{g.keys.map(({ key, sub: featSub }) => {
 									// 这一行下面挂的附加项由注册表说了算:动态 / 开播是 @全体,下播是词云与 AI 总结。
 									const parentOn = sub.routing[key].includes(target.id);
 									return (
@@ -1694,6 +1755,12 @@ function TargetRoutingCard({
 							</div>
 						</div>
 					))}
+					<ChangeSettings
+						features={features}
+						scopeName={member?.name ?? target.name}
+						value={(key) => sub.routing[key].includes(target.id)}
+						onChange={onToggleRoute}
+					/>
 				</div>
 			) : null}
 		</div>

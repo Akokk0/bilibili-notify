@@ -1,4 +1,5 @@
 import { creatorAccountLabel } from "@bilibili-notify/contract";
+import { BASE_FEATURE_KEYS, CHANGE_KEYS } from "@bilibili-notify/internal/features";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { Avatar, ErrorNote, Icon, Pill, Toggle, WarnNote } from "@bilibili-notify/ui";
 import { type CSSProperties, type ReactNode, useState } from "react";
@@ -264,6 +265,9 @@ export function SubscriptionFeatures({
 	const tx = useT();
 	const visible = visibleFeaturesOf(sub, ext);
 	const features = subscribedFeatures(sub, globalFeatures).filter((k) => visible.includes(k));
+	const changes = CHANGE_KEYS.filter((key) => features.includes(key));
+	const individual =
+		changes.length > 1 ? BASE_FEATURE_KEYS.filter((key) => features.includes(key)) : features;
 	return (
 		<div className="flex flex-wrap items-center gap-1">
 			{features.length === 0 ? (
@@ -271,7 +275,7 @@ export function SubscriptionFeatures({
 					{tx("sourceUi.pages.up.UpCard.UpCard.6")}
 				</span>
 			) : (
-				features.map((f) => (
+				individual.map((f) => (
 					<Pill
 						key={f}
 						color={f === "viewerEnter" || f === "viewerChat" ? PUSH_TONE.derived : familyTone(f)}
@@ -281,6 +285,16 @@ export function SubscriptionFeatures({
 						{featureLabelOf(f, ext)}
 					</Pill>
 				))
+			)}
+			{changes.length > 1 && (
+				<span
+					className="inline-flex"
+					title={changes.map((key) => featureLabelOf(key, ext)).join(" · ")}
+				>
+					<Pill color={PUSH_TONE.profile} subtle size="sm">
+						{tx("sources.alerts.changes")} · {changes.length}
+					</Pill>
+				</span>
 			)}
 		</div>
 	);

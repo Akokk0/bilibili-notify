@@ -86,6 +86,11 @@ afterEach(cleanup);
 
 it("自定义目标的直播间资料独立选择，不修改订阅项或其他路由", async () => {
 	const { onSave } = renderDialog("onebot");
+	const panel = screen.getByRole("button", { name: "资料变更提醒 · onebot 目标" });
+	fireEvent.click(panel);
+	expect(screen.getByRole("button", { name: "资料变更提醒" }).getAttribute("aria-expanded")).toBe(
+		"false",
+	);
 	const area = screen.getByRole("button", { name: "直播间资料 · 分区 · onebot 目标" });
 	expect(area.hasAttribute("disabled")).toBe(true);
 	fireEvent.click(screen.getByRole("button", { name: "直播间资料 · onebot 目标" }));
