@@ -9,7 +9,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Logger, Subscription } from "@bilibili-notify/internal";
+import {
+	DEFAULT_FEATURE_FLAGS,
+	makeEmptySubscription,
+	type Logger,
+	type Subscription,
+} from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createNodeMessageBus } from "../message-bus.js";
 import { createProfileCacheWriter, type ProfileCacheWriter } from "../profile-cache.js";
@@ -31,6 +36,7 @@ let bus: ReturnType<typeof createNodeMessageBus>;
 let subscriptionState: SubscriptionStateStore;
 let keep: ReturnType<typeof vi.fn<(ref: string) => Promise<boolean>>>;
 let writer: ProfileCacheWriter;
+let subscription: Subscription;
 let announced: string[][];
 /** 已经被删掉的订阅;写口提交前现查它。默认谁都在,删订阅的测试把 id 加进来。 */
 let gone: Set<string>;
@@ -41,11 +47,22 @@ beforeEach(async () => {
 	subscriptionState = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
 	keep = vi.fn(async () => true);
 	gone = new Set();
+	subscription = makeEmptySubscription({
+		id: A,
+		identity: { sourceKey: "example", externalId: "1" },
+	});
+	subscription.overrides.features = {
+		profileName: true,
+		profileAvatar: true,
+		profileBio: true,
+		fanClubName: true,
+	};
 	writer = createProfileCacheWriter({
 		bus,
 		subscriptionState,
 		images: { keep },
-		subscription: (id) => (gone.has(id) ? undefined : ({ id } as Subscription)),
+		subscription: (id) => (gone.has(id) ? undefined : { ...subscription, id }),
+		listSubscriptions: () => (gone.has(A) ? [] : [subscription]),
 		logger: makeLogger(),
 		coalesceMs: 30,
 	});
@@ -62,7 +79,95 @@ afterEach(async () => {
 	await rm(dataDir, { recursive: true, force: true });
 });
 
+async function restartWriter(defaultFeatures?: () => typeof DEFAULT_FEATURE_FLAGS) {
+	await writer.close();
+	await subscriptionState.close();
+	subscriptionState = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
+	await subscriptionState.load();
+	writer = createProfileCacheWriter({
+		bus,
+		subscriptionState,
+		images: { keep },
+		subscription: () => subscription,
+		listSubscriptions: () => [subscription],
+		defaultFeatures,
+		logger: makeLogger(),
+	});
+}
+
 describe("profile-cache", () => {
+	it("重启后首次刷新前关掉再开启全局改名提醒，不补推停用期间的变化", async () => {
+		const changed = vi.fn();
+		bus.on("subscription-field-changed", changed);
+		await writer.write(A, { name: "甲" });
+		subscription.overrides.features = {};
+		let profileName = true;
+		await restartWriter(() => ({ ...DEFAULT_FEATURE_FLAGS, profileName }));
+		for (profileName of [false, true]) bus.emit("config-changed", { scope: "globals" });
+		await writer.write(A, { name: "乙" });
+		await writer.write(A, { name: "丙" });
+		expect(changed.mock.calls.map(([ev]) => [ev.before, ev.after])).toEqual([["乙", "丙"]]);
+	});
+
+	it("头像换图时下载失败也通知一次，保留旧头像，补图不重复通知", async () => {
+		const changed = vi.fn();
+		bus.on("subscription-field-changed", changed);
+		await writer.write(A, { avatar: OLD_AVATAR, avatarRevision: "v1" });
+		await writer.write(A, { avatarRevision: "v2" });
+		expect(subscriptionState.get(A)?.cachedProfile?.avatar).toBe(OLD_AVATAR);
+		expect(changed.mock.calls.map(([ev]) => [ev.feature, ev.image.ref])).toEqual([
+			["profileAvatar", undefined],
+		]);
+		await writer.write(A, { avatarRevision: "v2" });
+		const avatar = "b".repeat(64) + ".png";
+		await writer.write(A, { avatarRevision: "v2", avatar });
+		await writer.write(A, { avatarRevision: "v3", avatar });
+		expect(subscriptionState.get(A)?.cachedProfile?.avatar).toBe(avatar);
+		expect(changed).toHaveBeenCalledOnce();
+	});
+
+	it("成员暂停恢复后各项资料独立建立基线，缺项和沿用的头像不算首次取值", async () => {
+		const changes = vi.fn();
+		bus.on("subscription-field-changed", changes);
+		await writer.write(A, { name: "甲", avatar: OLD_AVATAR, bio: "旧签名", fanClubName: "旧牌" });
+		for (const enabled of [false, true]) {
+			subscription.enabled = enabled;
+			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+		}
+		const avatar = "b".repeat(64) + ".png";
+		await writer.write(A, { followers: 10 });
+		await writer.write(A, { name: "乙", bio: "" });
+		await writer.write(A, { name: "丙", avatar, fanClubName: "新牌" });
+		await writer.write(A, { avatar: OLD_AVATAR, bio: "新签名", fanClubName: "终牌" });
+		expect(changes.mock.calls.map(([v]) => [v.feature, v.before, v.image?.ref ?? v.after])).toEqual(
+			[
+				["profileName", "乙", "丙"],
+				["profileAvatar", undefined, OLD_AVATAR],
+				["profileBio", "", "新签名"],
+				["fanClubName", "新牌", "终牌"],
+			],
+		);
+	});
+
+	it("改名提醒重开后立刻重启，忽略此前排队的资料，签名继续与上次比较", async () => {
+		const changes = vi.fn();
+		bus.on("subscription-field-changed", changes);
+		await writer.write(A, { name: "甲", bio: "原签名" });
+		const pending = writer.write(A, { name: "排队中" });
+		for (const profileName of [false, true]) {
+			subscription.overrides.features = { profileName, profileBio: true };
+			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+		}
+		await pending;
+		await restartWriter();
+		await writer.write(A, { name: "乙", bio: "新签名" });
+		await writer.write(A, { name: "丙" });
+		expect(changes.mock.calls.map(([event]) => [event.before, event.after])).toEqual([
+			["原签名", "新签名"],
+			["乙", "丙"],
+		]);
+	});
+
 	it("签名清空后缺项不覆盖空值，重启再填也能提醒", async () => {
 		const changed = vi.fn();
 		bus.on("subscription-field-changed", changed);
@@ -71,17 +176,7 @@ describe("profile-cache", () => {
 		expect(changed).not.toHaveBeenCalled();
 		await writer.write(A, { bio: "" });
 		await writer.write(A, { followers: 2 });
-		await writer.close();
-		await subscriptionState.close();
-		subscriptionState = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
-		await subscriptionState.load();
-		writer = createProfileCacheWriter({
-			bus,
-			subscriptionState,
-			images: { keep },
-			subscription: () => ({ id: A }) as Subscription,
-			logger: makeLogger(),
-		});
+		await restartWriter();
 		await writer.write(A, { bio: "新签名" });
 		await writer.write(A, { bio: "新签名" });
 		expect(changed.mock.calls.map(([event]) => [event.before, event.after])).toEqual([
@@ -360,6 +455,20 @@ it("房间资料独立落盘，重启后仅提醒实际变化，局部更新、�
 		["liveCover", undefined, next.cover.url],
 	]);
 	await restored.close();
+});
+
+it("来源只给图库引用也能比较固定封面，补报相同图片不重复提醒", async () => {
+	const changed = vi.fn();
+	bus.on("subscription-field-changed", changed);
+	const signal = new AbortController().signal;
+	const second = "b".repeat(64) + ".png";
+	for (const ref of [OLD_AVATAR, second, second]) {
+		await updateRoomProfile(subscriptionState, bus, A, { cover: { ref } }, signal);
+	}
+	expect(
+		changed.mock.calls.map(([event]) => [event.feature, event.previousImage, event.image.ref]),
+	).toEqual([["liveCover", OLD_AVATAR, second]]);
+	expect(await subscriptionState.listImageRefs()).toEqual([second]);
 });
 
 it("固定封面只存当前引用，同图换址不提醒，获取失败后补图不重推", async () => {

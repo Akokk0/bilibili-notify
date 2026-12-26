@@ -1,6 +1,7 @@
 import { urlWithoutQuery } from "@bilibili-notify/http";
 import type { ImageRef, LiveRoomProfile, MessageBus, Source } from "@bilibili-notify/internal";
 import { reportFieldChange } from "../subscriptions/field-changes.js";
+import type { RecordChangeBaselines } from "./change-baselines.js";
 import type { SubscriptionStateStore } from "./subscription-state-store.js";
 
 /** 同一订阅依次合并房间快照和实时变更。缺字段不清空，首次见到的字段只记基线。 */
@@ -15,21 +16,27 @@ export async function updateRoomProfile(
 		keep?: (ref: ImageRef) => Promise<boolean>;
 		onError: (error: unknown) => void;
 	},
+	record?: RecordChangeBaselines,
 ): Promise<void> {
 	if (signal.aborted) return;
 	const prev = store.get(id)?.cachedLiveRoom;
 	const title = details.title?.trim() || prev?.title;
 	const category = details.category?.trim() || prev?.category;
-	const coverUrl = details.cover?.url ? urlWithoutQuery(details.cover.url) : prev?.coverUrl;
-	// 首次取得固定封面也留一份引用。只换签名参数不重抓，失败则下次收到同一网址时补图。
-	const changed = coverUrl !== prev?.coverUrl;
-	let cover = changed ? undefined : prev?.cover;
+	const incoming = details.cover;
+	const refChanged = !!incoming?.ref && incoming.ref !== prev?.cover;
+	const coverUrl = incoming?.url
+		? urlWithoutQuery(incoming.url)
+		: refChanged
+			? undefined
+			: prev?.coverUrl;
+	// 纯引用也能标识封面。相同 URL 重试补图时只更新缓存，不再通知。
+	const changed = coverUrl !== prev?.coverUrl || (refChanged && !!prev?.cover);
+	let cover = incoming?.ref ?? (changed ? undefined : prev?.cover);
 	let previousImage = prev?.cover;
-	if (covers && details.cover?.url) {
-		cover = details.cover.ref ?? cover;
+	if (covers && incoming) {
 		try {
-			if (!cover && covers.fetch) {
-				const result = await covers.fetch(details.cover.url, signal);
+			if (!cover && incoming.url && covers.fetch) {
+				const result = await covers.fetch(incoming.url, signal);
 				if (result.ok) cover = result.ref;
 			}
 			if (changed && previousImage && covers.keep && !(await covers.keep(previousImage)))
@@ -39,7 +46,13 @@ export async function updateRoomProfile(
 		}
 	}
 	if (signal.aborted) return;
+	const baseline = record?.({
+		liveTitle: !!details.title?.trim(),
+		liveArea: !!details.category?.trim(),
+		liveCover: !!(incoming?.url || incoming?.ref),
+	});
 	if (
+		!baseline?.patch &&
 		cover === prev?.cover &&
 		title === prev?.title &&
 		category === prev?.category &&
@@ -47,6 +60,7 @@ export async function updateRoomProfile(
 	)
 		return;
 	await store.patch(id, {
+		...baseline?.patch,
 		cachedLiveRoom: {
 			...(title && { title }),
 			...(category && { category }),
@@ -55,13 +69,21 @@ export async function updateRoomProfile(
 		},
 	});
 	if (!prev || signal.aborted) return;
-	reportFieldChange(bus, id, "liveTitle", prev.title, title);
-	reportFieldChange(bus, id, "liveArea", prev.category, category);
-	if (prev.coverUrl && details.cover && changed && (!cover || cover !== prev.cover)) {
+	if (!baseline || baseline.compare("liveTitle"))
+		reportFieldChange(bus, id, "liveTitle", prev.title, title);
+	if (!baseline || baseline.compare("liveArea"))
+		reportFieldChange(bus, id, "liveArea", prev.category, category);
+	if (
+		(!baseline || baseline.compare("liveCover")) &&
+		(prev.coverUrl || prev.cover) &&
+		incoming &&
+		changed &&
+		(!cover || cover !== prev.cover)
+	) {
 		bus.emit("subscription-field-changed", {
 			subscriptionId: id,
 			feature: "liveCover",
-			image: { ...details.cover, ...(cover && { ref: cover }) },
+			image: { ...incoming, ...(cover && { ref: cover }) },
 			...(previousImage && { previousImage }),
 		});
 	}

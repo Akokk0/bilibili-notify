@@ -82,12 +82,14 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 
 ## 资料与头像
 
+**变更提醒**按来源声明的能力展示。个人资料使用 `fetchProfile`，固定房间资料经 `reportLive({ kind: "room" })` 独立上报，不创建直播场次。七项各自记录首次有效值。关闭某项、停用成员或暂停聚合会撤销对应的记录，恢复时不追发。持续启用的项目跨重启继续比较。头像版本与图库引用分开记录，以免下载失败后补图重复提醒。旧目标只有在勾选全部旧订阅项且没有附加项覆盖时才跟随新增项目。
+
 **资料缓存**是 `SubscriptionStateStore`（`apps/server/src/runtime/subscription-state-store.ts`，`<数据根>/runtime/subscription-state.json`，按订阅 id）里的 `cachedProfile: CreatorProfile { name, avatar?, bio?, followers?, fanClubName?, refreshedAt }`。它**不是配置**：写它不发 `config-changed`（那一档会重建路由表、通知拓展、让来源 reconcile），面板看得见的名字 / 头像 / 粉丝变了才经 `runtime/profile-cache.ts` 合并发 `subscription-profiles-changed`。`GET /api/subscriptions` 在 `subscriptionView` 里把它 join 进 视图。
 
 | | B 站 | 拓展 |
 |---|---|---|
 | 新建时 | 路由调 `ProfileRefresh.refreshSubscription` 立刻经来源 `fetchProfile` 刷这一条，失败不回滚新建 | 面板把解析门里挑中的候选（`{ id, name, avatar?, fans? }`，头像是 data URL）预填成 `SubscriptionCreateRequest` 的 `cachedProfile { name, avatarUrl?, followers? }`，随 `POST /api/subscriptions` 交进来（data URL 是个网址，所以放 `avatarUrl`），`seedExtensionProfile` 经资料缓存写口的 `seed` 种资料：排在同一条队里，轮到时还没有资料才种、头像这时才存进图库；拓展收到新建通知就先报了的不动 |
-| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），粉丝牌名从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
+| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），开启粉丝团名称提醒时按需查询粉丝牌名，其他时候从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
 | 头像存的是 | `avatar`：抓进图库的引用；头像来源地址与引用记在 B 站自己的 `ctx.state` 的 `profile:<uid>`（`bilibili/profile.ts` 的 `syncProfileAvatar`：480 宽、第一帧、webp 的缩放版，缩放版抓不到不回退原图）。只给订阅名单里的人抓头像、写状态；地址与引用没变就不重抓。核心资料缓存不存 `avatarUrl` | `avatar`：图库引用 `ImageRef`，面板从 `/api/images/<ref>` 取；没有头像就**缺着 `avatar`**，不写空串。**卡片也读它**：动态与直播出卡时按订阅 id 读 `cachedProfile.avatar`（缺键就是没有），动态外层作者、开播 / 直播中 / 下播、会员、醒目留言卡的主播头像都读这一格，出卡时零网络 |
 | `followers` | 资料刷新来的粉丝数 | 可缺 —— 缺了写 0 就是在面板上印一句「0 粉丝」的假话 |
 

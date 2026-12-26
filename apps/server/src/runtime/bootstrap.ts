@@ -557,6 +557,8 @@ export function createAppRuntime(
 		subscriptionState: subscriptionStateStore,
 		images: profileImages,
 		subscription: (id) => configStore.getSubscription(id, "effective"),
+		listSubscriptions: () => configStore.getSubscriptions("effective"),
+		defaultFeatures: () => configStore.getGlobals().defaults.features,
 		logger: serviceCtx.logger,
 	});
 	// 🔴 顺序承重:它往图库与资料缓存仓写,所以这条必须登记在那两家的 close 之后 —— 同段后登记的先跑,

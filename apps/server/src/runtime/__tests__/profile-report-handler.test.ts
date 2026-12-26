@@ -111,6 +111,7 @@ beforeEach(async () => {
 		subscriptionState,
 		images: { keep },
 		subscription: (id) => subs.get(id),
+		listSubscriptions: () => [...subs.values()],
 		logger: makeLogger(),
 		coalesceMs: 10,
 	});

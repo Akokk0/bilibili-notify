@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
+	type ChangeKey,
 	type CreatorProfile,
 	createSerialQueue,
 	type ImageRef,
@@ -33,12 +34,17 @@ import { dataPath } from "./roots.js";
  * passthrough.
  */
 export interface SubscriptionState {
+	/** 只记录本次连续启用期间已取到值的字段。资料和房间各随自己的缓存原子更新。 */
+	profileBaselines?: ChangeKey[];
+	roomBaselines?: ChangeKey[];
 	/**
 	 * Cached B-station public profile mirror for UI display. ProfileRefresh-owned.
 	 * 拓展订阅那一支由来源上下文的 `reportProfile` 写(`reported-profiles.ts`,ADR-0019 决策 7 / 62),头像存进图库、
 	 * 这里只放引用(`avatar`);所以这座仓是图库的一家引用方,见 {@link SubscriptionStateStore.listImageRefs}。
 	 */
 	cachedProfile?: CreatorProfile;
+	/** 来源最近观察到的头像版本，取图失败时仍用它去重。 */
+	avatarRevision?: string;
 	/** 房间资料跨场次保留。固定封面记去掉查询参数的地址，开启封面提醒时再存图库引用。 */
 	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & {
 		coverUrl?: string;

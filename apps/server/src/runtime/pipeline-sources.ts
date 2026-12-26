@@ -19,6 +19,7 @@ import {
 import { subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
 import { searchSourceCreators } from "../subscriptions/search-source-creators.js";
 import { createSourceStatusReader } from "../subscriptions/source-status.js";
+import { createChangeBaselines } from "./change-baselines.js";
 import type { PipelineRuntime, PipelineRuntimeOptions } from "./pipeline.js";
 import { updateRoomProfile } from "./room-profile.js";
 
@@ -103,6 +104,17 @@ export function createSourceRegistrations(
 ) {
 	const log = opts.serviceCtx.logger;
 	const roomWrites = createSerialQueue();
+	const baselines = createChangeBaselines({
+		field: "roomBaselines",
+		store: opts.subscriptionStateStore,
+		bus: opts.bus,
+		logger: log,
+		defaults: () => opts.configStore.getGlobals().defaults.features,
+		subscription: (id) => opts.subscriptionStore.findById(id),
+		listSubscriptions: () => opts.subscriptionStore.list(),
+	});
+	const defaults = opts.configStore.getGlobals().defaults.features;
+	for (const sub of opts.subscriptionStore.list()) baselines.refresh(sub, defaults);
 	let disposed = false;
 	// 登记过的内置来源的撤销把手(`registerSource`);关停时先于作品入口收。
 	const sourceRegistrations: Disposable[] = [];
@@ -138,6 +150,7 @@ export function createSourceRegistrations(
 					if (!LIVE_CHANGE_KEYS.some((key) => features[key])) return;
 					const active = opts.subscriptionStore.activeSignal(id);
 					if (!active || active.aborted) return;
+					const record = baselines.capture(id);
 					opts.serviceCtx.track(
 						roomWrites
 							.run(id, () =>
@@ -155,6 +168,7 @@ export function createSourceRegistrations(
 													log.warn(logText("log.profile.writeFailed"), { identity, error }),
 											}
 										: undefined,
+									record,
 								),
 							)
 							.catch((error: unknown) => {
@@ -235,6 +249,7 @@ export function createSourceRegistrations(
 		}
 		await Promise.all(sourceClosings);
 		await roomWrites.close();
+		baselines.dispose();
 	}
 	return { registerSource, close };
 }

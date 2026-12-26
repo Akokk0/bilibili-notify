@@ -76,6 +76,7 @@ import { CARD_BG_CURSORS_FILE, CARD_BG_DIR } from "../card-assets.js";
 import { createNodeMessageBus } from "../message-bus.js";
 import { dataPath } from "../roots.js";
 import type { NodeServiceContext } from "../service-context.js";
+import type { SubscriptionState } from "../subscription-state-store.js";
 
 // ---- 参与构造的模块 spy mocks(每次构造把实例塞进 H.<component>,字段方法均为 vi.fn)----
 /**
@@ -763,6 +764,126 @@ describe("createPipelineRuntime — 拓展作品的图走图库", () => {
 		]);
 	});
 });
+
+function setupRoomChanges(
+	sub: Subscription,
+	globals?: GlobalSettings,
+	state: SubscriptionState = {},
+) {
+	return setup({
+		subs: [sub],
+		globals,
+		supportedFeatures: ["liveTitle", "liveArea", "liveCover"],
+		overrides: {
+			subscriptionStateStore: {
+				get: () => structuredClone(state),
+				patch: async (_id: string, patch: SubscriptionState) => {
+					Object.assign(state, structuredClone(patch));
+				},
+			},
+		},
+	});
+}
+
+it.each([
+	{ scenario: "房间提醒全关", liveArea: false, refreshed: true },
+	{ scenario: "只留分区且收到新标题", liveArea: true, refreshed: true },
+	{ scenario: "只留分区但没收到新标题", liveArea: true, refreshed: false },
+])("$scenario，重新打开标题后仅提醒下一次变化", async ({ liveArea, refreshed }) => {
+	const sub = biliSubOf();
+	sub.overrides.features = { liveTitle: true, liveArea };
+	const c = setupRoomChanges(sub);
+	active = c;
+	await c.sourceReady;
+	const report = async (title: string, category: string) => {
+		c.source.ctx?.reportLive("1", { kind: "room", details: { title, category } });
+		await settleTracked(c);
+	};
+	await report("旧标题", "聊天");
+	for (const liveTitle of [false, true]) {
+		sub.overrides.features = { liveTitle, liveArea };
+		c.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+		if (!liveTitle && refreshed) await report("新标题", "聊天");
+	}
+	await report("  ", "音乐");
+	await report("新标题", "音乐");
+	await report("最终标题", "音乐");
+	expect(await mainTexts()).toEqual([
+		...(liveArea ? [expect.stringContaining("聊天 → 音乐")] : []),
+		expect.stringContaining("新标题 → 最终标题"),
+	]);
+});
+
+it("重新开启时标题与停用期间的缓存相同，重启后能提醒下一次变化", async () => {
+	const sub = biliSubOf();
+	sub.overrides.features = { liveTitle: false, liveArea: true };
+	const state: SubscriptionState = {};
+	const first = setupRoomChanges(sub, undefined, state);
+	active = first;
+	await first.sourceReady;
+	for (const liveTitle of [false, true]) {
+		sub.overrides.features = { liveTitle, liveArea: true };
+		first.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+		first.source.ctx?.reportLive("1", { kind: "room", details: { title: "原题" } });
+		await settleTracked(first);
+	}
+	expect(await mainTexts()).toEqual([]);
+	await first.runtime.dispose();
+	const next = setupRoomChanges(sub, undefined, state);
+	active = next;
+	await next.sourceReady;
+	const changed = vi.fn();
+	next.bus.on("subscription-field-changed", changed);
+	next.source.ctx?.reportLive("1", { kind: "room", details: { title: "新题" } });
+	await settleTracked(next);
+	expect(changed).toHaveBeenCalledWith({
+		subscriptionId: sub.id,
+		feature: "liveTitle",
+		before: "原题",
+		after: "新题",
+	});
+});
+
+it.each(["全局开关", "聚合暂停"] as const)(
+	"%s 恢复房间提醒后不补推停用期间的变化",
+	async (reason) => {
+		const sub = biliSubOf();
+		sub.subscriptionGroupId = randomUUID();
+		const globals = makeDefaultGlobalSettings();
+		globals.defaults.features.liveArea = true;
+		globals.defaults.features.liveCover = true;
+		const c = setupRoomChanges(sub, globals);
+		active = c;
+		await c.sourceReady;
+		const report = async (category: string, file: string) => {
+			c.source.ctx?.reportLive("1", {
+				kind: "room",
+				details: { category, cover: { url: `https://example.invalid/${file}.jpg` } },
+			});
+			await settleTracked(c);
+		};
+		await report("聊天", "a");
+		for (const enabled of [false, true]) {
+			if (reason === "全局开关") {
+				patchGlobals(c, (g) => {
+					g.defaults.features.liveArea = enabled;
+					g.defaults.features.liveCover = enabled;
+				});
+				c.bus.emit("config-changed", { scope: "globals" });
+			} else {
+				sub.enabled = enabled;
+				c.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+			}
+		}
+		await report("音乐", "b");
+		expect(await mainTexts()).toEqual([]);
+		await report("游戏", "c");
+		expect(await mainTexts()).toEqual([
+			expect.stringContaining("音乐 → 游戏"),
+			expect.stringContaining("封面"),
+		]);
+	},
+);
 
 it("变更卡沿用订阅皮肤，旧图缺失只画新图，出图失败仍发送前后值", async () => {
 	const sub = biliSubOf("1");

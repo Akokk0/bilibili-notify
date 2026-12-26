@@ -7,7 +7,7 @@ import {
 	type CardSkinManifest,
 	type ConnectionCapabilities,
 	type CreatorCandidate,
-	type CreatorProfileReport,
+	type SourceProfileReport,
 	type DeliveryResult,
 	type Disposable,
 	type GlobalSettings,
@@ -112,7 +112,7 @@ export interface PipelineRuntime extends Disposable {
 	 */
 	readonly muteState: MuteState;
 	/** 经同一来源串行闸取资料:资料刷新与女仆回落共用这一口。 */
-	fetchProfile(identity: Identity, signal?: AbortSignal): Promise<Result<CreatorProfileReport>>;
+	fetchProfile(identity: Identity, signal?: AbortSignal): Promise<Result<SourceProfileReport>>;
 	fetchVideoViews(identity: Identity, signal?: AbortSignal): Promise<Result<{ views: number }>>;
 	/**
 	 * 在某个来源里搜人(宿主外壳 `searchSourceCreators`):与 `fetchProfile`、查直播状态共用同一道来源串行闸,

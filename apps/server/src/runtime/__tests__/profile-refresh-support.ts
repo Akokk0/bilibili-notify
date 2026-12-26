@@ -85,6 +85,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		} as never,
 		images: { keep: vi.fn(async () => true) },
 		subscription: (id: string) => subscriptions.find((sub) => sub.id === id),
+		listSubscriptions: () => subscriptions,
 		logger: logger as never,
 		coalesceMs: 0,
 	});
@@ -170,6 +171,7 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 		subscriptionState: opts.subscriptionStateStore,
 		images: { keep: async () => true },
 		subscription: (id) => opts.subscriptionStore.list().find((sub) => sub.id === id),
+		listSubscriptions: () => opts.subscriptionStore.list(),
 		logger: opts.logger,
 	});
 

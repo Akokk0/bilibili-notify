@@ -15,6 +15,37 @@ afterEach(() => {
 });
 
 describe("资料刷新写资料缓存", () => {
+	it("首次刷新拿到旧粉丝牌时只保留展示，等有效值再开始比较", async () => {
+		const reports = [
+			{ name: "甲", fanClubName: "旧牌", fanClubNameFromCache: true },
+			{ name: "甲", fanClubName: "新牌" },
+			{ name: "甲", fanClubName: "终牌" },
+		];
+		const p = await startProfileRefreshHarness({
+			subscriptions: [{ ...SUB, overrides: { features: { fanClubName: true } } }],
+			sources: {
+				alpha: async () => {
+					const report = reports.shift();
+					if (!report) throw new Error("收到预期之外的资料刷新请求");
+					return ok(report);
+				},
+			},
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		const changed = vi.fn();
+		p.bus.on("subscription-field-changed", changed);
+		await p.handle.pollNow();
+		expect(p.runtime.get(SUB.id)?.cachedProfile?.fanClubName).toBe("旧牌");
+		await p.handle.pollNow();
+		await p.handle.pollNow();
+		expect(changed.mock.calls.map(([event]) => [event.before, event.after])).toEqual([
+			["新牌", "终牌"],
+		]);
+	});
+
 	it("名字或头像变了只发一次 subscription-profiles-changed;没变不再发", async () => {
 		const avatar = "new-avatar" as ImageRef;
 		const fetchProfile = vi.fn(async () =>
