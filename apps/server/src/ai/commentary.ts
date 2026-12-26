@@ -7,6 +7,7 @@ import type {
 	Logger,
 	Result,
 	ServiceContext,
+	SubscriptionGroup,
 } from "@bilibili-notify/internal";
 import { resolveAIProfile } from "@bilibili-notify/internal";
 import type { SubscriptionStore } from "@bilibili-notify/subscription";
@@ -36,6 +37,7 @@ export interface CommentaryDeps {
 	logger: Logger;
 	subscriptionStore: SubscriptionStore;
 	subscriptionStateStore: SubscriptionStateStore;
+	listGroups?: () => readonly SubscriptionGroup[];
 	sources: SourceRegistry;
 	extensionPlatformLabel?: (extensionId: string) => string | undefined;
 	extensionPostNoun?: (extensionId: string) => string | undefined;
@@ -114,6 +116,7 @@ export function createCommentary(deps: CommentaryDeps): CommentaryGenerator | nu
 			timezone: () => deps.globals().timezone,
 			subscriptionStore: deps.subscriptionStore,
 			subscriptionStateStore: deps.subscriptionStateStore,
+			...(deps.listGroups ? { listGroups: deps.listGroups } : {}),
 			// 平台名问来源登记表,登记表里没有的(拓展)才问装载器 —— 与锐评同一条链。
 			platformLabel: (sourceKey) => platformLabelOf(sourceKey, labelDeps),
 			identityLabel: (identity) => subscriptionIdentityLabelOf(identity, labelDeps),

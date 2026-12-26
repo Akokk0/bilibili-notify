@@ -152,4 +152,54 @@ describe("MemorySettings", () => {
 		expect(screen.getAllByText("不参与下次点评")).toHaveLength(3);
 		qc.clear();
 	});
+
+	it("renders a subscription group memory entry without the orphan badge", async () => {
+		const identity = { sourceKey: "__group", externalId: "grp-1" };
+		mocks.listCreatorMemories.mockResolvedValue({
+			creators: [
+				{
+					identity,
+					subscriptionGroupId: "grp-1",
+					displayName: "楚河聚合",
+					platformLabel: "B 站 / 抖音",
+					identityLabel: "2 个账号",
+					memoryEnabled: true,
+					memoryCount: 1,
+					recentCommentCount: 0,
+				},
+			],
+		});
+		mocks.getCreatorMemory.mockResolvedValue({
+			creator: {
+				identity,
+				subscriptionGroupId: "grp-1",
+				displayName: "楚河聚合",
+				platformLabel: "B 站 / 抖音",
+				identityLabel: "2 个账号",
+				memoryEnabled: true,
+				memories: [
+					{
+						id: "gm1",
+						content: "聚合共享记忆",
+						source: "manual",
+						createdAt: "2026-12-04T10:00:00.000Z",
+						updatedAt: "2026-12-04T10:00:00.000Z",
+					},
+				],
+				recentComments: [],
+			},
+		});
+
+		const qc = createTestQueryClient();
+		renderWithQueryClient(
+			<MemoryRouter>
+				<MemorySettings />
+			</MemoryRouter>,
+			qc,
+		);
+
+		expect(await screen.findByText("聚合共享记忆")).toBeTruthy();
+		expect(screen.queryByText("已取消订阅")).toBeNull();
+		qc.clear();
+	});
 });

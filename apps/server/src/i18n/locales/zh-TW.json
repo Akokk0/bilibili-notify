@@ -43,6 +43,7 @@
 	"memory.creatorNotSubscribed": "找不到對應的已啟用訂閱，無法儲存記憶。",
 	"memory.creatorDisabled": "此創作者尚未開啟記憶功能。",
 	"memory.promptImmutable": "手寫提示詞只能由使用者在規則頁面編輯，女僕不能修改。",
+	"memory.groupAccounts#other": "{count} 個帳號",
 	"log.memory.corruptFile": "創作者記憶檔案損壞，已略過",
 	"log.memory.readFailed": "讀取創作者記憶失敗，已降級為空",
 	"log.posts.memoryReadFailed": "讀取創作者記憶失敗，將依無記憶產生點評",

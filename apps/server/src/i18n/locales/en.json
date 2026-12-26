@@ -43,6 +43,8 @@
 	"memory.creatorNotSubscribed": "No active subscription found for this creator.",
 	"memory.creatorDisabled": "Creator memory is disabled for this creator.",
 	"memory.promptImmutable": "Handwritten prompts can only be edited by the user in Rules.",
+	"memory.groupAccounts#one": "{count} account",
+	"memory.groupAccounts#other": "{count} accounts",
 	"log.memory.corruptFile": "Creator memory file is corrupted; ignoring",
 	"log.memory.readFailed": "Failed to read creator memory; falling back to empty",
 	"log.posts.memoryReadFailed": "Failed to read creator memory; generating commentary without memory",

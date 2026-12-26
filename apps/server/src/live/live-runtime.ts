@@ -13,6 +13,7 @@ import {
 	type MessageBus,
 	needsLiveMonitor,
 	resolve,
+	resolveCreatorMemoryEnabled,
 	type ServiceContext,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
@@ -171,8 +172,7 @@ export function createLiveRuntime(options: LiveRuntimeOptions): LiveRuntime {
 		sendFor: options.sendFor,
 		renderer: () => (options.globals().defaults.cards.enabled ? options.imageRenderer() : null),
 		readCreatorMemory: options.readCreatorMemory,
-		aiMemoryEnabled: (sub) =>
-			options.globals().ai.memory.enabled && sub.overrides.ai?.memoryEnabled !== false,
+		aiMemoryEnabled: (sub) => resolveCreatorMemoryEnabled(sub.overrides.ai, options.globals().ai),
 	});
 	// 来源报上来的观众互动(R4 甲):特别弹幕、特别进场、醒目留言按这条订阅现折的设置判,发送绑到这条订阅上;
 	// 下播回顾的弹幕收集归核心这一份(场次开了登记、结束清掉)。

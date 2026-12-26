@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { AI_MEMORY_MAX_ITEMS, AI_RECENT_COMMENTS_MAX } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { dataPath } from "../../runtime/roots.js";
-import { createCreatorMemoryStore } from "../creator-memory-store.js";
+import { createCreatorMemoryStore, groupMemoryIdentity } from "../creator-memory-store.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
 	const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -272,5 +272,77 @@ describe("CreatorMemoryStore", () => {
 		expect(loaded.recentComments).toHaveLength(AI_RECENT_COMMENTS_MAX);
 		expect(loaded.recentComments.some((c) => c.postId === "p-extra-1")).toBe(false);
 		await store2.close();
+	});
+
+	it("stores group memory under groups/<id>.json without polluting listIdentities", async () => {
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		const groupId = "group-123";
+		const groupKey = groupMemoryIdentity(groupId);
+		await store.addMemory(groupKey, { content: "共享记忆", source: "manual" });
+		const files = await readdir(dataPath(dataRoot, "ai", "memory", "groups"));
+		expect(files).toEqual([`${groupId}.json`]);
+		expect(await store.listIdentities()).toEqual([]);
+		expect(silentLogger.warn).not.toHaveBeenCalled();
+		await store.close();
+	});
+
+	it("merges member memories and recentComments into group deduplicating newest within caps", async () => {
+		let tick = 0;
+		const now = () => new Date(Date.UTC(2026, 11, 20, 0, 0, tick++));
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger, now });
+		const m1 = { sourceKey: "bilibili", externalId: "1" };
+		const m2 = { sourceKey: "douyin", externalId: "2" };
+		await store.addMemory(m1, { content: "共同特征", source: "comment" });
+		await store.recordComment(m1, {
+			postId: "shared-post",
+			postSummary: "旧摘要",
+			comment: "旧点评",
+			url: "https://example.com/old",
+		});
+		await store.addMemory(m2, { content: "  共同特征 ", source: "manual" });
+		await store.recordComment(m2, {
+			postId: "shared-post",
+			postSummary: "新摘要",
+			comment: "新点评",
+			url: "https://example.com/new",
+		});
+		for (let i = 0; i < AI_MEMORY_MAX_ITEMS; i++) {
+			await store.addMemory(m1, { content: `记忆A-${i}`, source: "chat" });
+		}
+		for (let i = 0; i < AI_RECENT_COMMENTS_MAX; i++) {
+			await store.recordComment(m2, {
+				postId: `p2-${i}`,
+				postSummary: `s-${i}`,
+				comment: `c-${i}`,
+				url: `https://example.com/${i}`,
+			});
+		}
+
+		await store.mergeIntoGroup("grp-merge", [m1, m2]);
+		const merged = await store.get(groupMemoryIdentity("grp-merge"));
+		expect(merged.memories).toHaveLength(AI_MEMORY_MAX_ITEMS);
+		expect(merged.recentComments).toHaveLength(AI_RECENT_COMMENTS_MAX);
+		expect(merged.recentComments.some((c) => c.postId === `p2-${AI_RECENT_COMMENTS_MAX - 1}`)).toBe(
+			true,
+		);
+		expect(merged.memories.filter((m) => m.content.trim() === "共同特征")).toHaveLength(1);
+		await store.close();
+	});
+
+	it("copies group memories back to members and optionally removes group file", async () => {
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		const groupKey = groupMemoryIdentity("grp-copy");
+		const m1 = { sourceKey: "bilibili", externalId: "1" };
+		const m2 = { sourceKey: "douyin", externalId: "2" };
+		await store.addMemory(groupKey, { content: "组内共享记忆", source: "manual" });
+
+		await store.copyGroupToMembers("grp-copy", [m1]);
+		expect((await store.get(m1)).memories.map((m) => m.content)).toEqual(["组内共享记忆"]);
+		expect((await store.get(groupKey)).memories.map((m) => m.content)).toEqual(["组内共享记忆"]);
+
+		await store.copyGroupToMembers("grp-copy", [m2], { removeGroupFile: true });
+		expect((await store.get(m2)).memories.map((m) => m.content)).toEqual(["组内共享记忆"]);
+		expect((await store.get(groupKey)).memories).toEqual([]);
+		await store.close();
 	});
 });

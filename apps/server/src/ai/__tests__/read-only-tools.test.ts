@@ -438,3 +438,136 @@ describe("aiSubscriptionViews — B 站订阅也读在播表", () => {
 		expect(view(s)[0]).not.toHaveProperty("liveNow");
 	});
 });
+
+describe("聚合订阅 — aiSubscriptionViews 与读口", () => {
+	const GROUP = {
+		id: "grp-1",
+		name: "楚河聚合",
+		avatarSubscriptionId: "id-1",
+		tagIds: [],
+		enabled: true,
+		overrides: {},
+		roastSchedule: {
+			enabled: false,
+			cron: "0 9 * * 1",
+			days: 7,
+			targets: [],
+			approval: false,
+			notifyOnError: true,
+		},
+	};
+	const BILI_MEMBER = makeSubscription({
+		uid: "1",
+		subscriptionGroupId: "grp-1",
+		routing: routing({ post: ["t1"], liveStart: ["t1"] }),
+	});
+	const DY_MEMBER = makeExtensionSubscription({
+		id: "id-dy",
+		extensionId: "douyin",
+		externalId: "sec-2",
+		subscriptionGroupId: "grp-1",
+		routing: routing({ liveStreaming: ["t1"] }),
+	});
+
+	it("启用的聚合折成 1 条，合并平台、routing 与同播 liveNow；暂停的聚合不出现", () => {
+		const s = makeStores([BILI_MEMBER, DY_MEMBER], { "id-1": "B站楚河", "id-dy": "抖音楚河" });
+		const [item] = aiSubscriptionViews(
+			s.subscriptionStore,
+			s.subscriptionStateStore,
+			s.platformLabel,
+			s.identityLabel,
+			{
+				row: (id) =>
+					id === "id-1"
+						? { startedAt: 2000, details: { title: "主站直播", totalViewers: 100 } }
+						: id === "id-dy"
+							? { startedAt: 1000, details: { title: "抖音直播", totalViewers: 50 } }
+							: undefined,
+				running: () => true,
+			},
+			() => [GROUP],
+		);
+		expect(item).toEqual({
+			creator: "__group:grp-1",
+			name: "楚河聚合",
+			platform: "B 站 / 抖音",
+			post: true,
+			live: true,
+			liveNow: { state: "live", title: "主站直播", startedAt: 1000, totalViewers: 150 },
+		});
+
+		const paused = aiSubscriptionViews(
+			s.subscriptionStore,
+			s.subscriptionStateStore,
+			s.platformLabel,
+			s.identityLabel,
+			undefined,
+			() => [{ ...GROUP, enabled: false }],
+		);
+		expect(paused).toEqual([]);
+	});
+
+	it("profile / recentPosts / stats 支持聚合 creator 并汇总成员数据", async () => {
+		let reader:
+			| {
+					profile: (c: string) => Promise<unknown>;
+					recentPosts: (c: string, limit: number) => Promise<unknown>;
+					stats: (c: string, days: number) => Promise<unknown>;
+			  }
+			| undefined;
+		const stats = {
+			isEnabled: () => true,
+			recentPosts: vi.fn(async (id: string) =>
+				id === "id-1"
+					? [{ publishedAt: "2026-12-01T00:00:00.000Z", title: "旧" }]
+					: [{ publishedAt: "2026-12-02T00:00:00.000Z", title: "新" }],
+			),
+			statsRow: vi.fn(async () => ({
+				followers: 300,
+				netWindow: 10,
+				posts: 2,
+				videoPosts: 1,
+				liveSessions: 1,
+				liveHours: 2,
+				lastActivityAt: "2026-12-02T00:00:00.000Z",
+			})),
+		};
+		const s = {
+			...makeStores([BILI_MEMBER, DY_MEMBER]),
+			subscriptionStateStore: {
+				get: (id: string) =>
+					id === "id-1"
+						? { cachedProfile: { name: "B站楚河", followers: 100, bio: "主简介" } }
+						: { cachedProfile: { name: "抖音楚河", followers: 200, bio: "副简介" } },
+			},
+			listGroups: () => [GROUP],
+			stats,
+		};
+		attachReadOnlyTools(
+			{
+				setCreatorReader: (r) => {
+					reader = r;
+				},
+				setProvidedTools: vi.fn(),
+			},
+			s,
+		);
+		if (!reader) throw new Error("missing reader");
+		expect(await reader.profile("__group:grp-1")).toEqual({
+			ok: true,
+			profile: { name: "楚河聚合", followers: 300, bio: "主简介" },
+		});
+		expect(await reader.recentPosts("__group:grp-1", 5)).toEqual({
+			ok: true,
+			posts: [
+				{ publishedAt: "2026-12-02T00:00:00.000Z", title: "新" },
+				{ publishedAt: "2026-12-01T00:00:00.000Z", title: "旧" },
+			],
+		});
+		expect(await reader.stats("__group:grp-1", 30)).toMatchObject({
+			ok: true,
+			stats: { days: 30, followers: 300 },
+		});
+		expect(stats.statsRow).toHaveBeenCalledWith("grp-1", 30);
+	});
+});

@@ -138,6 +138,7 @@ vi.mock("@bilibili-notify/ai", async (importOriginal) => {
 	return {
 		// 订阅视图拼 creator 用的纯函数,走真的。
 		creatorOf: actual.creatorOf,
+		parseCreator: actual.parseCreator,
 		// 推送点评拼提示词时落的中性叫法,走真的常量。
 		PROMPT_NEUTRAL_NOUNS: actual.PROMPT_NEUTRAL_NOUNS,
 		formatPostCommentInput: actual.formatPostCommentInput,

@@ -1629,6 +1629,7 @@ export interface CreatorRecentCommentView {
 export interface CreatorMemorySummaryView {
 	identity: Identity;
 	subscriptionId?: string;
+	subscriptionGroupId?: string;
 	displayName: string;
 	avatar?: ImageRef;
 	platformLabel: string;

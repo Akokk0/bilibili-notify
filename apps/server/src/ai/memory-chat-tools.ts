@@ -13,11 +13,17 @@ import {
 	type Result,
 	resolveCreatorMemoryEnabled,
 	type Subscription,
+	type SubscriptionGroup,
 	sameIdentity,
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { t as serverText } from "../i18n/index.js";
-import type { CreatorMemoryStore } from "./creator-memory-store.js";
+import {
+	type CreatorMemoryStore,
+	GROUP_MEMORY_SOURCE_KEY,
+	groupMemoryIdentity,
+	parseGroupMemoryIdentity,
+} from "./creator-memory-store.js";
 import {
 	CREATOR_MEMORY_CHAT_GUIDANCE,
 	CREATOR_MEMORY_TOOL_TEXTS,
@@ -29,18 +35,36 @@ export { CREATOR_MEMORY_CHAT_GUIDANCE };
 export interface CreatorMemoryToolsDeps {
 	memoryStore: CreatorMemoryStore;
 	listSubscriptions(): readonly Subscription[];
+	listGroups?(): readonly SubscriptionGroup[];
 	getAiSettings(): AiSettings;
 	describeCreator?(identity: Identity): { platformLabel: string; identityLabel: string };
+	describeGroup?(group: SubscriptionGroup): { platformLabel: string; identityLabel: string };
 }
 
 export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[] {
-	function resolveCreatorTarget(raw: unknown): Result<{ identity: Identity }> {
+	function resolveCreatorTarget(
+		raw: unknown,
+	): Result<{ identity: Identity; group?: SubscriptionGroup }> {
 		if (typeof raw !== "string") {
 			return fail("invalid", serverText("memory.invalidCreator"));
 		}
 		const identity = parseCreator(raw.trim());
 		if (!identity) {
 			return fail("invalid", serverText("memory.invalidCreator"));
+		}
+		const subscriptionGroupId = parseGroupMemoryIdentity(identity);
+		if (subscriptionGroupId) {
+			const group = deps.listGroups?.().find((g) => g.id === subscriptionGroupId);
+			const members = deps
+				.listSubscriptions()
+				.filter((s) => s.enabled && s.subscriptionGroupId === subscriptionGroupId);
+			if (!group || !group.enabled || members.length === 0) {
+				return fail("not_found", serverText("memory.creatorNotSubscribed"));
+			}
+			if (!members.some((m) => resolveCreatorMemoryEnabled(m.overrides.ai, deps.getAiSettings()))) {
+				return fail("unsupported", serverText("memory.creatorDisabled"));
+			}
+			return ok({ identity: groupMemoryIdentity(group.id), group });
 		}
 		const sub = deps
 			.listSubscriptions()
@@ -50,6 +74,13 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 		}
 		if (!resolveCreatorMemoryEnabled(sub.overrides.ai, deps.getAiSettings())) {
 			return fail("unsupported", serverText("memory.creatorDisabled"));
+		}
+		if (sub.subscriptionGroupId) {
+			const group = deps.listGroups?.().find((g) => g.id === sub.subscriptionGroupId);
+			return ok({
+				identity: groupMemoryIdentity(sub.subscriptionGroupId),
+				...(group ? { group } : {}),
+			});
 		}
 		return ok({ identity });
 	}
@@ -76,12 +107,21 @@ export function createCreatorMemoryTools(deps: CreatorMemoryToolsDeps): AiTool[]
 		execute: async (args) => {
 			const target = resolveCreatorTarget(args.creator);
 			if (!target.ok) return target;
-			const { identity } = target;
+			const { identity, group } = target;
 			const data = await deps.memoryStore.get(identity);
-			const desc = deps.describeCreator?.(identity);
-			const header = desc
-				? `${identity.sourceKey}:${identity.externalId} (${desc.platformLabel} · ${desc.identityLabel})`
-				: `${identity.sourceKey}:${identity.externalId}`;
+			const header = group
+				? (() => {
+						const desc = deps.describeGroup?.(group);
+						return desc
+							? `${GROUP_MEMORY_SOURCE_KEY}:${group.id} (${group.name} · ${desc.platformLabel} · ${desc.identityLabel})`
+							: `${GROUP_MEMORY_SOURCE_KEY}:${group.id} (${group.name})`;
+					})()
+				: (() => {
+						const desc = deps.describeCreator?.(identity);
+						return desc
+							? `${identity.sourceKey}:${identity.externalId} (${desc.platformLabel} · ${desc.identityLabel})`
+							: `${identity.sourceKey}:${identity.externalId}`;
+					})();
 			const lines: string[] = [CREATOR_MEMORY_TOOL_TEXTS.creatorHeader(header)];
 			if (data.memories.length === 0) {
 				lines.push(CREATOR_MEMORY_TOOL_TEXTS.memoriesEmpty);
