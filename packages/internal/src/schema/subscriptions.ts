@@ -46,6 +46,7 @@ export const EXTERNAL_ID_MAX = 256;
 const SubscriptionRoutingObjectSchema = z
 	.object(featuresRecord(() => z.array(z.uuid())))
 	.partial(Object.fromEntries(CHANGE_KEYS.map((key) => [key, true])) as Record<ChangeKey, true>);
+type RoutingInput = z.infer<typeof SubscriptionRoutingObjectSchema>;
 export type SubscriptionRouting = Record<FeatureKey, string[]>;
 
 /**
@@ -53,15 +54,24 @@ export type SubscriptionRouting = Record<FeatureKey, string[]>;
  * 重复推送 + 重复 delivery 记录。用**幂等 transform**而非 refine:既归一化
  * 当前/历史数据,又不会让既有含重复项的持久化配置在 parse 时直接 reject。
  */
-export const SubscriptionRoutingSchema = SubscriptionRoutingObjectSchema.transform((r) => {
-	const out = {} as SubscriptionRouting;
-	// 旧版「跟随订阅项」的目标登记在所有原有路由里。只让这些目标继承新增项，保留自定义范围。
-	const following = CHANGE_KEYS.some((key) => r[key] === undefined)
-		? r.post.filter((id) => BASE_FEATURE_KEYS.every((k) => r[k].includes(id)))
+function completeRouting(
+	routing: RoutingInput,
+	extraTargets?: SubscriptionExtraTargets,
+): SubscriptionRouting {
+	// 跟随目标在旧路由里全选，且没有单独开关过任何附加项。显式 false 同样是自定义。
+	const following = CHANGE_KEYS.some((key) => routing[key] === undefined)
+		? routing.post.filter(
+				(id) =>
+					BASE_FEATURE_KEYS.every((key) => routing[key].includes(id)) &&
+					!EXTRA_KEYS.some((key) => extraTargets && Object.hasOwn(extraTargets[key], id)),
+			)
 		: [];
-	for (const k of FEATURE_KEYS) out[k] = [...new Set(r[k] ?? following)];
-	return out;
-});
+	return featuresRecord((key) => [...new Set(routing[key] ?? following)]);
+}
+
+export const SubscriptionRoutingSchema = SubscriptionRoutingObjectSchema.transform((routing) =>
+	completeRouting(routing),
+);
 
 /**
  * 订阅的资料缓存，用于 UI 与卡片显示。non-authoritative。
@@ -136,6 +146,12 @@ function emptyExtraTargets(): SubscriptionExtraTargets {
 	return extrasRecord(() => ({}));
 }
 
+function completeSubscriptionRouting<
+	T extends { routing: RoutingInput; extraTargets: SubscriptionExtraTargets },
+>(sub: T): Omit<T, "routing"> & { routing: SubscriptionRouting } {
+	return { ...sub, routing: completeRouting(sub.routing, sub.extraTargets) };
+}
+
 /**
  * 单 UP 的覆盖配置；任意字段为 undefined 表示继承 GlobalSettings.defaults。
  */
@@ -184,6 +200,17 @@ export const SubscriptionGroupSchema = z.strictObject({
 	roastSchedule: RoastScheduleSchema.default(() => structuredClone(DEFAULT_ROAST_SCHEDULE)),
 });
 export type SubscriptionGroup = z.infer<typeof SubscriptionGroupSchema>;
+
+/** 聚合编辑提交的成员推送设置，旧版的路由与整条订阅按同一规则补齐。 */
+export const MemberDeliverySchema = z
+	.strictObject({
+		routing: SubscriptionRoutingObjectSchema,
+		extraTargets: SubscriptionExtraTargetsSchema,
+		features: SubscriptionOverridesSchema.shape.features,
+		isRestrictedLiveFilterEnabled: z.boolean().optional(),
+	})
+	.transform(completeSubscriptionRouting)
+	.superRefine(refineExtraTargetsWithinRouting);
 
 /**
  * 决策 3:每把附加项的目标必须是它那把主特性目标的子集 —— 遍历注册表,加一把附加项
@@ -292,6 +319,9 @@ export const SubscriptionTagListSchema = z.array(SubscriptionTagSchema).superRef
 	});
 });
 
+/** 单独校验隔离行的 id 时也沿用订阅的 UUID 约束。 */
+export const SubscriptionIdSchema = z.uuid();
+
 /**
  * 一条订阅(ADR-0021 决策 14、15):B 站与拓展同一种形状,盘上同一个文件 `config/subscriptions.json`,行行带
  * `identity`。订的是谁只看 `identity`;来源支不支持某项能力(特别关注、关注同步……)看来源,不看这一行。
@@ -300,14 +330,14 @@ export const SubscriptionTagListSchema = z.array(SubscriptionTagSchema).superRef
  */
 export const SubscriptionSchema = z
 	.object({
-		id: z.uuid(),
+		id: SubscriptionIdSchema,
 		identity: IdentitySchema,
 		subscriptionGroupId: z.uuid().optional(),
 		enabled: z.boolean(),
 		/** 挂的标签,`SubscriptionTag` 的 id(ADR-0034);只许挂标签表里有的,写盘那一层核。 */
 		tagIds: z.array(z.uuid()).default([]),
 		notes: z.string().optional(),
-		routing: SubscriptionRoutingSchema,
+		routing: SubscriptionRoutingObjectSchema,
 		extraTargets: SubscriptionExtraTargetsSchema.default(emptyExtraTargets),
 		overrides: SubscriptionOverridesSchema,
 		/**
@@ -323,6 +353,7 @@ export const SubscriptionSchema = z
 		/** 特别关注(ADR-0021 决策 17:公共形状);来源不支持的,这一格一直是空的。 */
 		specialViewers: z.array(SpecialViewerSchema).default([]),
 	})
+	.transform(completeSubscriptionRouting)
 	.superRefine(refineExtraTargetsWithinRouting);
 export type Subscription = z.infer<typeof SubscriptionSchema>;
 

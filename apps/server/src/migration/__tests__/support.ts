@@ -15,6 +15,28 @@ import { CONFIG_DIR, type ConfigStore, createConfigStore } from "../../config/st
 import { createNodeMessageBus } from "../../runtime/message-bus.js";
 import { migrateZeroGeneration, type ZeroMigrationResult } from "../zero-generation.js";
 
+/** 只在配置仓装载时补齐，不写进 0.x → 格式 1 的冻结迁移产物。 */
+export const CHANGE_FLAGS_OFF = {
+	profileName: false,
+	profileAvatar: false,
+	profileBio: false,
+	fanClubName: false,
+	liveTitle: false,
+	liveArea: false,
+	liveCover: false,
+};
+
+/** 旧路由中没有跟随目标时的变更提醒。 */
+export const EMPTY_CHANGE_ROUTES = {
+	profileName: [],
+	profileAvatar: [],
+	profileBio: [],
+	fanClubName: [],
+	liveTitle: [],
+	liveArea: [],
+	liveCover: [],
+};
+
 export function makeServiceCtx(): ServiceContext {
 	return {
 		logger: silentLogger,

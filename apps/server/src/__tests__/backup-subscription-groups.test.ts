@@ -7,7 +7,7 @@ import {
 	type Subscription,
 } from "@bilibili-notify/internal";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { validateBackup } from "../backup/envelope.js";
+import { BACKUP_FORMAT, validateBackup } from "../backup/envelope.js";
 import { createBackupService } from "../backup/service.js";
 import { CONFIG_DIR } from "../config/store.js";
 import { fakeIntegrationSecrets } from "./support/backup-integration-secrets.js";
@@ -34,6 +34,61 @@ async function open() {
 	return store;
 }
 describe("聚合订阅", () => {
+	it.each([23, 24])(
+		"格式 %i 备份恢复后只为跟随目标补齐变更提醒，重新导出保留明确选择",
+		async (schemaVersion) => {
+			const store = await open();
+			const svc = createBackupService({
+				configStore: store,
+				integrationSecrets: fakeIntegrationSecrets(),
+			});
+			const account = sub("998");
+			const follow = randomUUID();
+			const custom = randomUUID();
+			const targets = [follow, custom];
+			const routing = {
+				post: targets,
+				liveStart: targets,
+				liveStreaming: targets,
+				liveEnd: targets,
+				membership: targets,
+				superchat: targets,
+				viewerChat: targets,
+				viewerEnter: targets,
+			};
+			account.extraTargets.atAllPost[custom] = false;
+			const envelope = validateBackup({
+				format: BACKUP_FORMAT,
+				schemaVersion,
+				kind: "sanitized",
+				createdAt: "2026-12-21T00:00:00Z",
+				sections: {
+					subscriptions: [{ ...account, routing }],
+					subscriptionTags: [],
+					...(schemaVersion === 24 && { subscriptionGroups: [] }),
+				},
+			});
+			await svc.importBackup({ envelope, mode: "merge" });
+			expect(store.getSubscription(account.id)?.routing.liveTitle).toEqual([follow]);
+			await store.patchSubscription(account.id, {
+				routing: { liveTitle: [] },
+				overrides: { features: { liveTitle: true } },
+			});
+			const exported = await svc.exportBackup({
+				kind: "sanitized",
+				sections: { subscriptions: true },
+			});
+			expect(exported.schemaVersion).toBe(25);
+			await store.deleteSubscription(account.id);
+			await svc.importBackup({ envelope: validateBackup(exported), mode: "overwrite" });
+			expect((await open()).getSubscription(account.id)).toMatchObject({
+				routing: { liveTitle: [], profileName: [follow] },
+				extraTargets: { atAllPost: { [custom]: false } },
+				overrides: { features: { liveTitle: true } },
+			});
+		},
+	);
+
 	it.each(["full", "sanitized"] as const)(
 		"%s 导出只选用可恢复的头像成员，略过全部成员被隔离的聚合",
 		async (kind) => {

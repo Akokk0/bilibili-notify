@@ -26,7 +26,7 @@ import { templateDefaultsFor } from "@bilibili-notify/internal/texts/builtin";
 import { describe, expect, it } from "vite-plus/test";
 import { renameGlobalSettingsKeys, renameSubscriptionKeys } from "../feature-renames.js";
 import { ZERO_FILTER_KEYS, ZERO_MOVED_FILTER_KEYS } from "../zero-vocabulary.js";
-import { useZeroSandbox } from "./support.js";
+import { CHANGE_FLAGS_OFF, EMPTY_CHANGE_ROUTES, useZeroSandbox } from "./support.js";
 import {
 	makeZeroGlobals,
 	zeroBiliRow,
@@ -165,7 +165,10 @@ describe("0.x 最新 → 1.0 改名 · 迁移器接缝", () => {
 		]);
 
 		const store = await sandbox.load();
-		expect(store.getSubscriptions().find((s) => s.id === SUB_ID)?.routing).toEqual(routing);
+		expect(store.getSubscriptions().find((s) => s.id === SUB_ID)?.routing).toEqual({
+			...routing,
+			...EMPTY_CHANGE_ROUTES,
+		});
 	});
 
 	it("全局 defaults.features:三把开关与 extras 里的两把 @全体 换名,开关的值原样", async () => {
@@ -217,7 +220,10 @@ describe("0.x 最新 → 1.0 改名 · 迁移器接缝", () => {
 		]);
 
 		const store = await sandbox.load();
-		expect(store.getGlobals().defaults.features).toEqual(onDisk.defaults.features);
+		expect(store.getGlobals().defaults.features).toEqual({
+			...onDisk.defaults.features,
+			...CHANGE_FLAGS_OFF,
+		});
 	});
 
 	it("逐订阅 overrides.features:稀疏的覆盖只换写过的键(含 .extras),没写的不凭空长出来", async () => {

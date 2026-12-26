@@ -49,6 +49,7 @@ import {
 	migrateExtensionSubscriptionRow,
 	toIdentityRow,
 } from "../subscriptions.js";
+import { EMPTY_CHANGE_ROUTES } from "./support.js";
 import {
 	makeZeroGlobals,
 	withoutZeroBilibiliApp,
@@ -87,6 +88,7 @@ const SUB_BASE_1_0 = {
 		superchat: [],
 		viewerChat: [],
 		viewerEnter: [],
+		...EMPTY_CHANGE_ROUTES,
 	},
 	extraTargets: { atAllPost: {}, atAllLiveStart: {}, wordcloud: {}, liveSummary: {} },
 	overrides: {},
@@ -457,7 +459,7 @@ describe("routing 迁移", () => {
 			},
 		});
 		expect(parsed.routing.liveEnd).toEqual([T1, T2, T3]);
-		// 过了 1.0 的改名:键是 1.0 的七把。
+		// 经 1.0 的改名和当前 schema 装载后，也有变更提醒的路由。
 		expect(Object.keys(parsed.routing).sort()).toEqual(Object.keys(SUB_BASE_1_0.routing).sort());
 	});
 

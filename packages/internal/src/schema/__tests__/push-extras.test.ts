@@ -79,6 +79,20 @@ describe("推送特性与附加项", () => {
 		expect(SubscriptionRoutingSchema.parse({ ...routes, profileName: [] }).profileName).toEqual([]);
 		expect(FeatureFlagsPartialSchema.parse({ post: true })).toEqual({ post: true });
 	});
+
+	it("旧订阅中单独开关过附加项的目标不继承变更提醒，即使原有路由全部选中", () => {
+		const routing = Object.fromEntries(NEW_KEYS.slice(0, 8).map((key) => [key, [T1, T2, T3]]));
+		const sub = SubscriptionSchema.parse({
+			...SUB_BASE,
+			routing,
+			extraTargets: { atAllPost: { [T2]: false }, liveSummary: { [T3]: true } },
+		});
+		for (const key of NEW_KEYS.slice(8)) expect(sub.routing[key]).toEqual([T1]);
+		expect(sub.routing.post).toEqual([T1, T2, T3]);
+		expect(sub.extraTargets.atAllPost).toEqual({ [T2]: false });
+		expect(sub.extraTargets.liveSummary).toEqual({ [T3]: true });
+	});
+
 	it("FEATURE_KEYS 不再含 wordcloud / liveSummary", () => {
 		expect([...FEATURE_KEYS]).toEqual([...NEW_KEYS]);
 	});

@@ -42,6 +42,7 @@ import {
 	type Result,
 	type ServiceContext,
 	type Subscription,
+	SubscriptionIdSchema,
 	SubscriptionSchema,
 	type SubscriptionGroup,
 	SubscriptionGroupSchema,
@@ -618,7 +619,7 @@ function parseSubscriptionFile(
 	const entries: SubscriptionEntry[] = [];
 	const ids = new Map<string, number>();
 	for (const raw of value.subscriptions) {
-		const id = SubscriptionSchema.shape.id.safeParse(isPlainObject(raw) ? raw.id : undefined);
+		const id = SubscriptionIdSchema.safeParse(isPlainObject(raw) ? raw.id : undefined);
 		if (id.success) ids.set(id.data, (ids.get(id.data) ?? 0) + 1);
 	}
 	for (const raw of value.subscriptions) {
@@ -627,7 +628,7 @@ function parseSubscriptionFile(
 			subscriptions.push(parsed.data);
 			entries.push({ kind: "valid", id: parsed.data.id });
 		} else {
-			const id = SubscriptionSchema.shape.id.safeParse(isPlainObject(raw) ? raw.id : undefined);
+			const id = SubscriptionIdSchema.safeParse(isPlainObject(raw) ? raw.id : undefined);
 			const identity =
 				isPlainObject(raw) && isPlainObject(raw.identity)
 					? IdentitySchema.safeParse({

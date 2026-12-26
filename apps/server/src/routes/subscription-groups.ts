@@ -1,10 +1,10 @@
 import {
+	IdentitySchema,
 	makeEmptySubscription,
+	MemberDeliverySchema,
 	RoastScheduleSchema,
 	type Subscription,
 	SubscriptionGroupSchema,
-	SubscriptionOverridesSchema,
-	SubscriptionSchema,
 } from "@bilibili-notify/internal";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
@@ -14,25 +14,21 @@ import { respondFailure } from "./respond-failure.js";
 import { checkApprovalReachable } from "./roast-approval-guard.js";
 import type { RouteDeps } from "./types.js";
 
-const delivery = z.strictObject({
-	routing: SubscriptionSchema.shape.routing,
-	extraTargets: SubscriptionSchema.shape.extraTargets.removeDefault(),
-	features: SubscriptionOverridesSchema.shape.features,
-	isRestrictedLiveFilterEnabled: z.boolean().optional(),
-});
 const create = SubscriptionGroupSchema.extend({
 	memberIds: z.array(z.uuid()).min(1),
 	newMembers: z
 		.array(
 			z.strictObject({
 				id: z.uuid(),
-				identity: SubscriptionSchema.shape.identity,
+				identity: IdentitySchema,
 				cachedProfile: z.unknown().optional(),
 			}),
 		)
 		.optional(),
 	deliveries: z
-		.array(z.strictObject({ id: z.uuid(), before: delivery, after: delivery }))
+		.array(
+			z.strictObject({ id: z.uuid(), before: MemberDeliverySchema, after: MemberDeliverySchema }),
+		)
 		.optional(),
 });
 // PATCH 缺省字段一律沿用当前值。去掉默认值，避免暂停时重置标签、规则和定时锐评。
