@@ -31,13 +31,25 @@ const create = SubscriptionGroupSchema.extend({
 		)
 		.optional(),
 });
-// PATCH 缺省字段一律沿用当前值。去掉默认值，避免暂停时重置标签、规则和定时锐评。
+
+// Zod 的 partial() 会保留字段默认值。PATCH 只校验传入的字段，由配置仓在写锁内合并。
+const schedule = RoastScheduleSchema.shape;
+const schedulePatch = z
+	.object({
+		enabled: schedule.enabled.removeDefault(),
+		cron: schedule.cron.removeDefault(),
+		days: schedule.days.removeDefault(),
+		targets: schedule.targets.removeDefault(),
+		approval: schedule.approval.removeDefault(),
+		notifyOnError: schedule.notifyOnError.removeDefault(),
+	} satisfies Record<keyof typeof schedule, z.ZodType>)
+	.partial();
 const patch = create
 	.omit({ id: true })
 	.extend({
 		tagIds: create.shape.tagIds.removeDefault(),
 		overrides: create.shape.overrides.removeDefault(),
-		roastSchedule: RoastScheduleSchema.partial(),
+		roastSchedule: schedulePatch,
 	})
 	.partial();
 

@@ -132,6 +132,14 @@ describe("/api/subscriptions", () => {
 
 			// 正常创建并设置定时锐评
 			const targetId = randomUUID();
+			const schedule = {
+				enabled: true,
+				cron: "0 21 * * 0",
+				days: 3,
+				targets: [targetId],
+				approval: false,
+				notifyOnError: false,
+			};
 			const createdRes = await write(base, "POST", {
 				id: groupId,
 				name: "楚河",
@@ -140,26 +148,41 @@ describe("/api/subscriptions", () => {
 				tagIds: [],
 				overrides: {},
 				memberIds: [a.id],
-				roastSchedule: {
-					enabled: true,
-					cron: "0 21 * * 0",
-					days: 7,
-					targets: [targetId],
-					approval: false,
-					notifyOnError: true,
-				},
+				roastSchedule: schedule,
 			});
 			expect(createdRes.status).toBe(201);
 
 			// 仅改名不带 roastSchedule -> 不重置
 			expect((await write(url, "PATCH", { name: "楚河直播" })).status).toBe(200);
+			expect(runtime.configStore.getSubscriptionGroups()[0]?.roastSchedule).toEqual(schedule);
+
+			// 只暂停定时吐槽，保留周期、统计窗口、目标和错误通知偏好。
+			const paused = await write(url, "PATCH", { roastSchedule: { enabled: false } });
+			expect(paused.status).toBe(200);
+			const pausedSchedule = { ...schedule, enabled: false };
+			expect(await paused.json()).toMatchObject({ roastSchedule: pausedSchedule });
+			expect(await (await app.request(base)).json()).toMatchObject([
+				{ roastSchedule: pausedSchedule },
+			]);
+
+			// 已开启审批但私聊目标失效时，只改周期也要检查现有审批设置。
+			await runtime.configStore.patchSubscriptionGroup(groupId, {
+				roastSchedule: { approval: true },
+			});
+			const blocked = await write(url, "PATCH", { roastSchedule: { cron: "0 8 * * *" } });
+			expect(blocked.status).toBe(409);
 			expect(runtime.configStore.getSubscriptionGroups()[0]?.roastSchedule).toEqual({
-				enabled: true,
-				cron: "0 21 * * 0",
-				days: 7,
-				targets: [targetId],
-				approval: false,
-				notifyOnError: true,
+				...pausedSchedule,
+				approval: true,
+			});
+
+			// 显式关闭审批、清空目标仍然有效。
+			const cleared = await write(url, "PATCH", {
+				roastSchedule: { approval: false, targets: [] },
+			});
+			expect(cleared.status).toBe(200);
+			expect(await cleared.json()).toMatchObject({
+				roastSchedule: { ...pausedSchedule, targets: [] },
 			});
 
 			// PATCH 开 approval 但未配主人目标 -> 拦下
