@@ -92,7 +92,7 @@ export function SourceAccountRow({
 					label={label}
 				/>
 			</span>
-			<AccountFace account={account} source={source} />
+			<AccountFace account={account} source={source} showBadge={false} />
 			<div className="min-w-0">
 				<div className="break-words text-bn-sm font-semibold text-bn-text-primary">
 					{loggedIn ? account.account?.name || tx("accounts.loggedInFallback") : label}

@@ -1329,6 +1329,80 @@ it("explains the required container restart policy before confirming a fresh sta
 	expect(await screen.findByText(/容器.*自动重启策略/)).toBeTruthy();
 });
 
+it("顶栏按当前账号、来源图标、昵称、头像排列，系统页只在平台名旁显示图标", async () => {
+	const icon = "data:image/png;base64,AA==";
+	mountApp({
+		path: "/system",
+		request: async (path) => {
+			if (path === "/api/accounts")
+				return Response.json({
+					accounts: [
+						{
+							sourceKey: "library",
+							state: { status: "logged-in", loggedInAt: "2026-11-05T00:00:00Z" },
+							account: { name: "北窗", avatar: "face.webp" },
+						},
+						{ sourceKey: "radio", state: { status: "logged-out" } },
+					],
+				});
+			if (path === "/api/sources")
+				return Response.json({
+					sources: [
+						{
+							key: "library",
+							status: "running",
+							has: { auth: true },
+							descriptor: { label: "书库", icon },
+						},
+						{
+							key: "radio",
+							status: "running",
+							has: { auth: true },
+							descriptor: { label: "电台", icon },
+						},
+					],
+				});
+		},
+	});
+	const badge = `img[src="${icon}"]`;
+	const row = (await screen.findByText("顶栏显示")).closest("#source-account-library");
+	expect(row?.querySelectorAll(badge)).toHaveLength(1);
+	expect(row?.querySelector(badge)?.parentElement?.textContent).toBe("书库");
+	expect(row?.querySelector('[data-bn="avatar"] img')?.getAttribute("src")).toBe(
+		"/api/images/face.webp",
+	);
+	const trigger = screen.getByRole("button", { name: "来源账号：北窗" });
+	const label = within(trigger).getByText("当前账号");
+	const name = within(trigger).getByText("北窗");
+	const logo = trigger.querySelector(badge);
+	const portrait = trigger.querySelector('[data-bn="avatar"] img');
+	expect(trigger.querySelectorAll(badge)).toHaveLength(1);
+	expect(label.nextElementSibling).toBe(logo);
+	expect(logo?.nextElementSibling).toBe(name);
+	expect(name.nextElementSibling?.contains(portrait)).toBe(true);
+	expect(portrait?.getAttribute("src")).toBe("/api/images/face.webp");
+	await userEvent.click(trigger);
+	const menuItem = await screen.findByRole("menuitem", { name: "查看书库账号" });
+	const logos = menuItem.querySelectorAll<HTMLImageElement>(badge);
+	expect(logos).toHaveLength(1);
+	const avatar = menuItem.querySelector<HTMLElement>('[data-bn="avatar"]');
+	expect(logos[0].width).toBeLessThan(Number.parseFloat(avatar?.style.width ?? "0") / 2);
+	// 只裁带徽标的头像。徽标留在裁切区域外，间隙直接透出菜单底色。
+	const cropped = avatar?.closest<HTMLElement>('[style*="clip-path"]');
+	expect(cropped?.style.clipPath).toMatch(/^path\(.*[AaQqCc]/);
+	expect(cropped?.contains(logos[0])).toBe(false);
+	expect(logos[0].parentElement?.className).not.toMatch(/\b(?:bg-|shadow-|p-px)/);
+	expect(portrait?.closest('[style*="clip-path"]')).toBeNull();
+	expect(row?.querySelector('[data-bn="avatar"]')?.closest('[style*="clip-path"]')).toBeNull();
+
+	const guest = screen.getByRole("menuitem", { name: "查看电台账号" });
+	const placeholder = guest.querySelector('[style*="clip-path"] svg');
+	expect(guest.querySelectorAll(badge)).toHaveLength(1);
+	// 占位人像的右肩也要避开缺口，28px 头像内留出 12px 给人像。
+	expect(Number(placeholder?.getAttribute("width"))).toBeLessThanOrEqual(12);
+	expect(placeholder).not.toBeNull();
+});
+
 it("系统账号按来源扫码，默认可排序且不需要进入调整模式", async () => {
 	const stamp = "2026-11-05T00:00:00Z";
 	const rows: import("@bilibili-notify/contract").AccountView[] = [

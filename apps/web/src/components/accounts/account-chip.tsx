@@ -14,6 +14,7 @@ import { useAccounts } from "../../hooks/useAccounts";
 import { useSources } from "../../hooks/useSources";
 import { useT } from "../../i18n";
 import { errorTextOf } from "../../services/error-text";
+import { SourceIcon } from "../platform-meta";
 import { AccountFace, accountPath, accountSourceLabel } from "./account-face";
 
 export function AccountChip() {
@@ -65,8 +66,14 @@ export function AccountChip() {
 				{!query.isError && first?.state.status === "logged-in" ? (
 					<span className="shrink-0">{tx("accounts.current")}</span>
 				) : null}
+				{!query.isError && source ? <SourceIcon source={source} size={14} /> : null}
 				<span className="bn-account-trigger-name">{name}</span>
-				<AccountFace account={query.isError ? undefined : first} source={source} size={20} />
+				<AccountFace
+					account={query.isError ? undefined : first}
+					source={source}
+					size={24}
+					showBadge={false}
+				/>
 				<span className="shrink-0 rotate-90">
 					<Icon.chevronRight size={10} />
 				</span>
