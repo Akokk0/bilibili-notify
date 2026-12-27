@@ -120,6 +120,45 @@ it("支持 /rules?group=<id> 深链直达聚合规则，按来源差异标注适
 	expect(applies.textContent).toContain("抖音乙 (开播)");
 });
 
+it("聚合有成员能识别受限直播时可统一设置，并注明只适用哪些成员", async () => {
+	setupApi(makeGroup(), true);
+	const { container } = renderRules("/rules?group=group-1");
+	await screen.findByText("作品过滤覆盖");
+	pickSection(container, "直播阈值");
+	fireEvent.click(screen.getByLabelText("覆盖:直播阈值覆盖"));
+	const field = container.querySelector('[data-code="liveStart.isRestrictedLiveFilterEnabled"]');
+	expect(field).not.toBeNull();
+	const applies = screen.getByText(/适用于.*UP甲.*抖音乙/);
+	expect(applies.textContent).toMatch(/UP甲 \([^)]*不推送受限直播/);
+	expect(applies.textContent).toContain("抖音乙 (开播)");
+	fireEvent.click(within(field as HTMLElement).getByRole("button"));
+	await act(async () => {
+		await useDraftStore.getState().current?.onSave();
+	});
+	expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/group-1", {
+		overrides: expect.objectContaining({
+			liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: true },
+		}),
+	});
+});
+
+it("聚合没有成员能识别受限直播时，旧值不显示为覆盖，保存补报仍保留旧值", async () => {
+	const group = makeGroup({ liveStart: { isRestrictedLiveFilterEnabled: true } });
+	setupApi({ ...group, avatarSubscriptionId: DOUYIN.id }, true, [DOUYIN]);
+	const { container } = renderRules("/rules?group=group-1");
+	await screen.findByText("作品过滤覆盖");
+	pickSection(container, "直播设置");
+	expect(screen.getByText("继承")).toBeTruthy();
+	fireEvent.click(screen.getByLabelText("覆盖:直播设置覆盖"));
+	expect(screen.queryByText("不推送受限直播")).toBeNull();
+	await act(async () => {
+		await useDraftStore.getState().current?.onSave();
+	});
+	expect(api.patch).toHaveBeenCalledExactlyOnceWith("/api/subscriptions/groups/group-1", {
+		overrides: { liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: true } },
+	});
+});
+
 it("从添加订阅菜单添加聚合，灵动岛保存完整 overrides 且保留非规则字段", async () => {
 	setupApi(
 		makeGroup({

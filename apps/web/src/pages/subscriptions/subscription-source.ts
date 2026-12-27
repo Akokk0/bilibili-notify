@@ -20,6 +20,7 @@ export interface SubscriptionPlatform {
 	externalIdNoun?: string;
 	displayIdNoun?: string;
 	features: readonly FeatureKey[];
+	supportsLiveAccessCheck?: boolean;
 	featureHints?: Partial<Record<FeatureKey, string>>;
 	supportedExtras: readonly ExtraKey[];
 	membershipPrograms?: MembershipProgram[];
@@ -45,6 +46,7 @@ export function subscriptionPlatformOf(
 		externalIdNoun: descriptor?.externalIdNoun,
 		displayIdNoun: descriptor?.displayIdNoun,
 		features: FEATURE_KEYS.filter((key) => descriptor?.supportedFeatures.includes(key)),
+		supportsLiveAccessCheck: descriptor?.supportsLiveAccessCheck,
 		featureHints: descriptor?.featureHints,
 		supportedExtras: descriptor?.supportedExtras ?? [],
 		membershipPrograms: descriptor?.membershipPrograms,

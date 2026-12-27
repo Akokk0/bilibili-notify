@@ -876,7 +876,7 @@
 	"sourceUi.config.field.labels.label.187": "{value1} · 既定内容の更新通知",
 	"sourceUi.config.field.labels.hint.188": "既定テキストの更新通知に対する選択を記録し、繰り返し表示しないようにします。",
 	"sourceUi.config.field.labels.label.189": "制限付きライブを通知しない",
-	"sourceUi.config.field.labels.hint.190": "パスワードや合言葉が必要な制限付きライブの通知（開始、配信中、終了、インタラクション）を送信しません。",
+	"sourceUi.config.field.labels.hint.190": "パスワードや合言葉、特別な視聴権限（有料視聴など）が必要だとソースが判定した場合、配信開始・配信中・終了・インタラクションの通知を送りません。",
 	"sourceUi.config.field.labels.hint.143": "有効な外部送信先だけを表示します。",
 	"sourceUi.config.field.labels.label.144": "表示名",
 	"sourceUi.config.field.labels.label.145": "接続方法",

@@ -569,6 +569,7 @@ it("按目标卡片添加和移除成员，部分覆盖时可一键添加到其�
 
 it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟随态目标胶囊并随聚合保存", async () => {
 	const member = structuredClone(EXT);
+	member.overrides.liveStart = { isRestrictedLiveFilterEnabled: true };
 	for (const list of Object.values(member.routing)) list.push("target");
 	await renderGroup(true, member, [], true);
 	fireEvent.click(screen.getByText("楚河"));
@@ -579,7 +580,10 @@ it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟�
 	expect(within(targetSection).getByText("开播")).toBeTruthy();
 	const editBtns = d.getAllByRole("button", { name: "编辑订阅项" });
 	expect(editBtns[1]?.getAttribute("data-bn")).toContain("btn");
+	fireEvent.click(editBtns[0] as HTMLElement);
 	fireEvent.click(editBtns[1] as HTMLElement);
+	expect(d.getByLabelText("不推送受限直播 · UP甲")).toBeTruthy();
+	expect(d.queryByLabelText("不推送受限直播 · 抖音乙")).toBeNull();
 	fireEvent.click(d.getByLabelText("开播 · 抖音乙"));
 	expect(within(targetSection).getByText("跟随订阅项 · 1 项已开启")).toBeTruthy();
 	expect(within(targetSection).queryByText("开播")).toBeNull();
@@ -590,10 +594,15 @@ it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟�
 			deliveries: [
 				{
 					id: EXT.id,
-					before: { routing: member.routing, extraTargets: member.extraTargets },
+					before: {
+						routing: member.routing,
+						extraTargets: member.extraTargets,
+						isRestrictedLiveFilterEnabled: true,
+					},
 					after: {
 						routing: member.routing,
 						extraTargets: member.extraTargets,
+						isRestrictedLiveFilterEnabled: true,
 						features: { liveStart: false, extras: { atAllPost: true } },
 					},
 				},

@@ -269,7 +269,26 @@ describe("SubscriptionDialog · 不推送受限直播", () => {
 		return within(row).getByRole("button") as HTMLButtonElement;
 	}
 
-	it("只声明下播的来源也能单独覆盖受限直播开关", async () => {
+	it("来源未声明直播访问检查时隐藏受限直播开关，编辑其他订阅项保留旧值", async () => {
+		const sub = makeEmptySubscription({ sourceKey: "example", externalId: "12" });
+		sub.overrides.liveStart = { isRestrictedLiveFilterEnabled: true };
+		const platform = subscriptionPlatformOf(sub.identity, [
+			makeSource({
+				key: "example",
+				descriptor: { label: "示例", supportedFeatures: ["liveStart", "liveStreaming", "liveEnd"] },
+			}),
+		]);
+		const { onSave } = renderDialog(sub, { platform });
+		expect(screen.queryByText("不推送受限直播")).toBeNull();
+		await userEvent.click(streamingToggle());
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+		expect(onSave.mock.calls[0]?.[0].overrides).toEqual({
+			features: { liveStreaming: true },
+			liveStart: { isRestrictedLiveFilterEnabled: true },
+		});
+	});
+
+	it("来源支持直播访问检查时，只声明下播也能单独覆盖受限直播开关", async () => {
 		const sub = makeEmptySubscription({ sourceKey: "example", externalId: "12" });
 		const platform = subscriptionPlatformOf(sub.identity, [
 			{
@@ -280,6 +299,7 @@ describe("SubscriptionDialog · 不推送受限直播", () => {
 					shortLabel: "示例",
 					color: "#161823",
 					supportedFeatures: ["liveEnd"],
+					supportsLiveAccessCheck: true,
 				},
 			},
 		]);

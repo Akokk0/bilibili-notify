@@ -25,6 +25,7 @@ export function makeSource(over: Partial<SourceEntry> = {}): SourceEntry {
 			postNoun: "动态",
 			creatorNoun: "UP 主",
 			supportedFeatures: [...FEATURE_KEYS],
+			supportsLiveAccessCheck: true,
 			supportedExtras: ["atAllPost", "atAllLiveStart", "wordcloud", "liveSummary"],
 			membershipPrograms: [
 				{

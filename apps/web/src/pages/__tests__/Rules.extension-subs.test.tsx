@@ -83,7 +83,10 @@ function globals(): GlobalSettings {
 
 let subs: Subscription[];
 let features: Declared;
-let capabilities: Pick<SourceEntry["descriptor"], "supportedExtras" | "membershipPrograms">;
+let capabilities: Pick<
+	SourceEntry["descriptor"],
+	"supportedExtras" | "membershipPrograms" | "supportsLiveAccessCheck"
+>;
 
 beforeEach(() => {
 	resetDraftStore();
@@ -366,6 +369,7 @@ it.each([
 
 it("只报下播时，恢复直播继承不清掉单独保存的免扰、历史开播与周期设置", async () => {
 	features = ["liveEnd"];
+	capabilities = { supportsLiveAccessCheck: true };
 	const ext = extSub({
 		overrides: {
 			templates: { liveStart: "老开播", liveStreaming: "老周期", liveEnd: "下播模板" },
@@ -412,7 +416,7 @@ it("只报开播时，直播设置保留隐藏的断流接续与周期，不固�
 	await saveIsland();
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${ext.id}`, {
 		overrides: {
-			liveStart: { catchUpOnBoot: false, isRestrictedLiveFilterEnabled: false },
+			liveStart: { catchUpOnBoot: false },
 		},
 	});
 });
