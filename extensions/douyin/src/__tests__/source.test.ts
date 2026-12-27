@@ -163,6 +163,100 @@ const work = (id: string, sec: number, extra: Record<string, unknown> = {}) => (
 	video: { cover: { url_list: ["https://images.example/cover"] }, duration: 2300 },
 	...extra,
 });
+
+it("reports a separate video title alongside the original caption and topics", async () => {
+	const { start, tick, client, context, result } = fixture();
+	await start();
+	const video = work("201", 200, {
+		item_title: "联赛回顾",
+		preview_title: "简短预览",
+		desc: "精彩片段 #决赛",
+		text_extra: [{ type: 1, start: 5, end: 8, hashtag_name: "决赛" }],
+	});
+	client.posts.mockImplementationOnce(() => result({ aweme_list: [video], has_more: 0 }));
+	await tick();
+	const { post } = context.reportPost.mock.calls[0][1];
+	expect(post).toMatchObject({
+		video: { title: "联赛回顾", durationSec: 2, cover: "image:avatar" },
+		text: "精彩片段 #决赛",
+		richText: [
+			{ kind: "text", text: "精彩片段 " },
+			{ kind: "topic", text: "#决赛", name: "决赛" },
+		],
+	});
+	expect(post).not.toHaveProperty("title");
+});
+
+it("reports positive play counts without treating unavailable video metrics as zero views", async () => {
+	const { start, tick, client, context, result } = fixture();
+	await start();
+	const videos = [2005, 0, -1, "1万+", undefined].map((play_count, i) =>
+		work(String(201 + i), 200, { statistics: { play_count, digg_count: 0 } }),
+	);
+	client.posts.mockImplementationOnce(() => result({ aweme_list: videos, has_more: 0 }));
+	await tick();
+	const posts = context.reportPost.mock.calls.map(([, report]) => report.post);
+	expect(posts.map((post) => post.video.views)).toEqual([
+		2005,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+	]);
+	expect(posts[0].stats).toEqual({ likes: 0 });
+});
+
+it("leaves long, multiline, partial and unverified captions in the body", async () => {
+	const { start, tick, client, context, result } = fixture();
+	await start();
+	const topic = { type: 1, hashtag_name: "新作" };
+	const videos = ["长".repeat(60), "标题\n正文", "含 #未验证"].map((prefix, i) =>
+		work(String(210 + i), 200, {
+			desc: prefix + " #新作",
+			text_extra: [{ ...topic, start: prefix.length + 1, end: prefix.length + 4 }],
+		}),
+	);
+	videos.push(
+		work("213", 200, { desc: "看看 #新作 还有正文", text_extra: [{ ...topic, start: 3, end: 6 }] }),
+		work("214", 200, { desc: "看看 #新作" }),
+	);
+	client.posts.mockImplementationOnce(() => result({ aweme_list: videos, has_more: 0 }));
+	await tick();
+	expect(context.reportPost.mock.calls.map(([, { post }]) => post.text)).toEqual(
+		videos.map((video) => video.desc),
+	);
+	for (const [, { post }] of context.reportPost.mock.calls)
+		expect(post.video).not.toHaveProperty("title");
+});
+
+const shortDescription = "听说蜂医要去航天帮兄弟们出气! #三角洲行动 #洲宝来整活";
+it.each([{}, { preview_title: shortDescription }, { item_title: shortDescription }])(
+	"uses a short opening line as the video title when only verified topics follow %#",
+	async (titleFields) => {
+		const { start, tick, client, context, result } = fixture();
+		await start();
+		const video = work("201", 200, {
+			...titleFields,
+			desc: shortDescription,
+			text_extra: [
+				{ type: 1, start: 16, end: 22, hashtag_name: "三角洲行动" },
+				{ type: 1, start: 23, end: 29, hashtag_name: "洲宝来整活" },
+			],
+		});
+		client.posts.mockImplementationOnce(() => result({ aweme_list: [video], has_more: 0 }));
+		await tick();
+		expect(context.reportPost.mock.calls[0][1].post).toMatchObject({
+			video: { title: "听说蜂医要去航天帮兄弟们出气!" },
+			text: "#三角洲行动 #洲宝来整活",
+			richText: [
+				{ kind: "topic", text: "#三角洲行动", name: "三角洲行动" },
+				{ kind: "text", text: " " },
+				{ kind: "topic", text: "#洲宝来整活", name: "洲宝来整活" },
+			],
+		});
+	},
+);
+
 it("baselines silently, skips old pinned posts and reports complete pages oldest first, once each", async () => {
 	const { start, client, tick, context, result } = fixture();
 	const old = work("100", 100);

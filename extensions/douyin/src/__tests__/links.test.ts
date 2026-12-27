@@ -372,6 +372,96 @@ it("keeps the application identity and public content when resolving a photo pos
 	expect(fetchedImages).toEqual(["https://images.example/photo.jpg"]);
 });
 
+it("keeps a title in the video block only once and preserves topic positions in the remaining text", async () => {
+	const video = {
+		...detail,
+		item_title: "  🏆联赛  ",
+		desc: "🏆联赛\n精彩片段 #决赛",
+		text_extra: [{ type: 1, start: 9, end: 12, hashtag_name: "决赛" }],
+	};
+	const { source } = setup(() => ({ body: { status_code: 0, aweme_detail: video } }));
+	const signal = new AbortController().signal;
+	const resolved = await source.resolveLink(direct, signal);
+	if (!resolved.ok) throw new Error("Expected video resolveLink success");
+	const expected = {
+		video: { title: "🏆联赛" },
+		text: "精彩片段 #决赛",
+		richText: [
+			{ kind: "text", text: "精彩片段 " },
+			{ kind: "topic", text: "#决赛", name: "决赛" },
+		],
+	};
+	expect(resolved.post).toMatchObject(expected);
+	expect(await resolved.prepareForCard?.(signal)).toMatchObject({ ok: true, post: expected });
+});
+
+it("reports a photo post's item title even when the body only repeats that title", async () => {
+	const photo = {
+		...detail,
+		item_title: "周末相册",
+		desc: "周末相册",
+		images: [{ url_list: ["https://images.example/photo.jpg"] }],
+	};
+	const { source } = setup(() => ({ body: { status_code: 0, aweme_detail: photo } }));
+	const resolved = await source.resolveLink(
+		direct.replace("/video/", "/note/"),
+		new AbortController().signal,
+	);
+	if (!resolved.ok) throw new Error("Expected photo resolveLink success");
+	expect(resolved.post).toMatchObject({ title: "周末相册", text: "" });
+	expect(resolved.post).not.toHaveProperty("video");
+});
+
+it("uses the upstream preview title when item_title is blank and leaves the hashtags as rich text", async () => {
+	const video = {
+		...detail,
+		item_title: " ",
+		preview_title: "抢先看",
+		desc: "抢先看 #新作",
+		text_extra: [{ type: 1, start: 4, end: 7, hashtag_name: "新作" }],
+	};
+	const { source } = setup(() => ({ body: { status_code: 0, aweme_detail: video } }));
+	expect(await source.resolveLink(direct, new AbortController().signal)).toMatchObject({
+		ok: true,
+		post: {
+			video: { title: "抢先看" },
+			text: "#新作",
+			richText: [{ kind: "topic", text: "#新作", name: "新作" }],
+		},
+	});
+});
+
+it("uses caption and its own topic range when no description is available", async () => {
+	const video = {
+		...detail,
+		desc: "",
+		caption: "周末 #旅行",
+		text_extra: [
+			{ type: 1, start: 10, end: 13, caption_start: 3, caption_end: 6, hashtag_name: "旅行" },
+		],
+	};
+	const { source } = setup(() => ({ body: { status_code: 0, aweme_detail: video } }));
+	expect(await source.resolveLink(direct, new AbortController().signal)).toMatchObject({
+		ok: true,
+		post: {
+			text: "周末 #旅行",
+			richText: [
+				{ kind: "text", text: "周末 " },
+				{ kind: "topic", text: "#旅行", name: "旅行" },
+			],
+		},
+	});
+});
+
+it("keeps the top-level video duration if the nested duration is missing", async () => {
+	const video = { ...detail, duration: 5300, video: {} };
+	const { source } = setup(() => ({ body: { status_code: 0, aweme_detail: video } }));
+	const resolved = await source.resolveLink(direct, new AbortController().signal);
+	if (!resolved.ok) throw new Error("Expected video resolveLink success");
+	expect(resolved.post.video).toEqual({ durationSec: 5 });
+	expect(resolved.post.text).toBe(detail.desc);
+});
+
 it("defers video avatar and cover fetching until prepareForCard", async () => {
 	const videoDetail = {
 		...detail,
