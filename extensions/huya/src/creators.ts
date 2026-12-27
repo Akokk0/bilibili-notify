@@ -7,7 +7,7 @@ import {
 } from "@bilibili-notify/extension";
 import { count, decimal, type HuyaClient, record } from "./client";
 import { createImageReader, imageDeadline } from "./images";
-import { type Observation, observe, type ReadMetrics } from "./live";
+import { type Observation, observe, type ReadSession } from "./live";
 import { pageRoom, publicRoom, web } from "./pages";
 
 export interface HuyaRoom {
@@ -199,7 +199,7 @@ export function createDirectory(ctx: ExtensionContext, client: HuyaClient) {
 			signal: AbortSignal,
 			started: number,
 			previous?: Observation,
-			readMetrics?: ReadMetrics,
-		) => observe(ctx, room, signal, readImage, client, started, previous, readMetrics),
+			readSession?: ReadSession,
+		) => observe(ctx, room, signal, readImage, client, started, previous, readSession),
 	};
 }

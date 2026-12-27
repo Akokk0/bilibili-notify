@@ -457,10 +457,61 @@ it.each([
 	{ isRoomPay: "1", isSecret: 0 },
 	{ isRoomPay: false, isSecret: true },
 	{ isRoomPay: false, isSecret: "1" },
-])("房间标记限制访问时保留未知状态，即使有在播标记", async (flags) => {
+	{ isRoomPay: "true", isSecret: undefined },
+	{ isRoomPay: null, isSecret: 1 },
+])("宿主复核确认在播的付费或加密房间时上报受限，不请求画面", async (flags) => {
+	const app = host(() => {
+		const snapshot = room("71", "42", "ON", {
+			isSecret: flags.isSecret,
+			screenshot: "https://live.msstatic.com/42.jpg",
+			introduction: "比赛",
+		});
+		return { body: { ...snapshot, data: { ...snapshot.data, isRoomPay: flags.isRoomPay } } };
+	});
+	await app.source.searchCreators("42", app.signal);
+	const read = app.source.fetchLiveStatus?.({ sourceKey: "huya", externalId: "71" }, app.signal);
+	await vi.advanceTimersByTimeAsync(6000);
+	expect(await read).toMatchObject({
+		ok: true,
+		kind: "live",
+		details: { title: "比赛", isRestricted: true },
+	});
+	expect(app.ctx.fetchImage).not.toHaveBeenCalled();
+});
+
+it.each([
+	{ isRoomPay: false, isSecret: 0, expected: false },
+	{ isRoomPay: "0", isSecret: "false", expected: false },
+	{ isRoomPay: 0, isSecret: false, expected: false },
+	{ isRoomPay: false, isSecret: undefined, expected: undefined },
+	{ isRoomPay: null, isSecret: 0, expected: undefined },
+	{ isRoomPay: "unknown", isSecret: 0, expected: undefined },
+	{ isRoomPay: false, isSecret: 2, expected: undefined },
+])("仅付费 $isRoomPay 与加密 $isSecret 均明确关闭时解除限制", async (flags) => {
 	const app = host(() => {
 		const snapshot = room("71", "42", "ON", { isSecret: flags.isSecret });
 		return { body: { ...snapshot, data: { ...snapshot.data, isRoomPay: flags.isRoomPay } } };
+	});
+	await app.source.searchCreators("42", app.signal);
+	const read = app.source.fetchLiveStatus?.({ sourceKey: "huya", externalId: "71" }, app.signal);
+	await vi.advanceTimersByTimeAsync(6000);
+	const result = await read;
+	expect(result).toMatchObject({ ok: true, kind: "live" });
+	if (result?.ok && result.kind === "live") {
+		if (flags.expected === undefined) expect(result.details).not.toHaveProperty("isRestricted");
+		else expect(result.details).toHaveProperty("isRestricted", false);
+	}
+});
+
+it.each([
+	["OFF", "OFF"],
+	["REPLAY", "REPLAY"],
+	["ON", "OFF"],
+	["ON", undefined],
+])("受限房间状态为 %s / %s 时保留未知，不误报开播或下播", async (status, real) => {
+	const app = host(() => {
+		const snapshot = room("71", "42", status, { isSecret: 1 });
+		return { body: { ...snapshot, data: { ...snapshot.data, realLiveStatus: real } } };
 	});
 	await app.source.searchCreators("42", app.signal);
 	const read = app.source.fetchLiveStatus?.({ sourceKey: "huya", externalId: "71" }, app.signal);

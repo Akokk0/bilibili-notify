@@ -113,6 +113,122 @@ it("首次建基线，间歇失败不中断在播场次，转入轮播只报一�
 	await app.source.stop();
 });
 
+it("付费开播不取画面，缺标记仍保留限制，同场解除和恢复只更新状态", async () => {
+	let status = "OFF";
+	let paid: boolean | undefined;
+	const app = host(() => {
+		const snapshot = room("71", "42", status, {
+			liveId: "81",
+			isSecret: 0,
+			screenshot: paid === false ? undefined : "https://live.msstatic.com/42.jpg",
+		});
+		return { body: { ...snapshot, data: { ...snapshot.data, isRoomPay: paid } } };
+	});
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(9000);
+	status = "ON";
+	for (paid of [true, undefined, false, true]) {
+		socket.frame(push(8004));
+		await vi.advanceTimersByTimeAsync(9000);
+	}
+	status = "OFF";
+	paid = false;
+	socket.frame(push(8001));
+	await vi.advanceTimersByTimeAsync(6000);
+	expect(watched.reportLive.mock.calls.map(([, e]) => [e.kind, e.details?.isRestricted])).toEqual([
+		["status", undefined],
+		["start", true],
+		["status", false],
+		["status", true],
+		["end", true],
+	]);
+	expect(app.ctx.fetchImage).not.toHaveBeenCalled();
+	expect(app.fetch.mock.calls.every(([url]) => new URL(url).hostname === "mp.huya.com")).toBe(true);
+	await app.source.stop();
+});
+
+it("宿主复核发现限制后，同场缺标记不尝试取图，下播保留上次确认的限制", async () => {
+	let status = "ON";
+	let isSecret: number | undefined = 0;
+	const app = host(() => {
+		const snapshot = room("71", "42", status, {
+			liveId: "81",
+			isSecret,
+			screenshot: isSecret === undefined ? "https://live.msstatic.com/42.jpg" : undefined,
+		});
+		return { body: { ...snapshot, data: { ...snapshot.data, isRoomPay: false } } };
+	});
+	connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+	async function check() {
+		const result = app.source.fetchLiveStatus?.(
+			{ sourceKey: "huya", externalId: "71" },
+			app.signal,
+		);
+		await vi.advanceTimersByTimeAsync(6000);
+		return result;
+	}
+	isSecret = 1;
+	expect(await check()).toMatchObject({ kind: "live", details: { isRestricted: true } });
+	isSecret = undefined;
+	expect(await check()).toMatchObject({ kind: "live" });
+	status = "OFF";
+	expect(await check()).toMatchObject({ kind: "offline" });
+	expect(watched.reportLive.mock.calls.at(-1)?.[1]).toMatchObject({
+		kind: "end",
+		details: { isRestricted: true },
+	});
+	expect(app.ctx.fetchImage).not.toHaveBeenCalled();
+	await app.source.stop();
+});
+
+it("旧房间资料取图迟到，不会覆盖宿主刚确认的同场限制", async () => {
+	let status = "ON";
+	let delayed = false;
+	let isSecret = 0;
+	const app = host(() => {
+		const snapshot = room("71", "42", status, {
+			liveId: "81",
+			isSecret,
+			screenshot: delayed ? "https://live.msstatic.com/42.jpg" : undefined,
+		});
+		const profileInfo = {
+			...snapshot.data.profileInfo,
+			avatar180: delayed ? "https://huyaimg.msstatic.com/avatar.jpg" : undefined,
+		};
+		return { body: { ...snapshot, data: { ...snapshot.data, isRoomPay: false, profileInfo } } };
+	});
+	app.ctx.fetchImage.mockImplementation(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 2000));
+		return ok({ ref: `${"a".repeat(64)}.jpg` });
+	});
+	const socket = connected(app);
+	await app.source.searchCreators("42", app.signal);
+	const watched = monitor(app.source);
+	await vi.advanceTimersByTimeAsync(15000);
+	delayed = true;
+	socket.frame(push(8004));
+	await vi.advanceTimersByTimeAsync(2200);
+	delayed = false;
+	isSecret = 1;
+	const read = app.source.fetchLiveStatus?.({ sourceKey: "huya", externalId: "71" }, app.signal);
+	await vi.advanceTimersByTimeAsync(6000);
+	expect(await read).toMatchObject({ kind: "live", details: { isRestricted: true } });
+	status = "OFF";
+	isSecret = 0;
+	socket.frame(push(8001));
+	await vi.advanceTimersByTimeAsync(6000);
+	expect(watched.reportLive.mock.calls.map(([, e]) => [e.kind, e.details?.isRestricted])).toEqual([
+		["status", false],
+		["end", true],
+	]);
+	await app.source.stop();
+});
+
 it("平台未给开播时间时，下播带上宿主第一次核实离线的时刻", async () => {
 	let status = "ON";
 	const app = host(() => ({ body: room("71", "42", status) }));

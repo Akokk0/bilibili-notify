@@ -32,19 +32,19 @@ export function activate(ctx: ExtensionContext): void {
 			const started = Date.now();
 			signal = scoped(signal);
 			const watch = running?.room(identity.externalId);
-			const revision = watch?.sessionRevision;
 			const room = await directory.lookup(identity.externalId, signal);
 			if (!room.ok) return room;
+			const revision = watch?.beginObservation();
 			const result = await directory.observationOf(
 				room,
 				signal,
 				started,
 				undefined,
-				watch?.readMetrics,
+				watch?.readSession,
 			);
 			if (!result.ok) return result;
-			watch?.noteHostStatus(result.observation, revision);
-			return liveStatus(result.observation);
+			const newer = watch?.noteHostStatus(result.observation, revision);
+			return liveStatus(newer ?? result.observation);
 		},
 	});
 }

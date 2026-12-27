@@ -8,7 +8,7 @@ import type { createDirectory } from "./creators";
 import {
 	endReport,
 	type Observation,
-	type ReadMetrics,
+	type ReadSession,
 	type RoomMetrics,
 	sameSession,
 	transition,
@@ -29,7 +29,12 @@ function watchRoom(
 	const life = new AbortController();
 	const signal = AbortSignal.any([parent, life.signal]);
 	let previous: Observation | undefined;
-	let sessionRevision = 0;
+	// 以房间资料到达的先后为准。取头像、封面和贵宾可能让旧资料比新复核更晚交付。
+	let nextRevision = 0;
+	let appliedRevision = 0;
+	function beginObservation() {
+		return ++nextRevision;
+	}
 	let hint: { kind: "live" | "offline"; sessionId?: string; until: number } | undefined;
 	let socket: Disposable | undefined;
 	let reconnect: Disposable | undefined;
@@ -41,17 +46,15 @@ function watchRoom(
 	const metrics = new Map<keyof RoomMetrics, { value: number; at: number }>();
 	const seenChats = new Set<string>();
 	const recentEnters = new Map<string, number>();
-	const readMetrics: ReadMetrics = (current) => {
-		if (
-			previous?.kind !== "live" ||
-			!sameSession(previous, current) ||
-			!((previous.sessionId && current.sessionId) || (previous.startedAt && current.startedAt))
-		)
-			return;
+	const readSession: ReadSession = (current) => {
+		if (previous?.kind !== "live" || !sameSession(previous, current)) return;
+		const { isRestricted } = previous.details;
+		if (!((previous.sessionId && current.sessionId) || (previous.startedAt && current.startedAt)))
+			return { isRestricted };
 		const fresh: RoomMetrics = {};
 		for (const [key, stat] of metrics)
 			if (Date.now() - stat.at < 2 * minute) fresh[key] = stat.value;
-		return fresh;
+		return { ...fresh, isRestricted };
 	};
 	function refresh(delay = 0) {
 		if (signal.aborted) return;
@@ -156,23 +159,23 @@ function watchRoom(
 	async function check() {
 		const started = Date.now();
 		const expected = hint;
-		const revision = sessionRevision;
 		const room = await directory.lookup(uid, signal);
 		if (signal.aborted) return;
 		if (!room.ok) return failed(room);
+		const revision = beginObservation();
 		const profile = await directory.profileOf(room, signal);
 		if (signal.aborted) return;
 		if (profile.ok) {
 			const { ok: _, ...fields } = profile;
 			source.reportProfile(uid, fields);
 		}
-		const result = await directory.observationOf(room, signal, started, previous, readMetrics);
+		const result = await directory.observationOf(room, signal, started, previous, readSession);
 		if (signal.aborted) return;
 		if (!result.ok) return failed(result);
 		failures = 0;
 		source.resolveProblem({ externalId: uid, code: "huya_room" });
 		connect();
-		if (expected !== hint || revision !== sessionRevision) return;
+		if (expected !== hint || revision < appliedRevision) return;
 		// 虎牙房间资料有缓存；收到切换通知后给同一场状态一点时间追上。
 		const current = result.observation;
 		if (
@@ -185,12 +188,12 @@ function watchRoom(
 			return;
 		}
 		hint = undefined;
+		appliedRevision = revision;
 		const { latest, reports } = transition(previous, result.observation);
 		if (
 			latest.kind !== previous?.kind ||
 			(latest.kind === "live" && previous?.kind === "live" && !sameSession(previous, latest))
 		) {
-			sessionRevision++;
 			metrics.clear();
 			seenChats.clear();
 			recentEnters.clear();
@@ -229,16 +232,15 @@ function watchRoom(
 	signal.addEventListener("abort", cleanup, { once: true });
 	refresh();
 	return {
-		readMetrics,
-		get sessionRevision() {
-			return sessionRevision;
-		},
+		readSession,
+		beginObservation,
 		noteHostStatus(current: Observation, revision: number | undefined) {
-			if (!previous || signal.aborted || revision !== sessionRevision) return;
+			if (!previous || signal.aborted || revision === undefined) return;
+			if (revision < appliedRevision) return previous;
 			if (previous.kind === "live" && current.kind === "offline") {
 				const report = endReport(previous);
 				previous = current;
-				sessionRevision++;
+				appliedRevision = revision;
 				metrics.clear();
 				seenChats.clear();
 				if (hint?.kind === "offline") hint = undefined;
@@ -250,7 +252,10 @@ function watchRoom(
 				current.kind === "live" &&
 				sameSession(previous, current)
 			) {
+				appliedRevision = revision;
 				const details = { ...previous.details };
+				if (current.details.isRestricted !== undefined)
+					details.isRestricted = current.details.isRestricted;
 				for (const key of ["heatScore", "vipViewers"] as const) {
 					const value = current.details[key];
 					if (value !== undefined) details[key] = value;

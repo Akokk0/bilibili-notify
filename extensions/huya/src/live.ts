@@ -26,11 +26,22 @@ export type Observation =
 
 type LiveObservation = Extract<Observation, { kind: "live" }>;
 export type RoomMetrics = Pick<ExtensionLiveDetails, "heatScore" | "vipViewers">;
-export type ReadMetrics = (live: LiveObservation) => RoomMetrics | undefined;
+export type ReadSession = (
+	live: LiveObservation,
+) => (RoomMetrics & { isRestricted?: boolean }) | undefined;
 export function sameSession(previous: LiveObservation, current: LiveObservation): boolean {
 	if (previous.sessionId && current.sessionId) return previous.sessionId === current.sessionId;
 	return !previous.startedAt || !current.startedAt || previous.startedAt === current.startedAt;
 }
+
+function roomRestriction(isRoomPay: unknown, isSecret: unknown): boolean | undefined {
+	const flags = [isRoomPay, isSecret];
+	if (flags.some((flag) => flag === true || flag === 1 || flag === "1" || flag === "true"))
+		return true;
+	if (flags.every((flag) => flag === false || flag === 0 || flag === "0" || flag === "false"))
+		return false;
+}
+
 export async function observe(
 	ctx: ExtensionContext,
 	room: HuyaRoom,
@@ -39,16 +50,13 @@ export async function observe(
 	client: HuyaClient,
 	started: number,
 	previous?: Observation,
-	readMetrics?: ReadMetrics,
+	readSession?: ReadSession,
 ): Promise<Result<{ observation: Observation }>> {
 	const { data } = room,
 		live = record(data.liveData);
 	const { liveStatus, realLiveStatus } = data;
-	if (
-		[data.isRoomPay, live.isSecret].some(
-			(mark) => mark === true || mark === 1 || mark === "1" || mark === "true",
-		)
-	)
+	const isRestricted = roomRestriction(data.isRoomPay, live.isSecret);
+	if (isRestricted && (liveStatus !== "ON" || realLiveStatus !== "ON"))
 		return fail("unavailable", ctx.i18n.t("live.restricted"));
 	if (liveStatus === realLiveStatus) {
 		if (liveStatus === "OFF" || liveStatus === "REPLAY")
@@ -58,14 +66,17 @@ export async function observe(
 			const startedAt =
 				seconds <= 253402300799 ? new Date(seconds * 1000).toISOString() : undefined;
 			const details: ExtensionLiveDetails = { url: `${web}/${room.number}` };
+			if (isRestricted !== undefined) details.isRestricted = isRestricted;
 			const observation: LiveObservation = {
 				kind: "live",
 				sessionId: decimal(live.liveId),
 				startedAt,
 				details,
 			};
-			const pushed = readMetrics?.(observation);
+			const cached = readSession?.(observation);
 			const needsStats = previous?.kind !== "live" || !sameSession(previous, observation);
+			// 同场已确认受限时，缺少标志也不请求直播画面或额外资料。
+			const restricted = isRestricted ?? cached?.isRestricted;
 			async function startCover() {
 				if (!previous || !needsStats || posterUrl(live.screenshot)) return;
 				const deadline = started + 12000;
@@ -85,13 +96,15 @@ export async function observe(
 				}
 			}
 			const [cover, vipViewers, poster] = await Promise.all([
-				readImage(live.screenshot, signal, imageDeadline(started)),
-				pushed?.vipViewers ??
-					(needsStats ? client.vipViewers(room.uid, signal, started + 12000) : undefined),
-				startCover(),
+				restricted ? undefined : readImage(live.screenshot, signal, imageDeadline(started)),
+				cached?.vipViewers ??
+					(needsStats && !restricted
+						? client.vipViewers(room.uid, signal, started + 12000)
+						: undefined),
+				restricted ? undefined : startCover(),
 			]);
 			if (signal.aborted) return fail("indeterminate", ctx.i18n.t("request.cancelled"));
-			const heatScore = pushed?.heatScore ?? count(live.totalCount);
+			const heatScore = cached?.heatScore ?? count(live.totalCount);
 			if (heatScore !== undefined) details.heatScore = heatScore;
 			if (vipViewers !== undefined) details.vipViewers = vipViewers;
 			if (typeof live.introduction === "string" && live.introduction.trim())
@@ -150,7 +163,7 @@ export function transition(
 		};
 		const changed =
 			latest.startedAt !== previous.startedAt ||
-			(["title", "category", "url", "cover"] as const).some(
+			(["title", "category", "url", "cover", "isRestricted"] as const).some(
 				(key) => latest.details[key] !== previous.details[key],
 			);
 		return { latest, reports: changed ? [status(latest)] : [] };
