@@ -34,7 +34,7 @@ import type { RoastBoardCardInput, RoastSoloCardInput } from "./templates/roast-
 import type { SuperchatCardInput } from "./templates/superchat-card";
 import { injectWordCloudScript, wordCloudInitScript } from "./templates/wordcloud";
 import type { WordCloudCardInput } from "./templates/wordcloud-card";
-import type { CardColorOptions, CardSkinChoice } from "./types";
+import type { CardColorOptions, CardSkinChoice, CardSource } from "./types";
 
 /**
  * 被拦下的请求要去哪:有主机报主机,没有主机的(`file:` 之类)报协议。路径与参数不进日志
@@ -117,6 +117,8 @@ export interface ImageRendererSettings {
 }
 
 export interface ImageRendererOptions {
+	/** 按本次内容的来源读取已登记的名称和内嵌图标。 */
+	resolveCardSource?: (key: string) => CardSource | undefined;
 	serviceCtx: ServiceContext;
 	puppeteer: PuppeteerLike;
 	config: ImageRendererSettings;
@@ -192,6 +194,7 @@ export class ImageRenderer {
 	 * 见 {@link knobImage} / {@link rememberKnobImage}。
 	 */
 	private readonly knobImageCache = new Map<string, string>();
+	private readonly resolveCardSource: ImageRendererOptions["resolveCardSource"];
 	private readonly resolveAsset: (id: string) => Promise<string>;
 	private readonly resolveFontFace: (id: string) => Promise<string>;
 	private readonly timezone: () => string;
@@ -237,6 +240,7 @@ export class ImageRenderer {
 	constructor(opts: ImageRendererOptions) {
 		this.puppeteer = opts.puppeteer;
 		this.config = opts.config;
+		this.resolveCardSource = opts.resolveCardSource;
 		this.resolveAsset = opts.resolveAsset;
 		this.resolveFontFace = opts.resolveFontFace;
 		this.timezone = opts.timezone;
@@ -381,11 +385,6 @@ export class ImageRenderer {
 
 	// ── 皮肤(ADR-0014) ─────────────────────────────────────────────────────────
 
-	/** 这张卡用哪套皮肤;缺省 / 空串 = 内置默认。 */
-	private skinIdOf(opts?: { cardSkin?: string }): string {
-		return opts?.cardSkin || DEFAULT_CARD_SKIN_ID;
-	}
-
 	/**
 	 * 这张卡要用的**包内资产**预取成表。
 	 *
@@ -441,12 +440,7 @@ export class ImageRenderer {
 		props: CardPropsByKind[K];
 		/** `<title>`;截图里看不见,排障时看得见。 */
 		title: string;
-		skinId: string;
-		/**
-		 * 这位 UP 那层旋钮覆盖(按皮肤 id 分,原样的 per-UP 层)。与 config 里全局那份在
-		 * 下面的 `once` 里逐枚合并 —— 回落到默认皮肤时取的也是默认皮肤那一格。
-		 */
-		skinKnobs?: CardSkinChoice["cardSkinKnobs"];
+		choice: CardSkinChoice;
 		font: { font: string; fontFace?: string };
 		priority?: RenderPriority;
 		/** 截图前要等的页内条件(词云等画完)。 */
@@ -454,7 +448,9 @@ export class ImageRenderer {
 		/** HTML 出来之后再动一刀(词云往 `</body>` 前塞画词脚本)。 */
 		postProcess?: (html: string) => string;
 	}): Promise<Buffer> {
-		const { kind, props, title, font } = args;
+		const { kind, props, title, font, choice } = args;
+		const { sourceKey, cardSkinKnobs } = choice;
+		const source = sourceKey ? this.resolveCardSource?.(sourceKey) : undefined;
 		const max = CARD_SKIN_LIMITS.maxHeight;
 
 		const once = async (
@@ -463,7 +459,7 @@ export class ImageRenderer {
 		): Promise<{ buffer: Buffer; height: number }> => {
 			// 逐枚合并:per-UP 拧过的 → 全局拧过的 → 不注(ADR-0014 决策 17 的 🔗)。字体 / 图两档
 			// 也吃这份合好的 —— 它们要读盘,只把 per-UP 喂给 `knobValues` 的话那两档会静静不动。
-			const knobValues = effectiveCardSkinKnobs(this.config.cardSkinKnobs, args.skinKnobs, id);
+			const knobValues = effectiveCardSkinKnobs(this.config.cardSkinKnobs, cardSkinKnobs, id);
 			// 包内资产与旋钮资产之间零依赖 —— 并发发起,省掉一次串行 I/O 往返。
 			const [assets, knobAssets] = await Promise.all([
 				this.prefetchSkinAssets(
@@ -472,9 +468,10 @@ export class ImageRenderer {
 					manifest.fonts,
 					manifest.partials,
 				),
-				this.resolveKnobAssets(id, manifest.knobs, knobValues, args.skinKnobs?.[id]),
+				this.resolveKnobAssets(id, manifest.knobs, knobValues, cardSkinKnobs?.[id]),
 			]);
 			let html = await renderCardWithSkin(kind, props, manifest, {
+				source,
 				title,
 				skinId: id,
 				font: font.font,
@@ -500,7 +497,7 @@ export class ImageRenderer {
 			return (await once(DEFAULT_CARD_SKIN_ID, DEFAULT_CARD_SKIN)).buffer;
 		};
 
-		const id = args.skinId;
+		const id = choice.cardSkin || DEFAULT_CARD_SKIN_ID;
 		const isDefault = id === DEFAULT_CARD_SKIN_ID;
 		// 默认皮肤是代码里的常量,宿主没注入解析口时它仍然在。
 		const manifest = this.resolveCardSkin?.(id) ?? (isDefault ? DEFAULT_CARD_SKIN : undefined);
@@ -561,8 +558,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "live",
 			title: packageText("image.image-renderer.1"),
-			skinId: this.skinIdOf(colorOptions),
-			skinKnobs: colorOptions.cardSkinKnobs,
+			choice: colorOptions,
 			font: await this.resolveFont(),
 			props: buildLiveCardView(input, {
 				coverOverride: coverOverride || undefined,
@@ -613,8 +609,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "membership",
 			title: packageText("image.image-renderer.3"),
-			skinId: this.skinIdOf(colorOptions),
-			skinKnobs: colorOptions.cardSkinKnobs,
+			choice: colorOptions,
 			font: await this.resolveFont(),
 			props: buildMembershipCardView(input, { imageUrl: (ref) => resolved.get(ref) }),
 		})
@@ -659,8 +654,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "superchat",
 			title: packageText("image.image-renderer.5"),
-			skinId: this.skinIdOf(colorOptions),
-			skinKnobs: colorOptions.cardSkinKnobs,
+			choice: colorOptions,
 			font: await this.resolveFont(),
 			props: buildSuperchatCardView(input, { imageUrl: (ref) => resolved.get(ref) }),
 		})
@@ -713,8 +707,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "post",
 			title: packageText("image.image-renderer.7"),
-			skinId: this.skinIdOf(colorOptions),
-			skinKnobs: colorOptions.cardSkinKnobs,
+			choice: colorOptions,
 			font: await this.resolveFont(),
 			priority: options?.priority,
 			props: { node },
@@ -787,8 +780,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "wordcloud",
 			title: packageText("image.image-renderer.9"),
-			skinId: this.skinIdOf(opts),
-			skinKnobs: opts.cardSkinKnobs,
+			choice: opts,
 			font: await this.resolveFont(),
 			waitFor: "window.wordcloudDone === true",
 			postProcess: (html) => injectWordCloudScript(html, script),
@@ -810,7 +802,7 @@ export class ImageRenderer {
 	async generateRoastBoardCard(
 		data: RoastBoardCardInput,
 		/** 用哪套皮肤;榜单整张是一个内置块,皮肤只管外框(ADR-0014 决策 3)。 */
-		opts: { cardSkin?: string } = {},
+		opts: CardSkinChoice = {},
 	): Promise<Buffer> {
 		const t0 = Date.now();
 		this.logger.debug(packageText("image.log.renderStarted"), {
@@ -820,7 +812,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "roastBoard",
 			title: packageText("image.image-renderer.11"),
-			skinId: this.skinIdOf(opts),
+			choice: opts,
 			font: await this.resolveFont(),
 			props: { ...data },
 		})
@@ -844,8 +836,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "change",
 			title: CARD_KIND_NAMES.change,
-			skinId: this.skinIdOf(opts),
-			skinKnobs: opts.cardSkinKnobs,
+			choice: opts,
 			font: await this.resolveFont(),
 			props: data,
 			priority: options?.priority,
@@ -855,7 +846,7 @@ export class ImageRenderer {
 	async generateRoastSoloCard(
 		data: RoastSoloCardInput,
 		/** 用哪套皮肤;单人锐评整张是一个内置块,皮肤只管外框(ADR-0014 决策 3)。 */
-		opts: { cardSkin?: string } = {},
+		opts: CardSkinChoice = {},
 	): Promise<Buffer> {
 		const t0 = Date.now();
 		this.logger.debug(packageText("image.log.renderStarted"), {
@@ -865,7 +856,7 @@ export class ImageRenderer {
 		return this.renderWithSkin({
 			kind: "roastSolo",
 			title: packageText("image.image-renderer.13"),
-			skinId: this.skinIdOf(opts),
+			choice: opts,
 			font: await this.resolveFont(),
 			props: { ...data },
 		})

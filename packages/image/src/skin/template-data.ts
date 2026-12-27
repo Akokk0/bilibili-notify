@@ -14,6 +14,7 @@ import { splitRichText } from "../rich-text";
 import { pictureUrl } from "../templates/picture-url";
 import type { PostNodeFormatters } from "../templates/post-node";
 import type { RoastCardCreator } from "../templates/roast-card";
+import type { CardSource } from "../types";
 import { type CardFields, type CardFieldValue, cardFieldsOf } from "./card-fields";
 
 type Lists = {
@@ -89,8 +90,12 @@ export type TemplateData = {
 	rich?: PostDetails["rich"];
 	repost?: () => TemplateData;
 };
-export function templateData(kind: CardKind, props: CardPropsByKind[CardKind]): TemplateData {
-	const fields = (cardFieldsOf as (k: CardKind, p: unknown) => CardFields)(kind, props);
+export function templateData(
+	kind: CardKind,
+	props: CardPropsByKind[CardKind],
+	source?: CardSource,
+): TemplateData {
+	const fields = cardFieldsOf(kind, props, source);
 	const lists: Lists = {};
 	if (kind === "post") {
 		const { node } = props as CardPropsByKind["post"];

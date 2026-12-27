@@ -608,6 +608,10 @@ const f = (path: string, type: CardSkinFieldType, label: () => string): CardSkin
  * `is*` / `has*` 一律 bool,是 `showIf` 的目标。
  */
 function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonly CardSkinField[]> {
+	const SOURCE_FIELDS = [
+		f("source.label", "text", () => text("internal.card-skin.sourceLabel")),
+		f("source.icon", "image", () => text("internal.card-skin.sourceIcon")),
+	];
 	const CREATOR_FIELDS = [
 		f("creator.name", "text", () => text("internal.card-skin.29")),
 		f("creator.avatar", "image", () => text("internal.card-skin.30")),
@@ -634,6 +638,7 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 			f("stats.totalViewers", "text", () => text("internal.card-skin.42")),
 			f("stats.followersDelta", "text", () => text("internal.card-skin.43")),
 			f("stats.hasFollowersDelta", "bool", () => text("internal.card-skin.44")),
+			...SOURCE_FIELDS,
 		],
 		post: [
 			...CREATOR_FIELDS,
@@ -658,6 +663,7 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 			f("stats.comments", "text", () => text("internal.card-skin.63")),
 			f("stats.likes", "text", () => text("internal.card-skin.64")),
 			f("stats.saves", "text", () => text("internal.card-skin.saveCount")),
+			...SOURCE_FIELDS,
 		],
 		// 醒目留言卡与会员卡两组字段随 ㉓ 改到最终名字(ADR-0021 决策 26 下 2026-10-05 的 🔗):观众是 `viewer.*`,
 		// 醒目留言的东西在 `superchat.*`,会员的在 `membership.*`;主播那两格 `master.*` 随 ㉔b 改成 `creator.*`。
@@ -670,6 +676,7 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 			f("superchat.duration", "text", () => text("internal.card-skin.69")),
 			f("superchat.rank", "number", () => text("internal.card-skin.70")),
 			f("superchat.text", "text", () => text("internal.card-skin.71")),
+			...SOURCE_FIELDS,
 		],
 		membership: [
 			f("viewer.name", "text", () => text("internal.card-skin.72")),
@@ -679,11 +686,16 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 			f("membership.tierName", "text", () => text("internal.card-skin.75")),
 			f("membership.icon", "image", () => text("internal.card-skin.76")),
 			f("membership.announcement", "text", () => text("internal.card-skin.77")),
+			...SOURCE_FIELDS,
 		],
 		// 榜单周报不属于任何单个创作者,没有创作者那两格(从前留着一个恒为空串的 `master.name`,㉔b 删了)。
-		roastBoard: [f("report.days", "number", () => text("internal.card-skin.78"))],
-		roastSolo: [...CREATOR_FIELDS, f("report.days", "number", () => text("internal.card-skin.79"))],
-		wordcloud: [...CREATOR_FIELDS],
+		roastBoard: [f("report.days", "number", () => text("internal.card-skin.78")), ...SOURCE_FIELDS],
+		roastSolo: [
+			...CREATOR_FIELDS,
+			f("report.days", "number", () => text("internal.card-skin.79")),
+			...SOURCE_FIELDS,
+		],
+		wordcloud: [...CREATOR_FIELDS, ...SOURCE_FIELDS],
 		change: [
 			...CREATOR_FIELDS,
 			f("change.label", "text", () => text("internal.change.label")),
@@ -694,6 +706,7 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 			f("change.afterImage", "image", () => text("internal.change.afterImage")),
 			f("change.avatar", "bool", () => text("internal.change.avatar")),
 			f("change.long", "bool", () => text("internal.change.long")),
+			...SOURCE_FIELDS,
 		],
 	};
 }

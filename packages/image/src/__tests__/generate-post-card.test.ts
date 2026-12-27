@@ -439,3 +439,40 @@ describe("generatePostCard — postMaxLines 正文行数控制", () => {
 		expect(captured[1]).toContain("已省略");
 	});
 });
+
+it("同一渲染器按每次推送的内容来源取图标和名称，转发原文和无来源卡片不借用上次来源", async () => {
+	const skin: CardSkinManifest = {
+		schemaVersion: 3,
+		dataVersion: 2,
+		name: "来源",
+		cards: {
+			post: {
+				width: 500,
+				blocks: [],
+				template:
+					'<img src="{source.icon}" alt="{source.label}"><b bn-if="source.label">{source.label}</b><div bn-repost></div>',
+			},
+		},
+	};
+	const { renderer, captured } = makeBlockRenderer({
+		resolveCardSkin: () => skin,
+		resolveCardSource: (key) =>
+			key === "radio"
+				? { label: "广播站", icon: img("YWJj") }
+				: { label: "电视台", icon: "https://example.invalid/icon.png" },
+	});
+	await renderer.generatePostCard(post({ repost: post() }), {
+		cardSkin: "source",
+		sourceKey: "radio",
+	});
+	await renderer.generatePostCard(post(), { cardSkin: "source" });
+	await renderer.generatePostCard(post(), { cardSkin: "source", sourceKey: "tv" });
+	const [card, empty, remote] = captured.map((html) => new JSDOM(html).window.document);
+	expect(card?.querySelectorAll("img")).toHaveLength(1);
+	expect(card?.querySelector("img")?.src).toBe(img("YWJj"));
+	expect(card?.querySelector("img")?.alt).toBe("广播站");
+	expect(card?.body.textContent?.trim()).toBe("广播站");
+	expect(empty?.querySelector("img,b")).toBeNull();
+	expect(remote?.querySelector("img")).toBeNull();
+	expect(remote?.body.textContent?.trim()).toBe("电视台");
+});

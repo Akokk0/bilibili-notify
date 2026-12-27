@@ -13,12 +13,18 @@
  */
 
 import type { CardKind } from "@bilibili-notify/internal";
+import {
+	EXTENSION_IMAGE_DATA_URL_RE,
+	EXTENSION_IMAGE_MAX_CHARS,
+} from "@bilibili-notify/internal/extension/wire";
+import type { CardPropsByKind } from "../blocks/frames";
 import type { LiveCardView } from "../templates/live-card";
 import type { MembershipCardView } from "../templates/membership-card";
 import type { PostCardView } from "../templates/post-card";
 import type { RoastBoardCardInput, RoastSoloCardInput } from "../templates/roast-card";
 import type { SuperchatCardView } from "../templates/superchat-card";
 import type { WordCloudCardInput } from "../templates/wordcloud-card";
+import type { CardSource } from "../types";
 
 /** 契约里一个字段的值。对应 `CardSkinFieldType`:`text` / `image` → string。 */
 export type CardFieldValue = string | number | boolean;
@@ -192,21 +198,25 @@ function wordCloudFields(p: WordCloudCardInput): CardFields {
 
 // ── 入口 ──────────────────────────────────────────────────────────────────────
 
-export function cardFieldsOf(kind: "change", props: import("../types").ChangeCardInput): CardFields;
-export function cardFieldsOf(kind: "live", props: LiveCardView): CardFields;
-export function cardFieldsOf(kind: "post", props: PostCardView): CardFields;
-export function cardFieldsOf(kind: "superchat", props: SuperchatCardView): CardFields;
-export function cardFieldsOf(kind: "membership", props: MembershipCardView): CardFields;
-export function cardFieldsOf(kind: "roastBoard", props: RoastBoardCardInput): CardFields;
-export function cardFieldsOf(kind: "roastSolo", props: RoastSoloCardInput): CardFields;
-export function cardFieldsOf(kind: "wordcloud", props: WordCloudCardInput): CardFields;
-/**
- * 把一张卡的 props 翻成它那份契约数据。产出的路径集合与 `CARD_SKIN_FIELDS[kind]` 一字不差。
- */
-export function cardFieldsOf(
-	kind: CardKind | "roastSolo" | "wordcloud",
-	props: unknown,
+/** 每张卡只从登记的来源读取展示字段，未知来源和混合榜单不展示。 */
+export function cardFieldsOf<K extends CardKind>(
+	kind: K,
+	props: CardPropsByKind[K],
+	source?: CardSource,
 ): CardFields {
+	const fields = contentFields(kind, props);
+	const icon = source?.icon;
+	fields.source = {
+		label: str(source?.label),
+		icon:
+			icon && icon.length <= EXTENSION_IMAGE_MAX_CHARS && EXTENSION_IMAGE_DATA_URL_RE.test(icon)
+				? icon
+				: "",
+	};
+	return fields;
+}
+
+function contentFields(kind: CardKind, props: CardPropsByKind[CardKind]): CardFields {
 	switch (kind) {
 		case "live":
 			return liveFields(props as LiveCardView);
