@@ -126,9 +126,9 @@ export async function startBuiltinPipeline(
 		aiToolProviders: runtime.aiToolProviders,
 		problems: runtime.problems,
 	});
-	// 内置来源(B 站)由 `compose.ts` 造并登记,登记即 start;关停时推送链路自己先停它再关作品入口。
-	await builtins.registerSources(pipeline);
+	// 登记即 start，先接通资料变更推送，避免丢掉来源启动时的上报。
 	runtime.attachPipeline(pipeline);
+	await builtins.registerSources(pipeline);
 
 	return {
 		pipeline,

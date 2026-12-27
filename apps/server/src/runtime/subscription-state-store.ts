@@ -49,9 +49,9 @@ export interface SubscriptionState {
 	avatarImageRevision?: string;
 	/** 只有来源本次确认的粉丝团名才参与变更比较，展示缓存可能来自其他请求。 */
 	confirmedFanClubName?: string;
-	/** 房间资料跨场次保留。固定封面记去掉查询参数的地址，开启封面提醒时再存图库引用。 */
+	/** 房间资料跨场次保留。固定封面只存来源提供的版本和图库引用。 */
 	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & {
-		coverUrl?: string;
+		coverRevision?: string;
 		cover?: ImageRef;
 	};
 	/** 资料缓存不保留空签名。记录来源明确给过空串，重启后仍能区分首次取得与重新填写。 */

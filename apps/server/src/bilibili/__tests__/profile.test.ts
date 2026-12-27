@@ -355,7 +355,11 @@ describe("createProfileFetcher", () => {
 		const request = h.fetcher.fetchProfile(IDENTITY, signal);
 		await vi.advanceTimersByTimeAsync(200);
 		expect(await request).toMatchObject({ ok: true, name: "阿甲" });
-		expect(h.refreshRoomProfile).toHaveBeenCalledWith(UID, expect.any(AbortSignal));
+		expect(h.refreshRoomProfile).toHaveBeenCalledWith(
+			UID,
+			expect.any(AbortSignal),
+			expect.any(AbortSignal),
+		);
 		h.features.clear();
 		h.advance(200);
 		await h.fetcher.fetchProfile(IDENTITY, signal);

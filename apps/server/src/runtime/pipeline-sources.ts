@@ -101,6 +101,7 @@ export function createSourceRegistrations(
 	postQueue: PostQueue,
 	live: LiveRuntime | undefined,
 	liveLogger: Logger,
+	pushChange: PipelineRuntime["pushFieldChange"],
 ) {
 	const log = opts.serviceCtx.logger;
 	const roomWrites = createSerialQueue();
@@ -156,19 +157,18 @@ export function createSourceRegistrations(
 							.run(id, () =>
 								updateRoomProfile(
 									opts.subscriptionStateStore,
-									opts.bus,
+									pushChange,
 									id,
-									details,
-									active,
 									features.liveCover
-										? {
-												fetch: opts.sources.get(identity.sourceKey)?.fetchLiveCover,
-												keep: opts.keepProfileImage,
-												onError: (error) =>
-													log.warn(logText("log.profile.writeFailed"), { identity, error }),
-											}
-										: undefined,
+										? details
+										: { title: details.title, category: details.category },
+									active,
 									record,
+									(ref) =>
+										opts.keepProfileImage(ref).catch((error: unknown) => {
+											log.warn(logText("log.profile.writeFailed"), { identity, error });
+											return false;
+										}),
 								),
 							)
 							.catch((error: unknown) => {

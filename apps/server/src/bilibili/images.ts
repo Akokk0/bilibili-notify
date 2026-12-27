@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BILIBILI_SOURCE_KEY } from "@bilibili-notify/contract";
 import { urlWithoutQuery } from "@bilibili-notify/http";
 /**
@@ -23,6 +24,13 @@ import {
 	subscriptionIdentityOf,
 } from "@bilibili-notify/internal";
 import { logText } from "./i18n.js";
+
+/** 图床和签名可能轮换。头像与固定封面只用路径识别版本，地址与签名不交给宿主。 */
+export function imageRevisionOf(value: string): string | undefined {
+	const url = typeof value === "string" && URL.parse(value);
+	if (!url || !["http:", "https:"].includes(url.protocol) || url.pathname === "/") return;
+	return createHash("sha256").update(url.pathname).digest("hex");
+}
 
 export interface ImagesDeps {
 	images: {

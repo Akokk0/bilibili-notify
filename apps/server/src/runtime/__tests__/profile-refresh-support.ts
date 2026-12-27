@@ -60,6 +60,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 	const bus = createNodeMessageBus();
 	const snapshots: FollowersRefreshEntry[][] = [];
 	const changed: string[][] = [];
+	const pushChange = vi.fn();
 	const recordFollowers = vi.fn(async () => {});
 	const recordActive = vi.fn();
 	const sourceCalls: Array<{ sourceKey: string; externalId: string }> = [];
@@ -76,6 +77,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		changed.push([...subscriptionIds]),
 	);
 	const cache = createProfileCacheWriter({
+		pushChange,
 		bus,
 		subscriptionState: {
 			get: (id: string) => runtime.get(id),
@@ -143,6 +145,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 	return {
 		bus,
 		cache,
+		pushChange,
 		changed,
 		handle,
 		recordActive,
@@ -167,6 +170,7 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 	const reported = new Map<string, FollowersAt>();
 	const problems = createProblemTable({ logger: opts.logger });
 	const cache = createProfileCacheWriter({
+		pushChange: vi.fn(),
 		bus: opts.bus,
 		subscriptionState: opts.subscriptionStateStore,
 		images: { keep: async () => true },

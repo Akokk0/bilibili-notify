@@ -3,10 +3,11 @@
  *
  * 来源把「一场直播发生了什么」报成 {@link LiveSignalReport},核心按身份展开成每条订阅一份
  * {@link LiveSignal}。房间资料独立合并，其余信号交给场次引擎；在播表的行装的就是 {@link LiveDetails}。核心不认识任何平台:
- * 房间封面按需取图，其他图片先存进图库再交引用。
+ * 图片由来源先存进图库再交引用。
  */
 
 import type { Identity } from "./identity";
+import type { ImageRef } from "./image-ref";
 import type {
 	MembershipEvent,
 	SuperchatEvent,
@@ -39,7 +40,11 @@ export interface LiveDetails {
 }
 
 /** 独立于场次的房间资料。封面只取主播设置的固定图，不含实时截图。 */
-export type LiveRoomProfile = Pick<LiveDetails, "title" | "category" | "cover">;
+export interface LiveRoomProfile extends Pick<LiveDetails, "title" | "category"> {
+	cover?: { ref: ImageRef };
+	/** 不含地址的封面版本。取图失败时仍可单独上报，下次补同一版本的图。 */
+	coverRevision?: string;
+}
 
 /** 来源推送式上报的直播信号:发生了就报,`reportLive(externalId, signal)`。时刻一律是 ISO。 */
 export type LiveSignalReport =

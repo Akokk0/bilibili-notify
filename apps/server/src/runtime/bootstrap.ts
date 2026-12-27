@@ -239,9 +239,8 @@ export interface AppRuntime {
 	 *   1. createAppRuntime(bootstrap) — produces ConfigStore + HistoryStore
 	 *   2. keyProvider.getKey() — eagerly loads/creates the at-rest secrets key
 	 *   3. configStore.load()
-	 *   4. createPipelineRuntime(...) — then `builtins.registerSources(pipeline)` opens the bilibili
-	 *      context and registers the bilibili source (its `start` brings the login up)
-	 *   5. attachPipeline(runtime, pipeline) — fills `pipeline`
+	 *   4. createPipelineRuntime(...) and attach it before sources can report changes
+	 *   5. builtins.registerSources(pipeline) — starts built-in sources
 	 *   6. createApp(runtime, ...) — mounts routes
 	 */
 	pipeline: PipelineRuntime | null;
@@ -554,6 +553,7 @@ export function createAppRuntime(
 	// 提交前现查订阅还在不在(删订阅排的 prune 因此一定在它之后)。
 	const profileCache = createProfileCacheWriter({
 		bus,
+		pushChange: (change) => pipeline?.pushFieldChange(change),
 		subscriptionState: subscriptionStateStore,
 		images: profileImages,
 		subscription: (id) => configStore.getSubscription(id, "effective"),

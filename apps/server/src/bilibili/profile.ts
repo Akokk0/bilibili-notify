@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
 	type Disposable,
 	type Failure,
@@ -21,7 +20,7 @@ import { RiskControlError } from "./api/risk-control.js";
 import { waitForResponse } from "./api/wait-for-response.js";
 import { liveResponseFailure } from "./error-codes.js";
 import { logText, t } from "./i18n.js";
-import { type ProfileAvatarFields, syncProfileAvatar } from "./images.js";
+import { imageRevisionOf, type ProfileAvatarFields, syncProfileAvatar } from "./images.js";
 import { PROBLEM_TEXTS } from "./problem-texts.js";
 
 /**
@@ -48,7 +47,11 @@ const REPORT_RESERVE_MS = 500;
 
 export interface ProfileFetcherDeps {
 	signal: AbortSignal;
-	refreshRoomProfile: (externalId: string, signal: AbortSignal) => Promise<Result>;
+	refreshRoomProfile: (
+		externalId: string,
+		signal: AbortSignal,
+		caller: AbortSignal,
+	) => Promise<Result>;
 	api: Pick<Api, "fetchUserCard" | "fetchUpDetails">;
 	problems: {
 		reportRisk(path: string, options: { notify: boolean }): void;
@@ -65,13 +68,6 @@ export interface ProfileFetcherDeps {
 /** `ctx.state` 里 `profile:<uid>` 那一份:头像两格同 `syncProfileAvatar` 的规矩,粉丝牌名由资料刷新与直播共用。 */
 interface ProfileState extends ProfileAvatarFields {
 	fanClubName?: string;
-}
-
-/** B 站会换图床和签名。仅用路径识别新头像，地址与签名不交给宿主。 */
-function avatarRevisionOf(face: string): string | undefined {
-	const url = typeof face === "string" && URL.parse(face);
-	if (!url || !["http:", "https:"].includes(url.protocol) || url.pathname === "/") return;
-	return createHash("sha256").update(url.pathname).digest("hex");
 }
 
 export function createProfileFetcher(deps: ProfileFetcherDeps): {
@@ -185,7 +181,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 		if (!view || !LIVE_CHANGE_KEYS.some((key) => view.features.has(key))) return;
 		try {
 			const result = await optionalLookup(signal, deadline, (child) =>
-				deps.refreshRoomProfile(externalId, child),
+				deps.refreshRoomProfile(externalId, child, signal),
 			);
 			if (result && !result.ok && result.code === "rate_limited") reportRisk(result);
 		} catch (error) {
@@ -298,7 +294,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 			if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
 			const features = view()?.features;
 			const watchAvatar = features?.has("profileAvatar");
-			const avatarRevision = watchAvatar ? avatarRevisionOf(card.face) : undefined;
+			const avatarRevision = watchAvatar ? imageRevisionOf(card.face) : undefined;
 			// 下载失败时缓存里仍是旧图，不能把它当成本次新版本的配图。
 			const avatar = watchAvatar && next.avatarUrl !== card.face ? undefined : next.avatar;
 			return ok({

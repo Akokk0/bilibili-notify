@@ -394,7 +394,6 @@ const SOURCE_MEMBERS = {
 	fetchProfile: ["P37", "P39"],
 	fetchVideoViews: ["P55"],
 	fetchLiveStatus: ["P30", "P36"],
-	fetchLiveCover: ["P29"],
 	liveInteractions: ["P32", "P33"],
 	fetchPreview: ["P51"],
 } as const satisfies Record<keyof Source, readonly RowId[]>;
@@ -929,8 +928,11 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 					routing: { ...sub(SUB.carol, EXT.carol).routing, liveStart: [ID.group] },
 				},
 				sub(SUB.dave, EXT.dave, { extensionId: OTHER_KEY }),
-				// 同一个人遗留的两条重复订阅。
-				sub(SUB.erin1, EXT.erin),
+				// 同一个人遗留的两条重复订阅，只有第一条路由了昵称提醒。
+				{
+					...sub(SUB.erin1, EXT.erin),
+					routing: { ...sub(SUB.erin1, EXT.erin).routing, profileName: [ID.group] },
+				},
 				sub(SUB.erin2, EXT.erin),
 				// frank 路由了开播、正在直播与下播(P30 的周期卡与下播卡)。
 				{
@@ -2394,20 +2396,21 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			}),
 		]);
 
-		// 首张固定封面留作对照，重复上报不再抓图。
-		const cover = (url: string) =>
+		// 来源先存图再交引用。首张固定封面留作对照，重复上报同一版本不再推送。
+		const first = await probe.ctx?.storeImage(Buffer.from(png(8, 8, 91)));
+		const next = await probe.ctx?.storeImage(Buffer.from(png(8, 8, 92)));
+		if (!first?.ok || !next?.ok) throw new Error("storeImage 存图失败");
+		const cover = (coverRevision: string, ref: string) =>
 			probe.reportLive(EXT.alice, {
 				kind: "room",
-				details: { cover: { url } },
+				details: { coverRevision, cover: { ref } },
 			});
 		await patchCore({ defaults: { features: { liveCover: true } } });
 		try {
-			cover("https://example.invalid/first.jpg");
-			const next = "https://example.invalid/next.jpg";
-			cover(next);
-			cover(next);
+			cover("first", first.ref);
+			cover("next", next.ref);
+			cover("next", next.ref);
 			await waitPushes("liveCover", 1);
-			expect(probe.liveCoverAsked).toEqual(["https://example.invalid/first.jpg", next]);
 		} finally {
 			await patchCore({ defaults: { features: { liveCover: false } } });
 		}
@@ -2419,6 +2422,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		]);
 		probe.reportLive(EXT.alice, { kind: "end", endedAt: "2026-10-20T09:00:00.000Z" });
 		await waitPushes("liveEnd", 1);
+		expect(await livePushes("liveCover")).toBe(1);
 		expect(await aliceRows()).toEqual([]);
 
 		// 断流接续:开着时下播先等,等待里又开播就是同一场 —— 不再推开播卡,列表里仍是一行。
@@ -3890,6 +3894,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		if (!stored?.ok) throw new Error("storeImage 存图失败");
 		const carolBefore = (await profiles()).get(SUB.carol);
 
+		await patchCore({ defaults: { features: { profileName: true } } });
 		probe.reportProfile(EXT.erin, {
 			name: "艾琳资料名P47",
 			avatar: stored.ref,
@@ -3927,6 +3932,20 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			}),
 		);
 
+		try {
+			await vi.waitFor(async () => {
+				const rows = (await history()).filter((row) => row.feature === "profileName");
+				expect(rows).toHaveLength(2);
+				expect(rows).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ subscriptionId: SUB.erin1, targetId: ID.group }),
+						expect.objectContaining({ subscriptionId: SUB.erin2, targetId: null }),
+					]),
+				);
+			});
+		} finally {
+			await patchCore({ defaults: { features: { profileName: false } } });
+		}
 		// 面板那一行当场跟着变:不等下一轮资料刷新,GET /api/stats/followers 里 erin 的当前数就是 4700。
 		await vi.waitFor(async () => {
 			const res = await okRes(await api("/api/stats/followers"));

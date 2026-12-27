@@ -376,6 +376,7 @@ function setup(opts?: {
 		aiToolProviders: createAiToolProviderRegistry(),
 		problems,
 		profileReports: { report: () => {} },
+		keepProfileImage: async () => true,
 		serviceCtx: serviceCtx as unknown as NodeServiceContext,
 		// 背景轮换游标 fs 路径取自此。指向 OS 临时目录下一个**不存在**的子目录(跨平台:
 		// Windows/macOS/Linux 都解析为各自 tmp 根):load 读不到走 catch 返回 {};测试不触发
@@ -785,6 +786,20 @@ function setupRoomChanges(
 	});
 }
 
+it("资料缓存没有昵称时，房间变更提醒用来源声明的身份标签", async () => {
+	const sub = biliSubOf("123");
+	sub.overrides.features = { liveTitle: true };
+	const c = setupRoomChanges(sub);
+	active = c;
+	await c.sourceReady;
+	Object.assign(c.source.descriptor, { externalIdNoun: "UID" });
+	for (const title of ["早场", "晚场"]) {
+		c.source.ctx?.reportLive("123", { kind: "room", details: { title } });
+		await settleTracked(c);
+	}
+	expect(await mainTexts()).toEqual([expect.stringMatching(/^UID 123 · .*\n早场 → 晚场$/)]);
+});
+
 it.each([
 	{ scenario: "房间提醒全关", liveArea: false, refreshed: true },
 	{ scenario: "只留分区且收到新标题", liveArea: true, refreshed: true },
@@ -832,16 +847,12 @@ it("重新开启时标题与停用期间的缓存相同，重启后能提醒下�
 	const next = setupRoomChanges(sub, undefined, state);
 	active = next;
 	await next.sourceReady;
-	const changed = vi.fn();
-	next.bus.on("subscription-field-changed", changed);
 	next.source.ctx?.reportLive("1", { kind: "room", details: { title: "新题" } });
 	await settleTracked(next);
-	expect(changed).toHaveBeenCalledWith({
-		subscriptionId: sub.id,
-		feature: "liveTitle",
-		before: "原题",
-		after: "新题",
-	});
+	expect(H.push[1].push).toHaveBeenCalledOnce();
+	expect(await H.push[1].push.mock.calls[0][0].anchors[0].messages).toMatchObject([
+		{ kind: "text", text: expect.stringContaining("原题 → 新题") },
+	]);
 });
 
 it.each(["全局开关", "聚合暂停"] as const)(
@@ -858,7 +869,7 @@ it.each(["全局开关", "聚合暂停"] as const)(
 		const report = async (category: string, file: string) => {
 			c.source.ctx?.reportLive("1", {
 				kind: "room",
-				details: { category, cover: { url: `https://example.invalid/${file}.jpg` } },
+				details: { category, coverRevision: file },
 			});
 			await settleTracked(c);
 		};
@@ -899,7 +910,7 @@ it("变更卡沿用订阅皮肤，旧图缺失只画新图，出图失败仍发�
 	active = c;
 	await c.sourceReady;
 	const card = H.image[0].generateChangeCard;
-	c.bus.emit("subscription-field-changed", {
+	c.runtime.pushFieldChange({
 		subscriptionId: sub.id,
 		feature: "liveCover",
 		image: { ref: "a".repeat(64) + ".png" },
@@ -915,7 +926,7 @@ it("变更卡沿用订阅皮肤，旧图缺失只画新图，出图失败仍发�
 		expect.objectContaining({ cardSkin: "aurora" }),
 	);
 	card.mockRejectedValueOnce(new Error("出图失败"));
-	c.bus.emit("subscription-field-changed", {
+	c.runtime.pushFieldChange({
 		subscriptionId: sub.id,
 		feature: "profileBio",
 		before: "旧签名",
@@ -937,7 +948,7 @@ it("固定房间资料独立于场次，开启受限直播过滤不会因额外�
 	active = c;
 	await c.sourceReady;
 	liveTable.replace(sub.id, "bilibili", undefined, { isRestricted: true });
-	c.bus.emit("subscription-field-changed", {
+	c.runtime.pushFieldChange({
 		subscriptionId: sub.id,
 		feature: "liveTitle",
 		before: "早场",
@@ -963,21 +974,21 @@ it("变更按各自的开关进主消息，头像使用图库，封面获取失�
 	active = c;
 	await c.sourceReady;
 	for (const feature of ["profileName", "liveArea", "profileBio"] as const)
-		c.bus.emit("subscription-field-changed", {
+		c.runtime.pushFieldChange({
 			subscriptionId: sub.id,
 			feature,
 			before: "旧",
 			after: "新",
 		});
-	c.bus.emit("subscription-field-changed", {
+	c.runtime.pushFieldChange({
 		subscriptionId: sub.id,
 		feature: "profileAvatar",
 		image: { ref: "a".repeat(64) + ".png" },
 	});
-	c.bus.emit("subscription-field-changed", {
+	c.runtime.pushFieldChange({
 		subscriptionId: sub.id,
 		feature: "liveCover",
-		image: { url: "https://example.invalid/cover.jpg" },
+		image: {},
 	});
 	await settleTracked(c);
 	const sent = (H.push[0].push.mock.calls as [import("@bilibili-notify/push").Push][]).map(

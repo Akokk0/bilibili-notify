@@ -1,89 +1,68 @@
-import { urlWithoutQuery } from "@bilibili-notify/http";
-import type { ImageRef, LiveRoomProfile, MessageBus, Source } from "@bilibili-notify/internal";
-import { reportFieldChange } from "../subscriptions/field-changes.js";
+import type { ImageRef, LiveRoomProfile } from "@bilibili-notify/internal";
+import { type PushFieldChange, reportFieldChange } from "../subscriptions/field-changes.js";
 import type { RecordChangeBaselines } from "./change-baselines.js";
 import type { SubscriptionStateStore } from "./subscription-state-store.js";
 
 /** 同一订阅依次合并房间快照和实时变更。缺字段不清空，首次见到的字段只记基线。 */
 export async function updateRoomProfile(
 	store: Pick<SubscriptionStateStore, "get" | "patch">,
-	bus: MessageBus,
+	pushChange: PushFieldChange,
 	id: string,
 	details: LiveRoomProfile,
 	signal: AbortSignal,
-	covers?: {
-		fetch?: Source["fetchLiveCover"];
-		keep?: (ref: ImageRef) => Promise<boolean>;
-		onError: (error: unknown) => void;
-	},
-	record?: RecordChangeBaselines,
+	record: RecordChangeBaselines,
+	keep: (ref: ImageRef) => Promise<boolean>,
 ): Promise<void> {
 	if (signal.aborted) return;
 	const prev = store.get(id)?.cachedLiveRoom;
 	const title = details.title?.trim() || prev?.title;
 	const category = details.category?.trim() || prev?.category;
-	const incoming = details.cover;
-	const refChanged = !!incoming?.ref && incoming.ref !== prev?.cover;
-	const coverUrl = incoming?.url
-		? urlWithoutQuery(incoming.url)
-		: refChanged
-			? undefined
-			: prev?.coverUrl;
-	// 纯引用也能标识封面。相同 URL 重试补图时只更新缓存，不再通知。
-	const changed = coverUrl !== prev?.coverUrl || (refChanged && !!prev?.cover);
-	let cover = incoming?.ref ?? (changed ? undefined : prev?.cover);
-	let previousImage = prev?.cover;
-	if (covers && incoming) {
-		try {
-			if (!cover && incoming.url && covers.fetch) {
-				const result = await covers.fetch(incoming.url, signal);
-				if (result.ok) cover = result.ref;
-			}
-			if (changed && previousImage && covers.keep && !(await covers.keep(previousImage)))
-				previousImage = undefined;
-		} catch (error) {
-			if (!signal.aborted) covers.onError(error);
-		}
-	}
+	const incoming = details.cover?.ref;
+	const hasCover = !!(incoming || details.coverRevision);
+	// 有版本时，取图失败也能识别变化。同版本补图只入库，同图换版本不提醒。
+	const coverRevision = hasCover ? details.coverRevision : prev?.coverRevision;
+	const versionChanged = coverRevision !== prev?.coverRevision;
+	const cover = incoming ?? (versionChanged ? undefined : prev?.cover);
+	const changed =
+		hasCover &&
+		(prev?.coverRevision || prev?.cover) &&
+		(coverRevision && prev?.coverRevision ? versionChanged : !!incoming) &&
+		(!incoming || incoming !== prev?.cover);
+	const previousImage =
+		changed && incoming && prev?.cover && (await keep(prev.cover)) ? prev.cover : undefined;
 	if (signal.aborted) return;
-	const baseline = record?.({
+	const baseline = record({
 		liveTitle: !!details.title?.trim(),
 		liveArea: !!details.category?.trim(),
-		liveCover: !!(incoming?.url || incoming?.ref),
+		liveCover: hasCover,
 	});
 	if (
-		!baseline?.patch &&
+		!baseline.patch &&
 		cover === prev?.cover &&
 		title === prev?.title &&
 		category === prev?.category &&
-		coverUrl === prev?.coverUrl
+		!versionChanged
 	)
 		return;
 	await store.patch(id, {
-		...baseline?.patch,
+		...baseline.patch,
 		cachedLiveRoom: {
 			...(title && { title }),
 			...(category && { category }),
-			...(coverUrl && { coverUrl }),
+			...(coverRevision && { coverRevision }),
 			...(cover && { cover }),
 		},
 	});
 	if (!prev || signal.aborted) return;
-	if (!baseline || baseline.compare("liveTitle"))
-		reportFieldChange(bus, id, "liveTitle", prev.title, title);
-	if (!baseline || baseline.compare("liveArea"))
-		reportFieldChange(bus, id, "liveArea", prev.category, category);
-	if (
-		(!baseline || baseline.compare("liveCover")) &&
-		(prev.coverUrl || prev.cover) &&
-		incoming &&
-		changed &&
-		(!cover || cover !== prev.cover)
-	) {
-		bus.emit("subscription-field-changed", {
+	if (baseline.compare("liveTitle"))
+		reportFieldChange(pushChange, id, "liveTitle", prev.title, title);
+	if (baseline.compare("liveArea"))
+		reportFieldChange(pushChange, id, "liveArea", prev.category, category);
+	if (changed && baseline.compare("liveCover")) {
+		pushChange({
 			subscriptionId: id,
 			feature: "liveCover",
-			image: { ...incoming, ...(cover && { ref: cover }) },
+			image: incoming ? { ref: incoming } : {},
 			...(previousImage && { previousImage }),
 		});
 	}

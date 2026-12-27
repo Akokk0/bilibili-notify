@@ -1,9 +1,7 @@
 import type { CardSkinChoice, ChangeCardInput, ImageRenderer } from "@bilibili-notify/image";
 import {
 	CHANGE_LABELS,
-	type SubscriptionFieldChange,
 	type ImageRef,
-	type Disposable,
 	type NotificationPayload,
 	resolve,
 	subscriptionIdentityOf,
@@ -12,11 +10,11 @@ import { packageText } from "@bilibili-notify/internal/texts";
 import type { PushRouter } from "@bilibili-notify/push";
 import { DateTime } from "luxon";
 import { logText, t } from "../i18n/index.js";
-import type { PipelineRuntimeOptions } from "../runtime/pipeline.js";
+import type { PipelineRuntime, PipelineRuntimeOptions } from "../runtime/pipeline.js";
+import type { PushFieldChange, SubscriptionFieldChange } from "../subscriptions/field-changes.js";
 
 type Options = Pick<
 	PipelineRuntimeOptions,
-	| "bus"
 	| "sources"
 	| "subscriptionStore"
 	| "subscriptionStateStore"
@@ -92,12 +90,13 @@ async function messages(
 	return [fallback];
 }
 
-export function bindChangePush(
+export function createChangePush(
 	opts: Options,
 	push: Pick<PushRouter, "push">,
 	getRenderer: () => Renderer | null,
-): Disposable {
-	return opts.bus.on("subscription-field-changed", (change) => {
+	fallbackCreatorName: PipelineRuntime["fallbackCreatorName"],
+): PushFieldChange {
+	return (change) => {
 		const { subscriptionId: id, feature } = change;
 		const sub = opts.subscriptionStore.findById(id);
 		const signal = opts.subscriptionStore.activeSignal(id);
@@ -109,7 +108,10 @@ export function bindChangePush(
 		const eff = resolve(sub, defaults);
 		if (!eff.features[feature]) return;
 		const profile = opts.subscriptionStateStore.get(id)?.cachedProfile;
-		const creator = { name: profile?.name || identity.externalId, avatar: profile?.avatar };
+		const creator = {
+			name: profile?.name.trim() || fallbackCreatorName(identity),
+			avatar: profile?.avatar,
+		};
 		const skin = { cardSkin: eff.cardSkin, cardSkinKnobs: sub.overrides.cardSkinKnobs };
 		opts.serviceCtx.track(
 			push
@@ -139,5 +141,5 @@ export function bindChangePush(
 					});
 				}),
 		);
-	});
+	};
 }

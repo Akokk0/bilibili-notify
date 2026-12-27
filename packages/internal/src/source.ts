@@ -88,7 +88,7 @@ export interface SourceContext extends IntegrationContext {
 	reportPost(externalId: string, report: PostReport): void;
 	/**
 	 * 交一条直播信号(房间资料、开播、直播状态、下播),发生了就报。没有返回值;宿主按身份展开成这个人名下每一条订阅的一份,
-	 * 判场次、断流接续、出卡、推送都归核心。房间资料独立于场次，固定封面可只给地址，其他图先存进图库。时刻写 ISO;`startedAt` /
+	 * 判场次、断流接续、出卡、推送都归核心。房间资料独立于场次，固定封面先存进图库再交引用。时刻写 ISO;`startedAt` /
 	 * `endedAt` 解析不出、下播没带 `endedAt`、来源已停下的上报被丢弃并记错误。
 	 */
 	reportLive(externalId: string, report: LiveSignalReport): void;
@@ -287,8 +287,6 @@ export interface Source {
 	 * (宿主不等了)后来源应尽快收手。同一来源串行调用。不实现 = 只靠 `ctx.reportLive` 推送式上报。
 	 */
 	fetchLiveStatus?(identity: Identity, signal: AbortSignal): Promise<LiveStatusResult>;
-	/** 固定封面有变化且尚未入库时，按来源的图片规则取图。 */
-	fetchLiveCover?(url: string, signal: AbortSignal): Promise<Result<{ ref: ImageRef }>>;
 	/**
 	 * 卡片页预览要的一份真数据:作品卡取这个人最近的第 `nth` 条,直播卡取他直播间此刻的样子(不在播也给,
 	 * 卡上照「正在直播」画)。图先抓进图库再交引用。不报问题、不改任何状态 —— 预览没有副作用。失败回结果形状、

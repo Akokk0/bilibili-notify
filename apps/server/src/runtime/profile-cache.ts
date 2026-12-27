@@ -11,7 +11,7 @@ import {
 } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { ImageWriter } from "../images/image-store.js";
-import { reportFieldChange } from "../subscriptions/field-changes.js";
+import { type PushFieldChange, reportFieldChange } from "../subscriptions/field-changes.js";
 import { createKeyedCoalescer } from "../util/keyed-coalescer.js";
 import { createChangeBaselines, type RecordChangeBaselines } from "./change-baselines.js";
 import type { SubscriptionStateStore } from "./subscription-state-store.js";
@@ -77,6 +77,7 @@ function visiblyChanged(prev: CreatorProfile | undefined, next: CreatorProfile):
 
 export function createProfileCacheWriter(opts: {
 	bus: MessageBus;
+	pushChange: PushFieldChange;
 	subscriptionState: Pick<SubscriptionStateStore, "get" | "patch">;
 	images: Pick<ImageWriter, "keep">;
 	/**
@@ -210,7 +211,7 @@ export function createProfileCacheWriter(opts: {
 		// 只比较已有资料。图库淘汰和来源没给的字段都不能算变更。
 		if (prev && !disposed) {
 			if (baseline.compare("profileName"))
-				reportFieldChange(opts.bus, id, "profileName", prev.name, next.name || undefined);
+				reportFieldChange(opts.pushChange, id, "profileName", prev.name, next.name || undefined);
 			// 来源报告版本时以版本识别补图，以引用排除同图换址。没拿到新图不能把缓存的旧图当成新图。
 			const avatarChanged =
 				update.avatarRevision !== undefined && state?.avatarRevision !== undefined
@@ -218,7 +219,7 @@ export function createProfileCacheWriter(opts: {
 						(!update.avatar || update.avatar !== priorAvatar)
 					: priorAvatar && update.avatar && priorAvatar !== update.avatar;
 			if (baseline.compare("profileAvatar") && avatarChanged) {
-				opts.bus.emit("subscription-field-changed", {
+				opts.pushChange({
 					subscriptionId: id,
 					feature: "profileAvatar",
 					image: update.avatar ? { ref: update.avatar } : {},
@@ -226,10 +227,10 @@ export function createProfileCacheWriter(opts: {
 				});
 			}
 			if (baseline.compare("profileBio"))
-				reportFieldChange(opts.bus, id, "profileBio", previousBio, update.bio);
+				reportFieldChange(opts.pushChange, id, "profileBio", previousBio, update.bio);
 			if (baseline.compare("fanClubName"))
 				reportFieldChange(
-					opts.bus,
+					opts.pushChange,
 					id,
 					"fanClubName",
 					state?.confirmedFanClubName,

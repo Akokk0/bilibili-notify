@@ -3,6 +3,7 @@ import {
 	ok,
 	type SourceAuth,
 	type SourceContext,
+	type LiveSignalReport,
 	type BuiltinSourceSubscriptionView,
 } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -18,6 +19,12 @@ import { makeRecordingLayers } from "./support/live-problems.js";
 const EXTERNAL_ID = "10001";
 const ROOM_ID = "5001";
 const COVER_REF = `${"c".repeat(64)}.webp`;
+const COVER_URL = "https://i0.hdslb.com/bfs/live/cover.jpg";
+const ROOM_PROFILE: BuiltinSourceSubscriptionView = {
+	externalId: EXTERNAL_ID,
+	features: new Set(["liveCover", "liveTitle", "liveArea"]),
+	monitorsLive: false,
+};
 const STARTED_AT = "2026-03-01T03:58:30.000Z";
 
 type Socket = {
@@ -47,13 +54,14 @@ function harness({ filterRestricted = false } = {}) {
 	let liveTime = "2026-03-01 11:58:30";
 	let roomInfoGate: Promise<void> | undefined;
 	let roomInfoMode: "ok" | "throws" | "empty" = "ok";
+	let coverUrl = COVER_URL;
 	let encrypted = false;
 	let preflight = {
 		ok: true as const,
 		data: { token: "token", host_list: [{ host: "danmaku.test", wss_port: 443 }] },
 	};
 	const sockets: Socket[] = [];
-	const reports: Array<{ externalId: string; report: unknown }> = [];
+	const reports: Array<{ externalId: string; report: LiveSignalReport }> = [];
 	const interactions: Array<{ externalId: string; report: unknown }> = [];
 	const problems = makeRecordingLayers();
 	const state = memoryKeyValueStores("state", { [`room:${EXTERNAL_ID}`]: ROOM_ID }).store;
@@ -115,7 +123,7 @@ function harness({ filterRestricted = false } = {}) {
 					live_status: online ? 1 : 0,
 					live_time: online ? liveTime : "0000-00-00 00:00:00",
 					title: "今晚直播",
-					user_cover: "https://i0.hdslb.com/bfs/live/cover.jpg",
+					user_cover: coverUrl,
 					keyframe: "",
 					area_name: "聊天",
 					description: "<p>房间简介</p>",
@@ -152,7 +160,7 @@ function harness({ filterRestricted = false } = {}) {
 			fetched.push(url);
 			return { ok: true, ref: COVER_REF };
 		},
-		reportLive: (externalId: string, report: unknown) => {
+		reportLive: (externalId: string, report: LiveSignalReport) => {
 			reports.push({ externalId, report });
 		},
 		reportLiveInteraction: (externalId: string, report: unknown) => {
@@ -239,6 +247,9 @@ function harness({ filterRestricted = false } = {}) {
 		},
 		setRoomInfoMode(value: typeof roomInfoMode) {
 			roomInfoMode = value;
+		},
+		setCover(url: string) {
+			coverUrl = url;
 		},
 		setEncrypted(value: boolean) {
 			encrypted = value;
@@ -334,39 +345,36 @@ describe("BiliLiveRooms", () => {
 		},
 	);
 
-	it("仅订阅房间资料时离线也能刷新，复用房号且不开连接、不抓图", async () => {
+	it("仅订阅房间资料时离线也能刷新，复用房号且不开连接。同一身份的固定封面只抓一次，只报版本与引用", async () => {
 		const h = harness();
-		h.setSubscriptions([
-			{
-				externalId: EXTERNAL_ID,
-				features: new Set(["liveCover", "liveTitle", "liveArea"]),
-				monitorsLive: false,
-			},
-		]);
+		h.setSubscriptions([ROOM_PROFILE]);
 		h.setOnline(false);
 		await h.start();
 		await h.setRoomId(ROOM_ID);
-		await h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		const signal = new AbortController().signal;
+		await h.rooms.refreshRoomProfile(EXTERNAL_ID, signal);
+		await h.rooms.refreshRoomProfile(EXTERNAL_ID, signal);
 		expect(h.api.fetchUserInfo).not.toHaveBeenCalled();
 		expect(h.sockets).toHaveLength(0);
-		expect(h.fetched).toHaveLength(0);
-		expect(h.reports).toEqual([
-			{
-				externalId: EXTERNAL_ID,
-				report: {
-					kind: "room",
-					details: {
-						title: "今晚直播",
-						category: "聊天",
-						cover: { url: "https://i0.hdslb.com/bfs/live/cover.jpg" },
-					},
+		expect(h.fetched).toEqual(["https://i0.hdslb.com/bfs/live/cover.jpg@1280w_80q_1s.webp"]);
+		const expected = {
+			externalId: EXTERNAL_ID,
+			report: {
+				kind: "room",
+				details: {
+					title: "今晚直播",
+					category: "聊天",
+					cover: { ref: COVER_REF },
+					coverRevision: expect.stringMatching(/^[0-9a-f]{64}$/),
 				},
 			},
-		]);
+		};
+		expect(h.reports).toEqual([expected, expected]);
 		h.rooms.stop();
 	});
 	it("在途房间资料不能覆盖实时标题，未变更的分区和封面仍然接收", async () => {
 		const h = harness();
+		h.setSubscriptions([{ ...ROOM_PROFILE, monitorsLive: true }]);
 		await h.start();
 		const release = h.holdRoomInfo();
 		const request = h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
@@ -380,10 +388,161 @@ describe("BiliLiveRooms", () => {
 				externalId: EXTERNAL_ID,
 				report: {
 					kind: "room",
-					details: { category: "聊天", cover: { url: "https://i0.hdslb.com/bfs/live/cover.jpg" } },
+					details: {
+						category: "聊天",
+						cover: { ref: COVER_REF },
+						coverRevision: expect.any(String),
+					},
 				},
 			},
 		]);
+		h.rooms.stop();
+	});
+	it("关掉固定封面后只刷新其它房间资料，重新启用和来源重启时不沿用已可能被清扫的引用", async () => {
+		const h = harness();
+		const refresh = () => h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		h.setSubscriptions([ROOM_PROFILE]);
+		await h.start();
+		await refresh();
+		await h.changeSubscriptions([{ ...ROOM_PROFILE, features: new Set(["liveTitle"]) }]);
+		await refresh();
+		expect(h.fetched).toHaveLength(1);
+		expect(h.reports.at(-1)?.report).toEqual({
+			kind: "room",
+			details: { title: "今晚直播", category: "聊天" },
+		});
+		await h.changeSubscriptions([ROOM_PROFILE]);
+		await refresh();
+		expect(h.fetched).toHaveLength(2);
+		h.rooms.stop();
+		await h.start();
+		await refresh();
+		expect(h.fetched).toHaveLength(3);
+		h.rooms.stop();
+	});
+	it("同一身份的并发刷新共用固定封面，换图床或签名不重抓，换图才抓", async () => {
+		const h = harness();
+		h.setSubscriptions([ROOM_PROFILE]);
+		await h.start();
+		const refresh = () => h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		const pending = deferred<{ ok: true; ref: string }>();
+		const fetchImage = vi.spyOn(h.ctx, "fetchImage").mockReturnValueOnce(pending.promise);
+		const first = refresh();
+		await settle();
+		h.setCover("https://i2.hdslb.com/bfs/live/cover.jpg?token=secret");
+		const second = refresh();
+		await settle();
+		pending.resolve(ok({ ref: COVER_REF }));
+		await Promise.all([first, second]);
+		await refresh();
+		expect(fetchImage).toHaveBeenCalledTimes(1);
+		expect(h.reports[0]).toEqual(h.reports[1]);
+		expect(h.reports[1]).toEqual(h.reports[2]);
+		h.setCover("https://i2.hdslb.com/bfs/live/new.jpg");
+		await refresh();
+		expect(fetchImage).toHaveBeenCalledTimes(2);
+		expect(h.reports).toHaveLength(4);
+		expect(h.reports[3]).not.toEqual(h.reports[2]);
+		h.rooms.stop();
+	});
+	it("变更提醒的直播封面经来源上下文抓取，缩放失败后取原图", async () => {
+		const h = harness();
+		h.setSubscriptions([ROOM_PROFILE]);
+		await h.start();
+		const fetchImage = vi
+			.spyOn(h.ctx, "fetchImage")
+			.mockResolvedValueOnce(fail("not_found", "missing"));
+		const signal = new AbortController().signal;
+		await h.rooms.refreshRoomProfile(EXTERNAL_ID, signal);
+		expect(fetchImage.mock.calls.map(([path]) => path)).toEqual([
+			expect.stringContaining("cover.jpg@1280w"),
+			COVER_URL,
+		]);
+		for (const [, options] of fetchImage.mock.calls)
+			expect(options).toMatchObject({
+				headers: { Referer: "https://www.bilibili.com/" },
+				signal: expect.any(AbortSignal),
+			});
+		expect(h.reports.at(-1)?.report).toMatchObject({ details: { cover: { ref: COVER_REF } } });
+		h.rooms.stop();
+	});
+	it.each([0, 1])("取消共用封面的刷新请求（索引 %i），其余刷新仍收到图片", async (index) => {
+		const h = harness();
+		h.setSubscriptions([ROOM_PROFILE]);
+		await h.start();
+		const pending = deferred<{ ok: true; ref: string }>();
+		const fetchImage = vi.spyOn(h.ctx, "fetchImage").mockReturnValueOnce(pending.promise);
+		const readers = [new AbortController(), new AbortController()];
+		const requests = readers.map((reader) =>
+			h.rooms.refreshRoomProfile(EXTERNAL_ID, reader.signal),
+		);
+		await settle();
+		readers[index]?.abort();
+		await settle();
+		expect(fetchImage.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+		pending.resolve(ok({ ref: COVER_REF }));
+		await Promise.all(requests);
+		expect(h.reports).toHaveLength(1);
+		expect(h.reports[0]?.report).toMatchObject({ details: { cover: { ref: COVER_REF } } });
+		await h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		expect(fetchImage).toHaveBeenCalledTimes(1);
+		h.rooms.stop();
+	});
+	it("固定封面抓取失败仍交版本，下一次补同版的图，不带过期引用或远端地址", async () => {
+		const h = harness();
+		h.setSubscriptions([ROOM_PROFILE]);
+		await h.start();
+		const refresh = () => h.rooms.refreshRoomProfile(EXTERNAL_ID, new AbortController().signal);
+		await refresh();
+		const fetchImage = vi
+			.spyOn(h.ctx, "fetchImage")
+			.mockResolvedValueOnce(fail("unavailable", "offline"));
+		h.setCover("https://i1.hdslb.com/bfs/live/new.jpg?token=secret");
+		await refresh();
+		h.setCover("https://i2.hdslb.com/bfs/live/new.jpg");
+		await refresh();
+		await refresh();
+		expect(fetchImage).toHaveBeenCalledTimes(2);
+		const failed = h.reports[1]?.report;
+		expect(failed).toEqual({
+			kind: "room",
+			details: {
+				title: "今晚直播",
+				category: "聊天",
+				coverRevision: expect.stringMatching(/^[0-9a-f]{64}$/),
+			},
+		});
+		if (failed?.kind !== "room") throw new Error("缺少房间资料");
+		expect(h.reports[2]?.report).toEqual({
+			kind: "room",
+			details: { ...failed.details, cover: { ref: COVER_REF } },
+		});
+		expect(h.reports[3]).toEqual(h.reports[2]);
+		h.rooms.stop();
+	});
+	it("图床超过房间查询时限时先报已有资料和版本，迟到的图片不沿用", async () => {
+		const h = harness();
+		h.setSubscriptions([ROOM_PROFILE]);
+		await h.start();
+		const pending = deferred<{ ok: true; ref: string }>();
+		const fetchImage = vi.spyOn(h.ctx, "fetchImage").mockReturnValueOnce(pending.promise);
+		const lookup = new AbortController();
+		const host = new AbortController();
+		const request = h.rooms.refreshRoomProfile(EXTERNAL_ID, lookup.signal, host.signal);
+		await settle();
+		lookup.abort();
+		await settle();
+		expect(fetchImage.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+		expect(h.reports[0]?.report).toEqual({
+			kind: "room",
+			details: { title: "今晚直播", category: "聊天", coverRevision: expect.any(String) },
+		});
+		pending.resolve(ok({ ref: COVER_REF }));
+		await request;
+		await h.rooms.refreshRoomProfile(EXTERNAL_ID, host.signal);
+		expect(fetchImage).toHaveBeenCalledTimes(2);
+		expect(h.reports).toHaveLength(2);
+		expect(h.reports[1]?.report).toMatchObject({ details: { cover: { ref: COVER_REF } } });
 		h.rooms.stop();
 	});
 	it("开播帧只报一次 start，带 ISO 开播时刻与图库封面，并写粉丝牌名", async () => {

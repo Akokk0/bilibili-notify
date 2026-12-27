@@ -39,8 +39,7 @@ describe("资料刷新写资料缓存", () => {
 			p.handle.dispose();
 			p.cache.dispose();
 		};
-		const changed = vi.fn();
-		p.bus.on("subscription-field-changed", changed);
+		const changed = p.pushChange;
 		await p.handle.pollNow();
 		const polling = p.handle.pollNow();
 		await started.promise;
@@ -76,8 +75,7 @@ describe("资料刷新写资料缓存", () => {
 			p.handle.dispose();
 			p.cache.dispose();
 		};
-		const changed = vi.fn();
-		p.bus.on("subscription-field-changed", changed);
+		const changed = p.pushChange;
 		await p.handle.pollNow();
 		expect(p.runtime.get(SUB.id)?.cachedProfile?.fanClubName).toBe("旧牌");
 		await p.handle.pollNow();

@@ -107,6 +107,7 @@ beforeEach(async () => {
 		},
 	};
 	writer = createProfileCacheWriter({
+		pushChange: vi.fn(),
 		bus: createNodeMessageBus(),
 		subscriptionState,
 		images: { keep },
