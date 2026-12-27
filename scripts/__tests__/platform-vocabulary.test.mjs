@@ -114,8 +114,11 @@ export const QQ_TEXT_PATTERN = /\bQQ[A-Z]/;
 export const CQ_WORD = "[CQ:";
 const CQ_PATTERN = /\\?\[CQ:/;
 
-/** 词去掉 `-` 与 `_`、小写,拼成的紧凑写法。 */
-const compactOf = (word) => word.replace(/[-_]/g, "").toLowerCase();
+/** 每个词只预先计算一次紧凑写法，保留词表顺序和报错用的原词。 */
+const SEGMENT_RULES = SEGMENT_WORDS.map((word) => ({
+	word,
+	compact: word.replace(/[-_]/g, "").toLowerCase(),
+}));
 
 /** 整个字符串长得像标识符。 */
 const LOOKS_LIKE_IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
@@ -139,16 +142,24 @@ function hasRun(segments, compact) {
 /** 一串段命中的按段拼接词。 */
 function segmentWordsOf(run, segments) {
 	const subscriptionRef = run === "subscriptionGroupId" || run === "confirmSubscriptionGroupId";
-	return SEGMENT_WORDS.filter(
-		(word) => !(subscriptionRef && word === "group_id") && hasRun(segments, compactOf(word)),
-	);
+	const hits = [];
+	for (const { word, compact } of SEGMENT_RULES) {
+		if (subscriptionRef && word === "group_id") continue;
+		if (hasRun(segments, compact)) hits.push(word);
+	}
+	return hits;
 }
+
+// 同名且未命中的标识符只切段一次。按原名缓存，保留订阅字段的整名豁免。
+const unmatchedIdentifiers = new Set();
 
 /** 一个名字(标识符)命中了词表里的哪些词,按词表顺序;没有给 `[]`。 */
 export function wordsInIdentifier(name) {
+	if (unmatchedIdentifiers.has(name)) return [];
 	const segments = identifierSegments(name.replace(/^#/, ""));
 	const words = segmentWordsOf(name, segments);
 	if (segments.includes(QQ_WORD)) words.push(QQ_WORD);
+	if (words.length === 0) unmatchedIdentifiers.add(name);
 	return words;
 }
 
@@ -514,7 +525,8 @@ describe("核心里不再长出推送平台专有词", () => {
 		}
 	});
 
-	it("表外没有推送平台专有词,棘轮表里的文件不多于上限、也不少于上限", () => {
+	// 共享 CI 上解析并遍历核心源码的语法树曾超过 5 秒，只有真实扫描需要额外时间。
+	it("表外没有推送平台专有词,棘轮表里的文件不多于上限、也不少于上限", { timeout: 15_000 }, () => {
 		expect(
 			auditRatchet(scanRepo(), {
 				allowlist: ALLOWLIST,
