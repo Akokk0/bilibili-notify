@@ -694,7 +694,7 @@ function PreviewContentFields({
 			) : null}
 			{/* 卡片类型由左侧「卡片类型」导航选择;此处只显示当前类型的内容字段。 */}
 			{kind === "change" ? (
-				<Field label={t("cards.changeScene")} code="scene">
+				<Field code="scene">
 					<TSelect
 						value={content.change.scene}
 						onChange={(scene) => setContent((c) => ({ ...c, change: { scene } }))}
