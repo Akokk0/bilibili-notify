@@ -264,7 +264,10 @@ it("聚合资料未返回时不把成员展示为可独立操作的卡片", asyn
 	renderPage();
 	await screen.findByText("抖音乙");
 	expect(screen.queryByText("UP甲")).toBeNull();
-	await act(() => finish());
+	await act(async () => {
+		finish();
+		await result;
+	});
 	await screen.findByText("暂时无法读取聚合信息。请刷新后重试。");
 	expect(screen.queryByText("UP甲")).toBeNull();
 });
