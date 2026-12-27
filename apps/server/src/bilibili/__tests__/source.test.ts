@@ -1939,9 +1939,13 @@ describe("createBiliSource — 登录那一套归来源:造一次、start 第一
 	});
 });
 
-it("内置来源的公共描述符提供可直接绘制的品牌图标", () => {
+it("内置来源提供可离线显示的方形 App 图标", () => {
 	const source = createBiliSource(makeDeps().deps);
-	expect(source.descriptor.icon).toMatch(/^data:image\/svg\+xml;base64,/);
+	const icon = source.descriptor.icon;
+	expect(icon).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+	const png = Buffer.from(icon?.split(",")[1] ?? "", "base64");
+	expect(png.readUInt32BE(16)).toBe(png.readUInt32BE(20));
+	expect(png.includes("tRNS") || png[25] === 6).toBe(true);
 });
 
 it("reads descriptor nouns through both the shared descriptor and existing source instance at use time", () => {

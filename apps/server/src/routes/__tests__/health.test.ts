@@ -189,6 +189,9 @@ describe("GET /api/health/details — 回应的格子", () => {
 		});
 		problems.report({ reporter: "gone", code: "fetch_failed", message: "orphan" });
 		const descriptor = { label: "Push", shortLabel: "P", color: "#112233" };
+		const sourceIcon = "data:image/png;base64,QUJD";
+		const manifestIcon =
+			'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 5h18v14H3z"/></svg>';
 		const entries: ExtensionEntry[] = [
 			{
 				id: "dual",
@@ -197,8 +200,9 @@ describe("GET /api/health/details — 回应的格子", () => {
 				manifest: {
 					id: "dual",
 					name: "Dual",
+					icon: manifestIcon,
 					contributes: {
-						subscription: { label: "Source", supportedFeatures: ["post"] },
+						subscription: { label: "Source", supportedFeatures: ["post"], icon: sourceIcon },
 						push: descriptor,
 					},
 				} as never,
@@ -214,7 +218,12 @@ describe("GET /api/health/details — 回应的格子", () => {
 				state: "settings-invalid",
 				dir: "/unused/bad",
 				detail: "invalid settings",
-				manifest: { id: "bad", name: "Bad", contributes: { push: descriptor } } as never,
+				manifest: {
+					id: "bad",
+					name: "Bad",
+					icon: manifestIcon,
+					contributes: { push: descriptor },
+				} as never,
 			},
 		];
 		const app = createHealthRoute(
@@ -251,6 +260,7 @@ describe("GET /api/health/details — 回应的格子", () => {
 				label: "Dual",
 				shortLabel: "P",
 				color: "#112233",
+				icon: sourceIcon,
 			});
 			expect(body.integrations[0]).toMatchObject({
 				key: "dual",
@@ -265,6 +275,7 @@ describe("GET /api/health/details — 回应的格子", () => {
 			});
 			expect(body.integrations[1]).toMatchObject({
 				key: "bad",
+				descriptor: { icon: manifestIcon },
 				status: "settings-invalid",
 				light: "red",
 				connectionCount: 1,

@@ -131,7 +131,7 @@ describe("描述符图标的纯图标兜底", () => {
 		expect(container.textContent).toBe("");
 	});
 
-	it("单色图片图标保留来源轮廓，并使用周围的文字颜色", () => {
+	it("在反白标题里保留来源图片的原色，带底图标不能变成实心色块", () => {
 		render(
 			<span style={{ color: "white" }}>
 				<DescriptorIcon
@@ -142,9 +142,7 @@ describe("描述符图标的纯图标兜底", () => {
 			</span>,
 		);
 		const icon = screen.getByRole("img", { name: "桥接平台" });
-		const shape = icon.firstElementChild as HTMLElement;
-		expect(getComputedStyle(shape).backgroundColor).toBe(getComputedStyle(icon).color);
-		expect(shape.style.mask).toContain(IMAGE);
+		expect(icon.querySelector("img")?.getAttribute("src")).toBe(IMAGE);
 	});
 
 	it.each([

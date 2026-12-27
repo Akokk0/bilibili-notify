@@ -215,7 +215,11 @@ describe("SubscriptionDialog × 拓展订阅", () => {
 		const id = `MS4wLjABAAAA${"long-creator-id".repeat(5)}`;
 		const sub = extSub({ identity: { sourceKey: "douyin", externalId: id } });
 		sub.cachedProfile = { name: "抖音那位", followers: 10477000, refreshedAt: "t" };
-		renderDialog(sub, platform({ externalIdNoun: "作者 ID" }));
+		const icon = "data:image/png;base64,AA==";
+		renderDialog(sub, platform({ externalIdNoun: "作者 ID", icon }));
+		expect(
+			screen.getByRole("img", { name: "抖音" }).querySelector("img")?.getAttribute("src"),
+		).toBe(icon);
 		expect(
 			screen
 				.getByRole("img", { name: "抖音" })
