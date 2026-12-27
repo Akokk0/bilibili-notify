@@ -329,6 +329,100 @@ describe("CreatorMemoryStore", () => {
 		await store.close();
 	});
 
+	it("keeps edits and deletions across restart and dissolution, including duplicate member entries", async () => {
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		const a = { sourceKey: "bilibili", externalId: "1" };
+		const b = { sourceKey: "douyin", externalId: "2" };
+		const key = groupMemoryIdentity("grp-edit");
+		for (const member of [a, b]) {
+			await store.addMemory(member, { content: "旧昵称", source: "manual" });
+			await store.addMemory(member, { content: "已撤回", source: "chat" });
+			await store.recordComment(member, {
+				postId: "p1",
+				postSummary: "作品",
+				comment: "旧点评",
+				url: "",
+			});
+		}
+		await store.mergeIntoGroup(key.externalId, [a, b]);
+		for (const item of (await store.get(key)).memories) {
+			if (item.content === "旧昵称") await store.updateMemory(key, item.id, { content: "新昵称" });
+			else await store.deleteMemory(key, item.id);
+		}
+		await store.clearComments(key);
+		await store.close();
+
+		const reopened = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		await reopened.mergeIntoGroup(key.externalId, [a, b]);
+		expect((await reopened.get(key)).memories.map((m) => m.content)).toEqual(["新昵称"]);
+		await reopened.copyGroupToMembers(key.externalId, [a, b], { removeGroupFile: true });
+		for (const member of [a, b]) {
+			const record = await reopened.get(member);
+			expect(record.memories.map((m) => m.content)).toEqual(["新昵称"]);
+			expect(record.recentComments).toEqual([]);
+		}
+		await reopened.close();
+	});
+
+	it("does not restore the last deleted memory on detachment", async () => {
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		const member = { sourceKey: "bilibili", externalId: "1" };
+		const key = groupMemoryIdentity("grp-clear");
+		const added = await store.addMemory(member, { content: "删除我", source: "manual" });
+		if (!added.ok) throw new Error("expected a saved memory");
+		await store.mergeIntoGroup(key.externalId, [member]);
+		await store.deleteMemory(key, added.item.id);
+		await store.copyGroupToMembers(key.externalId, [member]);
+		expect((await store.get(member)).memories).toEqual([]);
+		await store.close();
+	});
+
+	it("keeps overflow private until detachment even when space opens in the group", async () => {
+		let tick = 0;
+		const now = () => new Date(Date.UTC(2026, 11, 20, 0, 0, tick++));
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger, now });
+		const member = { sourceKey: "bilibili", externalId: "1" };
+		const key = groupMemoryIdentity("grp-cap");
+		await store.recordComment(member, {
+			postId: "extra",
+			postSummary: "",
+			comment: "个人点评",
+			url: "",
+		});
+		for (let i = 0; i < AI_RECENT_COMMENTS_MAX; i++) {
+			await store.recordComment(key, {
+				postId: String(i),
+				postSummary: "",
+				comment: "共享点评",
+				url: "",
+			});
+		}
+		await store.mergeIntoGroup(key.externalId, [member]);
+		await store.clearComments(key);
+		await store.mergeIntoGroup(key.externalId, [member]);
+		expect((await store.get(key)).recentComments).toEqual([]);
+		await store.copyGroupToMembers(key.externalId, [member]);
+		expect((await store.get(member)).recentComments.map((c) => c.postId)).toEqual(["extra"]);
+		await store.mergeIntoGroup(key.externalId, [member]);
+		expect((await store.get(key)).recentComments.map((c) => c.postId)).toEqual(["extra"]);
+		await store.close();
+	});
+
+	it("does not overwrite an unreadable group or consume members during recovery", async () => {
+		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
+		const member = { sourceKey: "bilibili", externalId: "1" };
+		const key = groupMemoryIdentity("grp-recover");
+		await store.addMemory(member, { content: "个人记忆", source: "manual" });
+		await store.addMemory(key, { content: "原有记忆", source: "manual" });
+		vi.mocked(readFile).mockRejectedValueOnce(
+			Object.assign(new Error("read failed"), { code: "EIO" }),
+		);
+		await expect(store.mergeIntoGroup(key.externalId, [member])).rejects.toThrow();
+		expect((await store.get(key)).memories.map((m) => m.content)).toEqual(["原有记忆"]);
+		expect((await store.get(member)).memories.map((m) => m.content)).toEqual(["个人记忆"]);
+		await store.close();
+	});
+
 	it("copies group memories back to members and optionally removes group file", async () => {
 		const store = createCreatorMemoryStore({ dataRoot, logger: silentLogger });
 		const groupKey = groupMemoryIdentity("grp-copy");

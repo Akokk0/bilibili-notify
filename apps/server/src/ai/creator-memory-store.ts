@@ -65,6 +65,7 @@ const RecentCommentSchema = z.object({
 
 const CreatorMemoryFileSchema = z.object({
 	version: z.literal(1),
+	mergedInto: z.string().optional(),
 	identity: z.object({
 		sourceKey: z.string(),
 		externalId: z.string(),
@@ -202,31 +203,28 @@ export function createCreatorMemoryStore(opts: {
 
 	async function readFileRecord(
 		filePath: string,
-		fallbackIdentity?: Identity,
+		mode: "lenient" | "strict" = "lenient",
 	): Promise<CreatorMemoryFile | null> {
 		let raw: string;
 		try {
 			raw = await readFile(filePath, "utf8");
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+			if (mode === "strict") throw err;
 			logger.warn(logText("log.memory.readFailed"), { path: filePath }, err);
-			return fallbackIdentity ? emptyFile(fallbackIdentity) : null;
+			return null;
 		}
 		try {
-			const parsed = CreatorMemoryFileSchema.safeParse(JSON.parse(raw));
-			if (!parsed.success) {
-				logger.warn(logText("log.memory.corruptFile"), { path: filePath });
-				return null;
-			}
-			return parsed.data;
+			return CreatorMemoryFileSchema.parse(JSON.parse(raw));
 		} catch (err) {
+			if (mode === "strict") throw err;
 			logger.warn(logText("log.memory.corruptFile"), { path: filePath }, err);
 			return null;
 		}
 	}
 
 	async function readForWrite(identity: Identity): Promise<CreatorMemoryFile> {
-		return (await readFileRecord(fileOf(identity), identity)) ?? emptyFile(identity);
+		return (await readFileRecord(fileOf(identity))) ?? emptyFile(identity);
 	}
 
 	async function writeRecord(identity: Identity, record: CreatorMemoryFile): Promise<void> {
@@ -256,7 +254,7 @@ export function createCreatorMemoryStore(opts: {
 		},
 
 		async get(identity) {
-			const rec = await readFileRecord(fileOf(identity), identity);
+			const rec = await readFileRecord(fileOf(identity));
 			if (!rec) {
 				return { identity, memories: [], recentComments: [] };
 			}
@@ -382,50 +380,67 @@ export function createCreatorMemoryStore(opts: {
 
 		async mergeIntoGroup(subscriptionGroupId, sourceIdentities) {
 			if (sourceIdentities.length === 0) return;
-			const sourceRecords = await Promise.all(
-				sourceIdentities.map((id) =>
-					writes.run(queueKey(id), () => readFileRecord(fileOf(id), id)),
-				),
-			);
 			const target = groupMemoryIdentity(subscriptionGroupId);
-			await writes.run(queueKey(target), async () => {
-				const existing = await readFileRecord(fileOf(target), target);
+			await writes.run([queueKey(target), ...sourceIdentities.map(queueKey)], async () => {
+				const existing = await readFileRecord(fileOf(target), "strict");
+				const sources = [];
+				for (const identity of sourceIdentities) {
+					const record = await readFileRecord(fileOf(identity), "strict");
+					if (!record || (existing && record.mergedInto === subscriptionGroupId)) continue;
+					if (record.memories.length || record.recentComments.length)
+						sources.push({ identity, record });
+				}
+				if (sources.length === 0) return;
 				const memories = mergeMemoryItems([
 					existing?.memories ?? [],
-					...sourceRecords.map((r) => r?.memories ?? []),
+					...sources.map(({ record }) => record.memories),
 				]);
 				const recentComments = mergeRecentComments([
 					existing?.recentComments ?? [],
-					...sourceRecords.map((r) => r?.recentComments ?? []),
+					...sources.map(({ record }) => record.recentComments),
 				]);
-				if (!existing && memories.length === 0 && recentComments.length === 0) return;
+				// 先落盘共享本，再移走已并入的个人条目。重启时重复执行仍可按内容和作品去重。
 				await writeRecord(target, { ...(existing ?? emptyFile(target)), memories, recentComments });
+				const shared = new Set(memories.map((item) => normalizeMemoryKey(item.content)));
+				const posts = new Set(recentComments.map((item) => item.postId));
+				for (const { identity, record } of sources) {
+					const remaining = record.memories.filter(
+						(item) => !shared.has(normalizeMemoryKey(item.content)),
+					);
+					const comments = record.recentComments.filter((item) => !posts.has(item.postId));
+					if (!remaining.length && !comments.length) {
+						await rm(fileOf(identity), { force: true });
+						continue;
+					}
+					// 超出共享上限的条目留给本人，不能因为重启填补刚刚清空的位置。
+					await writeRecord(identity, {
+						...record,
+						mergedInto: subscriptionGroupId,
+						memories: remaining,
+						recentComments: comments,
+					});
+				}
 			});
 		},
 
 		async copyGroupToMembers(subscriptionGroupId, targetIdentities, copyOpts) {
-			const groupTarget = groupMemoryIdentity(subscriptionGroupId);
-			const groupRec = await writes.run(queueKey(groupTarget), () =>
-				readFileRecord(fileOf(groupTarget), groupTarget),
-			);
-			if (groupRec && (groupRec.memories.length > 0 || groupRec.recentComments.length > 0)) {
-				for (const memberIdentity of targetIdentities) {
-					await writes.run(queueKey(memberIdentity), async () => {
-						const current = await readForWrite(memberIdentity);
-						const memories = mergeMemoryItems([groupRec.memories, current.memories]);
-						const recentComments = mergeRecentComments([
-							groupRec.recentComments,
-							current.recentComments,
-						]);
-						await writeRecord(memberIdentity, { ...current, memories, recentComments });
+			const target = groupMemoryIdentity(subscriptionGroupId);
+			await writes.run([queueKey(target), ...targetIdentities.map(queueKey)], async () => {
+				const group = await readFileRecord(fileOf(target), "strict");
+				if (!group) return;
+				for (const identity of targetIdentities) {
+					const current = (await readFileRecord(fileOf(identity), "strict")) ?? emptyFile(identity);
+					if (!group.memories.length && !group.recentComments.length && !current.mergedInto)
+						continue;
+					await writeRecord(identity, {
+						...current,
+						mergedInto: undefined,
+						memories: mergeMemoryItems([group.memories, current.memories]),
+						recentComments: mergeRecentComments([group.recentComments, current.recentComments]),
 					});
 				}
-			}
-			if (copyOpts?.removeGroupFile) {
-				await writes.run(queueKey(groupTarget), async () => {
-					await rm(fileOf(groupTarget), { force: true });
-				});
-			}
+				if (copyOpts?.removeGroupFile) await rm(fileOf(target), { force: true });
+			});
 		},
 
 		close() {
