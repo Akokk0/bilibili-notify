@@ -16,6 +16,8 @@ type Enabled = Map<ChangeKey, { ready: boolean }>;
 export type RecordChangeBaselines = (observed: Partial<Record<ChangeKey, boolean>>) => {
 	patch: SubscriptionState | undefined;
 	compare(key: ChangeKey): boolean;
+	/** 旧请求落后于新一轮的首次有效值时，不能覆盖新值。 */
+	superseded(key: ChangeKey): boolean;
 };
 
 function readyKeys(enabled: Enabled): ChangeKey[] {
@@ -74,7 +76,7 @@ export function createChangeBaselines(opts: {
 
 	return {
 		refresh,
-		/** 收到上报时记下启用周期，和缓存一起提交时只认这次实际取得的字段。 */
+		/** 开始拉取或收到上报时记下启用周期，和缓存一起提交时只认这次实际取得的字段。 */
 		capture(id: string): RecordChangeBaselines {
 			if (!entries.has(id)) {
 				const sub = opts.subscription(id);
@@ -95,6 +97,10 @@ export function createChangeBaselines(opts: {
 				}
 				return {
 					patch: added && enabled ? { [field]: readyKeys(enabled) } : undefined,
+					superseded: (key) => {
+						const current = enabled?.get(key);
+						return !!current?.ready && current !== started?.get(key);
+					},
 					compare: (key: ChangeKey) =>
 						comparable.has(key) && entries.get(id)?.get(key) === started?.get(key),
 				};

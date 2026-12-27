@@ -84,7 +84,9 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 
 **变更提醒**按来源声明的能力展示。个人资料、直播间资料的总开关各自批量切换可用子项，只支持一项时直接显示该项。订阅的 `pausedChanges.defaults` 和 `pausedChanges.targets` 分别记住默认设置和各自定义目标暂停前的选择，聚合编辑同样按成员保存。恢复时只启用来源仍支持的项目。监听和投递仍按七项独立的特性开关和路由判断。旧目标只有在勾选全部旧订阅项且没有附加项覆盖时才跟随新增项目。
 
-个人资料使用 `fetchProfile`，固定房间资料经 `reportLive({ kind: "room" })` 独立上报，不创建直播场次。七项各自记录首次有效值。关闭某项、停用成员或暂停聚合会撤销对应的记录，恢复时不追发。持续启用的项目跨重启继续比较。头像版本与图库引用分开记录，以免下载失败后补图重复提醒。
+个人资料使用 `fetchProfile`，固定房间资料经 `reportLive({ kind: "room" })` 独立上报，不创建直播场次。七项各自记录首次有效值。关闭某项、停用成员或暂停聚合会撤销对应的记录，恢复时不追发。持续启用的项目跨重启继续比较。
+
+开始拉取个人资料或收到上报时，按项记下当前启用周期。重新开启后，旧请求的结果不能建立或覆盖新一轮的比较值。来源返回的缓存粉丝团名仅供展示，只有本次查询确认的名称参与比较。头像版本各自与图库引用分开记录，下载失败后补图不重复提醒。
 
 **资料缓存**是 `SubscriptionStateStore`（`apps/server/src/runtime/subscription-state-store.ts`，`<数据根>/runtime/subscription-state.json`，按订阅 id）里的 `cachedProfile: CreatorProfile { name, avatar?, bio?, followers?, fanClubName?, refreshedAt }`。它**不是配置**：写它不发 `config-changed`（那一档会重建路由表、通知拓展、让来源 reconcile），面板看得见的名字 / 头像 / 粉丝变了才经 `runtime/profile-cache.ts` 合并发 `subscription-profiles-changed`。`GET /api/subscriptions` 在 `subscriptionView` 里把它 join 进 视图。
 

@@ -45,6 +45,10 @@ export interface SubscriptionState {
 	cachedProfile?: CreatorProfile;
 	/** 来源最近观察到的头像版本，取图失败时仍用它去重。 */
 	avatarRevision?: string;
+	/** 面板展示的图片对应的版本。取图失败时保留旧图，但不能拿它参与下一次变更对比。 */
+	avatarImageRevision?: string;
+	/** 只有来源本次确认的粉丝团名才参与变更比较，展示缓存可能来自其他请求。 */
+	confirmedFanClubName?: string;
 	/** 房间资料跨场次保留。固定封面记去掉查询参数的地址，开启封面提醒时再存图库引用。 */
 	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & {
 		coverUrl?: string;

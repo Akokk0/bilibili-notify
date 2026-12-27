@@ -404,7 +404,7 @@ describe("新建拓展订阅", () => {
 		// 真实那一路:订阅落盘 → 拓展收到通知 → `ctx.reportProfile` 经全进程唯一的资料缓存写口写进来。
 		const listening = runtime.bus.on("subscription-changed", ({ ops }) => {
 			if (ops.some((op) => op.kind === "add" && op.sub.id === SUB_ID)) {
-				void runtime.profileCache.write(SUB_ID, { name: "拓展先报的" });
+				void runtime.profileCache.prepareWrite(SUB_ID)({ name: "拓展先报的" });
 			}
 		});
 		try {

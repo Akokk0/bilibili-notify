@@ -194,6 +194,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	/** 拉一条在册来源的订阅;失败只跳过这一条,资料缓存保持上一次的数。 */
 	async function refreshOne(sub: Subscription): Promise<void> {
 		const identity = subscriptionIdentityOf(sub);
+		const write = opts.profileCache.prepareWrite(sub.id);
 		let result: Result<SourceProfileReport>;
 		try {
 			result = await opts.fetchProfile(identity, opts.serviceCtx.signal);
@@ -236,7 +237,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		}
 		let changed = false;
 		try {
-			changed = await opts.profileCache.write(sub.id, {
+			changed = await write({
 				name: profile.name,
 				...(profile.displayId === undefined ? {} : { displayId: profile.displayId }),
 				...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),

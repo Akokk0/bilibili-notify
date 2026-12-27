@@ -147,11 +147,12 @@ describe("createAppRuntime 的 flush 段", () => {
 		);
 		// 上报这条路经的必须是 runtime 上那一个 writer(资料刷新在 index.ts 里拿的也是它),
 		// 各建一个实例的话同一条订阅的两次写互盖、一次变化发两次事件。
-		const write = vi.spyOn(runtime.profileCache, "write");
+		const prepare = vi.spyOn(runtime.profileCache, "prepareWrite");
 		runtime.profileReports.report([SUB.id], { name: "甲" });
 
 		await vi.waitFor(() => expect(events).toEqual([[SUB.id]]));
-		expect(write).toHaveBeenCalledWith(SUB.id, expect.objectContaining({ name: "甲" }));
+		expect(prepare).toHaveBeenCalledWith(SUB.id);
+		expect(runtime.subscriptionStateStore.get(SUB.id)?.cachedProfile?.name).toBe("甲");
 		// 合并窗口过去之后再等一小会:没有第二个 writer 补发同一批。
 		await new Promise((resolve) => setTimeout(resolve, 350));
 		expect(events).toEqual([[SUB.id]]);
@@ -172,7 +173,7 @@ describe("createAppRuntime 的 flush 段", () => {
 			await gate;
 			return true;
 		});
-		const writing = runtime.profileCache.write(SUB.id, { name: "乙" });
+		const writing = runtime.profileCache.prepareWrite(SUB.id)({ name: "乙" });
 		await vi.waitFor(() => expect(runtime.profileImages.keep).toHaveBeenCalledWith(OLD_AVATAR));
 
 		let closed = false;
