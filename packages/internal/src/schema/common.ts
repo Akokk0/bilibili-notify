@@ -145,7 +145,7 @@ export type ScheduleSettingsPartial = z.infer<typeof ScheduleSettingsPartialSche
  */
 export const LiveStartSettingsSchema = z.object({
 	catchUpOnBoot: z.boolean(),
-	/** 不推送来源标记为受限(需要口令/密码才能观看)的直播。缺省 `false` = 照旧推送。 */
+	/** 不推送来源确认需要口令或特定观看权限的直播。默认关闭。 */
 	isRestrictedLiveFilterEnabled: z
 		.boolean()
 		.default(DEFAULT_LIVE_START.isRestrictedLiveFilterEnabled),

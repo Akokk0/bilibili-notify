@@ -435,6 +435,7 @@ const SOURCE_DESCRIPTOR_MEMBERS = {
 	icon: ["P50"],
 	searchAccepts: ["P50"],
 	supportedFeatures: ["P50"],
+	supportsLiveAccessCheck: ["P50"],
 	supportedExtras: ["P50"],
 	featureHints: ["P50"],
 	postTemplates: ["P50"],
@@ -1030,6 +1031,9 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		});
 		expect(sources.find((one) => one.key === "bilibili")?.descriptor.label).toBe("B 站");
 		expect(sources.find((one) => one.key === "bilibili")?.descriptor.colorByExternalId).toBe(true);
+		expect(sources.find((one) => one.key === "bilibili")?.descriptor.supportsLiveAccessCheck).toBe(
+			true,
+		);
 		drove("P50");
 	});
 

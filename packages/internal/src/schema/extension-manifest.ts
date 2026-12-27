@@ -42,7 +42,7 @@ export const EXTENSION_VIEWER_ENTER_REVISION = 9;
 export const EXTENSION_API_RANGE: ExtensionApiRange = Object.freeze({
 	min: 1,
 	current: 1,
-	revision: 14,
+	revision: 15,
 });
 
 /**
@@ -646,6 +646,7 @@ const ContributesSchema = z
 					.optional(),
 				/** 这个源能报的几种特性,见 {@link SupportedFeaturesSchema}。 */
 				supportedFeatures: SupportedFeaturesSchema,
+				supportsLiveAccessCheck: z.boolean().optional(),
 				postTemplates: z
 					.partialRecord(z.enum(POST_TEMPLATE_KEYS), z.string().trim().min(1).max(4096))
 					.optional(),
@@ -736,6 +737,21 @@ export const ExtensionManifestSchema = z
 		/** 开哪几口、每口的声明 —— `provides` 由它的键推出来。 */
 		contributes: ContributesSchema,
 	})
+	.refine(
+		(manifest) =>
+			manifest.contributes.subscription?.supportsLiveAccessCheck === undefined ||
+			(manifest.apiRevision ?? 0) >= 15,
+		{ path: ["apiRevision"], message: "supportsLiveAccessCheck requires apiRevision 15" },
+	)
+	.refine(
+		({ contributes: { subscription } }) =>
+			!subscription?.supportsLiveAccessCheck ||
+			LIVE_TEMPLATE_KEYS.some((key) => subscription.supportedFeatures.includes(key)),
+		{
+			path: ["contributes", "subscription", "supportsLiveAccessCheck"],
+			message: "supportsLiveAccessCheck requires a live feature",
+		},
+	)
 	.refine(
 		(manifest) =>
 			!manifest.contributes.subscription?.supportedFeatures.includes("viewerChat") ||

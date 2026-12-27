@@ -526,6 +526,7 @@ function subscriptionOf(
 			key === "externalIdRegex" ||
 			key === "searchAccepts" ||
 			key === "supportedFeatures" ||
+			key === "supportsLiveAccessCheck" ||
 			key === "cardSkin"
 		) {
 			issues.push({ path: here, code: "untranslatable-entry" });

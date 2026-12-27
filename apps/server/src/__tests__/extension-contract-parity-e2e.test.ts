@@ -255,6 +255,11 @@ const SUBSCRIPTION_CELL_ROWS = {
 	searchAccepts: driven(TITLE.subscriptionCells),
 	externalIdRegex: driven(TITLE.externalIdRegex),
 	supportedFeatures: driven(TITLE.subscriptionCells),
+	supportsLiveAccessCheck: {
+		state: "elsewhere",
+		file: "apps/server/src/__tests__/douyin-source-e2e.test.ts",
+		it: "官方抖音包解析博主、同步资料，再把图文、视频和开下播送到所选目标并计入历史统计",
+	},
 	featureHints: {
 		state: "elsewhere",
 		file: "apps/server/src/routes/__tests__/sources-list-route.test.ts",

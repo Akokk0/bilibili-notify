@@ -222,6 +222,22 @@ describe("GET /api/sources", () => {
 		expect(body.sources[1]?.descriptor).not.toHaveProperty("supportedExtras");
 	});
 
+	it("观看限制能力跟随来源描述符，旧直播拓展不会被默认视为支持", async () => {
+		const live = { label: "直播", supportedFeatures: ["liveStart"] };
+		const { body } = await boot({
+			sources: { bilibili: sourceOf({ descriptor: BILI_SOURCE_DESCRIPTOR }) },
+			entries: [
+				extensionEntry("older", "disabled", live),
+				extensionEntry("newer", "disabled", { ...live, supportsLiveAccessCheck: true }),
+			],
+		});
+		expect(body.sources.map(({ descriptor }) => descriptor.supportsLiveAccessCheck)).toEqual([
+			true,
+			undefined,
+			true,
+		]);
+	});
+
 	it("has 由宿主看来源实现了哪些可选成员推出来", async () => {
 		const { body } = await boot({
 			sources: {

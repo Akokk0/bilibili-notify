@@ -170,6 +170,7 @@ export const BILI_SOURCE_DESCRIPTOR: SourceDescriptor = {
 			superchat: t("bilibili.source.featureHints.superchat"),
 		};
 	},
+	supportsLiveAccessCheck: true,
 	supportedExtras: ["atAllPost", "atAllLiveStart", "wordcloud", "liveSummary"],
 	membershipPrograms: [GUARD_PROGRAM],
 };
