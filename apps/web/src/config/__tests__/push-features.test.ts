@@ -18,7 +18,7 @@ import { i18n } from "../../i18n";
 import { FEATURE_KEYS } from "../../types/domain";
 import { FEATURE_DESCRIPTORS, familyTone, PUSH_STATUS_META, PUSH_TONE } from "../push-features";
 
-/** 八把特性键,字面量 —— 与活的 FEATURE_KEYS 另有一条对表;少一个就是有特性没上色。 */
+/** 特性键字面量 —— 与活的 FEATURE_KEYS 另有一条对表;少一个就是有特性没上色。 */
 const FEATURES = [
 	"post",
 	"liveStart",
@@ -28,38 +28,51 @@ const FEATURES = [
 	"superchat",
 	"viewerChat",
 	"viewerEnter",
+	"profileName",
+	"profileAvatar",
+	"profileBio",
+	"fanClubName",
+	"liveTitle",
+	"liveArea",
+	"liveCover",
 ] as const;
+
+const FAMILIES = ["live", "membership", "post", "profile", "superchat"] as const;
+const familyColors = FAMILIES.map((key) => PUSH_TONE[key]);
 
 const SRC_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
 describe("FEATURE_DESCRIPTORS", () => {
-	it("八把特性键一个不少、一个不多(字面量与活的 FEATURE_KEYS 两头都对)", () => {
+	it("特性键一个不少、一个不多(字面量与活的 FEATURE_KEYS 两头都对)", () => {
 		expect(Object.keys(FEATURE_DESCRIPTORS).sort()).toEqual([...FEATURES].sort());
 		expect(Object.keys(FEATURE_DESCRIPTORS).sort()).toEqual([...FEATURE_KEYS].sort());
 	});
 
-	it("家族取值是特性键那套的说法:live / post / superchat / membership,没有 0.x 的 dynamic / sc / guard", () => {
+	it("推送家族各有配色，衍生能力另有配色", () => {
 		const families = new Set(Object.values(FEATURE_DESCRIPTORS).map((d) => d.family));
-		expect([...families].sort()).toEqual(["live", "membership", "post", "superchat"]);
-		expect(Object.keys(PUSH_TONE).sort()).toEqual(
-			["derived", "live", "membership", "post", "superchat"].sort(),
-		);
+		expect([...families].sort()).toEqual([...FAMILIES].sort());
+		expect(Object.keys(PUSH_TONE).sort()).toEqual(["derived", ...FAMILIES].sort());
 	});
 
-	it("四个家族色互不相同 —— 撞色就等于两种推送分不开", () => {
-		const family = [PUSH_TONE.live, PUSH_TONE.post, PUSH_TONE.superchat, PUSH_TONE.membership];
-		expect(new Set(family).size).toBe(family.length);
+	it("各家族色互不相同 —— 撞色就等于两种推送分不开", () => {
+		expect(new Set(familyColors).size).toBe(familyColors.length);
 	});
 
-	it("familyTone:直播家族五把全归粉,其余各归各的", () => {
+	it("familyTone 按家族归色，直播间资料归直播，个人资料单独归色", () => {
 		for (const s of [
 			"liveStart",
 			"liveStreaming",
 			"liveEnd",
 			"viewerEnter",
 			"viewerChat",
+			"liveTitle",
+			"liveArea",
+			"liveCover",
 		] as const) {
 			expect(`${s} → ${familyTone(s)}`).toBe(`${s} → ${PUSH_TONE.live}`);
+		}
+		for (const s of ["profileName", "profileAvatar", "profileBio", "fanClubName"] as const) {
+			expect(familyTone(s)).toBe(PUSH_TONE.profile);
 		}
 		expect(familyTone("post")).toBe(PUSH_TONE.post);
 		expect(familyTone("superchat")).toBe(PUSH_TONE.superchat);
@@ -88,6 +101,13 @@ describe("FEATURE_DESCRIPTORS", () => {
 			superchat: ["SC", "SC"],
 			viewerChat: ["弹幕", "特别弹幕"],
 			viewerEnter: ["进房", "特别进房"],
+			profileName: ["昵称变更", "昵称变更"],
+			profileAvatar: ["头像变更", "头像变更"],
+			profileBio: ["签名变更", "签名变更"],
+			fanClubName: ["粉丝团名称变更", "粉丝团名称变更"],
+			liveTitle: ["直播间标题变更", "直播间标题变更"],
+			liveArea: ["直播分区变更", "直播分区变更"],
+			liveCover: ["直播封面变更", "直播封面变更"],
 		});
 	});
 
@@ -159,7 +179,7 @@ describe("没有第二份推送色表", () => {
 	});
 
 	/**
-	 * 判据是「**四个家族色里凑齐三个以上**」而不是「出现任何一个」—— 那才是一张
+	 * 判据是「**家族色里凑齐三个以上**」而不是「出现任何一个」—— 那才是一张
 	 * 色表的签名。单独一个不算:Dashboard 的日志级别表里 info 用 `#00AEEC`,那是
 	 * 「信息=蓝」这个语义,与推送类型无关,不该被这条拦下来。
 	 *
@@ -174,7 +194,6 @@ describe("没有第二份推送色表", () => {
 	 * 「就地抄一份」在那儿是最省事的选择,也就最容易复发。
 	 */
 	it("两个目录里都不再出现成套的家族色字面量", async () => {
-		const hexes = [PUSH_TONE.live, PUSH_TONE.post, PUSH_TONE.superchat, PUSH_TONE.membership];
 		const findings: string[] = [];
 		for (const [root, label] of ROOTS) {
 			for (const rel of await sources(root)) {
@@ -184,7 +203,7 @@ describe("没有第二份推送色表", () => {
 					.replace(/\/\*[\s\S]*?\*\//g, "")
 					.replace(/\/\/.*$/gm, "")
 					.toLowerCase();
-				const hit = hexes.filter((h) => src.includes(h.toLowerCase()));
+				const hit = familyColors.filter((h) => src.includes(h.toLowerCase()));
 				if (hit.length >= 3) findings.push(`${label}/${rel}: ${hit.join(" ")}`);
 			}
 		}
@@ -230,7 +249,7 @@ describe("没有第二份推送色表", () => {
 	 * 与 kind 无关,所以名字里刻意避开 `tone` 那个词(本仓库里 tone 特指推送家族色)。
 	 *
 	 * 但它确实有条把两者混起来的路:往里塞一整套家族色,于是又成了第二张推送色表。
-	 * 判据同上面那条 —— 四个家族色凑齐三个以上才算,单独撞一个不算:`persona` 那抹
+	 * 判据同上面那条 —— 家族色凑齐三个以上才算,单独撞一个不算:`persona` 那抹
 	 * 暖黄与 `PUSH_TONE.superchat` **恰好同值而不同义**(特别关注弹幕自己的推送色是绿的),
 	 * 那是巧合,已在表里写明「SC 调色时这里不跟着动」。
 	 *
@@ -245,8 +264,7 @@ describe("没有第二份推送色表", () => {
 			.replace(/\/\*[\s\S]*?\*\//g, "")
 			.replace(/\/\/.*$/gm, "")
 			.toLowerCase();
-		const hexes = [PUSH_TONE.live, PUSH_TONE.post, PUSH_TONE.superchat, PUSH_TONE.membership];
-		const hit = hexes.filter((h) => src.includes(h.toLowerCase()));
+		const hit = familyColors.filter((h) => src.includes(h.toLowerCase()));
 		expect(hit.length < 3, `凑齐了 ${hit.join(" ")} —— 这已经是一张推送色表了`).toBe(true);
 	});
 });
