@@ -24,7 +24,7 @@ import { z } from "zod";
 import { t as serverText } from "../i18n/index.js";
 import { dataPath, hostPath } from "./roots.js";
 
-/** 格式 3 在聚合订阅中保存独立的定时锐评配置（ADR-0059 修订）。 */
+/** 格式 3 在聚合订阅中保存独立的定时锐评配置（ADR-0059 修订），并补齐七项资料变更提醒路由。 */
 export const FORMAT_VERSION = 3;
 
 /** 每一代根上的那份说明。 */

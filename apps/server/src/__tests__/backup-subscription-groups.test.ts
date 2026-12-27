@@ -68,6 +68,10 @@ describe("聚合订阅", () => {
 					...(schemaVersion === 24 && { subscriptionGroups: [] }),
 				},
 			});
+			await expect(
+				svc.importBackup({ envelope: { ...envelope, schemaVersion: 25 }, mode: "merge" }),
+			).rejects.toMatchObject({ code: "invalid" });
+			expect(store.getSubscriptions()).toEqual([]);
 			await svc.importBackup({ envelope, mode: "merge" });
 			expect(store.getSubscription(account.id)?.routing.liveTitle).toEqual([follow]);
 			await store.patchSubscription(account.id, {

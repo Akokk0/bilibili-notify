@@ -104,6 +104,59 @@ it("升级不能沿软链改写旧配置，纠正后可重试，旧行默认独�
 	expect(await selectGeneration(options)).toMatchObject({ kind: "use", seq: 2 });
 });
 
+it.each([1, 2])("格式 %i 升级时仅给原本跟随的目标写入七种变更路由", async (formatVersion) => {
+	const from = await placeGeneration(1, { formatVersion });
+	const path = join("config", "subscriptions.json");
+	await mkdir(join(from, "config"));
+	const follow = "10000000-0000-4000-8000-000000000001";
+	const customOff = "10000000-0000-4000-8000-000000000002";
+	const customOn = "10000000-0000-4000-8000-000000000003";
+	const postOnly = "10000000-0000-4000-8000-000000000004";
+	const all = [follow, customOff, customOn];
+	const row = {
+		id: "10000000-0000-4000-8000-000000000005",
+		identity: { sourceKey: "demo", externalId: "123" },
+		enabled: true,
+		routing: {
+			post: [...all, postOnly],
+			liveStart: all,
+			liveStreaming: all,
+			liveEnd: all,
+			membership: all,
+			superchat: all,
+			viewerChat: all,
+			viewerEnter: all,
+		},
+		extraTargets: { atAllPost: { [customOff]: false }, liveSummary: { [customOn]: true } },
+		overrides: {},
+	};
+	const bad = { ...row, id: "invalid" };
+	const data = { tags: [], ...(formatVersion === 2 && { groups: [] }), subscriptions: [row, bad] };
+	const raw = JSON.stringify(data);
+	await writeFile(join(from, path), raw);
+	const partial = join(generations, "2.partial");
+	await mkdir(partial);
+	await upgradeGeneration(from, partial, formatVersion);
+	const upgraded = JSON.parse(await readFile(join(partial, path), "utf8"));
+	expect(upgraded.subscriptions).toEqual([
+		{
+			...row,
+			routing: {
+				...row.routing,
+				profileName: [follow],
+				profileAvatar: [follow],
+				profileBio: [follow],
+				fanClubName: [follow],
+				liveTitle: [follow],
+				liveArea: [follow],
+				liveCover: [follow],
+			},
+		},
+		bad,
+	]);
+	expect(await readFile(join(from, path), "utf8")).toBe(raw);
+});
+
 it("升级格式 2 时保留聚合与隔离订阅并补齐默认 roastSchedule，拒绝已含 roastSchedule 的格式 2 聚合", async () => {
 	const from = await placeGeneration(1, { formatVersion: 2 });
 	const config = join(from, "config");

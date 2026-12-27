@@ -3,9 +3,7 @@ import { AI_CREATOR_PROMPT_MAX, DEFAULT_ROAST_SCHEDULE } from "../ai";
 // `extrasRecord` 直接从零依赖的词表取:它是内部工具,没必要跟着 EXTRA_KEYS 那批
 // 一起经 ./common 重导出去撑大根入口的 API 面。
 import {
-	BASE_FEATURE_KEYS,
 	CHANGE_KEYS,
-	type ChangeKey,
 	EXTRA_KEYS,
 	extrasRecord,
 	FEATURE_KEYS,
@@ -40,38 +38,13 @@ import { RoastScheduleSchema } from "./roast-schedule";
 export const EXTERNAL_ID_MAX = 256;
 
 /**
- * 路由：每个特性 → PushTarget.id[]。空数组 = 该特性不推。
- * 旧配置可能缺少变更提醒，解析后所有特性都有对应路由。
+ * 每个特性都要给出路由，空数组表示不推。按特性去重，避免同一目标重复推送和记录。
+ * 旧订阅缺少的变更提醒只在升级数据代或导入旧备份时补齐。
  */
-const SubscriptionRoutingObjectSchema = z
-	.object(featuresRecord(() => z.array(z.uuid())))
-	.partial(Object.fromEntries(CHANGE_KEYS.map((key) => [key, true])) as Record<ChangeKey, true>);
-type RoutingInput = z.infer<typeof SubscriptionRoutingObjectSchema>;
-export type SubscriptionRouting = Record<FeatureKey, string[]>;
-
-/**
- * 解析时按 feature 去重 target UUID。重复 UUID 会让同一 feature 对同一目标
- * 重复推送 + 重复 delivery 记录。用**幂等 transform**而非 refine:既归一化
- * 当前/历史数据,又不会让既有含重复项的持久化配置在 parse 时直接 reject。
- */
-function completeRouting(
-	routing: RoutingInput,
-	extraTargets?: SubscriptionExtraTargets,
-): SubscriptionRouting {
-	// 跟随目标在旧路由里全选，且没有单独开关过任何附加项。显式 false 同样是自定义。
-	const following = CHANGE_KEYS.some((key) => routing[key] === undefined)
-		? routing.post.filter(
-				(id) =>
-					BASE_FEATURE_KEYS.every((key) => routing[key].includes(id)) &&
-					!EXTRA_KEYS.some((key) => extraTargets && Object.hasOwn(extraTargets[key], id)),
-			)
-		: [];
-	return featuresRecord((key) => [...new Set(routing[key] ?? following)]);
-}
-
-export const SubscriptionRoutingSchema = SubscriptionRoutingObjectSchema.transform((routing) =>
-	completeRouting(routing),
+export const SubscriptionRoutingSchema = z.object(
+	featuresRecord(() => z.array(z.uuid()).transform((ids) => [...new Set(ids)])),
 );
+export type SubscriptionRouting = z.infer<typeof SubscriptionRoutingSchema>;
 
 /**
  * 订阅的资料缓存，用于 UI 与卡片显示。non-authoritative。
@@ -162,12 +135,6 @@ const PausedChangesSchema = z
 		return paused.defaults || paused.targets ? paused : undefined;
 	});
 
-function completeSubscriptionRouting<
-	T extends { routing: RoutingInput; extraTargets: SubscriptionExtraTargets },
->(sub: T): Omit<T, "routing"> & { routing: SubscriptionRouting } {
-	return { ...sub, routing: completeRouting(sub.routing, sub.extraTargets) };
-}
-
 /**
  * 单 UP 的覆盖配置；任意字段为 undefined 表示继承 GlobalSettings.defaults。
  */
@@ -217,16 +184,15 @@ export const SubscriptionGroupSchema = z.strictObject({
 });
 export type SubscriptionGroup = z.infer<typeof SubscriptionGroupSchema>;
 
-/** 聚合编辑提交的成员推送设置，旧版的路由与整条订阅按同一规则补齐。 */
+/** 聚合编辑提交的成员推送设置与整条订阅共用路由校验。 */
 export const MemberDeliverySchema = z
 	.strictObject({
-		routing: SubscriptionRoutingObjectSchema,
+		routing: SubscriptionRoutingSchema,
 		extraTargets: SubscriptionExtraTargetsSchema,
 		pausedChanges: PausedChangesSchema.optional(),
 		features: SubscriptionOverridesSchema.shape.features,
 		isRestrictedLiveFilterEnabled: z.boolean().optional(),
 	})
-	.transform(completeSubscriptionRouting)
 	.superRefine(refineExtraTargetsWithinRouting);
 
 /**
@@ -354,7 +320,7 @@ export const SubscriptionSchema = z
 		/** 挂的标签,`SubscriptionTag` 的 id(ADR-0034);只许挂标签表里有的,写盘那一层核。 */
 		tagIds: z.array(z.uuid()).default([]),
 		notes: z.string().optional(),
-		routing: SubscriptionRoutingObjectSchema,
+		routing: SubscriptionRoutingSchema,
 		extraTargets: SubscriptionExtraTargetsSchema.default(emptyExtraTargets),
 		pausedChanges: PausedChangesSchema.optional(),
 		overrides: SubscriptionOverridesSchema,
@@ -371,7 +337,6 @@ export const SubscriptionSchema = z
 		/** 特别关注(ADR-0021 决策 17:公共形状);来源不支持的,这一格一直是空的。 */
 		specialViewers: z.array(SpecialViewerSchema).default([]),
 	})
-	.transform(completeSubscriptionRouting)
 	.superRefine(refineExtraTargetsWithinRouting);
 export type Subscription = z.infer<typeof SubscriptionSchema>;
 

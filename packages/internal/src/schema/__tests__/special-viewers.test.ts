@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
+import { featuresRecord } from "../../features";
 import { EXTERNAL_ID_MAX, SpecialViewerSchema, SubscriptionSchema } from "../subscriptions";
 
 describe("SpecialViewerSchema", () => {
@@ -63,16 +64,7 @@ describe("Subscription.specialViewers", () => {
 		id: "11111111-1111-4111-8111-111111111111",
 		identity: { sourceKey: "bilibili", externalId: "10001" },
 		enabled: true,
-		routing: {
-			post: [],
-			liveStart: [],
-			liveStreaming: [],
-			liveEnd: [],
-			membership: [],
-			superchat: [],
-			viewerChat: [],
-			viewerEnter: [],
-		},
+		routing: featuresRecord(() => []),
 		overrides: {},
 	};
 

@@ -181,6 +181,40 @@ async function exists(path: string): Promise<boolean> {
 }
 
 describe("新建拓展订阅", () => {
+	it("整份提交只给出昵称变更路由时拒收，不能把其余提醒也交给原来全选的目标", async () => {
+		const target = ["e2000000-0000-4000-8000-000000000001"];
+		const routing = {
+			post: target,
+			liveStart: target,
+			liveStreaming: target,
+			liveEnd: target,
+			membership: target,
+			superchat: target,
+			viewerChat: target,
+			viewerEnter: target,
+			profileName: target,
+		};
+		expect((await post({ ...extSub(), routing })).status).toBe(400);
+		const { id, identity, extraTargets, routing: empty } = extSub();
+		const grouped = await app.request("/api/subscriptions/groups", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				id: OTHER_ID,
+				name: "同一主播",
+				enabled: true,
+				avatarSubscriptionId: id,
+				memberIds: [id],
+				newMembers: [{ id, identity }],
+				deliveries: [
+					{ id, before: { routing: empty, extraTargets }, after: { routing, extraTargets } },
+				],
+			}),
+		});
+		expect(grouped.status).toBe(400);
+		expect(await listed()).toEqual([]);
+	});
+
 	it("聚合直接添加候选先校验全部来源和头像，失败不留独立订阅，成功后才种资料", async () => {
 		const id = "e1000000-0000-4000-8000-000000000003";
 		const one = {

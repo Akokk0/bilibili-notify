@@ -65,32 +65,18 @@ const LEGACY_FLAGS = {
 };
 
 describe("推送特性与附加项", () => {
-	it("旧路由只有跟随目标继承新增项，全局默认关且逐条覆盖不补值", () => {
-		const old = Object.fromEntries(
-			NEW_KEYS.slice(0, 8).map((k) => [k, k === "post" ? [T1, T2] : [T1]]),
-		);
-		const routes = SubscriptionRoutingSchema.parse(old);
+	it("变更提醒全局默认关，逐条覆盖不补值", () => {
 		const defaults = makeDefaultGlobalSettings().defaults.features;
 		const flags = FeatureFlagsSchema.parse({ ...LEGACY_FLAGS, extras: defaults.extras });
-		for (const k of NEW_KEYS.slice(8)) {
-			expect(routes[k]).toEqual([T1]);
-			expect(flags[k]).toBe(false);
-		}
-		expect(SubscriptionRoutingSchema.parse({ ...routes, profileName: [] }).profileName).toEqual([]);
+		for (const k of NEW_KEYS.slice(8)) expect(flags[k]).toBe(false);
 		expect(FeatureFlagsPartialSchema.parse({ post: true })).toEqual({ post: true });
 	});
 
-	it("旧订阅中单独开关过附加项的目标不继承变更提醒，即使原有路由全部选中", () => {
-		const routing = Object.fromEntries(NEW_KEYS.slice(0, 8).map((key) => [key, [T1, T2, T3]]));
-		const sub = SubscriptionSchema.parse({
-			...SUB_BASE,
-			routing,
-			extraTargets: { atAllPost: { [T2]: false }, liveSummary: { [T3]: true } },
-		});
-		for (const key of NEW_KEYS.slice(8)) expect(sub.routing[key]).toEqual([T1]);
-		expect(sub.routing.post).toEqual([T1, T2, T3]);
-		expect(sub.extraTargets.atAllPost).toEqual({ [T2]: false });
-		expect(sub.extraTargets.liveSummary).toEqual({ [T3]: true });
+	it("路由必须包含全部变更项，显式空数组保留", () => {
+		const old = Object.fromEntries(NEW_KEYS.slice(0, 8).map((key) => [key, [T1]]));
+		expect(SubscriptionRoutingSchema.safeParse(old).success).toBe(false);
+		const routes = SubscriptionRoutingSchema.parse({ ...SUB_BASE.routing, ...old });
+		expect(routes.profileName).toEqual([]);
 	});
 
 	it("暂停前的变更项按选择去重，恢复后不保留空目标表或空对象", () => {
@@ -208,16 +194,10 @@ describe("活 schema 不再认老形状(那是迁移器的事)", () => {
 
 	it("第一代 routing:词云 / 总结的目标不会并进下播,老键被剥掉、liveEnd 只剩它自己那份", () => {
 		const parsed = SubscriptionRoutingSchema.parse({
-			post: [],
-			liveStart: [],
-			liveStreaming: [],
+			...SUB_BASE.routing,
 			liveEnd: [T1],
-			membership: [],
-			superchat: [],
 			wordcloud: [T2],
 			liveSummary: [T3],
-			viewerChat: [],
-			viewerEnter: [],
 		});
 		expect(parsed.liveEnd).toEqual([T1]);
 		expect(Object.keys(parsed).sort()).toEqual([...NEW_KEYS].sort());

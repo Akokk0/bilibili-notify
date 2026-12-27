@@ -13,6 +13,7 @@ import { silentLogger } from "../../__tests__/support/silent-logger.js";
 import { settingsSegment } from "../../bilibili/settings.js";
 import { CONFIG_DIR, type ConfigStore, createConfigStore } from "../../config/store.js";
 import { createNodeMessageBus } from "../../runtime/message-bus.js";
+import { upgradeSubscriptionFile } from "../../runtime/upgrade-generation.js";
 import { migrateZeroGeneration, type ZeroMigrationResult } from "../zero-generation.js";
 
 /** 只在配置仓装载时补齐，不写进 0.x → 格式 1 的冻结迁移产物。 */
@@ -114,6 +115,8 @@ export function useZeroSandbox(prefix: string): ZeroSandbox {
 		return pending;
 	};
 	const load = async () => {
+		// 与开机入口一致，先把冻结的格式 1 产物升级，再交给当前配置仓。
+		await upgradeSubscriptionFile(target);
 		const store = createConfigStore({
 			bootstrap: { server: { host: "127.0.0.1", port: 8787 }, dataDir: zero, logLevel: "info" },
 			dataRoot: target,

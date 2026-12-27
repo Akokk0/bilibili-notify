@@ -209,8 +209,8 @@ function parseRouting(old: unknown) {
 	const { routing } = splitSubscriptionLiveSettings(
 		renameSubscriptionKeys({ routing: migrated }),
 		GLOBAL_LIVE,
-	) as { routing: unknown };
-	return SubscriptionRoutingSchema.parse(routing);
+	) as { routing: Record<string, unknown> };
+	return SubscriptionRoutingSchema.parse({ ...EMPTY_CHANGE_ROUTES, ...routing });
 }
 
 /** 整条 B 站订阅:先迁移(0.x 那一遍)、再改成 1.0 的键、再过 schema(盘上读这份用的就是 `SubscriptionSchema`)。 */
@@ -225,9 +225,15 @@ function parseBili(old: unknown) {
 function parseRenamed(migrated: unknown) {
 	const renamed = renameSubscriptionKeys(migrated);
 	expect(renameSubscriptionKeys(renamed)).toEqual(renamed);
-	const split = splitSubscriptionLiveSettings(renamed, GLOBAL_LIVE);
+	const split = splitSubscriptionLiveSettings(renamed, GLOBAL_LIVE) as {
+		routing: Record<string, unknown>;
+	};
 	expect(splitSubscriptionLiveSettings(split, GLOBAL_LIVE)).toEqual(split);
-	return SubscriptionSchema.parse(split);
+	// 本组也要核对坏行的具体拒收原因。升级数据代时坏行会原样保留，这里给夹具补上当前必填的空路由。
+	return SubscriptionSchema.parse({
+		...split,
+		routing: { ...EMPTY_CHANGE_ROUTES, ...split.routing },
+	});
 }
 
 /**
