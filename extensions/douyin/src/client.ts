@@ -338,8 +338,45 @@ export function createDouyinClient(ctx: ExtensionContext, auth: Session) {
 			if (gate) gate.probe = false;
 		}
 	}
+	// 分享页与登录域不同。只用公开场次 ID 补卡片，不转发账号 Cookie，
+	// 也不让补图接口的拒绝改变账号状态或挡住直播核验。
+	let previewAfter = 0;
+	async function roomPreview(roomId: string, signal: AbortSignal) {
+		if (signal.aborted || Date.now() < previewAfter)
+			return fail("unavailable", message("temporary"));
+		const url = new URL("https://webcast.amemv.com/webcast/room/reflow/info/");
+		url.search = new URLSearchParams({
+			type_id: "0",
+			live_id: "1",
+			room_id: roomId,
+			app_id: "1128",
+		}).toString();
+		const response = await ctx.http.fetch(sign(url), {
+			bare: true,
+			maxRedirects: 0,
+			headers: { "user-agent": userAgent, accept: "application/json" },
+			signal,
+			timeoutMs: 2000,
+			maxBodyBytes: 2 * 1024 * 1024,
+		});
+		if (signal.aborted) return fail("indeterminate", message("cancelled"));
+		if (response.ok && response.isSuccess) {
+			const parsed = response.json();
+			if (parsed.ok && dict(parsed.value).status_code === 0) return ok({ data: parsed.value });
+		}
+		// 单场无分享页不连带其他主播。只有端点级故障或限流才共享退避。
+		let delay = 0;
+		if (!response.ok || response.status >= 500) delay = 15_000;
+		else if (response.status === 429) delay = retryAfter(response.headers.get("retry-after"));
+		else if (response.status === 403 || (response.isSuccess && !response.text().trim()))
+			delay = 300_000;
+		if (delay) previewAfter = Math.max(previewAfter, Date.now() + delay);
+		return fail("unavailable", message("temporary"));
+	}
+
 	return {
 		sessionSignal: auth.sessionSignal,
+		roomPreview,
 		observe: (s: ExtensionSourceContext | undefined) => {
 			observer = s;
 		},

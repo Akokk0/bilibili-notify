@@ -4,7 +4,7 @@
 
 ## 工程与宿主契约
 
-- 官方拓展 ID 为 `douyin`。当前源码要求 `apiVersion: 1`、`apiRevision: 9`，支持直播互动上报与链接解析按需补图（`prepareForCard`）。稳定订阅身份为 `{ sourceKey, externalId }`，其中 `externalId` 是平台的 `sec_uid`。
+- 官方拓展 ID 为 `douyin`。当前源码要求 `apiVersion: 1`、`apiRevision: 15`，支持直播互动上报与链接解析按需补图（`prepareForCard`）。稳定订阅身份为 `{ sourceKey, externalId }`，其中 `externalId` 是平台的 `sec_uid`。
 - 本工程使用 workspace SDK；所有 BN 运行时能力只从 `@bilibili-notify/extension` 获取，构建配置使用其 `/build` 入口。源码不直接依赖宿主或 `internal`，请求、图片、凭据、计时器和问题报告均通过 `ctx`。
 - `activate()` 注册一个带账号和链接解析能力的订阅源。没有拓展专用设置、指令或 AI 工具；没有实现 `fetchPreview`。作品和直播事件交给宿主，由宿主处理目标选择、发送、历史和统计。
 - 官方拓展走主仓打包和市场流程，不需要 `.bn-extension/marketplace.json`。早期 `akokko.douyin` 是独立身份，代码收归不等于凭据或订阅迁移。
@@ -63,6 +63,7 @@ vp run dev:apps
 | 作品列表 | `www.douyin.com/aweme/v1/web/aweme/post/` | `sec_user_id`、`max_cursor`、`count=20`。 |
 | 昵称搜索 | `www.douyin.com/aweme/v1/web/discover/search/` | `keyword`、`search_channel=aweme_user_web`、`count=10`。 |
 | 直播间 | `live.douyin.com/webcast/room/web/enter/` | `web_rid`、`room_id_str`。 |
+| 直播分享页资料 | `webcast.amemv.com/webcast/room/reflow/info/` | 按场次 `room_id` 取补充资料，不携带账号 Cookie。 |
 | 作品详情 | `www.douyin.com/aweme/v1/web/aweme/detail/` | `aweme_id`、`aid=6383`。 |
 
 各端点的参数和签名策略不同：搜索保留其浏览器能力参数及每次请求的新令牌；作品详情在有访客标识时使用精简业务参数和官网 SDK 签名。不要仅为减少重复代码，把所有请求统一为同一套查询参数或签名。详情缺少 `aid`、附带额外环境参数，曾分别导致图文过滤和验证响应，历史对照见验收记录。
@@ -89,9 +90,15 @@ vp run dev:apps
 
 作品基线保存最高发布时间和同秒已见作品 ID；先完整解析所需分页，再更新基线。首次成功只建基线，后续按时间从旧到新上报；旧置顶不提前截断分页，同秒作品分别去重。每页请求 20 条，最多检查 20 页；循环或不前进的游标、缺页和不完整条目会使本次失败，保留旧基线。订阅推送和链接预览共享作品解析，按返回的正文、话题区间与互动数出卡。
 
+作品优先取 `item_title`，其次取 `preview_title`。标题与正文开头重合时只显示一次，话题按原文位置校验。视频没有独立标题，且 `desc` 由不超过 40 个字符的单行短句和已核对的话题组成时，将短句放入视频标题，保留正文中的话题。
+
 首次直播观测只报状态。后续开播和场次切换由 HTTP 查询发现，确认在播后，以直播间 ID 与上游返回的观众 ID 构造签名。握手只使用固定的抖音直播消息端点和当前会话可用于该域的 Cookie。WebSocket 收到本场的结束信号时立即上报下播，HTTP 查询继续兜底。连接、重连计时器和消息去重都跟随订阅及账号会话。
 
-直播消息只收当前房间的帧。弹幕可用于特别关注弹幕和场次计数，进房可用于特别关注进房，礼物只交场次件数。没有收到的礼物数保持缺省。协议字段见[公开直播消息参考](https://github.com/opedium/douyin-live-proto/blob/master/docs/complete_payload_reference.md)。
+直播状态以 `web/enter` 为准。作者资料中的 `room_data` 仅补充同场信息，缺少截图、分区或开播时间时再尝试分享页。优先取 `screenshot_sover` 等直播截图，再取动态封面，最后取普通封面，不拉视频流。只用 `start_time` 计算时长。补充请求单独限时和退避，失败不改变开播、下播判断。
+
+观看限制只取身份和在播状态已核对的 `web/enter` 房间。按[付费房间判定](https://github.com/cxxsheng/TiktokSource/blob/2c6fb7c918b71713c23c4464e7fbb51b752f54a2/com/bytedance/android/livesdkapi/depend/model/live/Room.java#L2047-L2053)和[会员房间判定](https://github.com/cxxsheng/TiktokSource/blob/2c6fb7c918b71713c23c4464e7fbb51b752f54a2/com/bytedance/android/livesdkapi/depend/model/live/Room.java#L2443-L2449)，仅认 `paid_live_data.paid_type = 1` 或 `privilege_info_map["101"].paid_live_type = 101`。这两个条件由公开客户端代码推断。对照[普通房间响应](https://github.com/wzgrx/PureLive/blob/9ce4cb76f2e22d0f789075e64714e4b59e871875/fixtures/douyin/S04-enter-live/body.json#L515-L533)，仅在付费类型为 0、权益表为空且 `basis.secret_room` 为 0 时明确解除。未知时沿用同场已知状态。受限时只取普通海报，跳过截图、动态封面和分享页。
+
+直播消息只收当前房间的帧。累计观看和点赞在同场内合并 HTTP 与 WebSocket 返回的精确值，保留最大值，不单独触发推送。弹幕可用于特别关注弹幕和场次计数，进房可用于特别关注进房，礼物只交场次件数。没有收到的礼物数保持缺省。协议字段见[公开直播消息参考](https://github.com/opedium/douyin-live-proto/blob/master/docs/complete_payload_reference.md)。
 
 停用、卸载或来源销毁会取消计时器、监听和作者请求。基线在内存中，进程重启或来源重载会丢失；作品开关关闭后再开启也会建立新基线。停用期间不提供作品补推保证。
 

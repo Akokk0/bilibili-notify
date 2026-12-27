@@ -154,7 +154,7 @@ function pushFrame(method: string, payload: number[], id = "7490000000000000042"
 	return Buffer.from([...integer(2, "7490000000000000003"), ...data(8, reply)]);
 }
 
-async function liveFixture() {
+async function liveFixture(roomFields: Record<string, unknown> = {}) {
 	const signal = new AbortController().signal;
 	let source!: SourceDef;
 	let tick!: () => void | Promise<void>;
@@ -178,8 +178,12 @@ async function liveFixture() {
 		sockets.push(socket);
 		return ok({ socket });
 	});
+	const previewStatus = vi.fn(() => 404);
 	const fetch = vi.fn(async (input: URL | string) => {
 		const url = new URL(input);
+		if (url.hostname === "webcast.amemv.com") {
+			return ok({ status: previewStatus(), isSuccess: false, headers: new Headers() });
+		}
 		const body =
 			url.pathname === "/webcast/room/web/enter/"
 				? {
@@ -190,6 +194,7 @@ async function liveFixture() {
 									id_str: activeRoom,
 									status: broadcasting ? 2 : 3,
 									start_time: activeRoom === roomId ? 1700000000 : 1700000060,
+									...roomFields,
 								},
 							],
 							user: { id_str: viewerId },
@@ -260,6 +265,7 @@ async function liveFixture() {
 		...host,
 		source,
 		websocket,
+		previewStatus,
 		socket(index: number) {
 			const socket = sockets[index];
 			if (!socket) throw new Error(`Expected socket ${index}`);
@@ -321,6 +327,138 @@ it("connects after a poll discovers a live room and reports that room's end with
 				fixture.signal,
 			),
 		).toEqual({ ok: true, kind: "offline" });
+	} finally {
+		await fixture.source.stop();
+	}
+});
+
+it("isolates missing room previews and backs off on rate limits without muting live events", async () => {
+	const fixture = await liveFixture();
+	try {
+		fixture.previewStatus.mockReturnValueOnce(404).mockReturnValue(429);
+		await fixture.broadcast(true);
+		fixture.changeRoom("7490000000000000810");
+		await fixture.broadcast(true);
+		await fixture.broadcast(true);
+		await fixture.broadcast(false);
+		expect(fixture.previewStatus).toHaveBeenCalledTimes(2);
+		expect(fixture.reportLive.mock.calls.map(([, event]) => event.kind)).toEqual([
+			"status",
+			"start",
+			"end",
+			"start",
+			"end",
+		]);
+	} finally {
+		await fixture.source.stop();
+	}
+});
+
+it("keeps room totals through a concurrent HTTP refresh and includes them in the socket end", async () => {
+	const room = { title: "开场", stats: { total_user: 0 }, like_count: 0 };
+	const fixture = await liveFixture(room);
+	try {
+		await fixture.broadcast(true);
+		const socket = fixture.socket(0);
+		socket.readyState = 1;
+		socket.emit("open");
+		room.title = "决赛";
+		const status = fixture.source.fetchLiveStatus?.(
+			{ sourceKey: "douyin", externalId: liveAuthor.sec_uid },
+			fixture.signal,
+		);
+		const common = data(1, integer(3, roomId));
+		socket.emit(
+			"message",
+			pushFrame("WebcastRoomUserSeqMessage", [...common, ...integer(3, 83), ...integer(7, 1245)]),
+		);
+		socket.emit(
+			"message",
+			pushFrame("WebcastLikeMessage", [...common, ...integer(2, 1), ...integer(3, 6302)]),
+		);
+		const details = { title: "决赛", totalViewers: 1245, likes: 6302 };
+		expect(await status).toMatchObject({ ok: true, kind: "live", details });
+		await fixture.broadcast(true);
+		socket.emit("message", pushFrame("WebcastControlMessage", [...common, ...integer(2, 3)]));
+		expect(fixture.reportLive.mock.calls.map(([, report]) => report.kind)).toEqual([
+			"status",
+			"start",
+			"end",
+		]);
+		expect(fixture.reportLive.mock.calls.at(-1)?.[1]).toMatchObject({ kind: "end", details });
+		expect(fixture.reportLiveInteraction).not.toHaveBeenCalled();
+	} finally {
+		await fixture.source.stop();
+	}
+});
+
+it("retains the largest exact totals until the poll ends that session and starts fresh in the next", async () => {
+	const room = { user_count: 95, stats: { total_user: 430 }, like_count: 18 };
+	const fixture = await liveFixture(room);
+	try {
+		await fixture.broadcast(true);
+		const socket = fixture.socket(0);
+		const common = data(1, integer(3, roomId));
+		const likes = (total: number) =>
+			pushFrame("WebcastLikeMessage", [...common, ...integer(3, total)]);
+		socket.emit("message", likes(601));
+		socket.emit("message", likes(501));
+		socket.emit("message", pushFrame("WebcastRoomUserSeqMessage", [...common, ...integer(7, 400)]));
+		room.user_count = 7;
+		room.stats.total_user = 310;
+		await fixture.broadcast(true);
+		fixture.changeRoom("7490000000000000810");
+		await fixture.broadcast(true);
+		expect(fixture.reportLive.mock.calls.at(-2)?.[1]).toMatchObject({
+			kind: "end",
+			details: { currentViewers: 7, totalViewers: 430, likes: 601 },
+		});
+		expect(fixture.reportLive.mock.calls.at(-1)?.[1]).toMatchObject({
+			kind: "start",
+			details: { totalViewers: 310, likes: 18 },
+		});
+		socket.emit("message", likes(800));
+		fixture.socket(1).emit("message", likes(900));
+		await fixture.broadcast(false);
+		expect(fixture.reportLive.mock.calls.at(-1)?.[1]).toMatchObject({
+			kind: "end",
+			details: { totalViewers: 310, likes: 18 },
+		});
+	} finally {
+		await fixture.source.stop();
+	}
+});
+
+it("omits foreign, approximate, zero and unsafe totals on a poll-detected end", async () => {
+	const fixture = await liveFixture();
+	try {
+		await fixture.broadcast(true);
+		const socket = fixture.socket(0);
+		const common = data(1, integer(3, roomId));
+		const other = data(1, integer(3, "7490000000000000002"));
+		socket.emit("message", pushFrame("WebcastRoomUserSeqMessage", [...other, ...integer(7, 888)]));
+		socket.emit(
+			"message",
+			pushFrame("WebcastRoomUserSeqMessage", [
+				...common,
+				...integer(3, 53),
+				...integer(7, 0),
+				...data(8, "1万+"),
+			]),
+		);
+		socket.emit(
+			"message",
+			pushFrame("WebcastLikeMessage", [
+				...common,
+				...integer(2, 8),
+				...integer(3, "9007199254740993"),
+			]),
+		);
+		await fixture.broadcast(false);
+		const end = fixture.reportLive.mock.calls.at(-1)?.[1];
+		expect(end.kind).toBe("end");
+		expect(end.details).not.toHaveProperty("totalViewers");
+		expect(end.details).not.toHaveProperty("likes");
 	} finally {
 		await fixture.source.stop();
 	}

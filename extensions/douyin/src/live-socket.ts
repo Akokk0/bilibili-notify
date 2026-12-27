@@ -7,7 +7,7 @@ import type {
 	WebSocketLike,
 } from "@bilibili-notify/extension";
 import { DEFAULT_ENV, xbogus } from "abogus";
-import { heartbeat, readRoomFrame } from "./live-wire";
+import { heartbeat, readRoomFrame, type RoomTotals } from "./live-wire";
 import { userAgent } from "./web";
 
 export const liveOrigin = "https://live.douyin.com";
@@ -76,6 +76,7 @@ function listenToRoom(
 	callbacks: {
 		ended(): void;
 		received(): void;
+		totals(values: RoomTotals): void;
 		interaction(key: string, report: ExtensionLiveInteractionReport): void;
 		disconnected(rejected: boolean): void;
 	},
@@ -134,6 +135,7 @@ function listenToRoom(
 		lastFrameAt = Date.now();
 		callbacks.received();
 		if (frame.ack) send(frame.ack);
+		if (frame.totals) callbacks.totals(frame.totals);
 		for (const { key, report } of frame.interactions) callbacks.interaction(key, report);
 		if (frame.ended) callbacks.ended();
 	});
@@ -151,6 +153,7 @@ export function watchRoomSocket(
 		ended(): void;
 		ready(): void;
 		unavailable(): void;
+		totals(values: RoomTotals): void;
 		interaction(report: ExtensionLiveInteractionReport): void;
 	},
 ): Disposable {
@@ -175,6 +178,7 @@ export function watchRoomSocket(
 		let ready = false;
 		connection = listenToRoom(ctx, result.socket, roomId, signal, {
 			ended: callbacks.ended,
+			totals: callbacks.totals,
 			disconnected: lost,
 			interaction(key, report) {
 				if (seen.has(key)) return;
