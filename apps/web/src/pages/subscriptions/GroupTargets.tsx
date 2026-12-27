@@ -48,6 +48,7 @@ function delivery(sub: Subscription) {
 	return {
 		routing: sub.routing,
 		extraTargets: sub.extraTargets,
+		...(sub.pausedChanges ? { pausedChanges: sub.pausedChanges } : {}),
 		...(sub.overrides.features !== undefined ? { features: sub.overrides.features } : {}),
 		...(sub.overrides.liveStart?.isRestrictedLiveFilterEnabled !== undefined
 			? { isRestrictedLiveFilterEnabled: sub.overrides.liveStart.isRestrictedLiveFilterEnabled }

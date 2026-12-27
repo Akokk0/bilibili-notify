@@ -4,7 +4,12 @@ import type {
 	SubscriptionCreateRequest,
 } from "@bilibili-notify/contract";
 import { creatorAccountLabel } from "@bilibili-notify/contract";
-import { PROFILE_CHANGE_KEYS, LIVE_CHANGE_KEYS } from "@bilibili-notify/internal/features";
+import {
+	CHANGE_KEYS,
+	type ChangeKey,
+	PROFILE_CHANGE_KEYS,
+	LIVE_CHANGE_KEYS,
+} from "@bilibili-notify/internal/features";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { DEFAULT_LIVE_START } from "@bilibili-notify/internal/live-monitor";
 import { isPrivateTarget } from "@bilibili-notify/internal/push-target";
@@ -60,8 +65,7 @@ import {
 import { resolveTagNames } from "./tag-edit";
 import { TagEditDialog } from "./TagEditDialog";
 
-type RoomChangeKey = (typeof LIVE_CHANGE_KEYS)[number];
-type FeatureSelection = FeatureKey | readonly RoomChangeKey[];
+type FeatureSelection = FeatureKey | readonly ChangeKey[];
 type FeatureGroup = {
 	label: string;
 	keys: ReadonlyArray<{ key: FeatureKey; sub?: string }>;
@@ -258,6 +262,35 @@ function compactFeatures(f: FeaturesOverride): FeaturesOverride | undefined {
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** 总开关只批量切换来源支持的提醒项。记忆与实际推送分开，另一组的选择保持原样。 */
+function changeGroupSelection(
+	items: readonly ChangeKey[],
+	on: boolean,
+	paused: readonly ChangeKey[] | undefined,
+	selected: (key: ChangeKey) => boolean,
+) {
+	const restore = items.filter((key) => paused?.includes(key));
+	const remember = CHANGE_KEYS.filter((key) =>
+		items.includes(key) ? !on && selected(key) : paused?.includes(key),
+	);
+	return { keys: on && restore.length ? restore : items, remember };
+}
+
+function withPausedChanges(sub: Subscription, keys: ChangeKey[], targetId?: string): Subscription {
+	const paused = { ...sub.pausedChanges };
+	if (targetId === undefined) {
+		if (keys.length) paused.defaults = keys;
+		else delete paused.defaults;
+	} else {
+		const targets = { ...paused.targets };
+		if (keys.length) targets[targetId] = keys;
+		else delete targets[targetId];
+		if (Object.keys(targets).length) paused.targets = targets;
+		else delete paused.targets;
+	}
+	return { ...sub, pausedChanges: Object.keys(paused).length ? paused : undefined };
+}
+
 /**
  * 路由不全或单独指定了附加项都属于自定义。显式关闭同样是覆盖。
  * 没有关联任何内容的目标由 sessionAttached 跟踪。
@@ -266,6 +299,10 @@ export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]):
 	if (!sub) return new Set();
 	const out = new Set<string>();
 	for (const t of targets) {
+		if (sub.pausedChanges?.targets?.[t.id]) {
+			out.add(t.id);
+			continue;
+		}
 		const referenced = FEATURE_KEYS.some((k) => sub.routing[k].includes(t.id));
 		if (!referenced) continue;
 		const incomplete = FEATURE_KEYS.some((k) => !sub.routing[k].includes(t.id));
@@ -287,7 +324,7 @@ export function detachTargetFromDraft(d: Subscription, targetId: string): Subscr
 			extraTargets = { ...extraTargets, [k]: rest };
 		}
 	}
-	return { ...d, routing, extraTargets };
+	return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
 }
 
 function setMemberRoute(
@@ -296,8 +333,16 @@ function setMemberRoute(
 	k: FeatureSelection,
 	on: boolean,
 ): Subscription {
-	if (typeof k !== "string")
-		return k.reduce((next, key) => setMemberRoute(next, targetId, key, on), d);
+	if (typeof k !== "string") {
+		const { keys, remember } = changeGroupSelection(
+			k,
+			on,
+			d.pausedChanges?.targets?.[targetId],
+			(key) => d.routing[key].includes(targetId),
+		);
+		const next = keys.reduce((sub, key) => setMemberRoute(sub, targetId, key, on), d);
+		return withPausedChanges(next, remember, targetId);
+	}
 	const list = d.routing[k];
 	const has = list.includes(targetId);
 	const next =
@@ -364,7 +409,7 @@ export function setMemberMode(
 	}
 	// 切回 follow:per-target 的附加项显式覆写清掉,回归「跟订阅默认走」。
 	for (const k of FEATURE_KEYS) clearExtras(k);
-	return { ...d, routing, extraTargets };
+	return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
 }
 
 export function setMemberFeature(
@@ -373,8 +418,17 @@ export function setMemberFeature(
 	on: boolean,
 	globalFeatures: FeatureFlagValues,
 ): Subscription {
-	if (typeof k !== "string")
-		return k.reduce((next, key) => setMemberFeature(next, key, on, globalFeatures), d);
+	if (typeof k !== "string") {
+		// 独立开关没有子项需要记忆，目标则要保留暂停记录，避免唯一一条路由关闭后丢失关联。
+		const { keys, remember } = changeGroupSelection(
+			k,
+			on,
+			d.pausedChanges?.defaults,
+			(key) => k.length > 1 && effFeature(d, key, globalFeatures),
+		);
+		const next = keys.reduce((sub, key) => setMemberFeature(sub, key, on, globalFeatures), d);
+		return withPausedChanges(next, remember);
+	}
 	const { [k]: _drop, ...rest } = d.overrides.features ?? {};
 	const next: FeaturesOverride = on === globalFeatures[k] ? rest : { ...rest, [k]: on };
 	return { ...d, overrides: { ...d.overrides, features: compactFeatures(next) } };
@@ -459,12 +513,13 @@ export function SubscriptionDialog({
 	const targetsByIdMap = useMemo(() => makeTargetsById(targets), [targets]);
 
 	const attachedIds = useMemo(() => {
-		const ids = new Set<string>(sessionAttached);
+		const ids = new Set([...sessionAttached, ...customSet]);
 		if (draft) {
 			for (const k of FEATURE_KEYS) for (const id of draft.routing[k]) ids.add(id);
+			for (const id of Object.keys(draft.pausedChanges?.targets ?? {})) ids.add(id);
 		}
 		return ids;
-	}, [draft, sessionAttached]);
+	}, [draft, sessionAttached, customSet]);
 
 	const attachedTargets = useMemo(
 		() => targets.filter((t) => attachedIds.has(t.id)),
@@ -649,12 +704,7 @@ export function SubscriptionDialog({
 		});
 	}
 
-	const staleIds = (() => {
-		const set = new Set<string>();
-		for (const k of FEATURE_KEYS)
-			for (const id of draft.routing[k]) if (!targetsByIdMap.has(id)) set.add(id);
-		return [...set];
-	})();
+	const staleIds = [...attachedIds].filter((id) => !targetsByIdMap.has(id));
 
 	return (
 		<ModalShell
@@ -1123,18 +1173,39 @@ function ChangeSettings({
 	const tx = useT();
 	const [open, setOpen] = useState(false);
 	const panelId = useId();
-	const profile = PROFILE_CHANGE_KEYS.filter((key) => features.includes(key));
-	const room = LIVE_CHANGE_KEYS.filter((key) => features.includes(key));
-	const items = [...profile, ...room];
+	const items = CHANGE_KEYS.filter((key) => features.includes(key));
 	if (!items.length) return null;
+	const groups = [
+		{
+			title: tx("sources.profileChanges"),
+			hint: tx("sources.profileChanges.hint"),
+			offHint: tx("sources.profileChanges.offHint"),
+			keys: PROFILE_CHANGE_KEYS.filter((key) => features.includes(key)),
+		},
+		{
+			title: tx("sources.roomChanges"),
+			hint: tx("sources.roomChanges.hint"),
+			offHint: tx("sources.roomChanges.offHint"),
+			keys: LIVE_CHANGE_KEYS.filter((key) => features.includes(key)),
+		},
+	].filter(({ keys }) => keys.length);
+	const labels = {
+		profileName: tx("sources.profileChanges.name"),
+		profileAvatar: tx("sources.profileChanges.avatar"),
+		profileBio: tx("sources.profileChanges.bio"),
+		fanClubName: tx("sources.profileChanges.fanClubName"),
+		liveTitle: tx("sources.roomChanges.title"),
+		liveArea: tx("sources.roomChanges.area"),
+		liveCover: tx("sources.roomChanges.cover"),
+	};
+	const groupLabel = ({ title, keys }: (typeof groups)[number]) =>
+		keys.length === 1 && keys[0] ? featureLabelOf(keys[0], undefined) : title;
 	const selected = items.filter(value);
 	const label = tx("sources.alerts.changes");
 	const scoped = (name: string) => (scopeName ? `${name} · ${scopeName}` : name);
 	const summary = selected.length
 		? selected.map((key) => featureLabelOf(key, undefined)).join(" · ")
-		: [profile.length && tx("sources.profileChanges"), room.length && tx("sources.roomChanges")]
-				.filter(Boolean)
-				.join(" · ");
+		: groups.map(groupLabel).join(" · ");
 	return (
 		<div
 			data-bn="list"
@@ -1174,92 +1245,37 @@ function ChangeSettings({
 				</span>
 			</button>
 			<div id={panelId} hidden={!open}>
-				{profile.length > 0 && (
-					<div className="border-t border-bn-border-subtle px-3 py-2.5">
-						<SectionHeader label={tx("sources.profileChanges")} />
-						<div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
-							{profile.map((key) => {
-								const name = featureLabelOf(key, undefined);
-								return (
-									<FeatureToggleRow
-										key={key}
-										label={name}
-										ariaLabel={scoped(name)}
-										value={value(key)}
-										onChange={(on) => onChange(key, on)}
-									/>
-								);
-							})}
+				{groups.map((group) => {
+					const { keys, hint, offHint } = group;
+					const name = groupLabel(group);
+					const enabled = keys.some(value);
+					return (
+						<div key={keys[0]} className="border-t border-bn-border-subtle px-3 py-2.5">
+							<FeatureToggleRow
+								label={name}
+								sub={keys.length > 1 ? hint : undefined}
+								ariaLabel={scoped(name)}
+								value={enabled}
+								onChange={(on) => onChange(keys, on)}
+							/>
+							{keys.length > 1 && (
+								<div className="mt-2 ml-9 flex flex-wrap gap-x-5 gap-y-2 text-bn-xs">
+									{keys.map((key) => (
+										<SubscriptionToggleRow
+											key={key}
+											parentOn={enabled}
+											offHint={offHint}
+											value={value(key)}
+											onChange={(on) => onChange(key, on)}
+											label={labels[key]}
+											ariaLabel={scoped(`${name} · ${labels[key]}`)}
+										/>
+									))}
+								</div>
+							)}
 						</div>
-					</div>
-				)}
-				{room.length > 0 && (
-					<div className="border-t border-bn-border-subtle px-3 py-2.5">
-						<RoomChangeToggles
-							items={room}
-							scopeName={scopeName}
-							value={value}
-							onChange={onChange}
-						/>
-					</div>
-				)}
-			</div>
-		</div>
-	);
-}
-
-function RoomChangeToggles({
-	items,
-	value,
-	onChange,
-	scopeName,
-}: {
-	items: readonly RoomChangeKey[];
-	value: (key: RoomChangeKey) => boolean;
-	onChange: (keys: FeatureSelection, on: boolean) => void;
-	scopeName?: string;
-}) {
-	const tx = useT();
-	const label = tx("sources.roomChanges");
-	const labels = {
-		liveTitle: tx("sources.roomChanges.title"),
-		liveArea: tx("sources.roomChanges.area"),
-		liveCover: tx("sources.roomChanges.cover"),
-	};
-	const selected = items.filter(value);
-	const enabled = selected.length > 0;
-	const previous = useRef<RoomChangeKey[]>([]);
-	const scoped = (name: string) => (scopeName ? `${name} · ${scopeName}` : name);
-	return (
-		<div>
-			<FeatureToggleRow
-				label={label}
-				sub={tx("sources.roomChanges.hint")}
-				ariaLabel={scoped(label)}
-				value={enabled}
-				onChange={(on) => {
-					if (!on) {
-						previous.current = selected;
-						onChange(items, false);
-						return;
-					}
-					const restore = previous.current.filter((key) => items.includes(key));
-					previous.current = [];
-					onChange(restore.length ? restore : items, true);
-				}}
-			/>
-			<div className="mt-2 ml-9 flex flex-wrap gap-x-5 gap-y-2 text-bn-xs">
-				{items.map((key) => (
-					<SubscriptionToggleRow
-						key={key}
-						parentOn={enabled}
-						offHint={tx("sources.roomChanges.offHint")}
-						value={value(key)}
-						onChange={(on) => onChange(key, on)}
-						label={labels[key]}
-						ariaLabel={scoped(`${label} · ${labels[key]}`)}
-					/>
-				))}
+					);
+				})}
 			</div>
 		</div>
 	);

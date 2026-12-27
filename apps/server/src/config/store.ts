@@ -949,81 +949,63 @@ function syncManagedEndpointTargets(
 	return { next, changed, aliases };
 }
 
-function removeTargetIdsFromSubscriptions(
-	subscriptions: readonly Subscription[],
-	targetIds: readonly string[],
-): { next: Subscription[]; changed: boolean } {
-	if (targetIds.length === 0) return { next: [...subscriptions], changed: false };
-	const ids = new Set(targetIds);
-	let changed = false;
-	const next = subscriptions.map((sub) => {
-		let subChanged = false;
-		const routing = { ...sub.routing };
-		for (const key of Object.keys(routing) as Array<keyof Subscription["routing"]>) {
-			const before = routing[key];
-			const after = before.filter((id) => !ids.has(id));
-			if (after.length !== before.length) {
-				routing[key] = after;
-				subChanged = true;
-			}
-		}
-
-		// 附加项的 per-目标 三态表跟着 routing 一起清 —— schema 强制它的 key ⊆ 主特性目标。
-		const extraTargets = { ...sub.extraTargets };
-		for (const key of EXTRA_KEYS) {
-			const kept = Object.entries(extraTargets[key]).filter(([id]) => !ids.has(id));
-			if (kept.length === Object.keys(extraTargets[key]).length) continue;
-			extraTargets[key] = Object.fromEntries(kept);
-			subChanged = true;
-		}
-		if (!subChanged) return sub;
-		changed = true;
-		return { ...sub, routing, extraTargets };
-	});
-	return { next, changed };
+/** null 表示删除目标。合并托管端点时，保留目标上已有的设置优先。 */
+function replaceTargetKeys<T>(
+	current: Record<string, T>,
+	aliases: ReadonlyMap<string, string | null>,
+): Record<string, T> {
+	let next = current;
+	for (const [from, to] of aliases) {
+		const value = current[from];
+		if (value === undefined) continue;
+		if (next === current) next = { ...current };
+		if (to !== null) next[to] ??= value;
+		delete next[from];
+	}
+	return next;
 }
 
 function replaceTargetIdsInSubscriptions(
 	subscriptions: readonly Subscription[],
-	aliases: ReadonlyMap<string, string>,
+	aliases: ReadonlyMap<string, string | null>,
 ): { next: Subscription[]; changed: boolean } {
 	if (aliases.size === 0) return { next: [...subscriptions], changed: false };
 	let changed = false;
 	const next = subscriptions.map((sub) => {
 		let subChanged = false;
 		const routing = { ...sub.routing };
-		for (const key of Object.keys(routing) as Array<keyof Subscription["routing"]>) {
+		for (const key of FEATURE_KEYS) {
 			const before = routing[key];
+			if (!before.some((id) => aliases.has(id))) continue;
 			const seen = new Set<string>();
-			const after: string[] = [];
 			for (const id of before) {
-				const mapped = aliases.get(id) ?? id;
-				if (mapped !== id) subChanged = true;
-				if (!seen.has(mapped)) {
-					seen.add(mapped);
-					after.push(mapped);
-				}
+				const mapped = aliases.get(id);
+				if (mapped !== null) seen.add(mapped ?? id);
 			}
-			if (after.length !== before.length || subChanged) routing[key] = after;
+			routing[key] = [...seen];
+			subChanged = true;
 		}
 
 		const extraTargets = { ...sub.extraTargets };
 		for (const key of EXTRA_KEYS) {
-			const group = { ...extraTargets[key] };
-			let groupChanged = false;
-			for (const [from, to] of aliases) {
-				if (!(from in group)) continue;
-				const value = group[from];
-				if (!(to in group) && value !== undefined) group[to] = value;
-				delete group[from];
-				groupChanged = true;
+			extraTargets[key] = replaceTargetKeys(sub.extraTargets[key], aliases);
+			if (extraTargets[key] !== sub.extraTargets[key]) subChanged = true;
+		}
+		// 只剩暂停记录时，这个目标已不在任何路由里。
+		const updated = { ...sub, routing, extraTargets };
+		if (sub.pausedChanges?.targets) {
+			const targets = replaceTargetKeys(sub.pausedChanges.targets, aliases);
+			if (targets !== sub.pausedChanges.targets) {
 				subChanged = true;
+				if (Object.keys(targets).length) updated.pausedChanges = { ...sub.pausedChanges, targets };
+				else if (sub.pausedChanges.defaults)
+					updated.pausedChanges = { defaults: sub.pausedChanges.defaults };
+				else delete updated.pausedChanges;
 			}
-			if (groupChanged) extraTargets[key] = group;
 		}
 		if (!subChanged) return sub;
 		changed = true;
-		return { ...sub, routing, extraTargets };
+		return updated;
 	});
 	return { next, changed };
 }
@@ -1039,7 +1021,7 @@ function showValue(v: unknown): string {
 		: (JSON.stringify(v) ?? tr("config.store.empty"));
 }
 
-/** 在订阅写队列内复核新增路由，拒绝删除目标前打开的旧表单。
+/** 在订阅写队列内复核新增路由和暂停记录，拒绝删除目标前打开的旧表单。
  * 已有的失效引用仍可逐步清理。旧备份可以先创建订阅、再恢复目标。
  */
 function assertNewRoutesExist(
@@ -1048,14 +1030,19 @@ function assertNewRoutesExist(
 	targets: readonly PushTarget[],
 ) {
 	const known = new Set(targets.map((target) => target.id));
+	const missingTarget = (id: string) =>
+		ConfigValidationError.conflict(
+			"subscriptions",
+			tr("config.store.targetMissingById", { value0: id }),
+		);
 	for (const feature of FEATURE_KEYS) {
 		for (const id of next.routing[feature]) {
 			if (known.has(id) || current.routing[feature].includes(id)) continue;
-			throw ConfigValidationError.conflict(
-				"subscriptions",
-				tr("config.store.targetMissingById", { value0: id }),
-			);
+			throw missingTarget(id);
 		}
+	}
+	for (const id of Object.keys(next.pausedChanges?.targets ?? {})) {
+		if (!known.has(id) && !current.pausedChanges?.targets?.[id]) throw missingTarget(id);
 	}
 }
 
@@ -1882,6 +1869,9 @@ class NodeConfigStore implements ConfigStore {
 			const next = accounts.map((sub) => {
 				const change = changes.get(sub.id);
 				if (change) {
+					// 两侧都省略时保留旧客户端未编辑的选择，只有 before 时表示已恢复。
+					const editsPausedChanges =
+						change.before.pausedChanges !== undefined || change.after.pausedChanges !== undefined;
 					if (
 						!isDeepStrictEqual(
 							{
@@ -1892,7 +1882,9 @@ class NodeConfigStore implements ConfigStore {
 								routing: sub.routing,
 								extraTargets: sub.extraTargets,
 							},
-						)
+						) ||
+						(editsPausedChanges &&
+							!isDeepStrictEqual(change.before.pausedChanges, sub.pausedChanges))
 					)
 						throw ConfigValidationError.conflict(
 							"subscriptions",
@@ -1938,6 +1930,7 @@ class NodeConfigStore implements ConfigStore {
 						subscriptionGroupId: id,
 						routing: change.after.routing,
 						extraTargets: change.after.extraTargets,
+						...(editsPausedChanges && { pausedChanges: change.after.pausedChanges }),
 						overrides: nextOverrides,
 					});
 					if (!updated.success) throw ConfigValidationError.fromZod("subscriptions", updated.error);
@@ -2469,8 +2462,8 @@ class NodeConfigStore implements ConfigStore {
 	}
 
 	private withoutTargets(ids: string[]) {
-		const removed = new Set(ids);
-		const cleaned = removeTargetIdsFromSubscriptions(this.subscriptions, ids);
+		const removed = new Map(ids.map((id) => [id, null]));
+		const cleaned = replaceTargetIdsInSubscriptions(this.subscriptions, removed);
 		return {
 			targets: this.targets.filter((t) => !removed.has(t.id)),
 			...(cleaned.changed && { subscriptions: cleaned.next }),

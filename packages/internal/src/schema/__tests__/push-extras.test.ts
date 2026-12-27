@@ -93,6 +93,23 @@ describe("推送特性与附加项", () => {
 		expect(sub.extraTargets.liveSummary).toEqual({ [T3]: true });
 	});
 
+	it("暂停前的变更项按选择去重，恢复后不保留空目标表或空对象", () => {
+		const parse = (pausedChanges: unknown) =>
+			SubscriptionSchema.parse({ ...SUB_BASE, pausedChanges }).pausedChanges;
+		expect(parse({ defaults: ["liveArea", "liveArea"], targets: {} })).toEqual({
+			defaults: ["liveArea"],
+		});
+		expect(parse({ targets: {} })).toBeUndefined();
+		for (const pausedChanges of [
+			{ defaults: ["post"] },
+			{ defaults: Array(8).fill("liveArea") },
+			{ targets: { [T1]: [] } },
+			{ targets: { invalid: ["liveTitle"] } },
+		]) {
+			expect(SubscriptionSchema.safeParse({ ...SUB_BASE, pausedChanges }).success).toBe(false);
+		}
+	});
+
 	it("FEATURE_KEYS 不再含 wordcloud / liveSummary", () => {
 		expect([...FEATURE_KEYS]).toEqual([...NEW_KEYS]);
 	});

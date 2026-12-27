@@ -314,6 +314,7 @@ describe("新建拓展订阅", () => {
 						after: {
 							routing: { ...empty.routing, post: [targetId] },
 							extraTargets: empty.extraTargets,
+							pausedChanges: { defaults: ["profileName"], targets: { [targetId]: ["liveCover"] } },
 							features: { post: false, extras: { atAllPost: true } },
 							isRestrictedLiveFilterEnabled: true,
 						},
@@ -325,6 +326,10 @@ describe("新建拓展订阅", () => {
 		const saved = runtime.configStore.getSubscription(SUB_ID);
 		expect(saved?.subscriptionGroupId).toBe(id);
 		expect(saved?.routing.post).toEqual([targetId]);
+		expect(saved?.pausedChanges).toEqual({
+			defaults: ["profileName"],
+			targets: { [targetId]: ["liveCover"] },
+		});
 		expect(saved?.overrides).toMatchObject({
 			features: { post: false, extras: { atAllPost: true } },
 			liveStart: { isRestrictedLiveFilterEnabled: true },

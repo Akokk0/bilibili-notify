@@ -53,7 +53,7 @@ function capabilitiesFor(_platform: string): ConnectionCapabilitiesMap {
 	return { "a-1": { atAll, inbound: unknown, nativeShare: unknown } };
 }
 
-function renderDialog(platform: string, scope?: "group" | "private") {
+function renderDialog(platform: string, scope?: "group" | "private", sub?: Subscription) {
 	// 平台只在连接上:目标自己不带,按 platform 造目标,再造一条同平台的连接挂着它。
 	const original = targetFor(platform);
 	const target = original.kind === "session" && scope ? { ...original, scope } : original;
@@ -61,7 +61,7 @@ function renderDialog(platform: string, scope?: "group" | "private") {
 	render(
 		<SubscriptionDialog
 			platform={subscriptionPlatformOf({ sourceKey: "bilibili" }, [makeSource()])}
-			sub={customSubFor(target.id)}
+			sub={sub ?? customSubFor(target.id)}
 			targets={[target]}
 			connections={[
 				{
@@ -83,6 +83,28 @@ function renderDialog(platform: string, scope?: "group" | "private") {
 
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
 afterEach(cleanup);
+
+it("自定义目标仅收头像变更，暂停并重开后仍可单独恢复，不影响订阅默认选择", async () => {
+	const sub = makeEmptySubscription({ sourceKey: "bilibili", externalId: "100" });
+	sub.routing.profileAvatar = ["onebot-1"];
+	sub.overrides.features = { profileName: true, profileAvatar: true };
+	const { onSave } = renderDialog("onebot", "group", sub);
+	const toggle = (label: string) => screen.getByRole("button", { name: `${label} · onebot 目标` });
+	fireEvent.click(toggle("资料变更提醒"));
+	fireEvent.click(toggle("个人资料"));
+	expect(toggle("资料变更提醒").textContent).toContain("0/7");
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
+	const paused = onSave.mock.calls[0]?.[0] as Subscription;
+	expect(paused.routing.profileAvatar).toEqual([]);
+	expect(paused.overrides).toEqual(sub.overrides);
+	cleanup();
+	const reopened = renderDialog("onebot", "group", JSON.parse(JSON.stringify(paused)));
+	fireEvent.click(toggle("资料变更提醒"));
+	fireEvent.click(toggle("个人资料"));
+	expect(toggle("资料变更提醒").textContent).toContain("1/7");
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
+	expect(reopened.onSave.mock.calls[0]?.[0]).toEqual(sub);
+});
 
 it("自定义目标的直播间资料独立选择，不修改订阅项或其他路由", async () => {
 	const { onSave } = renderDialog("onebot");
