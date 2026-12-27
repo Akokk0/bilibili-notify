@@ -214,6 +214,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 		preview: LinkPreview,
 		route: ReplyRoute,
 		registered: () => boolean,
+		sourceKey: string,
 		resolverLabel: string,
 	) {
 		if (route === "text") {
@@ -243,7 +244,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 			);
 			if (uncertain) return;
 		}
-		await replyWithImageCard(dest, preview, registered, resolverLabel);
+		await replyWithImageCard(dest, preview, registered, sourceKey, resolverLabel);
 	}
 
 	/** 回文字:最轻的一档,发失败只记一行 warn,不回落(文字都发不出去,图更发不出去)。 */
@@ -269,6 +270,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 		dest: LinkReplyDestination,
 		preview: LinkPreview,
 		registered: () => boolean,
+		sourceKey: string,
 		resolverLabel: string,
 	) {
 		const renderer = opts.renderer();
@@ -295,7 +297,7 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 		if (!registered() || opts.signal.aborted) return;
 		const buffer = await renderer.generatePostCard(
 			post,
-			{ cardSkin, ...(postMaxLines === undefined ? {} : { postMaxLines }) },
+			{ sourceKey, cardSkin, ...(postMaxLines === undefined ? {} : { postMaxLines }) },
 			{ priority: "low" },
 		);
 		if (!registered()) return;
@@ -411,7 +413,8 @@ export function createLinkPreviewer(opts: LinkPreviewerOptions): LinkPreviewer {
 						const canonicalKey = canonicalCooldownKey(scope, resolverKey, resolved.canonicalId);
 						if (coolingDown(canonicalKey, cooldownMs)) continue;
 						markCooldown(canonicalKey, cooldownMs);
-						await reply(dest, resolved, route, registered, resolver.label);
+						// 解析器由来源上下文按来源键登记，内容平台与回送消息的连接无关。
+						await reply(dest, resolved, route, registered, resolverKey, resolver.label);
 					} finally {
 						inflight--;
 					}

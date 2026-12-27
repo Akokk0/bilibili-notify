@@ -147,25 +147,28 @@ describe("pushSuperchat", () => {
 		expect(t.sent[0]?.kind).toBe("image");
 	});
 
-	it("醒目留言卡的第二参恰为皮肤两格,没有别的键(封面只有直播卡带)", async () => {
+	it("醒目留言卡把内容来源和皮肤传给渲染器，不传直播封面", async () => {
 		const t = setup();
 		await pushSuperchat(
 			options({
+				sourceKey: "acme",
 				cardSkin: "k7xxx-c0ffee",
 				cardSkinKnobs: { "k7xxx-c0ffee": { accent: "#aaaaaa" } },
 			}),
 			t.d,
 		);
 		expect(t.generateSuperchatCard.mock.calls[0]?.[1]).toStrictEqual({
+			sourceKey: "acme",
 			cardSkin: "k7xxx-c0ffee",
 			cardSkinKnobs: { "k7xxx-c0ffee": { accent: "#aaaaaa" } },
 		});
 	});
 
-	it("没配皮肤 → 第二参仍只有那两个键(值为 undefined)", async () => {
+	it("没配皮肤时仍把内容来源传给渲染器", async () => {
 		const t = setup();
-		await pushSuperchat(options(), t.d);
+		await pushSuperchat(options({ sourceKey: "acme" }), t.d);
 		expect(t.generateSuperchatCard.mock.calls[0]?.[1]).toStrictEqual({
+			sourceKey: "acme",
 			cardSkin: undefined,
 			cardSkinKnobs: undefined,
 		});

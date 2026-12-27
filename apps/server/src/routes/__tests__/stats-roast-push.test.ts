@@ -195,16 +195,16 @@ describe("POST /roast/push — 图片优先", () => {
 
 	// 锐评卡与词云卡同源:不属于任何单个 UP,吃全局那套皮肤(ADR-0014 决策 3)。
 	// 不传的话渲染器退回内置默认皮肤,主人换了皮肤只有周报卡还是老样子。
-	it("榜单与单人锐评都带上全局在用的那套皮肤", async () => {
+	it("同平台的榜单和单人锐评都带上内容来源和全局皮肤", async () => {
 		const { deps, generateRoastBoardCard, generateRoastSoloCard } = makeDeps({
 			cardSkin: "k3ccc-beefbeef",
 		});
 		const app = createStatsRoute(deps);
 		await push(app, { targetId: TARGET, kind: "board", days: 7, result: BOARD });
 		await push(app, { targetId: TARGET, kind: "solo", days: 7, result: SOLO });
-		// 验红:把 roast-deliver.ts 里那两个 `{ cardSkin }` 删掉,这两条红。
-		expect(generateRoastBoardCard.mock.calls[0]?.[1]).toEqual({ cardSkin: "k3ccc-beefbeef" });
-		expect(generateRoastSoloCard.mock.calls[0]?.[1]).toEqual({ cardSkin: "k3ccc-beefbeef" });
+		const options = { sourceKey: "bilibili", cardSkin: "k3ccc-beefbeef" };
+		expect(generateRoastBoardCard.mock.calls[0]?.[1]).toEqual(options);
+		expect(generateRoastSoloCard.mock.calls[0]?.[1]).toEqual(options);
 	});
 
 	it("单人锐评走单人卡,不是榜单卡", async () => {

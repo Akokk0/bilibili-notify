@@ -390,13 +390,13 @@ describe("buildRoastPayload — 卡上的人", () => {
 	}
 
 	it.each([
-		["s-bili", "s-bili-stored", [], "UP主"],
-		["s-bili", "s-bili-stored", [{ subscriptionId: "s-dy", score: 50 }], "创作者"],
-		["s-dy", "s-bare", [], "博主"],
-		["s-bili", "deleted", [], "创作者"],
+		["s-bili", "s-bili-stored", [], "UP主", BILI.identity.sourceKey],
+		["s-bili", "s-bili-stored", [{ subscriptionId: "s-dy", score: 50 }], "创作者", undefined],
+		["s-dy", "s-bare", [], "博主", EXT.identity.sourceKey],
+		["s-bili", "deleted", [], "创作者", undefined],
 	])(
-		"榜单按所有参与者选叫法,卡片与兜底文字一致 (%s/%s)",
-		async (pigeon, diligent, scores, noun) => {
+		"榜单按所有参与者选叫法和平台，仅来源唯一且明确时标注平台 (%s/%s)",
+		async (pigeon, diligent, scores, noun, sourceKey) => {
 			const { deps, generateRoastBoardCard } = makeCardDeps();
 			deps.runtime.sourceRegistry.get = (key) => ({
 				sourceKey: key,
@@ -422,6 +422,9 @@ describe("buildRoastPayload — 卡上的人", () => {
 			expect(out.text).toContain(`勤奋${noun}：`);
 			expect(out.text).toContain(`${noun}周报`);
 			expect(generateRoastBoardCard.mock.calls[0]?.[0]).toMatchObject({ creatorNoun: noun });
+			const options = generateRoastBoardCard.mock.calls[0]?.[1];
+			if (sourceKey === undefined) expect(options).not.toHaveProperty("sourceKey");
+			else expect(options).toHaveProperty("sourceKey", sourceKey);
 		},
 	);
 
@@ -570,6 +573,7 @@ describe("buildRoastPayload — 卡上的人", () => {
 		expect(up?.avatar).toBe(`data:image/png;base64,${PNG.toString("base64")}`);
 		expect(up?.color).toBe(identityColor({ sourceKey: "douyin", externalId: "12345" }, undefined));
 		expect(soloOut.text).toContain("楚河聚合");
+		expect(base.generateRoastSoloCard.mock.calls[0]?.[1]).not.toHaveProperty("sourceKey");
 
 		const boardOut = await buildRoastPayload(deps, {
 			kind: "board",
@@ -584,5 +588,6 @@ describe("buildRoastPayload — 卡上的人", () => {
 		});
 		expect(boardOut.text).toContain("创作者周报");
 		expect(base.generateRoastBoardCard.mock.calls[0]?.[0]).toMatchObject({ creatorNoun: "创作者" });
+		expect(base.generateRoastBoardCard.mock.calls[0]?.[1]).not.toHaveProperty("sourceKey");
 	});
 });

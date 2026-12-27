@@ -82,6 +82,7 @@ describe("WordcloudGenerator — getImageRenderer provider 模式", () => {
 
 		expect(
 			await wc.generate(words15, "M", undefined, "skin-1", undefined, {
+				sourceKey: "acme",
 				liveTitle: "今晚玩点啥",
 				duration: "2小时",
 				dateLabel: "2026-12-09",
@@ -93,6 +94,7 @@ describe("WordcloudGenerator — getImageRenderer provider 模式", () => {
 		const calls = made.generateWordCloudImg.mock.calls as unknown as unknown[][];
 		expect(calls[0]?.[3]).toEqual({
 			cardSkin: "skin-1",
+			sourceKey: "acme",
 			liveTitle: "今晚玩点啥",
 			duration: "2小时",
 			dateLabel: "2026-12-09",

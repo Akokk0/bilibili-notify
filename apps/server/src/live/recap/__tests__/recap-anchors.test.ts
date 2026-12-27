@@ -247,7 +247,7 @@ describe("recapAnchors", () => {
 		expect(t.summaryGenerate.mock.calls[0]?.[0]).not.toHaveProperty("fanClubName");
 	});
 
-	it("交给词云生成器的:热词、主播名、头像与皮肤两格", async () => {
+	it("词云生成器收到热词、主播名、头像、皮肤与内容来源", async () => {
 		const t = setup({ sortedWords: [["精彩", 5]], image: Buffer.from("img") });
 		const knobs = { "k6eee-cafed00d": { accent: "#aaaaaa" } };
 		await settled(
@@ -267,6 +267,7 @@ describe("recapAnchors", () => {
 			"k6eee-cafed00d",
 			knobs,
 			{
+				sourceKey: "fake",
 				senderCount: 0,
 				messageCount: 0,
 				topWords: ["精彩"],

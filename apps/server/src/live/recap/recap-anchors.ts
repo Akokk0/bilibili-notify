@@ -19,7 +19,7 @@ import type { WordcloudGenerator } from "./wordcloud-generator";
 export interface RecapOptions extends CardSkinChoice {
 	/** 弹幕是记在哪条订阅名下的。 */
 	subscriptionId: string;
-	/** 这条订阅的来源键;总结提示词按它取叫法。 */
+	/** 词云卡据此标明来源，总结提示词按它取叫法。 */
 	sourceKey: string;
 	/** 两个附加项各自开没开;都关着就什么都不做、不取快照。 */
 	extras: { wordcloud: boolean; liveSummary: boolean };
@@ -75,6 +75,7 @@ export function recapAnchors(options: RecapOptions, deps: RecapDeps): LivePushAn
 			extra: "wordcloud",
 			messages: (async () => {
 				const meta = {
+					sourceKey: options.sourceKey,
 					...(options.liveTitle === undefined ? {} : { liveTitle: options.liveTitle }),
 					...(options.duration === undefined ? {} : { duration: options.duration }),
 					...(options.dateLabel === undefined ? {} : { dateLabel: options.dateLabel }),

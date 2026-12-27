@@ -199,7 +199,10 @@ describe("createLinkPreviewer", () => {
 		// 交给出图器的就是解析器交的作品,原样。
 		expect(firstArg(h.generatePostCard.mock.calls)).toEqual(previewOf("a1").post);
 		// 皮肤不传的话渲染器退回内置默认皮肤、主人选的那套排版就丢了。
-		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({ cardSkin: SKIN });
+		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			sourceKey: RESOLVER_KEY,
+			cardSkin: SKIN,
+		});
 		// 低优先级:群里谁都能触发的卡,不能排在开播 / 动态卡前面 —— 让路这件事由渲染
 		// 队列按车道做,不靠这里数自己发了几张。
 		expect(h.generatePostCard.mock.calls[0]?.[2]).toEqual({ priority: "low" });
@@ -209,6 +212,7 @@ describe("createLinkPreviewer", () => {
 		});
 		await feed(hWithLimit.parser, groupFrame(LINK));
 		expect(hWithLimit.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			sourceKey: RESOLVER_KEY,
 			cardSkin: SKIN,
 			postMaxLines: 0,
 		});
@@ -1027,6 +1031,7 @@ describe("createLinkPreviewer", () => {
 			await feed(fallbackHarness.parser, groupFrame(LINK));
 			expect(fallbackHarness.sent.map((s) => s.payload.kind)).toEqual(["native-share", "image"]);
 			expect(fallbackPrepare).toHaveBeenCalledTimes(1);
+			expect(fallbackHarness.generatePostCard.mock.calls[0]?.[1]?.sourceKey).toBe(RESOLVER_KEY);
 			expect(firstArg(fallbackHarness.generatePostCard.mock.calls)).toEqual(preparedPost("a1"));
 		});
 

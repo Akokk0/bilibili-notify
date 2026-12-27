@@ -112,7 +112,11 @@ export function createChangePush(
 			name: profile?.name.trim() || fallbackCreatorName(identity),
 			avatar: profile?.avatar,
 		};
-		const skin = { cardSkin: eff.cardSkin, cardSkinKnobs: sub.overrides.cardSkinKnobs };
+		const skin = {
+			sourceKey: identity.sourceKey,
+			cardSkin: eff.cardSkin,
+			cardSkinKnobs: sub.overrides.cardSkinKnobs,
+		};
 		opts.serviceCtx.track(
 			push
 				.push({

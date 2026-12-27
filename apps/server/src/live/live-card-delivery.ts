@@ -300,6 +300,7 @@ export function createLiveCardDelivery(opts: LiveCardDeliveryOptions) {
 				link: facts.url ?? "",
 				layout: settings.messageLayout,
 				liveCover: opts.liveCover(sub, settings),
+				sourceKey: sub.identity.sourceKey,
 				cardSkin: settings.cardSkin,
 				cardSkinKnobs: settings.cardSkinKnobs,
 				pushKind,
