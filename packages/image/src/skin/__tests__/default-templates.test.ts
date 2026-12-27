@@ -142,11 +142,16 @@ it("词云把主播、直播标题与场次放在页眉，两角保留星花，�
 });
 
 it.each(CARD_PREVIEW_SCENES.change)("变更卡 $id 显示对应字段的前后值", async ({ id, label }) => {
-	const { doc } = await preview("change", id);
-	expect(doc.querySelector(".person small")?.textContent).toBe("06-01 20:00 · " + label);
+	const { doc, style } = await preview("change", id);
+	expect(doc.querySelector('[bn-hook="time"]')?.textContent).toBe("06-01 20:00");
+	expect(doc.querySelector('header > [bn-hook="label"]')?.textContent).toBe(label);
+	expect(style('[bn-hook="label"]').marginLeft).toBe("auto");
 	expect(DEFAULT_CARD_SKIN.cards.change?.width).toBe(DEFAULT_CARD_SKIN.cards.post?.width);
-	expect(doc.querySelector(".stack") !== null).toBe(id === "profile-bio" || id === "live-title");
 	const image = id === "live-cover" || id === "profile-avatar";
+	const labeled = image || id === "profile-bio" || id === "live-title";
+	expect([...doc.querySelectorAll(".compare small")].map((item) => item.textContent)).toEqual(
+		labeled ? ["修改前", "修改后"] : [],
+	);
 	const values = doc.querySelectorAll(image ? ".compare img" : ".compare p");
 	expect(values).toHaveLength(2);
 	const [before, after] = Array.from(values, (v) =>
@@ -155,4 +160,31 @@ it.each(CARD_PREVIEW_SCENES.change)("变更卡 $id 显示对应字段的前后�
 	expect(before).toBeTruthy();
 	expect(after).toBeTruthy();
 	expect(before).not.toEqual(after);
+});
+
+it("短文字横排突出新值，长文字保留换行并用两行底色区分前后", async () => {
+	const short = await preview("change", "live-area");
+	expect(short.style('[bn-hook="after"]').color).toBe("rgb(189, 40, 92)");
+	expect(short.doc.querySelector(".compare svg")).not.toBeNull();
+	const long = await preview("change", "live-title");
+	expect(long.style(".compare").flexDirection).toBe("column");
+	expect(long.style('[bn-hook="after"]').whiteSpace).toBe("pre-wrap");
+	expect(long.style(".old").backgroundColor).not.toBe(long.style(".new").backgroundColor);
+	expect(long.style(".arrow").display).toBe("none");
+});
+
+it.each(["profile-avatar", "live-cover"])("%s 仅在有旧图时显示对比箭头", async (scene) => {
+	const { doc } = await preview("change", scene);
+	expect(doc.querySelector(".old + .arrow + .new img")).not.toBeNull();
+	const { props } = await sampleCard("change", scene);
+	const html = await renderCardWithSkin(
+		"change",
+		{ ...props, beforeImage: undefined },
+		DEFAULT_CARD_SKIN,
+	);
+	const single = new JSDOM(html).window.document;
+	expect(single.querySelector(".compare .old, .compare .arrow")).toBeNull();
+	expect(single.querySelector('[bn-hook="afterImage"]')?.getAttribute("src")).toBe(
+		props.afterImage,
+	);
 });

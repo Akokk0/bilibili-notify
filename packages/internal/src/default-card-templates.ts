@@ -306,6 +306,7 @@ const report = `
 .person strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
 `;
 function change(frame: string) {
+	const arrow = lineIcon(22, "M4 12h16m-7-7 7 7-7 7");
 	return card(
 		600,
 		frame,
@@ -314,30 +315,44 @@ function change(frame: string) {
   <img bn-if="creator.avatar" src="{creator.avatar}" alt="${t("image.blocks.post.1")}" bn-hook="avatar" bn-edit="diameter radius stroke">
   <div>
     <strong bn-hook="name" bn-edit="size color weight font">{creator.name}</strong>
-    <small bn-hook="time" bn-edit="size color">{change.time} · <span bn-hook="label" bn-edit="color size weight">{change.label}</span></small>
+    <small bn-hook="time" bn-edit="size color">{change.time}</small>
   </div>
+  <span class="kind" bn-hook="label" bn-edit="color background size weight radius">${lineIcon(15, "M14 5l5 5M3 21l5-1L21 7l-4-4L4 16z")}{change.label}</span>
 </header>
 <section class="compare">
   <div class="value old" bn-if="change.before"><small class="stack" bn-if="change.long">${t("internal.change.before")}</small><p bn-hook="before" bn-edit="size weight color">{change.before}</p></div>
   <div class="value old" bn-if="change.beforeImage"><small>${t("internal.change.before")}</small><img src="{change.beforeImage}" alt="" bn-hook="beforeImage" bn-edit="radius opacity"></div>
-  <span bn-if="change.before" class="arrow">→</span>
+  <span bn-if="change.before" class="arrow">${arrow}</span>
+  <span bn-if="change.beforeImage" class="arrow">${arrow}</span>
   <div class="value new" bn-if="change.after"><small bn-if="change.long">${t("internal.change.after")}</small><p bn-hook="after" bn-edit="size weight color">{change.after}</p></div>
   <div class="value new" bn-if="change.afterImage"><small>${t("internal.change.after")}</small><img src="{change.afterImage}" alt="" bn-hook="afterImage" bn-edit="radius opacity"></div>
   <span bn-if="change.avatar" class="portrait"></span>
 </section>`,
 		`
-${authorStyles}.compare{display:flex;gap:16px;align-items:center;padding:4px 0}
+${authorStyles}.person strong{line-height:1.35}
+.person small{color:#747983}
+.kind{display:flex;align-items:center;gap:5px;flex:none;max-width:48%;margin-left:auto;padding:5px 11px;border-radius:16px;background:#ffe5ef;color:#bd285c;font-size:13px;font-weight:600}
+.kind svg{flex:none}
+.compare{display:flex;gap:12px;align-items:center;padding:4px 0}
 .value{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1;align-items:center}
-.value p{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
+.value p{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere;font-size:17px;text-align:center}
 .old{color:#61666d}
-.new p{font-weight:600}
-.arrow{font-size:20px;color:#9499a0}
+.new p{font-weight:600;color:#bd285c}
+.arrow{display:flex;flex:none;color:#e34d80}
+.value small{flex:none;font-weight:600;color:#61666d}
+.new small{color:#bd285c}
+.compare:has(img) .arrow{margin-top:24px}
 .value img{width:100%;aspect-ratio:16/9;border-radius:8px;object-fit:contain}
+.compare:has(.portrait){justify-content:center;gap:32px}
+.compare:has(.portrait) .value{flex:0 1 112px}
 .compare:has(.portrait) img{width:112px;height:112px;border-radius:50%;object-fit:cover}
 .portrait{display:none}
 .compare:has(.stack) .arrow{display:none}
-.compare:has(.stack){flex-direction:column;align-items:stretch;gap:12px}
-.compare:has(.stack) .value{align-items:flex-start}
+.compare:has(.stack){flex-direction:column;align-items:stretch;gap:8px;padding-top:0}
+.compare:has(.stack) .value{flex:none;flex-direction:row;align-items:baseline;gap:14px;padding:10px 14px;border-radius:8px;background:#e8ebf3}
+.compare:has(.stack) .new{background:#ffedf3}
+.compare:has(.stack) p{min-width:0;font-size:16px;text-align:left}
+.compare:has(.stack) .new p{color:#18191c}
 `,
 	);
 }
