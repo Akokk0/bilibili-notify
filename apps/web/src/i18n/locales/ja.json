@@ -77,6 +77,7 @@
 	"studio.canvas.inherit": "カードから継承",
 	"studio.onlyBlock": "このブロック",
 	"studio.blockOverrides": "このブロックには個別の設定があります。「このブロック」でリセットすると継承に戻ります。",
+	"studio.roast": "講評",
 	"studio.readOnly": "組み込みスキンは閲覧専用です。コピーを作成して編集できます。",
 	"studio.stroke": "輪郭",
 	"studio.font": "フォント",

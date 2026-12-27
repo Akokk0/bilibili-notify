@@ -77,6 +77,7 @@
 	"studio.canvas.inherit": "繼承卡片樣式",
 	"studio.onlyBlock": "僅此區塊",
 	"studio.blockOverrides": "這個區塊有獨立樣式。切換到「僅此區塊」可恢復繼承。",
+	"studio.roast": "短評",
 	"studio.readOnly": "內建外觀僅供預覽，建立副本後即可編輯。",
 	"studio.stroke": "外框線",
 	"studio.font": "字型",

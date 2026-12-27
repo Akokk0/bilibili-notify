@@ -77,6 +77,7 @@
 	"studio.canvas.inherit": "Inherited from card",
 	"studio.onlyBlock": "This block",
 	"studio.blockOverrides": "This block has overrides. Reset them under This block to inherit changes.",
+	"studio.roast": "Commentary",
 	"studio.readOnly": "This built-in skin is read-only. Create a copy to edit it.",
 	"studio.stroke": "Outline",
 	"studio.font": "Font",

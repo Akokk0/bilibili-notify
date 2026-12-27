@@ -61,7 +61,9 @@ export function SkinStudio({
 	const dynamic = kind === "post" || kind === "live";
 	const template = card?.template !== undefined;
 	const styled = dynamic && draft.schemaVersion === 3;
-	const [mode, setMode] = useState<Mode>(template || styled ? "style" : "source");
+	const [preferredMode, setMode] = useState<Mode>(template || styled ? "style" : "source");
+	// 同一页签的场景共享编辑模式，缺少模板的场景只能在源码里接管。
+	const mode = preferredMode === "style" && !template && !styled ? "source" : preferredMode;
 	const [scope, setScope] = useState<"all" | "card" | "block">("all");
 	const [chosen, setChosen] = useState<CardStyleHook>("glass");
 	const [clean, setClean] = useState(false);
@@ -142,6 +144,7 @@ export function SkinStudio({
 				)}
 				{!template && draft.schemaVersion === 3 && edit && !viewingMeta && mode === "source" ? (
 					<StartTemplate
+						key={kind}
 						kind={kind}
 						card={card}
 						edit={edit}
@@ -232,7 +235,7 @@ export function SkinStudio({
 							onPreviewDocument={(doc) => setFrame({ doc, key: previewKey })}
 						/>
 					</div>
-					<div className="min-w-0 space-y-3">
+					<div key={kind} className="min-w-0 space-y-3">
 						{viewingMeta ? (
 							inspector
 						) : mode === "chat" ? (

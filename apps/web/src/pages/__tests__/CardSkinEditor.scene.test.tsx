@@ -195,13 +195,82 @@ it("词云卡能切换直播来源，切到跨平台榜单时不沿用词云来�
 			expect.objectContaining({ sourceKey: "beta", kind: "wordcloud" }),
 		),
 	);
-	fireEvent.click(screen.getByRole("button", { name: /榜单/ }));
+	expect(screen.queryByRole("button", { name: /锐评榜单|单人锐评/ })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "锐评" }));
+	expect(screen.getByRole("button", { name: "锐评", pressed: true })).toBeTruthy();
+	expect(screen.getByRole("button", { name: "锐评榜单", pressed: true })).toBeTruthy();
+	expect(screen.getByRole("button", { name: "单人锐评", pressed: false })).toBeTruthy();
 	await waitFor(() =>
 		expect(vi.mocked(api.post)).toHaveBeenCalledWith(
 			"/api/cards/skins/neon/preview",
 			expect.objectContaining({ sourceKey: undefined, kind: "roastBoard" }),
 		),
 	);
+});
+
+it("从单人锐评直达链接切换场景，保留源码模式和两个独立模板", async () => {
+	const board = { width: 600, blocks: [], css: "", template: "<p>{report.days}</p>" };
+	const solo = { ...board, template: "<p>{report.verdict}</p>" };
+	const manifest = { ...MANIFEST, schemaVersion: 3, cards: { roastBoard: board, roastSolo: solo } };
+	mockApi(manifest);
+	renderEditor("/cards/skins/neon?kind=roastSolo");
+	fireEvent.click(await screen.findByText("内容与源码"));
+	fireEvent.click(screen.getByRole("button", { name: "锐评", pressed: true }));
+	expect(screen.getByRole("button", { name: "单人锐评", pressed: true })).toBeTruthy();
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ kind: "roastSolo", scene: "default" }),
+		),
+	);
+	const template = "<h2>{report.verdict}</h2>";
+	fireEvent.change(screen.getByRole("textbox", { name: "roastSolo.html" }), {
+		target: { value: template },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "锐评榜单" }));
+	expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "roastBoard.html" }).value).toBe(
+		board.template,
+	);
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ kind: "roastBoard", scene: "default" }),
+		),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "单人锐评" }));
+	expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "roastSolo.html" }).value).toBe(
+		template,
+	);
+	fireEvent.click(screen.getByRole("button", { name: "保存" }));
+	await waitFor(() =>
+		expect(api.put).toHaveBeenCalledWith("/api/cards/skins/neon", {
+			...manifest,
+			cards: { roastBoard: board, roastSolo: { ...solo, template } },
+		}),
+	);
+});
+
+it("只提供单人锐评的皮肤打开锐评时直接选中已有的场景", async () => {
+	mockApi({
+		...MANIFEST,
+		schemaVersion: 3,
+		cards: { roastSolo: { width: 500, blocks: [], css: "", template: "<p>{report.verdict}</p>" } },
+	});
+	renderEditor("/cards/skins/neon?kind=change");
+	fireEvent.click(await screen.findByRole("button", { name: "直播封面变更" }));
+	expect(screen.getAllByRole("button", { name: /变更$/ })).toHaveLength(7);
+	await waitFor(() =>
+		expect(api.post).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ kind: "change", scene: "live-cover" }),
+		),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "锐评" }));
+	expect(screen.getByRole("button", { name: "单人锐评", pressed: true })).toBeTruthy();
+	expect(screen.queryByRole("button", { name: "直播封面变更" })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "锐评榜单" }));
+	expect(screen.getByRole("button", { name: "锐评榜单", pressed: true })).toBeTruthy();
+	expect(screen.getByRole("button", { name: "内容与源码", pressed: true })).toBeTruthy();
 });
 
 it("新版工作台按属性继承，来源与对照不进入撤销记录和保存内容", async () => {
