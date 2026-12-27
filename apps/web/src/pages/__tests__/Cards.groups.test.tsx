@@ -312,10 +312,11 @@ describe("Cards 聚合订阅与三层继承", () => {
 		);
 	});
 
-	it("多平台聚合预览：直播用头像成员(抖音)，醒目留言和变更卡用支持成员(B站)", async () => {
+	it("多平台聚合预览只展示可调卡片，直播用头像成员(抖音)，醒目留言用支持成员(B站)", async () => {
 		setupApi(makeGroup());
 		renderCardsAt("/cards?group=group-1");
 		await screen.findByText("仅作用于聚合「楚河聚合」，未开启的项跟随全局，成员自己的设置优先。");
+		expect(screen.queryAllByText("变更提醒")).toHaveLength(0);
 		await waitFor(
 			() => {
 				const live = previewBodies("live").find(
@@ -331,11 +332,9 @@ describe("Cards 聚合订阅与三层继承", () => {
 					program: "guard",
 					subscriptionId: BILI_MEMBER.id,
 				});
-				expect(previewBodies("change").map((b) => b.content?.subscriptionId)).toContain(
-					BILI_MEMBER.id,
-				);
 			},
 			{ timeout: 2500 },
 		);
+		expect(previewBodies("change")).toHaveLength(0);
 	});
 });

@@ -6,7 +6,6 @@ import {
 } from "@bilibili-notify/contract";
 import {
 	CARD_KIND_EVENT_NAMES,
-	CARD_PREVIEW_SCENES,
 	DEFAULT_POST_MAX_LINES,
 	POST_MAX_LINES_MAX,
 } from "@bilibili-notify/internal/card-skin";
@@ -83,9 +82,9 @@ import {
 } from "./subscriptions/subscription-groups";
 import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
 
-/** 本页能预览的卡片(卡种键与全仓同一套,没有页面自己的缩写)。 */
+/** 变更提醒、词云和锐评的单卡样式只在皮肤包中调整。 */
 type PreviewKind = (typeof PREVIEW_KINDS)[number];
-const PREVIEW_KINDS = ["live", "post", "superchat", "membership", "change"] as const;
+const PREVIEW_KINDS = ["live", "post", "superchat", "membership"] as const;
 
 /** 预览与测试推送请求里的样式:直播封面 + 作品正文行数上限(字体与玻璃归皮肤的旋钮)。 */
 interface PreviewStyle {
@@ -107,7 +106,6 @@ interface PreviewContent {
 	/** `nth`:作品卡取最近的第几条(1 = 最新那条);挑了订阅才有用。 */
 	post: { nth: number };
 	/** 金额、配色档位、展示时长互相独立，只用于示例。 */
-	change: { scene: string };
 	superchat: { text: string; amount: number; rank: number; durationSec: number };
 	/** `program`:会员体系 id;`tierKey`:那一档在这个体系里的 key。两个一起随预览请求体发给服务端。 */
 	membership: { program: string; text: string; tierKey: string };
@@ -118,7 +116,6 @@ const DEFAULT_PREVIEW_CONTENT: PreviewContent = {
 	subscriptionId: "",
 	post: { nth: 1 },
 	// 留言默认空:服务端画示例留言(一句话只在服务端字典里存一份)。
-	change: { scene: CARD_PREVIEW_SCENES.change[0].id },
 	superchat: { text: "", amount: 30, rank: 1, durationSec: 60 },
 	// membership.text 默认空:挑了订阅时服务端取那个来源登录着的账号名,没挑或没登录才是示例名。
 	membership: { program: "", text: "", tierKey: "" },
@@ -143,7 +140,6 @@ function previewContentOf(
 const KIND_META: Record<PreviewKind, { tone: string; icon: IconName }> = {
 	live: { tone: PUSH_TONE.live, icon: "live" },
 	post: { tone: PUSH_TONE.post, icon: "dyn" },
-	change: { tone: PUSH_TONE.profile, icon: "user" },
 	superchat: { tone: PUSH_TONE.superchat, icon: "sc" },
 	membership: {
 		tone: PUSH_TONE.membership,
@@ -693,15 +689,7 @@ function PreviewContentFields({
 				</>
 			) : null}
 			{/* 卡片类型由左侧「卡片类型」导航选择;此处只显示当前类型的内容字段。 */}
-			{kind === "change" ? (
-				<Field code="scene">
-					<TSelect
-						value={content.change.scene}
-						onChange={(scene) => setContent((c) => ({ ...c, change: { scene } }))}
-						options={CARD_PREVIEW_SCENES.change.map(({ id, label }) => ({ value: id, label }))}
-					/>
-				</Field>
-			) : realData ? (
+			{realData ? (
 				kind === "post" ? (
 					// per-UP 作品:仍用这条订阅的真实作品,但可选渲染「第几条」。
 					<>
@@ -1514,7 +1502,6 @@ export default function Cards() {
 		post: t("cards.kind.postDesc"),
 		superchat: t("cards.kind.superchatDesc"),
 		membership: t("cards.kind.membershipDesc"),
-		change: t("cards.kind.changeDesc"),
 	};
 	const scopeName = isGlobalScope
 		? t("cards.preview.scopeGlobal")

@@ -843,12 +843,6 @@ export const FIELD_LABELS = {
 		},
 		section: "cardPreview",
 	},
-	scene: {
-		get label() {
-			return i18n.t("cards.changeScene");
-		},
-		section: "cardPreview",
-	},
 	nth: {
 		get label() {
 			return i18n.t("sourceUi.config.field.labels.label.89");
