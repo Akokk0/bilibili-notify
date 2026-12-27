@@ -11,13 +11,9 @@ import type { CardSkinKnob } from "@bilibili-notify/contract";
  * - **存覆盖不存值**:没拧过的键根本不落盘,控件只是拿 `default` 当起始位置摆着;
  *   「还原」删的是键,不是写回 default(理由见 `knob-ops.ts` 文件头)。
  *
- * 两个作用域各用一次(按皮肤 id 分层、**不分卡种**,两层同形):
- *
- * - **全局**:值住 `globals.defaults.cardSkinKnobs`,拧的是全局在用的那套;
- * - **per-UP**(给了 `perUp`,ADR-0014 决策 17 的 🔗,2026-09-24):值住这位 UP 的
- *   `overrides.cardSkinKnobs`,拧的是**他实际用的那套**(单独指了就是那套,否则全局那套)。
- *   没单独拧过的标「跟随全局」、起始位置取全局那份(再没有才是皮肤 `default`);「还原」
- *   删的是 per-UP 那一枚,回到跟随全局。出图时两层逐枚合并,见 `effectiveCardSkinKnobs`。
+ * 全局设置保存在 `globals.defaults.cardSkinKnobs`，聚合和订阅的设置保存在各自的
+ * `overrides.cardSkinKnobs`。未修改或还原的旋钮逐项继承上层设置（成员优先继承聚合，
+ * 再继承全局），最后回落到皮肤默认值。
  */
 // 两层合并走零依赖子路径(理由同 knob-ops.ts 顶上那句):与出图、预览是**同一个**函数。
 import { effectiveCardSkinKnobs } from "@bilibili-notify/internal/card-skin";
@@ -49,11 +45,10 @@ export function CardSkinKnobsSection({
 	value: CardSkinKnobsBySkin;
 	onChange: (next: CardSkinKnobsBySkin) => void;
 	/**
-	 * 给了就是 **per-UP 那侧**:`value` 是这位 UP 自己那层,`inherit` 是**已保存的**全局那份
-	 * (per-UP 预览在服务端与它合并,面板的起始位置得跟预览对得上),`skinId` 是他单独指的
-	 * 皮肤(undefined = 跟随全局那套)。不给 = 全局那侧。
+	 * 聚合或订阅的 inherit 已合并上层设置，group 保留原始聚合覆盖用于逐项标明来源。
+	 * skinId 是本层或上层聚合指定的皮肤，未指定时用全局皮肤。
 	 */
-	perUp?: { inherit: CardSkinKnobsBySkin; skinId: string | undefined };
+	perUp?: { inherit: CardSkinKnobsBySkin; group?: CardSkinKnobsBySkin; skinId: string | undefined };
 }) {
 	const tx = useT();
 
@@ -69,13 +64,28 @@ export function CardSkinKnobsSection({
 
 	const overrides: CardSkinKnobOverrides | undefined = value[active];
 	const tweaked = overrides === undefined ? 0 : Object.keys(overrides).length;
-	// 控件摆在哪:全局那侧就是这一层;per-UP 那侧没拧过的那几枚取全局那份(两层逐枚合并)。
+	const groupOverrides = perUp?.group?.[active];
+	const groupKeys = new Set(
+		knobs?.filter(({ key }) => isKnobTweaked(groupOverrides, key)).map(({ key }) => key),
+	);
+	const inheritedBadge =
+		groupKeys.size === 0
+			? tx("skinUi.CardSkinKnobs.6")
+			: groupKeys.size === knobs?.length
+				? tx("cards.badgeGroup")
+				: tx("cards.knobs.badgeMixed");
 	const shown = perUp ? effectiveCardSkinKnobs(perUp.inherit, value, active) : overrides;
 
 	return (
 		<GlassBox
 			title={tx("skinUi.CardSkinKnobs.1")}
-			subtitle={perUp ? tx("skinUi.CardSkinKnobs.2") : tx("skinUi.CardSkinKnobs.3")}
+			subtitle={
+				!perUp
+					? tx("skinUi.CardSkinKnobs.3")
+					: groupKeys.size > 0
+						? tx("cards.knobs.memberSubtitle")
+						: tx("skinUi.CardSkinKnobs.2")
+			}
 			accent="var(--color-bn-purple)"
 			icon={<Icon.sliders size={14} />}
 			badge={
@@ -84,7 +94,7 @@ export function CardSkinKnobsSection({
 					: perUp
 						? tweaked > 0
 							? tx("skinUi.CardSkinKnobs.5", { count: tweaked })
-							: tx("skinUi.CardSkinKnobs.6")
+							: inheritedBadge
 						: tweaked > 0
 							? tx("skinUi.CardSkinKnobs.7", { count: tweaked })
 							: tx("skinUi.CardSkinKnobs.8")
@@ -100,13 +110,17 @@ export function CardSkinKnobsSection({
 							knob={knob}
 							tweaked={isKnobTweaked(overrides, knob.key)}
 							current={knobValue(knob, shown)}
-							perUp={perUp !== undefined}
+							inheritFrom={groupKeys.has(knob.key) ? "group" : perUp ? "global" : undefined}
 							onSet={(next) => onChange(setKnobOverride(value, active, knob.key, next))}
 							onReset={() => onChange(resetKnobOverride(value, active, knob.key))}
 						/>
 					))}
 					<HintNote className="mt-3">
-						{perUp ? tx("skinUi.CardSkinKnobs.10") : tx("skinUi.CardSkinKnobs.11")}
+						{!perUp
+							? tx("skinUi.CardSkinKnobs.11")
+							: groupKeys.size > 0
+								? tx("cards.knobs.memberHint")
+								: tx("skinUi.CardSkinKnobs.10")}
 					</HintNote>
 				</>
 			)}
@@ -126,17 +140,16 @@ function KnobRow({
 	knob,
 	tweaked,
 	current,
-	perUp,
+	inheritFrom,
 	onSet,
 	onReset,
 }: {
 	knob: CardSkinKnob;
 	/** 这一层拧过这一枚没有(只看键在不在)。 */
 	tweaked: boolean;
-	/** 控件摆在哪(拧过的值;没拧过的:全局那侧是皮肤 default,per-UP 那侧是全局那份)。 */
 	current: CardSkinKnobValue;
-	/** per-UP 那侧:没拧过的标「跟随全局」,「还原」回到跟随全局。 */
-	perUp: boolean;
+	/** 未修改或还原时继承的来源。全局旋钮直接回到皮肤默认值。 */
+	inheritFrom?: "group" | "global";
 	onSet: (next: CardSkinKnobValue) => void;
 	onReset: () => void;
 }) {
@@ -157,13 +170,19 @@ function KnobRow({
 							variant="ghost"
 							size="sm"
 							onClick={onReset}
-							title={perUp ? tx("skinUi.CardSkinKnobs.12") : tx("skinUi.CardSkinKnobs.13")}
+							title={
+								inheritFrom === "group"
+									? tx("cards.knobs.resetGroup")
+									: inheritFrom
+										? tx("skinUi.CardSkinKnobs.12")
+										: tx("skinUi.CardSkinKnobs.13")
+							}
 						>
 							{tx("skinUi.CardSkinKnobs.14")}
 						</Btn>
-					) : perUp ? (
+					) : inheritFrom ? (
 						<Pill color="var(--color-bn-text-tertiary)" subtle size="sm">
-							{tx("skinUi.CardSkinKnobs.15")}
+							{inheritFrom === "group" ? tx("cards.badgeGroup") : tx("skinUi.CardSkinKnobs.15")}
 						</Pill>
 					) : null}
 				</div>

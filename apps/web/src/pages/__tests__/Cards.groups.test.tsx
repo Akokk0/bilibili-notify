@@ -13,7 +13,7 @@ import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
 import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
-import { previewBodies, setupCards } from "./cards-fixture";
+import { pickKindTab, previewBodies, setupCards, toggleOf } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: {
@@ -114,6 +114,12 @@ function setupApi(group: SubscriptionGroup, subs = [DOUYIN_MEMBER, BILI_MEMBER])
 	vi.mocked(api.patch).mockResolvedValue(group);
 }
 
+function withinClosest(element: HTMLElement, selector: string) {
+	const container = element.closest<HTMLElement>(selector);
+	if (!container) throw new Error(`找不到 ${selector}`);
+	return within(container);
+}
+
 function renderCardsAt(initialEntry = "/cards") {
 	const qc = createTestQueryClient();
 	const view = render(
@@ -189,6 +195,74 @@ describe("Cards 聚合订阅与三层继承", () => {
 				overrides: { features: { post: false } },
 			}),
 		);
+	});
+
+	it.each([
+		["default", "跟随聚合", "跟随全局"],
+		[undefined, "跟随全局", "跟随聚合"],
+	] as const)(
+		"成员清除单独指定的皮肤后，聚合皮肤为 %s 时标明%s",
+		async (cardSkin, source, other) => {
+			setupApi(makeGroup({ cardSkin }), [
+				DOUYIN_MEMBER,
+				{ ...BILI_MEMBER, overrides: { cardSkin: "aurora" } },
+			]);
+			renderCardsAt();
+			fireEvent.click(await screen.findByText("B站楚河"));
+			const badge = await screen.findByText("单独指定");
+			const section = withinClosest(badge, ".bn-glass");
+			const picker = section.getByRole("combobox");
+			await within(picker).findByText("极光");
+
+			chooseSelect(picker, `${source}（默认皮肤）`);
+			expect(section.getByText(source)).toBeTruthy();
+			expect(section.queryByText("单独指定")).toBeNull();
+			expect(section.queryByText(new RegExp(other))).toBeNull();
+		},
+	);
+
+	it("旋钮按当前皮肤逐项标明继承来源，单独修改后能还原到聚合值", async () => {
+		setupApi(makeGroup({ cardSkinKnobs: { default: { "glass-opacity": 0.4 } } }), [
+			DOUYIN_MEMBER,
+			{ ...BILI_MEMBER, overrides: { cardSkin: "default" } },
+		]);
+		renderCardsAt();
+		fireEvent.click(await screen.findByText("B站楚河"));
+		const slider = (await screen.findByRole("slider", { name: "玻璃白纱" })) as HTMLInputElement;
+		const opacity = withinClosest(slider, "[data-knob]");
+		const accent = withinClosest(screen.getByText("强调色"), "[data-knob]");
+		expect(opacity.getByText("跟随聚合")).toBeTruthy();
+		expect(accent.getByText("跟随全局")).toBeTruthy();
+		expect(screen.getByText("聚合与全局")).toBeTruthy();
+
+		fireEvent.change(slider, { target: { value: "0.5" } });
+		fireEvent.click(opacity.getByTitle(/跟随聚合/));
+		expect(slider.value).toBe("0.4");
+		expect(opacity.getByText("跟随聚合")).toBeTruthy();
+	});
+
+	it("聚合明确清空封面和取消行数限制时，成员继承的来源仍是聚合", async () => {
+		setupApi(makeGroup({ cards: { liveCoverImageIds: [], postMaxLines: 0 } }), [
+			DOUYIN_MEMBER,
+			{ ...BILI_MEMBER, overrides: { cardSkin: "default" } },
+		]);
+		renderCardsAt();
+		fireEvent.click(await screen.findByText("B站楚河"));
+		await screen.findByText("单独指定");
+		expect(screen.queryByText(/默认沿用全局设置/)).toBeNull();
+
+		pickKindTab("开播 / 直播中 / 下播");
+		expect(screen.getByText("跟随聚合")).toBeTruthy();
+		expect(screen.getByText(/跟随聚合（.*直播间封面/)).toBeTruthy();
+		fireEvent.click(toggleOf("直播封面"));
+		expect(screen.getByText("单独设置")).toBeTruthy();
+		pickKindTab("作品 / 视频投稿");
+		expect(screen.getByText("跟随聚合")).toBeTruthy();
+		expect(screen.getByText(/跟随聚合（不限制）/)).toBeTruthy();
+		expect(screen.queryByText(/未覆盖项继承全局/)).toBeNull();
+
+		fireEvent.click(screen.getByLabelText("移除 B站楚河 的个性化配置"));
+		expect(screen.getByRole("dialog").textContent).toMatch(/B站楚河.*聚合.*全局/);
 	});
 
 	it("成员继承聚合的皮肤、旋钮、封面和行数，成员覆盖优先于聚合，预览带上折叠后的旋钮", async () => {

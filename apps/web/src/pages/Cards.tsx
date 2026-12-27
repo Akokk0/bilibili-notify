@@ -443,27 +443,26 @@ function TestPushCard({
 // 抽到 ./cards/useAssetObjectUrl 与之共享。
 
 /**
- * per-UP 直播封面:对该 UP 单独选封面图(替换 B 站房间封面/关键帧)。存进 `overrides.cards.liveCoverImageIds`。
- * 未覆盖时跟随全局封面;开关打开把全局那份抄过来当起点,关掉 = 去掉这条覆盖(保存时 `cards` 整个清成 null)。
- * 打开后把列表挑空是**另一回事**:空列表是「这位 UP 不用自定义封面(回 B 站封面)」,要显式存成 `[]`。
+ * 直播封面继承聚合或全局设置。开启时复制上层列表，关闭时移除覆盖。
+ * 显式空列表表示使用来源的直播间封面，仍然算单独设置。
  */
 export function PerUpCoverSection({
 	base,
+	fromGroup,
 	value,
 	onChange,
 	onAssetDeleted,
 }: {
-	/** 继承值来源:全局的封面列表。 */
 	base: string[];
-	/** 这位 UP 的封面覆盖;`undefined` = 没覆盖、跟随全局。 */
+	fromGroup?: boolean;
 	value: string[] | undefined;
-	/** 写回覆盖(`undefined` = 去掉覆盖、跟随全局)。 */
 	onChange: (next: string[] | undefined) => void;
 	/** 封面图删盘回调,透传给 GalleryPicker(Cards 页借它清扫其他草稿)。 */
 	onAssetDeleted?: (id: string) => void;
 }) {
 	const t = useT();
 	const active = value !== undefined;
+	const source = fromGroup ? t("cards.badgeGroup") : t("cards.cover.badgeInherit");
 	const toggleOverride = (on: boolean) => {
 		onChange(on ? [...base] : undefined);
 	};
@@ -473,7 +472,7 @@ export function PerUpCoverSection({
 			subtitle={t("cards.cover.perSubSubtitle")}
 			accent={KIND_META.live.tone}
 			icon={<Icon.live size={14} />}
-			badge={active ? t("cards.cover.badgeOwn") : t("cards.cover.badgeInherit")}
+			badge={active ? t("cards.cover.badgeOwn") : source}
 			right={<Toggle value={active} onChange={toggleOverride} />}
 		>
 			{active ? (
@@ -488,9 +487,11 @@ export function PerUpCoverSection({
 				</Field>
 			) : (
 				<InheritNote>
-					{base.length > 0
-						? t("cards.cover.inheritCount", { count: base.length })
-						: t("cards.cover.inheritNone")}
+					{base.length === 0
+						? t("cards.cover.inheritNone", { source })
+						: fromGroup
+							? t("cards.cover.inheritGroupCount", { count: base.length })
+							: t("cards.cover.inheritCount", { count: base.length })}
 				</InheritNote>
 			)}
 		</GlassBox>
@@ -575,15 +576,18 @@ function PostMaxLinesControl({
 
 function PerUpPostMaxLinesSection({
 	base,
+	fromGroup,
 	value,
 	onChange,
 }: {
 	base: number | undefined;
+	fromGroup: boolean;
 	value: number | undefined;
 	onChange: (next: number | undefined) => void;
 }) {
 	const t = useT();
 	const active = value !== undefined;
+	const source = fromGroup ? t("cards.badgeGroup") : t("cards.postMaxLines.badgeInherit");
 	const toggleOverride = (on: boolean) => {
 		onChange(on ? (base ?? 0) : undefined);
 	};
@@ -594,7 +598,7 @@ function PerUpPostMaxLinesSection({
 				subtitle={t("cards.postMaxLines.perSubSubtitle")}
 				accent={KIND_META.post.tone}
 				icon={<Icon.dyn size={14} />}
-				badge={active ? t("cards.postMaxLines.badgeOwn") : t("cards.postMaxLines.badgeInherit")}
+				badge={active ? t("cards.postMaxLines.badgeOwn") : source}
 				right={<Toggle value={active} onChange={toggleOverride} />}
 			>
 				{active ? (
@@ -608,8 +612,8 @@ function PerUpPostMaxLinesSection({
 						{base === undefined
 							? t("cards.postMaxLines.inheritDefault")
 							: base === 0
-								? t("cards.postMaxLines.inheritUnlimited")
-								: t("cards.postMaxLines.inheritCount", { count: base })}
+								? t("cards.postMaxLines.inheritUnlimited", { source })
+								: t("cards.postMaxLines.inheritCount", { count: base, source })}
 					</InheritNote>
 				)}
 			</GlassBox>
@@ -1474,13 +1478,10 @@ export default function Cards() {
 	}
 
 	// 三层继承(全局 → 聚合 → 成员):聚合作用域继承全局,成员作用域优先继承所属聚合。
-	const coverBase = isGroupScope
-		? gCards.liveCoverImageIds
-		: (memberGroup?.overrides.cards?.liveCoverImageIds ?? gCards.liveCoverImageIds);
-	const postMaxLinesBase = isGroupScope
-		? gCards.postMaxLines
-		: (memberGroup?.overrides.cards?.postMaxLines ?? gCards.postMaxLines);
-	const inheritedSkinId = isGroupScope ? undefined : memberGroup?.overrides.cardSkin;
+	const groupCards = memberGroup?.overrides.cards;
+	const coverBase = groupCards?.liveCoverImageIds ?? gCards.liveCoverImageIds;
+	const postMaxLinesBase = groupCards?.postMaxLines ?? gCards.postMaxLines;
+	const inheritedSkinId = memberGroup?.overrides.cardSkin;
 
 	// 预览请求带的样式:全局 = 全局样式;聚合 = 聚合覆盖(无则全局);成员 = 成员覆盖(无则聚合再无则全局)。
 	const effPostMaxLines = isGlobalScope
@@ -1658,10 +1659,20 @@ export default function Cards() {
 							<>
 								<GlassBox
 									title={t("cards.skin.perSubTitle")}
-									subtitle={t("cards.skin.perSubSubtitle")}
+									subtitle={
+										inheritedSkinId
+											? t("cards.skin.memberSubtitle")
+											: t("cards.skin.perSubSubtitle")
+									}
 									accent="var(--color-bn-purple)"
 									icon={<Icon.palette size={14} />}
-									badge={puSkin ? t("cards.skin.badgeOwn") : t("cards.skin.badgeInherit")}
+									badge={
+										puSkin
+											? t("cards.skin.badgeOwn")
+											: inheritedSkinId
+												? t("cards.badgeGroup")
+												: t("cards.skin.badgeInherit")
+									}
 								>
 									<CardSkinPicker
 										value={puSkin}
@@ -1675,6 +1686,7 @@ export default function Cards() {
 									onChange={setPuKnobs}
 									perUp={{
 										inherit: inheritedKnobs,
+										group: memberGroup?.overrides.cardSkinKnobs,
 										skinId: puSkin ?? inheritedSkinId,
 									}}
 								/>
@@ -1706,6 +1718,7 @@ export default function Cards() {
 						) : (
 							<PerUpCoverSection
 								base={coverBase}
+								fromGroup={groupCards?.liveCoverImageIds !== undefined}
 								value={puCover}
 								onChange={setPuCover}
 								onAssetDeleted={sweepDeletedAsset}
@@ -1735,6 +1748,7 @@ export default function Cards() {
 						) : (
 							<PerUpPostMaxLinesSection
 								base={postMaxLinesBase}
+								fromGroup={groupCards?.postMaxLines !== undefined}
 								value={puPostMaxLines}
 								onChange={setPuPostMaxLines}
 							/>
@@ -1898,7 +1912,11 @@ export default function Cards() {
 					title={t("cards.remove.title")}
 					message={
 						<EmphasizedName
-							text={t("cards.remove.message", { name: NAME_MARK })}
+							text={
+								pendingRemoval.subscriptionGroupId
+									? t("cards.remove.memberMessage", { name: NAME_MARK })
+									: t("cards.remove.message", { name: NAME_MARK })
+							}
 							name={displayName(
 								pendingRemoval,
 								subscriptionPlatformOf(pendingRemoval.identity, sourceEntries),
