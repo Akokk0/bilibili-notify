@@ -36,7 +36,6 @@ import {
 	DEFAULT_CARD_SKIN_ID,
 	fail,
 	issuesFromZod,
-	type MembershipTier,
 	ok,
 	parseCardSkin,
 	subscriptionIdentityOf,
@@ -47,7 +46,7 @@ import { z } from "zod";
 import { buildCardCssAiSystem, prepareCardCssAi, runCardCssAiRound } from "../card-skins/ai-css.js";
 import { runStudioChat } from "../card-skins/ai-studio.js";
 import { MAX_CARD_SKIN_TOTAL_BYTES, openCardSkinPackage } from "../card-skins/package.js";
-import { type skinPreviewCreator, skinPreviewInput } from "../card-skins/preview-data.js";
+import { type SkinPreviewDeps, skinPreviewInput } from "../card-skins/preview-data.js";
 import {
 	membershipTierUnavailable,
 	renderSkinPreviewHtml,
@@ -105,24 +104,23 @@ function badId(c: Context) {
 	return respondFailure(c, fail("invalid", serverText("service.routes.cards-skins.text.2")));
 }
 
-export function createCardsSkinsRoute(deps: {
-	store: CardSkinStore;
-	config: ConfigStore;
-	/** 开机读盘跳过了哪些目录 —— 只打一次,别让皮肤悄悄消失。 */
-	logger?: Pick<Logger, "warn">;
-	/**
-	 * 出图回落的账本(`card-skins/fallbacks.ts`)。列表里带上它,面板才看得见
-	 * 「皮肤 XX 渲染失败已回落」——ADR-0014 决策 19 的「回落必须可见」。没接 = 空。
-	 */
-	fallbacks?: () => CardSkinFallback[];
-	/** 面板上那句「知道了」:账本是一次性痕迹,看过就该翻篇(见 `card-skins/fallbacks.ts`)。 */
-	clearFallbacks?: () => void;
-	/** AI 生成器,**热读**:pipeline 是后挂的,每次现取。`null` = 没配模型。 */
-	commentary?: () => Pick<CommentaryGenerator, "generateRaw"> | null;
-	/** 会员卡示例用的那一档(最低一档),**热读**:来源登记表是后挂的,每次现取。 */
-	membershipTier: () => MembershipTier | undefined;
-	previewCreator?: (key: string) => ReturnType<typeof skinPreviewCreator>;
-}): Hono {
+export function createCardsSkinsRoute(
+	deps: SkinPreviewDeps & {
+		store: CardSkinStore;
+		config: ConfigStore;
+		/** 开机读盘跳过了哪些目录 —— 只打一次,别让皮肤悄悄消失。 */
+		logger?: Pick<Logger, "warn">;
+		/**
+		 * 出图回落的账本(`card-skins/fallbacks.ts`)。列表里带上它,面板才看得见
+		 * 「皮肤 XX 渲染失败已回落」——ADR-0014 决策 19 的「回落必须可见」。没接 = 空。
+		 */
+		fallbacks?: () => CardSkinFallback[];
+		/** 面板上那句「知道了」:账本是一次性痕迹,看过就该翻篇(见 `card-skins/fallbacks.ts`)。 */
+		clearFallbacks?: () => void;
+		/** AI 生成器,**热读**:pipeline 是后挂的,每次现取。`null` = 没配模型。 */
+		commentary?: () => Pick<CommentaryGenerator, "generateRaw"> | null;
+	},
+): Hono {
 	const { store, config } = deps;
 	const app = new Hono();
 	/** CSS 助手的 system 只由常量拼成,拼一次就够(同 `routes/ai.ts` 的卡片工坊那份)。 */
@@ -355,18 +353,15 @@ export function createCardsSkinsRoute(deps: {
 				),
 			);
 		}
-		const { kind } = parsed.data;
-
 		// 「清单 → HTML」那一步与「最终效果」截图共用(见 `card-skins/preview-html.ts`):
 		// 两边必须同源,否则预览能用而截图不一样,谁也说不出哪儿错了。
-		const membershipTier = deps.membershipTier();
-		const gone = membershipTierUnavailable(kind, membershipTier);
+		const input = await skinPreviewInput(parsed.data, deps);
+		const gone = membershipTierUnavailable(input.kind, input.membershipTier);
 		if (gone) return respondFailure(c, gone);
 		const out = await renderSkinPreviewHtml({
 			store,
 			skinId: id,
-			...(await skinPreviewInput(parsed.data, deps.previewCreator)),
-			membershipTier,
+			...input,
 			// 这条回的 HTML 是塞进编辑器的 iframe 看的 —— 卡外那片默认白底不该在。
 			// 截图那条(`POST /api/cards/skins/:id/screenshot`)不开,见 `transparentPage` 的说明。
 			transparentPage: true,

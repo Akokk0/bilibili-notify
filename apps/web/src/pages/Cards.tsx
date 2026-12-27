@@ -10,7 +10,7 @@ import {
 	DEFAULT_POST_MAX_LINES,
 	POST_MAX_LINES_MAX,
 } from "@bilibili-notify/internal/card-skin";
-import { CHANGE_KEYS, type FeatureKey } from "@bilibili-notify/internal/features";
+import type { FeatureKey } from "@bilibili-notify/internal/features";
 /**
  * Cards page — image plugin card preview. Ports `GlassPreviewTab` from
  * `.bn-design/variation-ac.jsx`.
@@ -74,6 +74,7 @@ import { GalleryPicker } from "./cards/GalleryPicker";
 import type { CardSkinKnobsBySkin } from "./cards/knob-ops";
 import { previewErrorHint, previewErrorTitle } from "./cards/preview-error";
 import { enqueuePreview, PREVIEW_TIMEOUT_MS } from "./cards/preview-queue";
+import { supportsPreview } from "./cards/preview-source";
 import { displayName, profileAvatarUrl, subscriptionColor } from "./subscriptions/helpers";
 import {
 	GROUPS_PATH,
@@ -84,11 +85,6 @@ import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
 
 /** 本页能预览的卡片(卡种键与全仓同一套,没有页面自己的缩写)。 */
 type PreviewKind = (typeof PREVIEW_KINDS)[number];
-function supportsPreview(features: readonly FeatureKey[], kind: PreviewKind) {
-	return kind === "change"
-		? CHANGE_KEYS.some((key) => features.includes(key))
-		: features.includes(kind === "live" ? "liveStart" : kind);
-}
 const PREVIEW_KINDS = ["live", "post", "superchat", "membership", "change"] as const;
 
 /** 预览与测试推送请求里的样式:直播封面 + 作品正文行数上限(字体与玻璃归皮肤的旋钮)。 */
@@ -1351,29 +1347,9 @@ export default function Cards() {
 		[seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
 	);
 
-	// 聚合预览按卡种挑一个支持该能力的成员(优先头像成员)。
-	const groupPreviewMemberFor = (k: PreviewKind): Subscription | undefined => {
-		if (!focusedGroupEntry) return undefined;
-		const { group, members } = focusedGroupEntry;
-		const avatarSub = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
-		const supports = (sub: Subscription | undefined) => {
-			if (!sub) return false;
-			if (!sourceEntries) return true;
-			const src = sourceEntries.find((s) => s.key === sub.identity.sourceKey);
-			return !src || supportsPreview(src.descriptor.supportedFeatures, k);
-		};
-		if (supports(avatarSub)) return avatarSub;
-		return members.find((m) => supports(m)) ?? avatarSub;
-	};
-
-	// 预览内容:全局 = 挑的那条订阅(可不挑)+ 可编辑的示例消息;聚合 = 优先头像成员(不支持该卡种时选支持成员);
-	// per-UP = 正在改的这条订阅。真数据由服务端问那条订阅的来源要,取不到就画示例并说原因。
-	const previewSubscriptionId = isGlobalScope
-		? previewSubscriptions.find((sub) => sub.id === content.subscriptionId)?.id
-		: isGroupScope
-			? groupPreviewMemberFor(kind)?.id
-			: focusedSub?.id;
-	const previewSub = allSubs.find((sub) => sub.id === previewSubscriptionId);
+	const individualPreview = isGlobalScope
+		? previewSubscriptions.find((sub) => sub.id === content.subscriptionId)
+		: focusedSub;
 	const membershipSources = isGroupScope
 		? focusedGroupEntry && sourceEntries
 			? sourceEntries.filter((source) =>
@@ -1381,7 +1357,7 @@ export default function Cards() {
 				)
 			: sourceEntries
 		: (() => {
-				const membershipSourceKey = previewSub?.identity.sourceKey ?? selectedSource?.key;
+				const membershipSourceKey = individualPreview?.identity.sourceKey ?? selectedSource?.key;
 				return membershipSourceKey
 					? sourceEntries?.filter((source) => source.key === membershipSourceKey)
 					: sourceEntries;
@@ -1401,15 +1377,31 @@ export default function Cards() {
 		: [];
 	const selectedTier =
 		membershipTiers.find((tier) => tier.key === content.membership.tierKey) ?? membershipTiers[0];
-	const membershipAvailable = Boolean(
-		selectedProgram &&
-		selectedTier &&
-		membershipSources?.some(
-			(source) =>
-				source.status === "running" &&
-				source.descriptor.membershipPrograms?.some((program) => program.id === selectedProgram.id),
-		),
+	const membershipSource = membershipSources?.find(
+		(source) =>
+			source.status === "running" &&
+			source.descriptor.membershipPrograms?.some((program) => program.id === selectedProgram?.id),
 	);
+	const membershipAvailable = Boolean(selectedTier && membershipSource);
+
+	// 聚合预览优先头像成员；会员卡必须匹配所选体系的来源。
+	const groupPreviewMemberFor = (k: PreviewKind): Subscription | undefined => {
+		if (!focusedGroupEntry) return undefined;
+		const { group, members } = focusedGroupEntry;
+		const avatarSub = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
+		const supports = (sub: Subscription | undefined) => {
+			if (!sub) return false;
+			if (!sourceEntries) return true;
+			const src = sourceEntries.find((s) => s.key === sub.identity.sourceKey);
+			if (k === "membership" && selectedProgram) return src?.key === membershipSource?.key;
+			return !src || supportsPreview(src.descriptor.supportedFeatures, k);
+		};
+		if (supports(avatarSub)) return avatarSub;
+		return members.find((m) => supports(m)) ?? avatarSub;
+	};
+
+	const previewSub = isGroupScope ? groupPreviewMemberFor(kind) : individualPreview;
+	const previewSubscriptionId = previewSub?.id;
 	const resolvedContent = useMemo(
 		() => ({
 			...content,

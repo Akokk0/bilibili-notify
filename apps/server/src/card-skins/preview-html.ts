@@ -1,5 +1,6 @@
 import {
 	cardOfManifest,
+	type CardSource,
 	renderCardWithSkin,
 	type SampleCardOptions,
 	sampleCard,
@@ -70,6 +71,7 @@ export async function renderSkinPreviewHtml(args: {
 	manifest: unknown;
 	sample?: SampleCardOptions["sample"];
 	creator?: SampleCardOptions["creator"];
+	source?: CardSource;
 	/**
 	 * 会员卡示例用哪一档(调用方从会员档位读口取,今天 = 最低一档)。必写的键:漏传编译不过。
 	 * `undefined` = 没有任何来源声明档位,画会员卡会抛(其余卡种不看它)。
@@ -108,6 +110,7 @@ export async function renderSkinPreviewHtml(args: {
 	});
 	const html = await renderCardWithSkin(kind, sample.props, manifest, {
 		skinId,
+		source: args.source,
 		get title() {
 			return serverText("service.card-skins.preview-html.text.2", { value0: kind });
 		},

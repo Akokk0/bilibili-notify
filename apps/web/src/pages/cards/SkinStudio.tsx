@@ -4,6 +4,7 @@ import { Btn, GlassBox, HintNote, Picker, Toggle } from "@bilibili-notify/ui";
 import { type ReactNode, useCallback, useState } from "react";
 import { useSources } from "../../hooks/useSources";
 import { useT } from "../../i18n";
+import { supportsPreview } from "./preview-source";
 import { blockOf } from "./skin-draft-ops";
 import type { SkinSelection } from "./SkinBlocks";
 import { SkinPreviewPane } from "./SkinPreviewPane";
@@ -69,10 +70,10 @@ export function SkinStudio({
 	const [limit, setLimit] = useState(4);
 	const [frame, setFrame] = useState<{ key: string; doc: Document }>();
 	const directory = useSources();
-	const sources = (dynamic ? (directory.data?.sources ?? []) : []).filter(
+	const sources = (directory.data?.sources ?? []).filter(
 		(entry, i) =>
 			(i === 0 || entry.status === "running") &&
-			entry.descriptor.supportedFeatures.includes(kind === "post" ? "post" : "liveStart"),
+			supportsPreview(entry.descriptor.supportedFeatures, kind, entry.descriptor.supportedExtras),
 	);
 	const selected = sources.find((s) => s.key === source) ?? sources[0];
 	const sourceKey = selected?.key;
@@ -147,15 +148,15 @@ export function SkinStudio({
 						onStart={() => onSelect({ kind: "frame" })}
 					/>
 				) : null}
+				{!comparing && sourceKey ? (
+					<Picker
+						value={sourceKey}
+						onChange={setSource}
+						options={sources.map((s) => ({ value: s.key, label: s.descriptor.label }))}
+					/>
+				) : null}
 				{!comparing && dynamic ? (
 					<>
-						{sourceKey ? (
-							<Picker
-								value={sourceKey}
-								onChange={setSource}
-								options={sources.map((s) => ({ value: s.key, label: s.descriptor.label }))}
-							/>
-						) : null}
 						<Picker<Sample>
 							value={example}
 							onChange={setSample}

@@ -63,8 +63,8 @@ import {
 	prepareCardPreview,
 	type PreviewData,
 	PreviewDataSchema,
-	skinPreviewCreator,
 	skinPreviewInput,
+	skinPreviewSource,
 } from "../card-skins/preview-data.js";
 import {
 	membershipTierUnavailable,
@@ -349,6 +349,8 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		return id || opts.deps.store.getGlobals().defaults.cardSkin;
 	}
 
+	const resolveCardSource = (key: string) => opts.deps.runtime.sourceRegistry.get(key)?.descriptor;
+
 	/**
 	 * 预览用哪套皮肤的清单。id 由 {@link previewSkinId} 解析好再进来;店里取不到
 	 * (皮肤被删了)就退回内置默认 —— 预览不该因为指了个不存在的 id 而报错,它本来就是
@@ -409,6 +411,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 						? Promise.resolve(OVERVIEW_AVATAR_URL)
 						: imageRefDataUrl(opts.deps.runtime.imageStore)(ref),
 				// 皮肤:与推送出图问的是同一家店(app.ts 传进来的那一个实例)。
+				resolveCardSource,
 				resolveCardSkin: (id) => opts.cardSkins?.get(id) ?? undefined,
 				resolveCardSkinAsset: async (skinId, name) =>
 					opts.cardSkins ? await readCardSkinAssetDataUrl(opts.cardSkins, skinId, name) : undefined,
@@ -489,7 +492,11 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		const puppeteer = currentPuppeteer;
 		if (!puppeteer) throw new Error(t("cards.renderer.notReady"));
 		const skinId = previewSkinId(request.cardSkin);
-		const skin: CardSkinChoice = { cardSkin: skinId, cardSkinKnobs: request.cardSkinKnobs };
+		const skin: CardSkinChoice = {
+			cardSkin: skinId,
+			cardSkinKnobs: request.cardSkinKnobs,
+			sourceKey: data.sourceKey,
+		};
 		const dataRoot = opts.deps.runtime.dataRoot;
 		if (data.kind !== "sample") {
 			const renderer = await getImageRenderer();
@@ -548,6 +555,7 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		for (const warning of knobAssets.warnings)
 			log.warn(packageText("image.log.knobBudgetExceeded"), warning);
 		const common = {
+			source: data.sourceKey ? resolveCardSource(data.sourceKey) : undefined,
 			title: kind === "live" ? t("cards.sample.titleLive") : t("cards.sample.titlePost"),
 			font: "PingFang SC, sans-serif",
 			resolveAsset: (name: string) => assets.get(name),
@@ -617,14 +625,16 @@ export function createCardsRoute(opts: CardsRouteOptions): Hono {
 		if (!renderer) return respondFailure(c, fail("not_configured", noChromeHint()));
 
 		const { kind } = parsed.data;
-		const membershipTier = tiers.lowest();
-		const gone = membershipTierUnavailable(kind, membershipTier);
+		const input = await skinPreviewInput(parsed.data, {
+			previewSource: (key) => skinPreviewSource(opts.deps, key),
+			membershipTier: tiers.lowest,
+		});
+		const gone = membershipTierUnavailable(kind, input.membershipTier);
 		if (gone) return respondFailure(c, gone);
 		const out = await renderSkinPreviewHtml({
 			store: opts.cardSkins,
 			skinId,
-			...(await skinPreviewInput(parsed.data, (key) => skinPreviewCreator(opts.deps, key))),
-			membershipTier,
+			...input,
 		});
 		// 草稿没过装包门是请求本身的毛病:400,逐条意见进 `issues`。
 		if (!out.ok)

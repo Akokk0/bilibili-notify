@@ -20,6 +20,7 @@ import {
 	type PreviewOptions as SourcePreviewOptions,
 	type PreviewReport,
 	type Result,
+	type SourceDescriptor,
 	SourceKeySchema,
 	type Subscription,
 	subscriptionIdentityOf,
@@ -54,7 +55,7 @@ const ContentSchema = z
 		scene: z.string().optional(),
 		// 醒目留言正文或新会员昵称。
 		text: z.string().optional(),
-		// 档位键仅在指定体系中唯一。省略体系时按登记顺序查找，路由负责校验。
+		// 档位键仅在指定体系中唯一。省略体系时在所选来源按登记顺序查找。
 		tierKey: z.string().optional(),
 		program: z.string().optional(),
 		// sc: 示例金额(CNY)，只决定显示金额，不推导档位或时长。
@@ -81,7 +82,7 @@ interface PreviewOptions {
 }
 
 // 真数据和互动卡走推送渲染器。示例返回和编辑器同源的视图，只有拉取失败才带回退说明。
-export type PreviewData =
+export type PreviewData = { sourceKey: string | undefined } & (
 	| { kind: "change"; input: ChangeCardInput }
 	| { kind: "superchat"; input: SuperchatCardInput }
 	| { kind: "membership"; input: MembershipCardInput }
@@ -92,7 +93,8 @@ export type PreviewData =
 			cardKind: "live" | "post";
 			props: LiveCardView | PostCardView;
 			sampleReason?: string;
-	  };
+	  }
+);
 
 function previewAccount(deps: RouteDeps, key: string | undefined) {
 	const sources = deps.runtime.sourceRegistry;
@@ -115,23 +117,42 @@ async function sampleCreator(deps: RouteDeps, accountKey: string | undefined, la
 	};
 }
 
-/** 编辑器未选来源或来源已卸载时，保留皮肤自己的场景人物。 */
-export async function skinPreviewCreator(deps: RouteDeps, key: string) {
-	const source = deps.runtime.sourceRegistry.get(key);
-	return source ? sampleCreator(deps, key, source.descriptor.label) : undefined;
+/** 编辑器只展示所选来源。来源已卸载时，保留皮肤自己的场景人物。 */
+export async function skinPreviewSource(deps: RouteDeps, key: string) {
+	const source = deps.runtime.sourceRegistry.get(key)?.descriptor;
+	return source ? { source, creator: await sampleCreator(deps, key, source.label) } : undefined;
 }
 
-/** 编辑器和最终截图只在页面底色上有区别，草稿、场景、样例与来源人物都从这里取。 */
-export async function skinPreviewInput(
-	{ kind, scene, manifest, sample, sourceKey }: z.infer<typeof SkinPreviewBodySchema>,
-	creatorFor?: (key: string) => ReturnType<typeof skinPreviewCreator>,
+export interface SkinPreviewDeps {
+	previewSource?: (key: string) => ReturnType<typeof skinPreviewSource>;
+	membershipTier: MembershipTierReader["lowest"];
+}
+
+/** 只在所选来源中查档，避免将其他来源的会员体系配上当前平台的图标。通用示例沿用在册来源的顺序。 */
+function previewTier(
+	source: SourceDescriptor | undefined,
+	read: (program?: string) => MembershipTier | undefined,
+	program?: string,
 ) {
+	if (!source) return read(program);
+	for (const entry of source.membershipPrograms ?? []) {
+		if (program !== undefined && entry.id !== program) continue;
+		const tier = read(entry.id);
+		if (tier) return tier;
+	}
+}
+
+/** 编辑器和最终截图只在页面底色上有区别，草稿、场景、样例与来源都从这里取。 */
+export async function skinPreviewInput(
+	{ sourceKey, ...input }: z.infer<typeof SkinPreviewBodySchema>,
+	{ previewSource, membershipTier }: SkinPreviewDeps,
+) {
+	const selected = sourceKey ? await previewSource?.(sourceKey) : undefined;
 	return {
-		kind,
-		scene,
-		manifest,
-		sample,
-		creator: sourceKey ? await creatorFor?.(sourceKey) : undefined,
+		...input,
+		...selected,
+		membershipTier:
+			input.kind === "membership" ? previewTier(selected?.source, membershipTier) : undefined,
 	};
 }
 
@@ -207,17 +228,20 @@ async function interactionPreview(
 	content: PreviewRequest["content"],
 	sourceKey: string | undefined,
 ): Promise<Result<PreviewData>> {
+	const tierKey = content?.tierKey;
 	const tier =
 		kind !== "membership"
 			? undefined
-			: content?.tierKey === undefined
-				? tiers.lowest(content?.program)
-				: tiers.byKey(content.program, content.tierKey);
+			: previewTier(
+					sourceKey ? deps.runtime.sourceRegistry.get(sourceKey)?.descriptor : undefined,
+					tierKey === undefined ? tiers.lowest : (id) => tiers.byKey(id, tierKey),
+					content?.program,
+				);
 	const missing = membershipTierUnavailable(kind, tier);
 	if (missing)
-		return content?.tierKey === undefined
+		return tierKey === undefined
 			? missing
-			: fail("unavailable", t("cards.preview.noSuchTier", { tierKey: content.tierKey }));
+			: fail("unavailable", t("cards.preview.noSuchTier", { tierKey }));
 	const account = previewAccount(deps, sourceKey);
 	const receiver = subscription ? subscriptionCreator(deps, subscription) : undefined;
 	const creator = {
@@ -229,6 +253,7 @@ async function interactionPreview(
 	if (!tier)
 		return ok({
 			kind: "superchat" as const,
+			sourceKey,
 			input: {
 				viewer: { name: account?.name ?? t("cards.sample.viewerName"), ...avatar },
 				creator,
@@ -241,6 +266,7 @@ async function interactionPreview(
 	const icon = await membershipIcon(deps, tier, signal);
 	return ok({
 		kind: "membership" as const,
+		sourceKey,
 		input: {
 			viewer: { name: text || account?.name || t("cards.sample.memberName"), ...avatar },
 			creator,
@@ -266,9 +292,10 @@ async function samplePreview(
 	const { dataRoot, sourceRegistry } = deps.runtime;
 	// 设置页默认使用首个来源的登录资料。只有显式选择来源，才在未登录时显示平台名。
 	const defaultKey = sourceRegistry.listRunViews()[0]?.sourceKey;
+	const key = sourceKey ?? defaultKey;
 	const label = sourceKey ? sourceRegistry.get(sourceKey)?.descriptor.label : undefined;
 	const [creator, coverDataUrl] = await Promise.all([
-		sampleCreator(deps, sourceKey ?? defaultKey, label),
+		sampleCreator(deps, key, label),
 		kind === "live"
 			? firstExistingCardBg(dataRoot, style.liveCoverImageIds).then((id) =>
 					readCardBgDataUrl(dataRoot, id),
@@ -282,7 +309,7 @@ async function samplePreview(
 		postMaxLines: style.postMaxLines,
 		sample: gallery ? "full" : "overview",
 	});
-	return ok({ kind: "sample" as const, cardKind: kind, props, sampleReason });
+	return ok({ kind: "sample" as const, cardKind: kind, props, sourceKey: key, sampleReason });
 }
 
 /** 订阅决定来源。来源未实现预览时直接给示例，拉取失败时附上来源的原话。 */
@@ -304,10 +331,10 @@ export async function prepareCardPreview(
 						author.avatar && (await imageRefDataUrl(deps.runtime.imageStore)(author.avatar)),
 				}
 			: sourceKey
-				? await skinPreviewCreator(deps, sourceKey)
+				? (await skinPreviewSource(deps, sourceKey))?.creator
 				: undefined;
 		const { props } = await sampleCard(kind, content?.scene, { creator });
-		return ok({ kind, input: props });
+		return ok({ kind, input: props, sourceKey });
 	}
 	if (kind === "superchat" || kind === "membership")
 		return interactionPreview(options, kind, content, sourceKey);
@@ -326,6 +353,7 @@ export async function prepareCardPreview(
 			deps.runtime.subscriptionStateStore.get(subscription.id)?.cachedProfile?.avatar;
 		return ok({
 			kind: "post" as const,
+			sourceKey,
 			input:
 				avatar === undefined || avatar === post.creator.avatar
 					? post
@@ -335,6 +363,7 @@ export async function prepareCardPreview(
 	const creator = subscriptionCreator(deps, subscription, real.details.creator?.name);
 	return ok({
 		kind: "live" as const,
+		sourceKey,
 		input: liveCardInputFromDetails(real.details, {
 			status: "streaming",
 			startedAt: real.startedAt === undefined ? undefined : Date.parse(real.startedAt),

@@ -16,7 +16,7 @@ import { createIpRateLimiter } from "./auth/ip-rate-limit.js";
 import type { SessionCodec } from "./auth/session.js";
 import type { WsTicketStore } from "./auth/ws-ticket.js";
 import type { BackupService } from "./backup/service.js";
-import { skinPreviewCreator } from "./card-skins/preview-data.js";
+import { skinPreviewSource } from "./card-skins/preview-data.js";
 import { CARD_SKINS_DIR, CardSkinStore } from "./card-skins/store.js";
 import type { ChromeSource } from "./config/persist.js";
 import type { ActionResult } from "./extensions/context.js";
@@ -460,7 +460,7 @@ export function createApp(runtime: AppRuntime, options: CreateAppOptions): Hono 
 		app.route(
 			"/api/cards/skins",
 			createCardsSkinsRoute({
-				previewCreator: (key) => skinPreviewCreator(deps, key),
+				previewSource: (key) => skinPreviewSource(deps, key),
 				store: cardSkinStore,
 				config: deps.store,
 				logger: runtime.serviceCtx.logger,
@@ -469,7 +469,7 @@ export function createApp(runtime: AppRuntime, options: CreateAppOptions): Hono 
 				// 同 dashboard 皮肤库:热读,pipeline 是后挂的。
 				commentary: () => runtime.pipeline?.commentary ?? null,
 				// 会员卡示例用的档:读口每次现读来源登记表,来源后登记也读得到。
-				membershipTier: () => tiers.lowest(),
+				membershipTier: tiers.lowest,
 			}),
 		);
 		// 面板 WS 的一次性票。无条件挂(它只依赖 `deps`)。要登录才给,所以**不能**放进

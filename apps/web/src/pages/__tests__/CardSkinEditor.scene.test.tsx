@@ -66,7 +66,11 @@ function mockApi(manifest: unknown = MANIFEST, builtin = false, beforeWorkshop?:
 				sources: ["alpha", "beta", "paused"].map((key) => ({
 					key,
 					status: key === "paused" ? "stopped" : "running",
-					descriptor: { label: key, supportedFeatures: ["post"] },
+					descriptor: {
+						label: key,
+						supportedFeatures: ["post", "liveEnd"],
+						supportedExtras: key === "alpha" ? [] : ["wordcloud"],
+					},
 				})),
 			});
 		if (url === "/api/cards/skins") {
@@ -176,6 +180,28 @@ it("updates editor card labels after locale changes without switching the card o
 			i18n.set(previous);
 		});
 	}
+});
+
+it("词云卡能切换直播来源，切到跨平台榜单时不沿用词云来源", async () => {
+	mockApi({ ...MANIFEST, schemaVersion: 3 });
+	renderEditor();
+	fireEvent.click(await screen.findByRole("button", { name: /词云/ }));
+	fireEvent.click(await screen.findByText("beta"));
+	expect(screen.queryByText("alpha")).toBeNull();
+	expect(screen.queryByText("paused")).toBeNull();
+	await waitFor(() =>
+		expect(vi.mocked(api.post)).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ sourceKey: "beta", kind: "wordcloud" }),
+		),
+	);
+	fireEvent.click(screen.getByRole("button", { name: /榜单/ }));
+	await waitFor(() =>
+		expect(vi.mocked(api.post)).toHaveBeenCalledWith(
+			"/api/cards/skins/neon/preview",
+			expect.objectContaining({ sourceKey: undefined, kind: "roastBoard" }),
+		),
+	);
 });
 
 it("新版工作台按属性继承，来源与对照不进入撤销记录和保存内容", async () => {

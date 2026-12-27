@@ -100,8 +100,10 @@ function setupApi(group: SubscriptionGroup, subs = [DOUYIN_MEMBER, BILI_MEMBER])
 						key: "douyin",
 						descriptor: {
 							label: "抖音",
-							supportedFeatures: ["post", "liveStart"],
-							membershipPrograms: [],
+							supportedFeatures: ["post", "liveStart", "membership"],
+							membershipPrograms: [
+								{ id: "fans", name: "粉丝会员", tiers: [{ key: "gold", name: "金卡", rank: 1 }] },
+							],
 						},
 					}),
 				],
@@ -324,6 +326,11 @@ describe("Cards 聚合订阅与三层继承", () => {
 				);
 				expect(live).toBeDefined();
 				expect(sc).toBeDefined();
+				// 两个来源都提供会员，默认选中的大航海来自 B 站，不能配头像成员的图标。
+				expect(previewBodies("membership").at(-1)?.content).toMatchObject({
+					program: "guard",
+					subscriptionId: BILI_MEMBER.id,
+				});
 				expect(previewBodies("change").map((b) => b.content?.subscriptionId)).toContain(
 					BILI_MEMBER.id,
 				);

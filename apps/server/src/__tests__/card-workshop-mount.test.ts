@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AiTool, AiToolResult } from "@bilibili-notify/ai";
 import { AI_CARD_WORKSHOP_TOOLS as T } from "@bilibili-notify/contract";
-import { DEFAULT_CARD_SKIN_ID, type Result } from "@bilibili-notify/internal";
+import { DEFAULT_CARD_SKIN_ID, type Result, type SourceContext } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createApp, createCardSkinStore } from "../app.js";
 import { settingsSegment } from "../bilibili/settings.js";
@@ -20,11 +20,14 @@ import type { BootstrapConfig } from "../config/schema.js";
 import { createAppRuntime } from "../runtime/bootstrap.js";
 import type { PipelineRuntime } from "../runtime/pipeline.js";
 import type { PuppeteerAdapter } from "../runtime/puppeteer.js";
+import { makeSource } from "../subscriptions/__tests__/fixtures.js";
 
 /** 假 Chrome:截图吐一段固定字节。 */
-function fakePuppeteer(): PuppeteerAdapter {
+function fakePuppeteer(captured: string[] = []): PuppeteerAdapter {
 	const page = {
-		setContent: vi.fn(async () => {}),
+		setContent: vi.fn(async (html: string) => {
+			captured.push(html);
+		}),
 		$: vi.fn(async () => ({
 			boundingBox: async () => ({ x: 0, y: 0, width: 600, height: 400 }),
 			dispose: async () => {},
@@ -42,6 +45,75 @@ describe("卡片皮肤工坊的装配接线", () => {
 	});
 	afterEach(async () => {
 		await rm(dataDir, { recursive: true, force: true });
+	});
+
+	it("编辑器实时预览和最终效果使用所选来源的图标与名称，来源卸载后收起图标", async () => {
+		const runtime = createAppRuntime(
+			{ server: { host: "127.0.0.1", port: 8787 }, dataDir, logLevel: "silent" },
+			{ dataRoot: dataDir },
+			{ integrationSettings: [settingsSegment] },
+		);
+		try {
+			await runtime.configStore.load();
+			const captured: string[] = [];
+			const app = createApp(runtime, {
+				cardSkins: { store: createCardSkinStore(dataDir) },
+				puppeteer: fakePuppeteer(captured),
+			});
+			const register = (key: string, label: string, icon?: string) => {
+				const source = makeSource();
+				source.descriptor.label = label;
+				source.descriptor.icon = icon;
+				source.descriptor.supportedFeatures = ["membership"];
+				source.descriptor.membershipPrograms = [
+					{
+						id: key,
+						name: label,
+						tiers: [
+							{ key: "high", rank: 2, name: label + "高档" },
+							{ key: "low", rank: 1, name: label + "低档" },
+						],
+					},
+				];
+				return runtime.sourceRegistry.register(key, source, {} as SourceContext);
+			};
+			const icon = "data:image/png;base64,AQID";
+			await register("first", "甲站");
+			const handle = await register("probe", "乙站", icon);
+			const template =
+				'<img bn-if="source.icon" src="{source.icon}"><b>{source.label}</b><i>{membership.tierName}</i>';
+			const manifest = {
+				schemaVersion: 3,
+				dataVersion: 2,
+				name: "预览",
+				cards: { membership: { width: 600, blocks: [], template } },
+			};
+			const render = async (action: "preview" | "screenshot", sourceKey?: string) => {
+				const res = await app.request(`/api/cards/skins/default/${action}`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ kind: "membership", sourceKey, manifest }),
+				});
+				const body = (await res.json()) as { html?: string; ok?: boolean };
+				expect(res.status, JSON.stringify(body)).toBe(200);
+				if (action === "preview") return body.html;
+				expect(body.ok).toBe(true);
+				return captured.at(-1);
+			};
+			for (const action of ["preview", "screenshot"] as const) {
+				const html = await render(action, "probe");
+				expect(html).toContain(`src="${icon}"`);
+				expect(html).toContain("<b>乙站</b>");
+				expect(html).toContain("<i>乙站低档</i>");
+			}
+			const generic = await render("preview");
+			expect(generic).toContain("<i>甲站低档</i>");
+			expect(generic).not.toContain("<b>甲站</b>");
+			await handle.dispose();
+			expect(await render("preview", "probe")).not.toContain(icon);
+		} finally {
+			await runtime.dispose();
+		}
 	});
 
 	it("工坊拿得到皮肤库与截图口,做出来的皮肤就在皮肤页那家店里", async () => {
