@@ -1106,7 +1106,7 @@ export function SubscriptionFeatureSwitches({
 								</div>
 							);
 						})}
-						{platform.supportsLiveAccessCheck === true &&
+						{platform.supportsLiveAccessCheck &&
 						g.keys.some(({ key }) => key === "liveStart" || key === "liveEnd") ? (
 							<div className="border-t border-bn-border-subtle pt-2 sm:col-span-2">
 								<FeatureToggleRow
