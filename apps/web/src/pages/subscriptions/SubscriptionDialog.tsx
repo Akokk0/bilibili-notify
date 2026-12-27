@@ -276,14 +276,20 @@ function changeGroupSelection(
 	return { keys: on && restore.length ? restore : items, remember };
 }
 
-function withPausedChanges(sub: Subscription, keys: ChangeKey[], targetId?: string): Subscription {
+function withPausedChanges(
+	sub: Subscription,
+	keys: ChangeKey[] | undefined,
+	targetId?: string,
+): Subscription {
 	const paused = { ...sub.pausedChanges };
 	if (targetId === undefined) {
-		if (keys.length) paused.defaults = keys;
+		if (keys?.length) paused.defaults = keys;
 		else delete paused.defaults;
 	} else {
 		const targets = { ...paused.targets };
-		if (keys.length) targets[targetId] = keys;
+		// 逐项关完后用空选择保留绑定。再次开启时没有要恢复的子项，按首次开启全选。
+		if (keys && (keys.length || !FEATURE_KEYS.some((k) => sub.routing[k].includes(targetId))))
+			targets[targetId] = keys;
 		else delete targets[targetId];
 		if (Object.keys(targets).length) paused.targets = targets;
 		else delete paused.targets;
@@ -293,7 +299,7 @@ function withPausedChanges(sub: Subscription, keys: ChangeKey[], targetId?: stri
 
 /**
  * 路由不全或单独指定了附加项都属于自定义。显式关闭同样是覆盖。
- * 没有关联任何内容的目标由 sessionAttached 跟踪。
+ * 没有关联任何内容的自定义目标由 pausedChanges.targets 保留。
  */
 export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]): Set<string> {
 	if (!sub) return new Set();
@@ -324,7 +330,7 @@ export function detachTargetFromDraft(d: Subscription, targetId: string): Subscr
 			extraTargets = { ...extraTargets, [k]: rest };
 		}
 	}
-	return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
+	return withPausedChanges({ ...d, routing, extraTargets }, undefined, targetId);
 }
 
 function setMemberRoute(
@@ -333,30 +339,27 @@ function setMemberRoute(
 	k: FeatureSelection,
 	on: boolean,
 ): Subscription {
-	if (typeof k !== "string") {
-		const { keys, remember } = changeGroupSelection(
-			k,
-			on,
-			d.pausedChanges?.targets?.[targetId],
-			(key) => d.routing[key].includes(targetId),
-		);
-		const next = keys.reduce((sub, key) => setMemberRoute(sub, targetId, key, on), d);
-		return withPausedChanges(next, remember, targetId);
-	}
-	const list = d.routing[k];
-	const has = list.includes(targetId);
-	const next =
-		on && !has ? [...list, targetId] : !on && has ? list.filter((id) => id !== targetId) : list;
-	const routing = { ...d.routing, [k]: next };
+	const paused = d.pausedChanges?.targets?.[targetId];
+	const { keys, remember } =
+		typeof k === "string"
+			? { keys: [k], remember: paused ?? [] }
+			: changeGroupSelection(k, on, paused, (key) => d.routing[key].includes(targetId));
+	const routing = { ...d.routing };
 	let extraTargets = d.extraTargets;
-	if (!on) {
-		for (const ek of extrasUnder(k)) {
+	for (const key of keys) {
+		const list = routing[key];
+		if (on) {
+			if (!list.includes(targetId)) routing[key] = [...list, targetId];
+			continue;
+		}
+		routing[key] = list.filter((id) => id !== targetId);
+		for (const ek of extrasUnder(key)) {
 			if (!(targetId in extraTargets[ek])) continue;
 			const { [targetId]: _gone, ...rest } = extraTargets[ek];
 			extraTargets = { ...extraTargets, [ek]: rest };
 		}
 	}
-	return { ...d, routing, extraTargets };
+	return withPausedChanges({ ...d, routing, extraTargets }, remember, targetId);
 }
 
 function setMemberExtra(
@@ -399,7 +402,7 @@ export function setMemberMode(
 		for (const k of FEATURE_KEYS) {
 			if (!routing[k].includes(targetId)) clearExtras(k);
 		}
-		return { ...d, routing, extraTargets };
+		return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
 	}
 	let routing = d.routing;
 	for (const k of FEATURE_KEYS) {
@@ -409,7 +412,7 @@ export function setMemberMode(
 	}
 	// 切回 follow:per-target 的附加项显式覆写清掉,回归「跟订阅默认走」。
 	for (const k of FEATURE_KEYS) clearExtras(k);
-	return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
+	return withPausedChanges({ ...d, routing, extraTargets }, undefined, targetId);
 }
 
 export function setMemberFeature(

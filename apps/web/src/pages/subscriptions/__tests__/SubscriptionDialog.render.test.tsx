@@ -106,6 +106,28 @@ it("自定义目标仅收头像变更，暂停并重开后仍可单独恢复，�
 	expect(reopened.onSave.mock.calls[0]?.[0]).toEqual(sub);
 });
 
+it("逐项关闭自定义目标的最后一个提醒，重开仍保留目标，开启直播间资料会全选", async () => {
+	const sub = makeEmptySubscription({ sourceKey: "bilibili", externalId: "100" });
+	sub.routing.liveArea = ["onebot-1"];
+	const { onSave } = renderDialog("onebot", "group", sub);
+	const toggle = (label: string) => screen.getByRole("button", { name: `${label} · onebot 目标` });
+	fireEvent.click(toggle("资料变更提醒"));
+	fireEvent.click(toggle("直播间资料 · 分区"));
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
+	const saved = onSave.mock.calls[0]?.[0] as Subscription;
+	expect(saved.routing).toEqual({ ...sub.routing, liveArea: [] });
+	cleanup();
+	const reopened = renderDialog("onebot", "group", JSON.parse(JSON.stringify(saved)));
+	expect(toggle("资料变更提醒").textContent).toContain("0/7");
+	fireEvent.click(toggle("资料变更提醒"));
+	fireEvent.click(toggle("直播间资料"));
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
+	expect(reopened.onSave.mock.calls[0]?.[0]).toEqual({
+		...sub,
+		routing: { ...sub.routing, liveTitle: ["onebot-1"], liveCover: ["onebot-1"] },
+	});
+});
+
 it("自定义目标的直播间资料独立选择，不修改订阅项或其他路由", async () => {
 	const { onSave } = renderDialog("onebot");
 	const panel = screen.getByRole("button", { name: "资料变更提醒 · onebot 目标" });

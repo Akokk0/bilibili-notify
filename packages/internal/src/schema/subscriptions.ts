@@ -120,15 +120,18 @@ function emptyExtraTargets(): SubscriptionExtraTargets {
 }
 
 /** 暂停资料变更提醒前选中的子项。只在重新打开时恢复，不参与特性和路由判定。 */
-const ChangeSelectionSchema = z
-	.array(z.enum(CHANGE_KEYS))
-	.min(1)
-	.max(CHANGE_KEYS.length)
-	.transform((keys) => [...new Set(keys)]);
+function changeSelection(min: number) {
+	return z
+		.array(z.enum(CHANGE_KEYS))
+		.min(min)
+		.max(CHANGE_KEYS.length)
+		.transform((keys) => [...new Set(keys)]);
+}
 const PausedChangesSchema = z
 	.strictObject({
-		defaults: ChangeSelectionSchema.optional(),
-		targets: z.record(z.uuid(), ChangeSelectionSchema).optional(),
+		defaults: changeSelection(1).optional(),
+		// 空数组保留目标绑定，表示没有可恢复的子项。
+		targets: z.record(z.uuid(), changeSelection(0)).optional(),
 	})
 	.transform((paused) => {
 		if (paused.targets && !Object.keys(paused.targets).length) delete paused.targets;

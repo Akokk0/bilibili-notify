@@ -79,6 +79,16 @@ describe("推送特性与附加项", () => {
 		expect(routes.profileName).toEqual([]);
 	});
 
+	it("没有可恢复的变更项时仍保留目标绑定，默认选择须至少有一项", () => {
+		const pausedChanges = { targets: { [T1]: [] } };
+		expect(SubscriptionSchema.parse({ ...SUB_BASE, pausedChanges }).pausedChanges).toEqual(
+			pausedChanges,
+		);
+		expect(
+			SubscriptionSchema.safeParse({ ...SUB_BASE, pausedChanges: { defaults: [] } }).success,
+		).toBe(false);
+	});
+
 	it("暂停前的变更项按选择去重，恢复后不保留空目标表或空对象", () => {
 		const parse = (pausedChanges: unknown) =>
 			SubscriptionSchema.parse({ ...SUB_BASE, pausedChanges }).pausedChanges;
@@ -89,7 +99,7 @@ describe("推送特性与附加项", () => {
 		for (const pausedChanges of [
 			{ defaults: ["post"] },
 			{ defaults: Array(8).fill("liveArea") },
-			{ targets: { [T1]: [] } },
+			{ targets: { [T1]: ["post"] } },
 			{ targets: { invalid: ["liveTitle"] } },
 		]) {
 			expect(SubscriptionSchema.safeParse({ ...SUB_BASE, pausedChanges }).success).toBe(false);
