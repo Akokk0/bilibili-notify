@@ -382,7 +382,7 @@ export interface CreateConfigStoreOptions {
 	onInvalidSettingsChanged?: (entries: Pick<InvalidSettingEntry, "path" | "issues">[]) => void;
 	/** Called after a successful load with only the isolated row count; observer failures cannot fail loading. */
 	onInvalidSubscriptionsChanged?: (count: number) => void;
-	/** Called after subscription group membership changes commit so shared group memory can sync before events fire. */
+	/** Called at load and after committed membership changes, before events fire. Must not write to this store. */
 	onSubscriptionGroupMembershipChanged?: (
 		change: SubscriptionGroupMembershipChange,
 	) => Promise<void> | void;
@@ -543,6 +543,19 @@ function applyGroup(sub: Subscription, group: SubscriptionGroup | undefined): Su
 function detachMember(sub: Subscription, group: SubscriptionGroup): Subscription {
 	const { subscriptionGroupId: _removed, ...standalone } = applyGroup(sub, group);
 	return standalone;
+}
+
+/** 记忆按来源和外部 ID 归属。同一身份的旧版重复订阅在组内只处理一次。 */
+function groupMembers(subscriptions: readonly Subscription[]): Map<string, Identity[]> {
+	const members = new Map<string, Identity[]>();
+	for (const sub of subscriptions) {
+		if (!sub.subscriptionGroupId) continue;
+		const identity = subscriptionIdentityOf(sub);
+		const list = members.get(sub.subscriptionGroupId);
+		if (!list) members.set(sub.subscriptionGroupId, [identity]);
+		else if (!list.some((item) => sameIdentity(item, identity))) list.push(identity);
+	}
+	return members;
 }
 
 function invalidGroup() {
@@ -1268,10 +1281,12 @@ class NodeConfigStore implements ConfigStore {
 	): Promise<void> {
 		const merged = this.prepareSubscriptions(next, tags, groups);
 		await atomicWriteJson(this.path("subscriptions"), merged.file);
+		const previous = this.subscriptions;
 		this.subscriptions = [...next];
 		this.subscriptionEntries = merged.entries;
 		this.subscriptionTags = [...tags];
 		this.subscriptionGroups = [...groups];
+		await this.syncGroupMembership(previous);
 	}
 
 	private prepareSubscriptions(
@@ -1548,6 +1563,9 @@ class NodeConfigStore implements ConfigStore {
 		// targets.json that bundled connection+session into `config`)
 		await this.loadConnectionsAndTargets();
 
+		// 旧版已有的聚合没有触发过加入回调。只处理通过校验的成员，包含暂停中的聚合。
+		await this.syncGroupMembership([]);
+
 		this.loaded = true;
 		try {
 			this.onInvalidSubscriptionsChanged?.(
@@ -1794,10 +1812,45 @@ class NodeConfigStore implements ConfigStore {
 		return this.changeGroup(id, patch, memberIds, false, edits);
 	}
 
+	private async syncGroupMembership(previous: readonly Subscription[]): Promise<void> {
+		if (!this.onSubscriptionGroupMembershipChanged) return;
+		const before = groupMembers(previous);
+		const after = groupMembers(this.subscriptions);
+		const currentGroups = new Set(this.subscriptionGroups.map((group) => group.id));
+		// 恢复时，成员可能从一个聚合转到另一个。先全部带回旧记忆，再并入新聚合。
+		for (const [subscriptionGroupId, members] of before) {
+			const removed = members.filter(
+				(identity) => !after.get(subscriptionGroupId)?.some((item) => sameIdentity(item, identity)),
+			);
+			if (removed.length) {
+				await this.notifyGroupMembershipChanged({
+					subscriptionGroupId,
+					removed,
+					added: [],
+					groupRemoved: !currentGroups.has(subscriptionGroupId),
+				});
+			}
+		}
+		for (const [subscriptionGroupId, members] of after) {
+			const added = members.filter(
+				(identity) =>
+					!before.get(subscriptionGroupId)?.some((item) => sameIdentity(item, identity)),
+			);
+			if (added.length) {
+				await this.notifyGroupMembershipChanged({
+					subscriptionGroupId,
+					added,
+					removed: [],
+					groupRemoved: false,
+				});
+			}
+		}
+	}
+
 	private async notifyGroupMembershipChanged(
-		change: SubscriptionGroupMembershipChange | undefined,
+		change: SubscriptionGroupMembershipChange,
 	): Promise<void> {
-		if (!change || !this.onSubscriptionGroupMembershipChanged) return;
+		if (!this.onSubscriptionGroupMembershipChanged) return;
 		try {
 			await this.onSubscriptionGroupMembershipChanged(change);
 		} catch (err) {
@@ -1818,7 +1871,7 @@ class NodeConfigStore implements ConfigStore {
 		creating: boolean,
 		{ deliveries = [], additions = [] }: GroupMemberEdits = {},
 	): Promise<SubscriptionGroup> {
-		const { saved, change } = await this.runScoped("subscriptions", async () => {
+		const saved = await this.runScoped("subscriptions", async () => {
 			const previous = this.subscriptionGroups.find((item) => item.id === id);
 			if (creating && previous) throw groupConflict();
 			if (!creating && !previous) throw missingGroup();
@@ -1942,47 +1995,22 @@ class NodeConfigStore implements ConfigStore {
 					? detachMember(sub, previous)
 					: sub;
 			});
-			const previousMemberIds = new Set(
-				previous
-					? this.subscriptions
-							.filter((sub) => sub.subscriptionGroupId === previous.id)
-							.map((sub) => sub.id)
-					: [],
-			);
-			const added = next
-				.filter(
-					(sub) => sub.subscriptionGroupId === parsed.data.id && !previousMemberIds.has(sub.id),
-				)
-				.map((sub) => subscriptionIdentityOf(sub));
-			const removed = next
-				.filter(
-					(sub) => previousMemberIds.has(sub.id) && sub.subscriptionGroupId !== parsed.data.id,
-				)
-				.map((sub) => subscriptionIdentityOf(sub));
-			const change: SubscriptionGroupMembershipChange | undefined =
-				added.length > 0 || removed.length > 0
-					? { subscriptionGroupId: parsed.data.id, added, removed, groupRemoved: false }
-					: undefined;
 			await this.writeSubscriptions(
 				next,
 				this.subscriptionTags,
 				upsertById(this.subscriptionGroups, parsed.data),
 			);
 			this.touch("subscriptions");
-			return { saved: parsed.data, change };
+			return parsed.data;
 		});
-		await this.notifyGroupMembershipChanged(change);
 		this.bus.emit("config-changed", { scope: "subscriptions" });
 		return deepClone(saved);
 	}
 
 	async dissolveSubscriptionGroup(id: string): Promise<void> {
-		const removed = await this.runScoped("subscriptions", async () => {
+		await this.runScoped("subscriptions", async () => {
 			const group = this.subscriptionGroups.find((item) => item.id === id);
 			if (!group) throw missingGroup();
-			const detached = this.subscriptions
-				.filter((sub) => sub.subscriptionGroupId === id)
-				.map((sub) => subscriptionIdentityOf(sub));
 			const next = this.subscriptions.map((sub) =>
 				sub.subscriptionGroupId === id ? detachMember(sub, group) : sub,
 			);
@@ -1992,13 +2020,6 @@ class NodeConfigStore implements ConfigStore {
 				this.subscriptionGroups.filter((item) => item.id !== id),
 			);
 			this.touch("subscriptions");
-			return detached;
-		});
-		await this.notifyGroupMembershipChanged({
-			subscriptionGroupId: id,
-			added: [],
-			removed,
-			groupRemoved: true,
 		});
 		this.bus.emit("config-changed", { scope: "subscriptions" });
 	}
@@ -2368,14 +2389,12 @@ class NodeConfigStore implements ConfigStore {
 	}
 
 	async deleteSubscription(id: string, confirmSubscriptionGroupId?: string): Promise<boolean> {
-		const outcome = await this.runScoped("subscriptions", async () => {
+		const removed = await this.runScoped("subscriptions", async () => {
 			const idx = this.subscriptions.findIndex((s) => s.id === id);
-			if (idx < 0) return { removed: false as const, change: undefined };
-			const deleted = this.subscriptions[idx] as Subscription;
-			const subscriptionGroupId = deleted.subscriptionGroupId;
+			if (idx < 0) return false;
+			const subscriptionGroupId = this.subscriptions[idx]?.subscriptionGroupId;
 			const remaining = this.subscriptions.filter((_, i) => i !== idx);
 			let groups = this.subscriptionGroups;
-			let change: SubscriptionGroupMembershipChange | undefined;
 			if (subscriptionGroupId) {
 				const replacement = remaining.find(
 					(sub) => sub.subscriptionGroupId === subscriptionGroupId,
@@ -2389,22 +2408,13 @@ class NodeConfigStore implements ConfigStore {
 								: group,
 						)
 					: groups.filter((group) => group.id !== subscriptionGroupId);
-				change = {
-					subscriptionGroupId,
-					added: [],
-					removed: [subscriptionIdentityOf(deleted)],
-					groupRemoved: !replacement,
-				};
 			}
 			await this.writeSubscriptions(remaining, this.subscriptionTags, groups);
 			this.touch("subscriptions");
-			return { removed: true as const, change };
+			return true;
 		});
-		if (outcome.removed) {
-			await this.notifyGroupMembershipChanged(outcome.change);
-			this.bus.emit("config-changed", { scope: "subscriptions" });
-		}
-		return outcome.removed;
+		if (removed) this.bus.emit("config-changed", { scope: "subscriptions" });
+		return removed;
 	}
 
 	async replaceSubscriptionTags(tags: SubscriptionTag[]): Promise<SubscriptionTag[]> {
@@ -2859,6 +2869,7 @@ class NodeConfigStore implements ConfigStore {
 				this.touch("integration-settings");
 				touched.push("integration-settings");
 			}
+			const previousSubscriptions = this.subscriptions;
 			if (subsTouched) {
 				this.subscriptions = replaced.next;
 				this.subscriptionEntries = mergedSubscriptions.entries;
@@ -2881,6 +2892,8 @@ class NodeConfigStore implements ConfigStore {
 				this.touch("globals");
 				touched.push("globals");
 			}
+			if (subscriptions || next.subscriptionGroups)
+				await this.syncGroupMembership(previousSubscriptions);
 			return touched;
 		});
 		if (options.dryRun) return changed;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,9 +25,9 @@ describe("group memory lifecycle synced via ConfigStore hook", () => {
 		}
 	});
 
-	async function setup() {
-		const dataRoot = await mkdtemp(join(tmpdir(), "bn-grp-mem-life-"));
-		dirs.push(dataRoot);
+	async function setup(existingRoot?: string) {
+		const dataRoot = existingRoot ?? (await mkdtemp(join(tmpdir(), "bn-grp-mem-life-")));
+		if (!existingRoot) dirs.push(dataRoot);
 		const bus = createNodeMessageBus();
 		const ctx = makeTrackingContext();
 		const serviceCtx = {
@@ -59,8 +60,110 @@ describe("group memory lifecycle synced via ConfigStore hook", () => {
 			},
 		});
 		await configStore.load();
-		return { configStore, memoryStore };
+		return { configStore, memoryStore, dataRoot };
 	}
+
+	function member(sourceKey: string) {
+		return makeEmptySubscription({ id: randomUUID(), identity: { sourceKey, externalId: "1" } });
+	}
+
+	function groupFor(avatarSubscriptionId: string, name: string) {
+		return {
+			id: randomUUID(),
+			name,
+			enabled: true,
+			avatarSubscriptionId,
+			overrides: {},
+			tagIds: [],
+		};
+	}
+
+	it("升级后首次加载既有聚合时按成员并入原来的记忆与最近点评", async () => {
+		const { configStore, memoryStore, dataRoot } = await setup();
+		const first = member("bilibili");
+		const second = member("douyin");
+		await configStore.upsertSubscription(first);
+		await configStore.upsertSubscription(second);
+		const group = await configStore.createSubscriptionGroup(
+			{ ...groupFor(first.id, "楚河"), enabled: false },
+			[first.id, second.id],
+		);
+		// 旧版聚合里的各账号仍按自己的身份保存记忆。
+		await memoryStore.addMemory(first.identity, { content: "喜欢旅行", source: "manual" });
+		await memoryStore.recordComment(second.identity, {
+			postId: "p1",
+			postSummary: "游记",
+			comment: "出发！",
+			url: "https://example.com/p1",
+		});
+		await configStore.close();
+		await memoryStore.close();
+
+		const reopened = await setup(dataRoot);
+		const shared = await reopened.memoryStore.get(groupMemoryIdentity(group.id));
+		expect(shared.memories.map((m) => m.content)).toEqual(["喜欢旅行"]);
+		expect(shared.recentComments.map((m) => m.comment)).toEqual(["出发！"]);
+		await reopened.configStore.close();
+		await reopened.memoryStore.close();
+	});
+
+	it("恢复备份时先将旧聚合记忆交还移出或删除的账号，再并入新聚合，预演不变", async () => {
+		const { configStore, memoryStore } = await setup();
+		const deleted = member("bilibili");
+		const moved = member("douyin");
+		await configStore.upsertSubscription(deleted);
+		await configStore.upsertSubscription(moved);
+		const target = await configStore.createSubscriptionGroup(groupFor(deleted.id, "乙"), [
+			deleted.id,
+		]);
+		const source = await configStore.createSubscriptionGroup(groupFor(moved.id, "甲"), [moved.id]);
+		const targetKey = groupMemoryIdentity(target.id);
+		const sourceKey = groupMemoryIdentity(source.id);
+		await memoryStore.addMemory(targetKey, { content: "乙的记忆", source: "manual" });
+		await memoryStore.addMemory(sourceKey, { content: "甲的记忆", source: "manual" });
+
+		const replacement = {
+			subscriptions: [{ ...moved, subscriptionGroupId: target.id }],
+			subscriptionGroups: [{ ...target, avatarSubscriptionId: moved.id }],
+		};
+		const contents = async (key: typeof moved.identity) =>
+			(await memoryStore.get(key)).memories.map((m) => m.content).sort();
+		await configStore.replaceSections(replacement, { dryRun: true });
+		expect(await contents(deleted.identity)).toEqual([]);
+		expect(await contents(targetKey)).toEqual(["乙的记忆"]);
+		expect(await contents(sourceKey)).toEqual(["甲的记忆"]);
+
+		await configStore.replaceSections(replacement);
+		expect(await contents(deleted.identity)).toEqual(["乙的记忆"]);
+		expect(await contents(targetKey)).toEqual(["乙的记忆", "甲的记忆"]);
+		expect(await contents(sourceKey)).toEqual([]);
+		await configStore.close();
+		await memoryStore.close();
+	});
+
+	it("同一次编辑换掉聚合成员时，离开的账号只带回更换前的记忆", async () => {
+		const { configStore, memoryStore } = await setup();
+		const previous = member("bilibili");
+		const next = member("douyin");
+		await configStore.upsertSubscription(previous);
+		await configStore.upsertSubscription(next);
+		const group = await configStore.createSubscriptionGroup(groupFor(previous.id, "楚河"), [
+			previous.id,
+		]);
+		const key = groupMemoryIdentity(group.id);
+		await memoryStore.addMemory(key, { content: "组内记忆", source: "manual" });
+		await memoryStore.addMemory(next.identity, { content: "新账号记忆", source: "manual" });
+
+		await configStore.patchSubscriptionGroup(group.id, { avatarSubscriptionId: next.id }, [
+			next.id,
+		]);
+		expect((await memoryStore.get(previous.identity)).memories.map((m) => m.content)).toEqual([
+			"组内记忆",
+		]);
+		expect((await memoryStore.get(key)).memories.map((m) => m.content)).toContain("新账号记忆");
+		await configStore.close();
+		await memoryStore.close();
+	});
 
 	it("merges on create/add, copies back on detach, and cleans up on dissolve/delete-last", async () => {
 		const { configStore, memoryStore } = await setup();
