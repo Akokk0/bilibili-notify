@@ -100,8 +100,8 @@ export function liveScenarios(deps: LiveScenarioDeps): DevScenarioDef[] {
 			api.clear("fetchLiveRoomInfo");
 			return;
 		}
-		api.override("fetchLiveRoomInfo", async (real, roomId) => {
-			const res = await real(roomId);
+		api.override("fetchLiveRoomInfo", async (real, roomId, signal) => {
+			const res = await real(roomId, signal);
 			const fake = fakes.get(Number(roomId));
 			if (!fake || !res.data) return res;
 			return {

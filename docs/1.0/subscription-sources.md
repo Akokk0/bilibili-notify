@@ -510,7 +510,7 @@ interface DevtoolsProvider { scenarios: DevScenarioDef[] }   // 只在开发版�
 - **进门换 ISO**：`live_time` 是不带时区的北京时间，在这里转。
 - **作品映射**：`text` 只放正文（动态正文、图文摘要）；图文标题进 `article.title`，视频标题进 `video.title`，转发的原作品进 `repost`。UP 自己的视频进 `post.video`；番剧、合集、课程进附件的视频卡。附加块翻成 card / video / goods。过滤、AI、出图都经核心 `posts/` 里同一个取段函数读这份字。
 - **开播公告直接丢**：开播时生成的那条伪动态不上报，统计也不再记（旧数据照原定不搬）。
-- **资料**：`fanClubName` 填粉丝牌名，照文档由 `fetchProfile` 交；B 站不为它多发请求 —— 直播时取主播信息本来就带粉丝牌名，B 站先记进自己的 `ctx.state` 的 `profile:<uid>`，下一轮资料刷新经 `fetchProfile` 写进核心资料缓存。`{postNoun}` 进默认作品文案归 3b-21（ADR-0028 决策 3 的目标）；对拍 N08 随 3b-22 收尾。
+- **资料**：`fanClubName` 填粉丝牌名，照文档由 `fetchProfile` 交；B 站在直播时把主播信息中的粉丝牌名记进 `ctx.state` 的 `profile:<uid>`。开启粉丝团名称提醒后，刷新资料时还会按 UID 查询，未开播也能更新。旧值可用于展示，只有新取到的名称参与变更比较。`{postNoun}` 进默认作品文案归 3b-21（ADR-0028 决策 3 的目标）；对拍 N08 随 3b-22 收尾。
 - **醒目留言**：`tier` 由 B 站按平台规矩算，卡按档取色。
 - **禁 fs**：B 站的状态（`roomId`、`followed`、`followError` 等）只走 `ctx.state`，cookie 只走 `ctx.secrets`；动态游标仍只在内存。🔗 **现状（3b-25，10-23）**：实际只有房号缓存进 `ctx.state` 的 `room:<uid>`，由 `bilibili/live/room-ids.ts` 的 `createRoomIds` 读写；只缓存名单内的人，名单变化时删除离开者的键，同一人的在途解析合并、出网至少相隔 300ms。`followed` / `followError` 哪里都不存，关注失败改由问题表顶替。房号解析撞持续风控时，连续重试按 `[60s, 5m, 15m, 30m]`，之后每 30 分钟一次、不放弃；风控走来源级 `risk_controlled` 的路 `live:<uid>`，只进表、不私聊，解析成功才真解除，停止监听或离开名单时按「不再适用」清。
 - **设置**：B 站段 `settings.bilibili`（`dynamicCron`、`loginCheckIntervalMinutes`）由 `bilibili/` 定义，核心不许读。系统页为 B 站单开一个 tab，名取它的 `label`（见「设置」）。`bilibili` 段校验不过只停 B 站这一个集成：来源、链接解析器、AI 工具都不登记，订阅卡显示「{label} 没在跑」，B 站 tab 显示原值、「设置不合法」与原因并进问题框，改对了当场起；BN 照常开机。

@@ -104,12 +104,17 @@ type TemplateField =
 export function subscriptionRuleScope({
 	features,
 	supportedExtras,
+	supportsLiveAccessCheck,
 	membershipPrograms = [],
-}: Pick<SubscriptionPlatform, "features" | "supportedExtras" | "membershipPrograms">) {
+}: Pick<
+	SubscriptionPlatform,
+	"features" | "supportedExtras" | "supportsLiveAccessCheck" | "membershipPrograms"
+>) {
 	const programs = features.includes("membership") ? membershipPrograms : [];
 	const msg = LIVE_TEMPLATE_KEYS.filter((key) => features.includes(key));
 	const timing: LiveTimingFields = { schedule: [], liveStart: [], liveStreaming: [] };
-	if (msg.length) timing.liveStart.push("isRestrictedLiveFilterEnabled");
+	if (msg.length && supportsLiveAccessCheck === true)
+		timing.liveStart.push("isRestrictedLiveFilterEnabled");
 	if (msg.includes("liveStart")) timing.liveStart.push("catchUpOnBoot");
 	if (msg.includes("liveEnd")) timing.schedule.push("liveEndGrace", "liveEndGraceMinutes");
 	if (msg.includes("liveStreaming")) timing.liveStreaming.push("streamingIntervalHours");

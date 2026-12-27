@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "虎牙直播间实时连接新增弹幕与观众进房上报，支持特别关注弹幕与进房提醒，并可生成下播词云与 AI 点评。",
+	"marketplace.notes": "支持过滤已识别的付费和加密直播。同一场直播调整观看权限时，后续提醒会跟随最新确认的状态。",
 	"request.unavailable": "暂时无法读取虎牙数据，稍后将重试。",
 	"request.cancelled": "虎牙请求已取消。",
 	"request.limited": "虎牙限制了请求频率，冷却结束后会自动重试。",

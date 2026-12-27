@@ -256,6 +256,7 @@ describe("清单那层（$manifest）", () => {
 						color: "#000000",
 						icon: "data:image/png;base64,AA==",
 						searchAccepts: ["id"],
+						supportsLiveAccessCheck: true,
 					},
 				},
 				extra: "没有这个键",
@@ -293,6 +294,10 @@ describe("清单那层（$manifest）", () => {
 			},
 			{
 				path: ["$manifest", "contributes", "subscription", "searchAccepts"],
+				code: "untranslatable-entry",
+			},
+			{
+				path: ["$manifest", "contributes", "subscription", "supportsLiveAccessCheck"],
 				code: "untranslatable-entry",
 			},
 			{ path: ["$manifest", "extra"], code: "unknown-entry" },

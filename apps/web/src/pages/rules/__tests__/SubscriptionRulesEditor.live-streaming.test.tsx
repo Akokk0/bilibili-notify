@@ -208,8 +208,27 @@ describe("拓展订阅「直播设置覆盖」× 周期间隔与启动补报", (
 		expect(field("liveStart.isRestrictedLiveFilterEnabled")).toBeNull();
 	});
 
-	it("只报下播时可单独覆盖受限直播，快照不包含开播补报", async () => {
-		const { container, field } = renderEditor(extSub(), "live", platformOf(["liveEnd"]));
+	it("不支持直播访问检查时，恢复继承只清除补报，保留隐藏的受限直播配置", async () => {
+		const sub = extSub({ liveStart: { catchUpOnBoot: true, isRestrictedLiveFilterEnabled: true } });
+		const { container, field } = renderEditor(sub, "live", {
+			...platformOf(["liveStart"]),
+			supportsLiveAccessCheck: false,
+		});
+		expect(field("liveStart.catchUpOnBoot")).not.toBeNull();
+		expect(field("liveStart.isRestrictedLiveFilterEnabled")).toBeNull();
+		fireEvent.click(within(container).getByLabelText("覆盖:直播设置覆盖"));
+		await waitFor(() => expect(diffCodes()).toContain("liveStart.catchUpOnBoot"));
+		await useDraftStore.getState().current?.onSave();
+		expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${sub.id}`, {
+			overrides: { liveStart: { catchUpOnBoot: null } },
+		});
+	});
+
+	it("只报下播且支持直播访问检查时可单独覆盖受限直播，快照不包含开播补报", async () => {
+		const { container, field } = renderEditor(extSub(), "live", {
+			...platformOf(["liveEnd"]),
+			supportsLiveAccessCheck: true,
+		});
 		fireEvent.click(container.querySelector("button") as Element);
 		await waitFor(() => expect(diffCodes()).toContain("schedule"));
 		expect(field("liveStart.catchUpOnBoot")).toBeNull();

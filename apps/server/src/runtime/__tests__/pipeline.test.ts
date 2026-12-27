@@ -76,6 +76,7 @@ import { CARD_BG_CURSORS_FILE, CARD_BG_DIR } from "../card-assets.js";
 import { createNodeMessageBus } from "../message-bus.js";
 import { dataPath } from "../roots.js";
 import type { NodeServiceContext } from "../service-context.js";
+import type { SubscriptionState } from "../subscription-state-store.js";
 
 // ---- 参与构造的模块 spy mocks(每次构造把实例塞进 H.<component>,字段方法均为 vi.fn)----
 /**
@@ -138,6 +139,7 @@ vi.mock("@bilibili-notify/ai", async (importOriginal) => {
 	return {
 		// 订阅视图拼 creator 用的纯函数,走真的。
 		creatorOf: actual.creatorOf,
+		parseCreator: actual.parseCreator,
 		// 推送点评拼提示词时落的中性叫法,走真的常量。
 		PROMPT_NEUTRAL_NOUNS: actual.PROMPT_NEUTRAL_NOUNS,
 		formatPostCommentInput: actual.formatPostCommentInput,
@@ -176,6 +178,7 @@ vi.mock("@bilibili-notify/image", async (importOriginal) => {
 		ImageRenderer: class {
 			opts: any;
 			updateConfig = vi.fn();
+			generateChangeCard = vi.fn(async (..._args: unknown[]) => Buffer.from("change-card"));
 			generatePostCard = vi.fn(async (..._args: unknown[]) => Buffer.from("card"));
 			generateLiveCard = vi.fn(async (..._args: unknown[]) => Buffer.from("live-card"));
 			constructor(opts: any) {
@@ -335,6 +338,7 @@ function setup(opts?: {
 	/** 主来源之外再登记几个来源。 */
 	extraSources?: Array<{ sourceKey: string; source: ReturnType<typeof makeSource> }>;
 	/** 不给推送链路登记那个假来源(测「来源没在跑」)。 */
+	supportedFeatures?: Source["descriptor"]["supportedFeatures"];
 	noSource?: boolean;
 	/** 数据目录;不给 = 一个不存在的临时目录(不落盘的用例都用它)。 */
 	dataDir?: string;
@@ -359,6 +363,8 @@ function setup(opts?: {
 	const subs = opts?.subs ?? [];
 	const sources = createSourceRegistry();
 	const source = makeSource();
+	if (opts?.supportedFeatures)
+		Object.assign(source.descriptor, { supportedFeatures: opts.supportedFeatures });
 	if (opts?.sourcePostNoun) {
 		Object.assign(source, { descriptor: { ...source.descriptor, postNoun: opts.sourcePostNoun } });
 	}
@@ -370,6 +376,7 @@ function setup(opts?: {
 		aiToolProviders: createAiToolProviderRegistry(),
 		problems,
 		profileReports: { report: () => {} },
+		keepProfileImage: async () => true,
 		serviceCtx: serviceCtx as unknown as NodeServiceContext,
 		// 背景轮换游标 fs 路径取自此。指向 OS 临时目录下一个**不存在**的子目录(跨平台:
 		// Windows/macOS/Linux 都解析为各自 tmp 根):load 读不到走 catch 返回 {};测试不触发
@@ -380,6 +387,7 @@ function setup(opts?: {
 		configStore: configStore as unknown as ConfigStore,
 		historyStore: (opts?.overrides?.historyStore ?? { record: vi.fn(async () => {}) }) as any,
 		subscriptionStore: {
+			activeSignal: () => new AbortController().signal,
 			list: () => subs,
 			findByIdentity: (identity: Identity) =>
 				subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
@@ -756,6 +764,244 @@ describe("createPipelineRuntime — 拓展作品的图走图库", () => {
 			`data:image/png;base64,${Buffer.from([1, 2, 3]).toString("base64")}`,
 		]);
 	});
+});
+
+function setupRoomChanges(
+	sub: Subscription,
+	globals?: GlobalSettings,
+	state: SubscriptionState = {},
+) {
+	return setup({
+		subs: [sub],
+		globals,
+		supportedFeatures: ["liveTitle", "liveArea", "liveCover"],
+		overrides: {
+			subscriptionStateStore: {
+				get: () => structuredClone(state),
+				patch: async (_id: string, patch: SubscriptionState) => {
+					Object.assign(state, structuredClone(patch));
+				},
+			},
+		},
+	});
+}
+
+it("资料缓存没有昵称时，房间变更提醒用来源声明的身份标签", async () => {
+	const sub = biliSubOf("123");
+	sub.overrides.features = { liveTitle: true };
+	const c = setupRoomChanges(sub);
+	active = c;
+	await c.sourceReady;
+	Object.assign(c.source.descriptor, { externalIdNoun: "UID" });
+	for (const title of ["早场", "晚场"]) {
+		c.source.ctx?.reportLive("123", { kind: "room", details: { title } });
+		await settleTracked(c);
+	}
+	expect(await mainTexts()).toEqual([expect.stringMatching(/^UID 123 · .*\n早场 → 晚场$/)]);
+});
+
+it.each([
+	{ scenario: "房间提醒全关", liveArea: false, refreshed: true },
+	{ scenario: "只留分区且收到新标题", liveArea: true, refreshed: true },
+	{ scenario: "只留分区但没收到新标题", liveArea: true, refreshed: false },
+])("$scenario，重新打开标题后仅提醒下一次变化", async ({ liveArea, refreshed }) => {
+	const sub = biliSubOf();
+	sub.overrides.features = { liveTitle: true, liveArea };
+	const c = setupRoomChanges(sub);
+	active = c;
+	await c.sourceReady;
+	const report = async (title: string, category: string) => {
+		c.source.ctx?.reportLive("1", { kind: "room", details: { title, category } });
+		await settleTracked(c);
+	};
+	await report("旧标题", "聊天");
+	for (const liveTitle of [false, true]) {
+		sub.overrides.features = { liveTitle, liveArea };
+		c.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+		if (!liveTitle && refreshed) await report("新标题", "聊天");
+	}
+	await report("  ", "音乐");
+	await report("新标题", "音乐");
+	await report("最终标题", "音乐");
+	expect(await mainTexts()).toEqual([
+		...(liveArea ? [expect.stringContaining("聊天 → 音乐")] : []),
+		expect.stringContaining("新标题 → 最终标题"),
+	]);
+});
+
+it("重新开启时标题与停用期间的缓存相同，重启后能提醒下一次变化", async () => {
+	const sub = biliSubOf();
+	sub.overrides.features = { liveTitle: false, liveArea: true };
+	const state: SubscriptionState = {};
+	const first = setupRoomChanges(sub, undefined, state);
+	active = first;
+	await first.sourceReady;
+	for (const liveTitle of [false, true]) {
+		sub.overrides.features = { liveTitle, liveArea: true };
+		first.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+		first.source.ctx?.reportLive("1", { kind: "room", details: { title: "原题" } });
+		await settleTracked(first);
+	}
+	expect(await mainTexts()).toEqual([]);
+	await first.runtime.dispose();
+	const next = setupRoomChanges(sub, undefined, state);
+	active = next;
+	await next.sourceReady;
+	next.source.ctx?.reportLive("1", { kind: "room", details: { title: "新题" } });
+	await settleTracked(next);
+	expect(H.push[1].push).toHaveBeenCalledOnce();
+	expect(await H.push[1].push.mock.calls[0][0].anchors[0].messages).toMatchObject([
+		{ kind: "text", text: expect.stringContaining("原题 → 新题") },
+	]);
+});
+
+it.each(["全局开关", "聚合暂停"] as const)(
+	"%s 恢复房间提醒后不补推停用期间的变化",
+	async (reason) => {
+		const sub = biliSubOf();
+		sub.subscriptionGroupId = randomUUID();
+		const globals = makeDefaultGlobalSettings();
+		globals.defaults.features.liveArea = true;
+		globals.defaults.features.liveCover = true;
+		const c = setupRoomChanges(sub, globals);
+		active = c;
+		await c.sourceReady;
+		const report = async (category: string, file: string) => {
+			c.source.ctx?.reportLive("1", {
+				kind: "room",
+				details: { category, coverRevision: file },
+			});
+			await settleTracked(c);
+		};
+		await report("聊天", "a");
+		for (const enabled of [false, true]) {
+			if (reason === "全局开关") {
+				patchGlobals(c, (g) => {
+					g.defaults.features.liveArea = enabled;
+					g.defaults.features.liveCover = enabled;
+				});
+				c.bus.emit("config-changed", { scope: "globals" });
+			} else {
+				sub.enabled = enabled;
+				c.bus.emit("subscription-changed", { ops: [{ kind: "update", sub }] });
+			}
+		}
+		await report("音乐", "b");
+		expect(await mainTexts()).toEqual([]);
+		await report("游戏", "c");
+		expect(await mainTexts()).toEqual([
+			expect.stringContaining("音乐 → 游戏"),
+			expect.stringContaining("封面"),
+		]);
+	},
+);
+
+it("变更卡沿用订阅皮肤，旧图缺失只画新图，出图失败仍发送前后值", async () => {
+	const sub = biliSubOf("1");
+	sub.overrides.features = { profileBio: true, liveCover: true };
+	sub.overrides.cardSkin = "aurora";
+	const c = setup({
+		puppeteer: true,
+		subs: [sub],
+		supportedFeatures: ["profileBio", "liveCover"],
+		resolveImageRef: async () => undefined,
+		readImage: async () => ({ bytes: Buffer.from("new"), mime: "image/png" }),
+	});
+	active = c;
+	await c.sourceReady;
+	const card = H.image[0].generateChangeCard;
+	c.runtime.pushFieldChange({
+		subscriptionId: sub.id,
+		feature: "liveCover",
+		image: { ref: "a".repeat(64) + ".png" },
+		previousImage: "b".repeat(64) + ".png",
+	});
+	await settleTracked(c);
+	const first = H.push[0].push.mock.calls[0][0];
+	expect(await first.anchors[0].messages).toMatchObject([
+		{ kind: "image", image: { buffer: Buffer.from("change-card") } },
+	]);
+	expect(card).toHaveBeenCalledWith(
+		expect.objectContaining({ beforeImage: undefined, afterImage: "data:image/png;base64,bmV3" }),
+		expect.objectContaining({ cardSkin: "aurora" }),
+	);
+	card.mockRejectedValueOnce(new Error("出图失败"));
+	c.runtime.pushFieldChange({
+		subscriptionId: sub.id,
+		feature: "profileBio",
+		before: "旧签名",
+		after: "",
+	});
+	expect(await H.push[0].push.mock.calls[1][0].anchors[0].messages).toMatchObject([
+		{ kind: "text", text: expect.stringContaining("旧签名 → 已清空") },
+	]);
+});
+
+it("固定房间资料独立于场次，开启受限直播过滤不会因额外监听直播而漏掉标题变更", async () => {
+	const sub = biliSubOf("1");
+	sub.overrides = {
+		features: { liveTitle: true },
+		liveStart: { isRestrictedLiveFilterEnabled: true },
+	};
+	const liveTable = memoryLiveTable();
+	const c = setup({ subs: [sub], liveTable, supportedFeatures: ["liveTitle"] });
+	active = c;
+	await c.sourceReady;
+	liveTable.replace(sub.id, "bilibili", undefined, { isRestricted: true });
+	c.runtime.pushFieldChange({
+		subscriptionId: sub.id,
+		feature: "liveTitle",
+		before: "早场",
+		after: "晚场",
+	});
+	await settleTracked(c);
+	expect(await mainTexts()).toEqual([expect.stringContaining("早场 → 晚场")]);
+});
+
+it("变更按各自的开关进主消息，头像使用图库，封面获取失败退回文字", async () => {
+	const sub = biliSubOf("1");
+	sub.overrides.features = {
+		profileBio: true,
+		profileAvatar: true,
+		liveCover: true,
+		liveArea: true,
+	};
+	const c = setup({
+		subs: [sub],
+		supportedFeatures: ["profileBio", "profileAvatar", "profileName", "liveCover"],
+		readImage: async () => ({ bytes: Buffer.from("image"), mime: "image/png" }),
+	});
+	active = c;
+	await c.sourceReady;
+	for (const feature of ["profileName", "liveArea", "profileBio"] as const)
+		c.runtime.pushFieldChange({
+			subscriptionId: sub.id,
+			feature,
+			before: "旧",
+			after: "新",
+		});
+	c.runtime.pushFieldChange({
+		subscriptionId: sub.id,
+		feature: "profileAvatar",
+		image: { ref: "a".repeat(64) + ".png" },
+	});
+	c.runtime.pushFieldChange({
+		subscriptionId: sub.id,
+		feature: "liveCover",
+		image: {},
+	});
+	await settleTracked(c);
+	const sent = (H.push[0].push.mock.calls as [import("@bilibili-notify/push").Push][]).map(
+		([s]) => s,
+	);
+	expect(sent.map((s) => s.feature)).toEqual(["profileBio", "profileAvatar", "liveCover"]);
+	expect(await sent[0]?.anchors[0]?.messages).toMatchObject([
+		{ kind: "text", text: expect.stringContaining("旧 → 新") },
+	]);
+	expect(await sent[1]?.anchors[0]?.messages).toMatchObject([
+		{ kind: "composite", segments: [{ kind: "text" }, { kind: "image" }] },
+	]);
+	expect(await sent[2]?.anchors[0]?.messages).toMatchObject([{ kind: "text" }]);
 });
 
 /**

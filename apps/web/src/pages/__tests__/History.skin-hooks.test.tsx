@@ -71,12 +71,12 @@ describe("推送历史 · 类型筛选", () => {
 	 * 那层花底上,「都看不清」。Picker 自带一条实底轨道,选中那段抬起来 —— 组和
 	 * 选中态都不再靠背景对比。
 	 */
-	it("是段选而不是一排散胶囊 —— 五段共处一条**实底**轨道", async () => {
+	it("是段选而不是一排散胶囊 —— 六段共处一条**实底**轨道", async () => {
 		renderHistory();
 		await waitFor(() => expect(screen.getAllByText("直播").length).toBeGreaterThan(0));
 		const track = chip("全部").parentElement as HTMLElement;
 		const labels = [...track.querySelectorAll("button")].map((b) => b.textContent ?? "");
-		expect(labels).toEqual(["全部", "直播", "作品", "SC", "会员"]);
+		expect(labels).toEqual(["全部", "直播", "作品", "个人资料", "SC", "会员"]);
 		// **实底**是这次换控件的全部意义:散胶囊只有一圈细边,浮在皮肤那层花底上时
 		// 组和选中态都靠背景对比,而背景是皮肤说了算的。轨道自带底色就不吃这个亏。
 		expect(track.className).toMatch(/\bbg-bn-[\w-]+/);

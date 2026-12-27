@@ -213,7 +213,7 @@ export function MemorySettings() {
 					}
 					right={
 						<div className="flex items-center gap-1.5">
-							{!selectedSummary.subscriptionId ? (
+							{!selectedSummary.subscriptionId && !selectedSummary.subscriptionGroupId ? (
 								<Pill color="var(--color-bn-text-tertiary)" subtle size="sm">
 									{tx("aiSettings.page.memory.orphanBadge")}
 								</Pill>

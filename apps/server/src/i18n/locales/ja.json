@@ -1,4 +1,7 @@
 {
+	"log.change.imageFailed": "変更通知カードを生成できなかったため、代替メッセージを使用します",
+	"log.change.pushFailed": "変更通知を送信できませんでした",
+	"change.cleared": "削除済み",
 	"studio.invalidChat": "AI の変更内容を読み取れませんでした。指示を変えて再試行してください。",
 	"cardSkin.templateDirective": "カードテンプレートの指示または構造が不正です（{value0}）",
 	"cardSkin.templateFiles": "テンプレートファイルの不足、重複、またはマニフェストとの不一致があります",
@@ -43,6 +46,7 @@
 	"memory.creatorNotSubscribed": "有効な購読が見つからないため、記憶を保存できません。",
 	"memory.creatorDisabled": "このクリエイターの記憶機能は無効になっています。",
 	"memory.promptImmutable": "手書きプロンプトはユーザーのみがルール画面から編集できます。",
+	"memory.groupAccounts#other": "{count} 件のアカウント",
 	"log.memory.corruptFile": "クリエイター記憶ファイルが破損しているため無視しました",
 	"log.memory.readFailed": "クリエイター記憶の読み込みに失敗したため空として扱います",
 	"log.posts.memoryReadFailed": "クリエイター記憶の読み込みに失敗したため記憶なしでコメントします",

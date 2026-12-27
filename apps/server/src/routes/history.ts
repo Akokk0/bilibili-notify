@@ -6,7 +6,7 @@ import type {
 } from "@bilibili-notify/contract";
 import {
 	type FeatureKey,
-	type HistoryRowIdentity,
+	type HistoryEntry,
 	FeatureKeySchema,
 	fail,
 	ok,
@@ -86,7 +86,9 @@ export function createHistoryRoute(deps: RouteDeps): Hono {
 		const feature = featureParam as FeatureKey | undefined;
 
 		const subscriptionGroupId = c.req.query("subscriptionGroupId");
-		let matchesSubscription: ((row: HistoryRowIdentity) => boolean) | undefined;
+		let matchesSubscription:
+			| ((row: Pick<HistoryEntry, "subscriptionId" | "identity" | "groupSnapshot">) => boolean)
+			| undefined;
 		if (subscriptionGroupId !== undefined) {
 			if (!z.uuid().safeParse(subscriptionGroupId).success)
 				return respondFailure(c, fail("invalid", serverText("config.groups.invalid")));
@@ -104,7 +106,8 @@ export function createHistoryRoute(deps: RouteDeps): Hono {
 			});
 			matchesSubscription = (row) => {
 				const id = currentSubscriptionOf(row);
-				return id !== undefined && members.has(id);
+				if (id !== undefined) return members.has(id);
+				return row.groupSnapshot?.subscriptionGroupId === subscriptionGroupId;
 			};
 		}
 		const entries = await deps.runtime.historyStore.query({

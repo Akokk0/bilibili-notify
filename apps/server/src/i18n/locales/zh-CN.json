@@ -1,4 +1,7 @@
 {
+	"log.change.imageFailed": "变更卡片生成失败，使用备用消息",
+	"log.change.pushFailed": "变更提醒推送失败",
+	"change.cleared": "已清空",
 	"studio.invalidChat": "AI 返回的卡片修改无法识别，请换个说法重试。",
 	"cardSkin.templateDirective": "整卡模板指令或结构不合法（{value0}）",
 	"cardSkin.templateFiles": "模板文件缺失、重复或与清单不匹配",
@@ -43,6 +46,7 @@
 	"memory.creatorNotSubscribed": "未找到对应的已启用订阅，无法保存记忆。",
 	"memory.creatorDisabled": "该创作者尚未开启记忆功能。",
 	"memory.promptImmutable": "手写提示词只能由用户在规则页面编辑，女仆不能修改。",
+	"memory.groupAccounts#other": "{count} 个账号",
 	"log.memory.corruptFile": "创作者记忆文件损坏，已忽略",
 	"log.memory.readFailed": "读取创作者记忆失败，已降级为空",
 	"log.posts.memoryReadFailed": "读取创作者记忆失败，将按无记忆生成点评",

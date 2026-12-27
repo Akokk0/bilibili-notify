@@ -79,16 +79,16 @@ export function createProfileReportHandler(
 	 * 再把 id 记进 `written`;不在就当场认输 —— 删订阅排的 `drop` / `prune` 因此一定排在它后面。
 	 */
 	async function writeEach(
-		ids: Iterable<string>,
-		updateOf: (id: string) => ProfileCacheUpdate,
+		writes: ReadonlyMap<string, ReturnType<ProfileCacheWriter["prepareWrite"]>>,
+		update: ProfileCacheUpdate,
 		onAlive?: (id: string) => void,
 	): Promise<string[]> {
 		const written: string[] = [];
 		const changed: string[] = [];
-		for (const id of ids) {
+		for (const [id, write] of writes) {
 			if (disposed) return written;
 			try {
-				if (await opts.profileCache.write(id, updateOf(id))) changed.push(id);
+				if (await write(update)) changed.push(id);
 			} catch (err) {
 				log.warn(logText("log.profile.reportWriteFailed"), { subscriptionId: id, error: err });
 				continue;
@@ -105,18 +105,21 @@ export function createProfileReportHandler(
 		return written;
 	}
 
-	async function apply(ids: readonly string[], report: CreatorProfileReport): Promise<void> {
+	async function apply(
+		writes: ReadonlyMap<string, ReturnType<ProfileCacheWriter["prepareWrite"]>>,
+		report: CreatorProfileReport,
+	): Promise<void> {
 		const followers = report.followers;
 		const written = await writeEach(
-			ids,
-			() => ({
+			writes,
+			{
 				name: report.name,
 				...(report.displayId === undefined ? {} : { displayId: report.displayId }),
 				...(report.avatar === undefined ? {} : { avatar: report.avatar }),
 				...(report.bio === undefined ? {} : { bio: report.bio }),
 				...(followers === undefined ? {} : { followers }),
 				...(report.fanClubName === undefined ? {} : { fanClubName: report.fanClubName }),
-			}),
+			},
 			followers === undefined
 				? undefined
 				: (id) => {
@@ -138,8 +141,9 @@ export function createProfileReportHandler(
 			const [first, ...others] = subscriptionIds;
 			if (first === undefined) return;
 			const ids: [string, ...string[]] = [first, ...others];
+			const writes = new Map(ids.map((id) => [id, opts.profileCache.prepareWrite(id)]));
 			queue
-				.run(ids, () => apply(ids, report))
+				.run(ids, () => apply(writes, report))
 				.catch((err) => log.warn(logText("log.profile.reportFailed"), { error: err }));
 		},
 		idle: () => queue.flush(),

@@ -46,6 +46,7 @@ import {
 	resolveJevService,
 	resolveSpeechService,
 	type Subscription,
+	type SubscriptionGroup,
 	sameIdentity,
 	sniffImageFormat,
 	subscriptionIdentityOf,
@@ -54,7 +55,11 @@ import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Conversation, ConversationMeta } from "../ai/conversation-store.js";
-import type { CreatorMemoryStore } from "../ai/creator-memory-store.js";
+import {
+	type CreatorMemoryStore,
+	groupMemoryIdentity,
+	parseGroupMemoryIdentity,
+} from "../ai/creator-memory-store.js";
 import {
 	AUDIO_LIMIT,
 	DOCUMENT_LIMIT,
@@ -749,8 +754,13 @@ export function createAiRoute(
 			}
 		}
 
+		const effectiveSubscriptions = () => deps.store.getSubscriptions?.("effective") ?? [];
+		const readGroups = (): SubscriptionGroup[] =>
+			typeof deps.store.getSubscriptionGroups === "function"
+				? deps.store.getSubscriptionGroups()
+				: [];
 		const creatorMemoryStore = deps.runtime.creatorMemoryStore;
-		const subs = deps.store.getSubscriptions?.() ?? [];
+		const subs = effectiveSubscriptions();
 		const memoryChatEnabled =
 			!skinMode &&
 			Boolean(creatorMemoryStore) &&
@@ -764,14 +774,26 @@ export function createAiRoute(
 		const skillAllowsMemory =
 			!pickedSkill?.allowedTools ||
 			pickedSkill.allowedTools.some((name) => memoryToolNames.has(name));
+		const describeGroupForChat = (group: SubscriptionGroup) => {
+			const members = effectiveSubscriptions().filter((s) => s.subscriptionGroupId === group.id);
+			const platformLabel =
+				[
+					...new Set(members.map((m) => describeCreator(subscriptionIdentityOf(m)).platformLabel)),
+				].join(" / ") || serverText("memory.groupAccounts", { count: members.length });
+			return {
+				platformLabel,
+				identityLabel: serverText("memory.groupAccounts", { count: members.length }),
+			};
+		};
 		const memoryTools =
 			memoryChatEnabled && creatorMemoryStore
 				? createCreatorMemoryTools({
 						memoryStore: creatorMemoryStore,
-						listSubscriptions: () => deps.store.getSubscriptions?.() ?? [],
+						listSubscriptions: effectiveSubscriptions,
+						listGroups: readGroups,
 						getAiSettings: () => deps.store.getGlobals().ai,
 						describeCreator: (identity) => {
-							const sub = (deps.store.getSubscriptions?.() ?? []).find((s) =>
+							const sub = effectiveSubscriptions().find((s) =>
 								sameIdentity(subscriptionIdentityOf(s), identity),
 							);
 							const displayId = sub
@@ -779,6 +801,7 @@ export function createAiRoute(
 								: undefined;
 							return describeCreator(identity, displayId);
 						},
+						describeGroup: describeGroupForChat,
 					})
 				: [];
 		const normalExtraTools = [...(skillTool ? [skillTool] : []), ...memoryTools];
@@ -1044,16 +1067,73 @@ export function createAiRoute(
 		};
 	};
 
+	const effectiveSubs = () => deps.store.getSubscriptions?.("effective") ?? [];
+	const readGroups = (): SubscriptionGroup[] =>
+		typeof deps.store.getSubscriptionGroups === "function"
+			? deps.store.getSubscriptionGroups()
+			: [];
+
+	const buildGroupSummary = (
+		group: SubscriptionGroup,
+		members: Subscription[],
+		data: Awaited<ReturnType<CreatorMemoryStore["get"]>>,
+		aiSettings: AiSettings,
+	): CreatorMemorySummaryView => {
+		const avatarSub = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
+		const avatar = avatarSub
+			? deps.runtime.subscriptionStateStore?.get(avatarSub.id)?.cachedProfile?.avatar
+			: undefined;
+		const platformLabel = [
+			...new Set(members.map((m) => describeCreator(subscriptionIdentityOf(m)).platformLabel)),
+		].join(" / ");
+		const prompt = group.overrides.ai?.prompt?.trim() || undefined;
+		return {
+			identity: groupMemoryIdentity(group.id),
+			subscriptionGroupId: group.id,
+			displayName: group.name,
+			...(avatar ? { avatar } : {}),
+			platformLabel,
+			identityLabel: serverText("memory.groupAccounts", { count: members.length }),
+			memoryEnabled:
+				members.length > 0
+					? members.some((m) => resolveCreatorMemoryEnabled(m.overrides.ai, aiSettings))
+					: resolveCreatorMemoryEnabled(group.overrides.ai, aiSettings),
+			...(group.overrides.ai?.memoryEnabled !== undefined
+				? { memoryOverride: group.overrides.ai.memoryEnabled }
+				: {}),
+			...(prompt ? { prompt } : {}),
+			memoryCount: data.memories.length,
+			recentCommentCount: data.recentComments.length,
+			...(data.updatedAt ? { updatedAt: data.updatedAt } : {}),
+		};
+	};
+
 	const buildCreatorDetail = async (
 		ms: CreatorMemoryStore,
 		identity: Identity,
 	): Promise<CreatorMemoryDetailView> => {
 		const aiSettings = deps.store.getGlobals().ai;
-		const subs = deps.store.getSubscriptions?.() ?? [];
-		const sub = subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity));
+		const subs = effectiveSubs();
+		const subscriptionGroupId = parseGroupMemoryIdentity(identity);
+		const group = subscriptionGroupId
+			? readGroups().find((g) => g.id === subscriptionGroupId)
+			: undefined;
 		const data = await ms.get(identity);
+		const summary = group
+			? buildGroupSummary(
+					group,
+					subs.filter((s) => s.subscriptionGroupId === group.id),
+					data,
+					aiSettings,
+				)
+			: buildCreatorSummary(
+					identity,
+					data,
+					subs.find((s) => sameIdentity(subscriptionIdentityOf(s), identity)),
+					aiSettings,
+				);
 		return {
-			...buildCreatorSummary(identity, data, sub, aiSettings),
+			...summary,
 			memories: data.memories.map(({ id, content, source, createdAt, updatedAt }) => ({
 				id,
 				content,
@@ -1090,7 +1170,17 @@ export function createAiRoute(
 		if (!storeRes.ok) return storeRes;
 		const idRes = identityParams(c.req.param("sourceKey") ?? "", c.req.param("externalId") ?? "");
 		if (!idRes.ok) return idRes;
-		return ok({ store: storeRes.store, identity: idRes.identity });
+		let targetIdentity = idRes.identity;
+		if (!parseGroupMemoryIdentity(targetIdentity)) {
+			const groupIds = new Set(readGroups().map((g) => g.id));
+			const matched = effectiveSubs().find((s) =>
+				sameIdentity(subscriptionIdentityOf(s), targetIdentity),
+			);
+			if (matched?.subscriptionGroupId && groupIds.has(matched.subscriptionGroupId)) {
+				targetIdentity = groupMemoryIdentity(matched.subscriptionGroupId);
+			}
+		}
+		return ok({ store: storeRes.store, identity: targetIdentity });
 	};
 
 	const parseMemoryContent = async (c: Context): Promise<Result<{ content: string }>> => {
@@ -1109,20 +1199,49 @@ export function createAiRoute(
 		if (!storeRes.ok) return respondFailure(c, storeRes);
 		const ms = storeRes.store;
 		const aiSettings = deps.store.getGlobals().ai;
-		const subs = deps.store.getSubscriptions?.() ?? [];
-		const seen: Array<{ identity: Identity; sub?: Subscription }> = subs.map((sub) => ({
-			identity: subscriptionIdentityOf(sub),
-			sub,
-		}));
+		const subs = effectiveSubs();
+		const groups = readGroups();
+		const groupById = new Map(groups.map((g) => [g.id, g]));
+		type MemoryEntry =
+			| { kind: "group"; group: SubscriptionGroup; members: Subscription[] }
+			| { kind: "solo"; identity: Identity; sub?: Subscription };
+		const seen: MemoryEntry[] = [];
+		const groupSlots = new Map<string, Extract<MemoryEntry, { kind: "group" }>>();
+		for (const sub of subs) {
+			const group = sub.subscriptionGroupId ? groupById.get(sub.subscriptionGroupId) : undefined;
+			if (!group) {
+				seen.push({ kind: "solo", identity: subscriptionIdentityOf(sub), sub });
+				continue;
+			}
+			let slot = groupSlots.get(group.id);
+			if (!slot) {
+				slot = { kind: "group", group, members: [] };
+				groupSlots.set(group.id, slot);
+				seen.push(slot);
+			}
+			slot.members.push(sub);
+		}
 		const diskIdentities = await ms.listIdentities();
 		for (const diskId of diskIdentities) {
-			if (!seen.some((entry) => sameIdentity(entry.identity, diskId))) {
-				seen.push({ identity: diskId });
+			if (!subs.some((sub) => sameIdentity(subscriptionIdentityOf(sub), diskId))) {
+				seen.push({ kind: "solo", identity: diskId });
 			}
 		}
 		const creators = await Promise.all(
-			seen.map(async ({ identity, sub }) =>
-				buildCreatorSummary(identity, await ms.get(identity), sub, aiSettings),
+			seen.map(async (entry) =>
+				entry.kind === "group"
+					? buildGroupSummary(
+							entry.group,
+							entry.members,
+							await ms.get(groupMemoryIdentity(entry.group.id)),
+							aiSettings,
+						)
+					: buildCreatorSummary(
+							entry.identity,
+							await ms.get(entry.identity),
+							entry.sub,
+							aiSettings,
+						),
 			),
 		);
 		return c.json<CreatorMemoryListResponse>({ creators });

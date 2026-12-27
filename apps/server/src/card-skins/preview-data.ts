@@ -1,5 +1,6 @@
 import { displayNameOf } from "@bilibili-notify/contract";
 import {
+	type ChangeCardInput,
 	type LiveCardInput,
 	type MembershipCardInput,
 	type SuperchatCardInput,
@@ -50,6 +51,7 @@ const ContentSchema = z
 		sourceKey: SourceKeySchema.optional(),
 		// 作品卡取最近的第几条(1 = 最新那条);只对作品卡、且挑了订阅时有用。
 		nth: z.number().int().positive().optional(),
+		scene: z.string().optional(),
 		// 醒目留言正文或新会员昵称。
 		text: z.string().optional(),
 		// 档位键仅在指定体系中唯一。省略体系时按登记顺序查找，路由负责校验。
@@ -65,7 +67,7 @@ const ContentSchema = z
 
 /** 设置页预览和测试推送使用相同的内容参数。皮肤选择与旋钮由渲染入口另行处理。 */
 export const PreviewDataSchema = z.object({
-	kind: z.enum(["live", "post", "superchat", "membership"]),
+	kind: z.enum(["live", "post", "superchat", "membership", "change"]),
 	style: StyleSchema,
 	content: ContentSchema,
 });
@@ -80,6 +82,7 @@ interface PreviewOptions {
 
 // 真数据和互动卡走推送渲染器。示例返回和编辑器同源的视图，只有拉取失败才带回退说明。
 export type PreviewData =
+	| { kind: "change"; input: ChangeCardInput }
 	| { kind: "superchat"; input: SuperchatCardInput }
 	| { kind: "membership"; input: MembershipCardInput }
 	| { kind: "post"; input: Post }
@@ -291,6 +294,21 @@ export async function prepareCardPreview(
 	const sourceKey = subscription
 		? subscriptionIdentityOf(subscription).sourceKey
 		: content?.sourceKey;
+	if (kind === "change") {
+		// 只借用当前资料展示作者，前后值用示例，不读取历史或触发资料刷新。
+		const author = subscription && subscriptionCreator(deps, subscription);
+		const creator = author
+			? {
+					creatorName: author.name,
+					creatorAvatarUrl:
+						author.avatar && (await imageRefDataUrl(deps.runtime.imageStore)(author.avatar)),
+				}
+			: sourceKey
+				? await skinPreviewCreator(deps, sourceKey)
+				: undefined;
+		const { props } = await sampleCard(kind, content?.scene, { creator });
+		return ok({ kind, input: props });
+	}
 	if (kind === "superchat" || kind === "membership")
 		return interactionPreview(options, kind, content, sourceKey);
 	const real = await realPreviewOf(

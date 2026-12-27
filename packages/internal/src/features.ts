@@ -13,7 +13,18 @@ import { packageText } from "./texts/index";
  * 附加项(@全体 / 词云 / AI 总结)不在这里:它们各自挂在某把主特性下面(见
  * {@link PUSH_EXTRAS}),跟着那把特性的开关与目标走,自己没有路由。
  */
-export const FEATURE_KEYS = [
+export const PROFILE_CHANGE_KEYS = [
+	"profileName",
+	"profileAvatar",
+	"profileBio",
+	"fanClubName",
+] as const;
+export const LIVE_CHANGE_KEYS = ["liveTitle", "liveArea", "liveCover"] as const;
+export const CHANGE_KEYS = [...PROFILE_CHANGE_KEYS, ...LIVE_CHANGE_KEYS] as const;
+export type ChangeKey = (typeof CHANGE_KEYS)[number];
+
+/** 变更提醒加入前的路由键，也是现有拓展契约允许的提示键。 */
+export const BASE_FEATURE_KEYS = [
 	"post",
 	"liveStart",
 	"liveStreaming",
@@ -23,6 +34,7 @@ export const FEATURE_KEYS = [
 	"viewerChat",
 	"viewerEnter",
 ] as const;
+export const FEATURE_KEYS = [...BASE_FEATURE_KEYS, ...CHANGE_KEYS] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
@@ -137,6 +149,14 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagValues = {
 	superchat: false,
 	viewerChat: false,
 	viewerEnter: false,
+	profileName: false,
+	profileAvatar: false,
+	profileBio: false,
+	fanClubName: false,
+	liveTitle: false,
+	liveArea: false,
+	liveCover: false,
+
 	// 出厂值只写在注册表里 —— 两处各抄一份迟早漂。
 	extras: extrasRecord((k) => PUSH_EXTRAS[k].default),
 };

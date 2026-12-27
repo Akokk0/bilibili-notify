@@ -67,7 +67,7 @@ function mockApi(
 	entries: HistoryEntryView[],
 	subs: Subscription[] = [],
 	extensions: ExtensionEntryView[] = [],
-	groups: { id: string; name: string }[] = [],
+	groups: { id: string; name: string; avatarSubscriptionId?: string }[] = [],
 	groupEntries?: HistoryEntryView[],
 ) {
 	(api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => {
@@ -292,7 +292,7 @@ describe("推送历史 · 行对到哪条订阅", () => {
 			[row({ nameSnapshot: "所有订阅的最近记录" })],
 			[{ ...biliSub("s1", "u1", "现在的名字"), subscriptionGroupId: "g" }],
 			[],
-			[{ id: "g", name: "楚河" }],
+			[{ id: "g", name: "楚河", avatarSubscriptionId: "s1" }],
 			[row({ nameSnapshot: "加入聚合前的名字" })],
 		);
 		renderWithQueryClient(
@@ -300,15 +300,16 @@ describe("推送历史 · 行对到哪条订阅", () => {
 				<History />
 			</MemoryRouter>,
 		);
-		await screen.findByText(/加入聚合前的名字/);
+		await userEvent.click(await screen.findByRole("button", { name: /3 条/ }));
+		expect(screen.getByText(/加入聚合前的名字/)).toBeTruthy();
 		expect(screen.queryByText(/所有订阅的最近记录/)).toBeNull();
 		await userEvent.click(screen.getByRole("combobox", { name: "聚合订阅" }));
 		await userEvent.click(screen.getByText("所有订阅"));
-		await screen.findByText(/所有订阅的最近记录/);
-		expect(screen.queryByText(/加入聚合前的名字/)).toBeNull();
+		await screen.findByText("楚河");
+		expect(screen.getAllByText("下播了").length).toBeGreaterThan(0);
 	});
 
-	it("按当前聚合名称能搜到加入聚合前的记录，保留推送时的快照", async () => {
+	it("按当前聚合名称或成员快照均能搜到加入聚合前的记录，折起显示聚合名，展开显示触发账号", async () => {
 		mockApi(
 			[
 				row({ nameSnapshot: "原来的作者" }),
@@ -324,14 +325,82 @@ describe("推送历史 · 行对到哪条订阅", () => {
 				biliSub("s2", "u2", "其他账号"),
 			],
 			[],
-			[{ id: "g", name: "楚河" }],
+			[{ id: "g", name: "楚河", avatarSubscriptionId: "s1" }],
 		);
 		renderHistory();
 		await screen.findByText("其他动态");
 		await userEvent.type(screen.getByPlaceholderText(/搜索/), "楚河");
 		expect(screen.queryByText("其他动态")).toBeNull();
 		expect(screen.getByText("下播了")).toBeTruthy();
+		expect(screen.getByText("楚河")).toBeTruthy();
+		// 折起时不露成员快照名，展开后可见触发账号及 UID。
+		expect(screen.queryByText(/原来的作者/)).toBeNull();
+		await userEvent.click(screen.getByRole("button", { name: /3 条/ }));
 		expect(screen.getByText(/原来的作者/)).toBeTruthy();
+		expect(screen.getByText(/UID u1/)).toBeTruthy();
+		await userEvent.clear(screen.getByPlaceholderText(/搜索/));
+		await userEvent.type(screen.getByPlaceholderText(/搜索/), "原来的作者");
+		expect(screen.getAllByText("下播了").length).toBeGreaterThan(0);
+	});
+
+	it("单条已送达聚合记录也显示「详情」并可展开查看触发账号", async () => {
+		mockApi(
+			[
+				row({
+					status: "delivered",
+					nameSnapshot: "成员昵称",
+					messages: [{ text: "单条推送", kind: "text", role: "main", ok: true }],
+				}),
+			],
+			[{ ...biliSub("s1", "u1", "成员昵称"), subscriptionGroupId: "g" }],
+			[],
+			[{ id: "g", name: "楚河", avatarSubscriptionId: "s1" }],
+		);
+		renderHistory();
+		await waitFor(() => expect(screen.getByText("楚河")).toBeTruthy());
+		const toggle = screen.getByRole("button", { name: /详情/ });
+		await userEvent.click(toggle);
+		expect(screen.getByText("触发账号")).toBeTruthy();
+		expect(screen.getByText("成员昵称")).toBeTruthy();
+		expect(screen.getByText(/UID u1/)).toBeTruthy();
+	});
+
+	it("成员移出/解散/删除后回退 groupSnapshot，过保留期隐藏快照头像，且能按旧聚合名搜到", async () => {
+		mockApi(
+			[
+				row({
+					id: "h-live",
+					subscriptionId: "s-deleted",
+					nameSnapshot: "旧成员名",
+					groupSnapshot: {
+						subscriptionGroupId: "g-old",
+						name: "旧聚合名",
+						avatar: SNAPSHOT,
+					},
+					messages: [{ text: "还在保留期", kind: "text", role: "main", ok: true }],
+				}),
+				row({
+					id: "h-expired",
+					subscriptionId: "s-deleted-2",
+					isPastRetention: true,
+					groupSnapshot: {
+						subscriptionGroupId: "g-old",
+						name: "过期聚合",
+						avatar: SNAPSHOT,
+					},
+					messages: [{ text: "已过保留期", kind: "text", role: "main", ok: true }],
+				}),
+			],
+			[],
+		);
+		const { container } = renderHistory();
+		await waitFor(() => expect(screen.getByText("旧聚合名")).toBeTruthy());
+		expect(screen.getByText("过期聚合")).toBeTruthy();
+		const imgs = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+		expect(imgs.filter((src) => src === `/api/images/${SNAPSHOT}`)).toHaveLength(1);
+		await userEvent.type(screen.getByPlaceholderText(/搜索/), "旧聚合名");
+		expect(screen.getByText("还在保留期")).toBeTruthy();
+		expect(screen.queryByText("已过保留期")).toBeNull();
 	});
 
 	it("行的订阅删了、同 uid 又加了一条 → 按现在那条的名字搜得到", async () => {

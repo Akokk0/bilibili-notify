@@ -16,6 +16,7 @@ import {
 	ConnectionShellSchema,
 	createSerialQueue,
 	DEFAULT_MESSAGE_LAYOUT,
+	DEFAULT_ROAST_SCHEDULE,
 	type Disposable,
 	deterministicUuid,
 	EXTRA_KEYS,
@@ -41,6 +42,7 @@ import {
 	type Result,
 	type ServiceContext,
 	type Subscription,
+	SubscriptionIdSchema,
 	SubscriptionSchema,
 	type SubscriptionGroup,
 	SubscriptionGroupSchema,
@@ -48,6 +50,7 @@ import {
 	SubscriptionTagListSchema,
 	sameIdentity,
 	settingsFieldsFromSchema,
+	subscriptionIdentityOf,
 	type TargetReachability,
 } from "@bilibili-notify/internal";
 import { mergeMembershipTemplates } from "@bilibili-notify/internal/texts/builtin";
@@ -234,13 +237,17 @@ export interface ConfigStore {
 	getSubscriptions(mode?: "effective"): Subscription[];
 	getSubscriptionGroups(): SubscriptionGroup[];
 	createSubscriptionGroup(
-		group: SubscriptionGroup,
+		group: Omit<SubscriptionGroup, "roastSchedule"> & {
+			roastSchedule?: SubscriptionGroup["roastSchedule"];
+		},
 		memberIds: string[],
 		edits?: GroupMemberEdits,
 	): Promise<SubscriptionGroup>;
 	patchSubscriptionGroup(
 		id: string,
-		patch: Partial<Omit<SubscriptionGroup, "id">>,
+		patch: Partial<Omit<SubscriptionGroup, "id" | "roastSchedule">> & {
+			roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+		},
 		memberIds?: string[],
 		edits?: GroupMemberEdits,
 	): Promise<SubscriptionGroup>;
@@ -338,6 +345,13 @@ export interface ConfigStore {
 	close(): Promise<void>;
 }
 
+export interface SubscriptionGroupMembershipChange {
+	subscriptionGroupId: string;
+	added: Identity[];
+	removed: Identity[];
+	groupRemoved: boolean;
+}
+
 export interface CreateConfigStoreOptions {
 	bootstrap: BootstrapConfig;
 	/** 数据根:设置、订阅、连接、目标这些 JSON 住在它底下的 `state/`。 */
@@ -368,6 +382,10 @@ export interface CreateConfigStoreOptions {
 	onInvalidSettingsChanged?: (entries: Pick<InvalidSettingEntry, "path" | "issues">[]) => void;
 	/** Called after a successful load with only the isolated row count; observer failures cannot fail loading. */
 	onInvalidSubscriptionsChanged?: (count: number) => void;
+	/** Called at load and after committed membership changes, before events fire. Must not write to this store. */
+	onSubscriptionGroupMembershipChanged?: (
+		change: SubscriptionGroupMembershipChange,
+	) => Promise<void> | void;
 }
 
 // 一次配置写入被拒:类在 validation-error.ts(自带标准码与中文话,路由按码回、不嗅文案)。
@@ -527,6 +545,19 @@ function detachMember(sub: Subscription, group: SubscriptionGroup): Subscription
 	return standalone;
 }
 
+/** 记忆按来源和外部 ID 归属。同一身份的旧版重复订阅在组内只处理一次。 */
+function groupMembers(subscriptions: readonly Subscription[]): Map<string, Identity[]> {
+	const members = new Map<string, Identity[]>();
+	for (const sub of subscriptions) {
+		if (!sub.subscriptionGroupId) continue;
+		const identity = subscriptionIdentityOf(sub);
+		const list = members.get(sub.subscriptionGroupId);
+		if (!list) members.set(sub.subscriptionGroupId, [identity]);
+		else if (!list.some((item) => sameIdentity(item, identity))) list.push(identity);
+	}
+	return members;
+}
+
 function invalidGroup() {
 	return ConfigValidationError.invalid("subscriptions", tr("config.groups.invalid"));
 }
@@ -601,7 +632,7 @@ function parseSubscriptionFile(
 	const entries: SubscriptionEntry[] = [];
 	const ids = new Map<string, number>();
 	for (const raw of value.subscriptions) {
-		const id = SubscriptionSchema.shape.id.safeParse(isPlainObject(raw) ? raw.id : undefined);
+		const id = SubscriptionIdSchema.safeParse(isPlainObject(raw) ? raw.id : undefined);
 		if (id.success) ids.set(id.data, (ids.get(id.data) ?? 0) + 1);
 	}
 	for (const raw of value.subscriptions) {
@@ -610,7 +641,7 @@ function parseSubscriptionFile(
 			subscriptions.push(parsed.data);
 			entries.push({ kind: "valid", id: parsed.data.id });
 		} else {
-			const id = SubscriptionSchema.shape.id.safeParse(isPlainObject(raw) ? raw.id : undefined);
+			const id = SubscriptionIdSchema.safeParse(isPlainObject(raw) ? raw.id : undefined);
 			const identity =
 				isPlainObject(raw) && isPlainObject(raw.identity)
 					? IdentitySchema.safeParse({
@@ -931,81 +962,63 @@ function syncManagedEndpointTargets(
 	return { next, changed, aliases };
 }
 
-function removeTargetIdsFromSubscriptions(
-	subscriptions: readonly Subscription[],
-	targetIds: readonly string[],
-): { next: Subscription[]; changed: boolean } {
-	if (targetIds.length === 0) return { next: [...subscriptions], changed: false };
-	const ids = new Set(targetIds);
-	let changed = false;
-	const next = subscriptions.map((sub) => {
-		let subChanged = false;
-		const routing = { ...sub.routing };
-		for (const key of Object.keys(routing) as Array<keyof Subscription["routing"]>) {
-			const before = routing[key];
-			const after = before.filter((id) => !ids.has(id));
-			if (after.length !== before.length) {
-				routing[key] = after;
-				subChanged = true;
-			}
-		}
-
-		// 附加项的 per-目标 三态表跟着 routing 一起清 —— schema 强制它的 key ⊆ 主特性目标。
-		const extraTargets = { ...sub.extraTargets };
-		for (const key of EXTRA_KEYS) {
-			const kept = Object.entries(extraTargets[key]).filter(([id]) => !ids.has(id));
-			if (kept.length === Object.keys(extraTargets[key]).length) continue;
-			extraTargets[key] = Object.fromEntries(kept);
-			subChanged = true;
-		}
-		if (!subChanged) return sub;
-		changed = true;
-		return { ...sub, routing, extraTargets };
-	});
-	return { next, changed };
+/** null 表示删除目标。合并托管端点时，保留目标上已有的设置优先。 */
+function replaceTargetKeys<T>(
+	current: Record<string, T>,
+	aliases: ReadonlyMap<string, string | null>,
+): Record<string, T> {
+	let next = current;
+	for (const [from, to] of aliases) {
+		const value = current[from];
+		if (value === undefined) continue;
+		if (next === current) next = { ...current };
+		if (to !== null) next[to] ??= value;
+		delete next[from];
+	}
+	return next;
 }
 
 function replaceTargetIdsInSubscriptions(
 	subscriptions: readonly Subscription[],
-	aliases: ReadonlyMap<string, string>,
+	aliases: ReadonlyMap<string, string | null>,
 ): { next: Subscription[]; changed: boolean } {
 	if (aliases.size === 0) return { next: [...subscriptions], changed: false };
 	let changed = false;
 	const next = subscriptions.map((sub) => {
 		let subChanged = false;
 		const routing = { ...sub.routing };
-		for (const key of Object.keys(routing) as Array<keyof Subscription["routing"]>) {
+		for (const key of FEATURE_KEYS) {
 			const before = routing[key];
+			if (!before.some((id) => aliases.has(id))) continue;
 			const seen = new Set<string>();
-			const after: string[] = [];
 			for (const id of before) {
-				const mapped = aliases.get(id) ?? id;
-				if (mapped !== id) subChanged = true;
-				if (!seen.has(mapped)) {
-					seen.add(mapped);
-					after.push(mapped);
-				}
+				const mapped = aliases.get(id);
+				if (mapped !== null) seen.add(mapped ?? id);
 			}
-			if (after.length !== before.length || subChanged) routing[key] = after;
+			routing[key] = [...seen];
+			subChanged = true;
 		}
 
 		const extraTargets = { ...sub.extraTargets };
 		for (const key of EXTRA_KEYS) {
-			const group = { ...extraTargets[key] };
-			let groupChanged = false;
-			for (const [from, to] of aliases) {
-				if (!(from in group)) continue;
-				const value = group[from];
-				if (!(to in group) && value !== undefined) group[to] = value;
-				delete group[from];
-				groupChanged = true;
+			extraTargets[key] = replaceTargetKeys(sub.extraTargets[key], aliases);
+			if (extraTargets[key] !== sub.extraTargets[key]) subChanged = true;
+		}
+		// 只剩暂停记录时，这个目标已不在任何路由里。
+		const updated = { ...sub, routing, extraTargets };
+		if (sub.pausedChanges?.targets) {
+			const targets = replaceTargetKeys(sub.pausedChanges.targets, aliases);
+			if (targets !== sub.pausedChanges.targets) {
 				subChanged = true;
+				if (Object.keys(targets).length) updated.pausedChanges = { ...sub.pausedChanges, targets };
+				else if (sub.pausedChanges.defaults)
+					updated.pausedChanges = { defaults: sub.pausedChanges.defaults };
+				else delete updated.pausedChanges;
 			}
-			if (groupChanged) extraTargets[key] = group;
 		}
 		if (!subChanged) return sub;
 		changed = true;
-		return { ...sub, routing, extraTargets };
+		return updated;
 	});
 	return { next, changed };
 }
@@ -1021,7 +1034,7 @@ function showValue(v: unknown): string {
 		: (JSON.stringify(v) ?? tr("config.store.empty"));
 }
 
-/** 在订阅写队列内复核新增路由，拒绝删除目标前打开的旧表单。
+/** 在订阅写队列内复核新增路由和暂停记录，拒绝删除目标前打开的旧表单。
  * 已有的失效引用仍可逐步清理。旧备份可以先创建订阅、再恢复目标。
  */
 function assertNewRoutesExist(
@@ -1030,14 +1043,19 @@ function assertNewRoutesExist(
 	targets: readonly PushTarget[],
 ) {
 	const known = new Set(targets.map((target) => target.id));
+	const missingTarget = (id: string) =>
+		ConfigValidationError.conflict(
+			"subscriptions",
+			tr("config.store.targetMissingById", { value0: id }),
+		);
 	for (const feature of FEATURE_KEYS) {
 		for (const id of next.routing[feature]) {
 			if (known.has(id) || current.routing[feature].includes(id)) continue;
-			throw ConfigValidationError.conflict(
-				"subscriptions",
-				tr("config.store.targetMissingById", { value0: id }),
-			);
+			throw missingTarget(id);
 		}
+	}
+	for (const id of Object.keys(next.pausedChanges?.targets ?? {})) {
+		if (!known.has(id) && !current.pausedChanges?.targets?.[id]) throw missingTarget(id);
 	}
 }
 
@@ -1112,6 +1130,9 @@ class NodeConfigStore implements ConfigStore {
 		entries: Pick<InvalidSettingEntry, "path" | "issues">[],
 	) => void;
 	private readonly onInvalidSubscriptionsChanged?: (count: number) => void;
+	private readonly onSubscriptionGroupMembershipChanged?: (
+		change: SubscriptionGroupMembershipChange,
+	) => Promise<void> | void;
 	private readonly stateDir: string;
 	private readonly secretStore?: SecretStore;
 	private secretBag: ConfigSecrets = {};
@@ -1182,6 +1203,7 @@ class NodeConfigStore implements ConfigStore {
 		this.connectionSettingsSchemaOf = opts.connectionSettingsSchemaOf ?? (() => undefined);
 		this.onInvalidSettingsChanged = opts.onInvalidSettingsChanged;
 		this.onInvalidSubscriptionsChanged = opts.onInvalidSubscriptionsChanged;
+		this.onSubscriptionGroupMembershipChanged = opts.onSubscriptionGroupMembershipChanged;
 		this.segments = segmentsByKey(opts.integrationSettings ?? []);
 		// Initialize with safe defaults; `load()` overwrites.
 		this.globals = makeDefaultGlobalSettings();
@@ -1259,10 +1281,12 @@ class NodeConfigStore implements ConfigStore {
 	): Promise<void> {
 		const merged = this.prepareSubscriptions(next, tags, groups);
 		await atomicWriteJson(this.path("subscriptions"), merged.file);
+		const previous = this.subscriptions;
 		this.subscriptions = [...next];
 		this.subscriptionEntries = merged.entries;
 		this.subscriptionTags = [...tags];
 		this.subscriptionGroups = [...groups];
+		await this.syncGroupMembership(previous);
 	}
 
 	private prepareSubscriptions(
@@ -1539,6 +1563,9 @@ class NodeConfigStore implements ConfigStore {
 		// targets.json that bundled connection+session into `config`)
 		await this.loadConnectionsAndTargets();
 
+		// 旧版已有的聚合没有触发过加入回调。只处理通过校验的成员，包含暂停中的聚合。
+		await this.syncGroupMembership([]);
+
 		this.loaded = true;
 		try {
 			this.onInvalidSubscriptionsChanged?.(
@@ -1764,22 +1791,82 @@ class NodeConfigStore implements ConfigStore {
 		);
 	}
 
-	createSubscriptionGroup(group: SubscriptionGroup, memberIds: string[], edits?: GroupMemberEdits) {
+	createSubscriptionGroup(
+		group: Omit<SubscriptionGroup, "roastSchedule"> & {
+			roastSchedule?: SubscriptionGroup["roastSchedule"];
+		},
+		memberIds: string[],
+		edits?: GroupMemberEdits,
+	) {
 		return this.changeGroup(group.id, group, memberIds, true, edits);
 	}
 
 	patchSubscriptionGroup(
 		id: string,
-		patch: Partial<Omit<SubscriptionGroup, "id">>,
+		patch: Partial<Omit<SubscriptionGroup, "id" | "roastSchedule">> & {
+			roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+		},
 		memberIds?: string[],
 		edits?: GroupMemberEdits,
 	) {
 		return this.changeGroup(id, patch, memberIds, false, edits);
 	}
 
+	private async syncGroupMembership(previous: readonly Subscription[]): Promise<void> {
+		if (!this.onSubscriptionGroupMembershipChanged) return;
+		const before = groupMembers(previous);
+		const after = groupMembers(this.subscriptions);
+		const currentGroups = new Set(this.subscriptionGroups.map((group) => group.id));
+		// 恢复时，成员可能从一个聚合转到另一个。先全部带回旧记忆，再并入新聚合。
+		for (const [subscriptionGroupId, members] of before) {
+			const removed = members.filter(
+				(identity) => !after.get(subscriptionGroupId)?.some((item) => sameIdentity(item, identity)),
+			);
+			if (removed.length) {
+				await this.notifyGroupMembershipChanged({
+					subscriptionGroupId,
+					removed,
+					added: [],
+					groupRemoved: !currentGroups.has(subscriptionGroupId),
+				});
+			}
+		}
+		for (const [subscriptionGroupId, members] of after) {
+			const added = members.filter(
+				(identity) =>
+					!before.get(subscriptionGroupId)?.some((item) => sameIdentity(item, identity)),
+			);
+			if (added.length) {
+				await this.notifyGroupMembershipChanged({
+					subscriptionGroupId,
+					added,
+					removed: [],
+					groupRemoved: false,
+				});
+			}
+		}
+	}
+
+	private async notifyGroupMembershipChanged(
+		change: SubscriptionGroupMembershipChange,
+	): Promise<void> {
+		if (!this.onSubscriptionGroupMembershipChanged) return;
+		try {
+			await this.onSubscriptionGroupMembershipChanged(change);
+		} catch (err) {
+			this.serviceCtx.logger.warn(logText("log.memory.readFailed"), {
+				event: "config.group_memory_sync_failed",
+				subscriptionGroupId: change.subscriptionGroupId,
+				error: err,
+			});
+		}
+	}
+
 	private async changeGroup(
 		id: string,
-		patch: Partial<SubscriptionGroup>,
+		patch: Partial<Omit<SubscriptionGroup, "roastSchedule">> & {
+			roastSchedule?: Partial<SubscriptionGroup["roastSchedule"]>;
+		},
 		memberIds: string[] | undefined,
 		creating: boolean,
 		{ deliveries = [], additions = [] }: GroupMemberEdits = {},
@@ -1789,7 +1876,19 @@ class NodeConfigStore implements ConfigStore {
 			if (creating && previous) throw groupConflict();
 			if (!creating && !previous) throw missingGroup();
 			// 在同一写锁内取当前成员和规则，单独切开关不会覆盖其他窗口刚做的修改。
-			const parsed = SubscriptionGroupSchema.safeParse({ ...previous, ...patch, id });
+			const roastSchedule =
+				patch.roastSchedule !== undefined
+					? deepMerge(
+							previous?.roastSchedule ?? structuredClone(DEFAULT_ROAST_SCHEDULE),
+							patch.roastSchedule,
+						)
+					: previous?.roastSchedule;
+			const parsed = SubscriptionGroupSchema.safeParse({
+				...previous,
+				...patch,
+				...(roastSchedule !== undefined ? { roastSchedule } : {}),
+				id,
+			});
 			if (!parsed.success) throw ConfigValidationError.fromZod("subscriptions", parsed.error);
 			const members =
 				memberIds ??
@@ -1823,6 +1922,9 @@ class NodeConfigStore implements ConfigStore {
 			const next = accounts.map((sub) => {
 				const change = changes.get(sub.id);
 				if (change) {
+					// 两侧都省略时保留旧客户端未编辑的选择，只有 before 时表示已恢复。
+					const editsPausedChanges =
+						change.before.pausedChanges !== undefined || change.after.pausedChanges !== undefined;
 					if (
 						!isDeepStrictEqual(
 							{
@@ -1833,7 +1935,9 @@ class NodeConfigStore implements ConfigStore {
 								routing: sub.routing,
 								extraTargets: sub.extraTargets,
 							},
-						)
+						) ||
+						(editsPausedChanges &&
+							!isDeepStrictEqual(change.before.pausedChanges, sub.pausedChanges))
 					)
 						throw ConfigValidationError.conflict(
 							"subscriptions",
@@ -1879,6 +1983,7 @@ class NodeConfigStore implements ConfigStore {
 						subscriptionGroupId: id,
 						routing: change.after.routing,
 						extraTargets: change.after.extraTargets,
+						...(editsPausedChanges && { pausedChanges: change.after.pausedChanges }),
 						overrides: nextOverrides,
 					});
 					if (!updated.success) throw ConfigValidationError.fromZod("subscriptions", updated.error);
@@ -2367,8 +2472,8 @@ class NodeConfigStore implements ConfigStore {
 	}
 
 	private withoutTargets(ids: string[]) {
-		const removed = new Set(ids);
-		const cleaned = removeTargetIdsFromSubscriptions(this.subscriptions, ids);
+		const removed = new Map(ids.map((id) => [id, null]));
+		const cleaned = replaceTargetIdsInSubscriptions(this.subscriptions, removed);
 		return {
 			targets: this.targets.filter((t) => !removed.has(t.id)),
 			...(cleaned.changed && { subscriptions: cleaned.next }),
@@ -2764,6 +2869,7 @@ class NodeConfigStore implements ConfigStore {
 				this.touch("integration-settings");
 				touched.push("integration-settings");
 			}
+			const previousSubscriptions = this.subscriptions;
 			if (subsTouched) {
 				this.subscriptions = replaced.next;
 				this.subscriptionEntries = mergedSubscriptions.entries;
@@ -2786,6 +2892,8 @@ class NodeConfigStore implements ConfigStore {
 				this.touch("globals");
 				touched.push("globals");
 			}
+			if (subscriptions || next.subscriptionGroups)
+				await this.syncGroupMembership(previousSubscriptions);
 			return touched;
 		});
 		if (options.dryRun) return changed;

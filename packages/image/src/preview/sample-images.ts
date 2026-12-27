@@ -9,8 +9,11 @@ export const SAMPLE_PINK_AVATAR_REF = `${"0".repeat(63)}3.png`;
 /** 示例视频的封面、会员卡的档位徽章:同样是引用(出图只认引用,只有地址的图画占位)。 */
 export const SAMPLE_COVER_REF = `${"0".repeat(63)}4.png`;
 export const SAMPLE_BADGE_REF = `${"0".repeat(63)}5.png`;
-export const SVG_COVER =
-	"data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 338'%3E%3Crect width='600' height='338' fill='%23FB7299'/%3E%3Ctext x='50%25' y='50%25' fill='white' font-size='32' text-anchor='middle' dominant-baseline='middle'%3ECover%3C/text%3E%3C/svg%3E";
+function cover(fill: string) {
+	return `data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 338'%3E%3Crect width='600' height='338' fill='%23${fill}'/%3E%3Ctext x='50%25' y='50%25' fill='white' font-size='32' text-anchor='middle' dominant-baseline='middle'%3ECover%3C/text%3E%3C/svg%3E`;
+}
+export const SVG_COVER = cover("FB7299");
+export const SVG_PREVIOUS_COVER = cover("00AEEC");
 
 function avatar(fill: string, size: number, label: string) {
 	return `data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23${fill}'/%3E%3Ctext x='50%25' y='52%25' fill='white' font-size='${size}' text-anchor='middle' dominant-baseline='middle'%3E${encodeURIComponent(escapeHtml(label))}%3C/text%3E%3C/svg%3E`;

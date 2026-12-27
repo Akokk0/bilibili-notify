@@ -6,8 +6,9 @@
  * 快照带着的 `subscriptionId` 说的才是这间直播间是替哪一条开的。
  */
 
-import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
+import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
 import { colorFromSeed } from "@bilibili-notify/internal";
+import { DEFAULT_ROAST_SCHEDULE } from "@bilibili-notify/internal/ai";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -512,5 +513,47 @@ describe("正在直播 · 没开直播推送的提示", () => {
 		own.overrides = { ...own.overrides, features: { liveStart: true } };
 		renderEmpty([biliSub("s-1", "u1", "甲"), own], off);
 		expect(screen.getByText(/有 1 项启用中的订阅没开直播监听/)).toBeTruthy();
+	});
+});
+
+describe("正在直播 · 聚合订阅合并", () => {
+	it("同聚合两平台同时开播合并为 1 张卡，显示同播徽章、双平台图标和累计观看之和", () => {
+		const s1: Subscription = {
+			...biliSub("s-1", "u1", "B站号"),
+			subscriptionGroupId: "g1",
+		};
+		const s2: Subscription = {
+			...extSub("s-2", "抖音号"),
+			subscriptionGroupId: "g1",
+		};
+		const group: SubscriptionGroup = {
+			id: "g1",
+			name: "楚河",
+			avatarSubscriptionId: "s-1",
+			enabled: true,
+			tagIds: [],
+			overrides: {},
+			roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
+		};
+		render(
+			<MemoryRouter initialEntries={["/"]}>
+				<LiveNowPanel
+					live={[
+						biliLive("s-1", "u1", { title: "双端开播", category: "游戏", totalViewers: 1000 }),
+						douyinLive("s-2", { title: "抖音开播", totalViewers: 2500 }),
+					]}
+					subs={[s1, s2]}
+					groups={new Map([[group.id, group]])}
+					sources={[makeSource(), DOUYIN_SOURCE]}
+					extensions={[DOUYIN]}
+				/>
+			</MemoryRouter>,
+		);
+		expect(screen.getByText("● 1 人在播")).toBeTruthy();
+		expect(screen.getByText("楚河")).toBeTruthy();
+		expect(screen.getByText("2 平台同播")).toBeTruthy();
+		expect(screen.getByText("3500")).toBeTruthy();
+		expect(screen.getByRole("img", { name: /B 站/ })).toBeTruthy();
+		expect(screen.getByRole("img", { name: /抖音/ })).toBeTruthy();
 	});
 });

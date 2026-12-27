@@ -1,24 +1,10 @@
 import type { ServiceContext } from "@bilibili-notify/internal";
+import { waitForResponse } from "../../api/wait-for-response.js";
 import { logText } from "../../i18n.js";
 import type { RoomContextOptions } from "./room-context.js";
 
 // 仅查询观看限制。不能让这次附加请求耗尽宿主的在播查询预算。
 const ROOM_ACCESS_TIMEOUT_MS = 1_500;
-
-/** 调用方停止等待时及时返回，即使底层还没响应中止信号。 */
-async function waitForAccess<T>(result: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
-	let cancel!: () => void;
-	const cancelled = new Promise<undefined>((resolve) => {
-		cancel = () => resolve(undefined);
-	});
-	if (signal.aborted) cancel();
-	else signal.addEventListener("abort", cancel, { once: true });
-	try {
-		return await Promise.race([result, cancelled]);
-	} finally {
-		signal.removeEventListener("abort", cancel);
-	}
-}
 
 /** 每次开启过滤得到一个新的查询函数。旧函数随订阅关闭失效，不能借用下一次的权限。 */
 export type RoomAccessCheck = (
@@ -95,7 +81,7 @@ export class RoomAccessChecks {
 		}
 		check.readers++;
 		try {
-			return await waitForAccess(check.result, parent);
+			return await waitForResponse(check.result, parent);
 		} finally {
 			if (--check.readers === 0) {
 				if (this.pending.get(key) === check) this.pending.delete(key);
@@ -117,7 +103,7 @@ export class RoomAccessChecks {
 			controller.abort();
 		}, ROOM_ACCESS_TIMEOUT_MS);
 		try {
-			const response = await waitForAccess(this.api.fetchLiveRoomInit(roomId, signal), signal);
+			const response = await waitForResponse(this.api.fetchLiveRoomInit(roomId, signal), signal);
 			if (!response) return undefined;
 			if (response.ok && typeof response.data?.encrypted === "boolean")
 				return response.data.encrypted;

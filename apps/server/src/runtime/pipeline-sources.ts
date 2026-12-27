@@ -1,5 +1,12 @@
 import { displayNameOf } from "@bilibili-notify/contract";
-import type { Disposable, Identity, Logger } from "@bilibili-notify/internal";
+import {
+	createSerialQueue,
+	type Disposable,
+	type Identity,
+	type Logger,
+	LIVE_CHANGE_KEYS,
+	resolve,
+} from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { LiveRuntime } from "../live/live-runtime.js";
 import type { PostQueue } from "../posts/post-queue.js";
@@ -12,7 +19,9 @@ import {
 import { subscriptionIdentityLabelOf } from "../subscriptions/platform-label.js";
 import { searchSourceCreators } from "../subscriptions/search-source-creators.js";
 import { createSourceStatusReader } from "../subscriptions/source-status.js";
+import { createChangeBaselines } from "./change-baselines.js";
 import type { PipelineRuntime, PipelineRuntimeOptions } from "./pipeline.js";
+import { updateRoomProfile } from "./room-profile.js";
 
 /** 所有读取共享一组串行闸，直播核对也必须使用返回的同一组闸。 */
 export function createSourceAccess(
@@ -84,14 +93,29 @@ export function createSourceRegistrations(
 		| "subscriptionStore"
 		| "configStore"
 		| "bus"
+		| "keepProfileImage"
 		| "profileReports"
+		| "subscriptionStateStore"
 		| "problems"
 	>,
 	postQueue: PostQueue,
 	live: LiveRuntime | undefined,
 	liveLogger: Logger,
+	pushChange: PipelineRuntime["pushFieldChange"],
 ) {
 	const log = opts.serviceCtx.logger;
+	const roomWrites = createSerialQueue();
+	const baselines = createChangeBaselines({
+		field: "roomBaselines",
+		store: opts.subscriptionStateStore,
+		bus: opts.bus,
+		logger: log,
+		defaults: () => opts.configStore.getGlobals().defaults.features,
+		subscription: (id) => opts.subscriptionStore.findById(id),
+		listSubscriptions: () => opts.subscriptionStore.list(),
+	});
+	const defaults = opts.configStore.getGlobals().defaults.features;
+	for (const sub of opts.subscriptionStore.list()) baselines.refresh(sub, defaults);
 	let disposed = false;
 	// 登记过的内置来源的撤销把手(`registerSource`);关停时先于作品入口收。
 	const sourceRegistrations: Disposable[] = [];
@@ -118,6 +142,41 @@ export function createSourceRegistrations(
 			},
 			// 没接拓展订阅的直播(没有场次引擎)时来源报直播是接线漏了:丢弃并记 error,不静默吞。
 			liveSignals: (signal) => {
+				if (revoked || disposed) return;
+				if (signal.kind === "room") {
+					const { subscriptionId: id, identity, details } = signal;
+					const sub = opts.subscriptionStore.findById(id);
+					if (!sub?.enabled) return;
+					const { features } = resolve(sub, opts.configStore.getGlobals().defaults);
+					if (!LIVE_CHANGE_KEYS.some((key) => features[key])) return;
+					const active = opts.subscriptionStore.activeSignal(id);
+					if (!active || active.aborted) return;
+					const record = baselines.capture(id);
+					opts.serviceCtx.track(
+						roomWrites
+							.run(id, () =>
+								updateRoomProfile(
+									opts.subscriptionStateStore,
+									pushChange,
+									id,
+									features.liveCover
+										? details
+										: { title: details.title, category: details.category },
+									active,
+									record,
+									(ref) =>
+										opts.keepProfileImage(ref).catch((error: unknown) => {
+											log.warn(logText("log.profile.writeFailed"), { identity, error });
+											return false;
+										}),
+								),
+							)
+							.catch((error: unknown) => {
+								log.warn(logText("log.profile.writeFailed"), { identity, error });
+							}),
+					);
+					return;
+				}
 				if (!live) {
 					liveLogger.error(logText("log.pipeline.liveSignalDropped"), {
 						event: "pipeline.live_signal_dropped",
@@ -189,6 +248,8 @@ export function createSourceRegistrations(
 			}
 		}
 		await Promise.all(sourceClosings);
+		await roomWrites.close();
+		baselines.dispose();
 	}
 	return { registerSource, close };
 }

@@ -4,7 +4,7 @@ import { DEFAULT_CARD_SKIN } from "@bilibili-notify/internal";
  *
  * 验证:① 全局作用域以 pageKey "cards" 注册灵动岛;② 点已定制 UP 的 tab 切到
  * pageKey "cards-perup";③ per-UP 保存只下发卡片三片(cards + cardSkin + cardSkinKnobs),
- * 不碰该 sub 的其它 overrides slice;④ 全局 tab 右侧铺四卡全家福(四种 kind 各发一次预览)。
+ * 不碰该 sub 的其它 overrides slice;④ 全局 tab 右侧铺五卡全家福(五种 kind 各发一次预览)。
  * (封面覆盖的关闭与空列表见 Cards.cover-override.test.tsx。)
  */
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -72,7 +72,7 @@ beforeEach(() => {
 	vi.mocked(api.patch).mockResolvedValue(CUSTOMIZED);
 });
 
-const previewKinds = ["live", "post", "superchat", "membership"];
+const previewKinds = ["live", "post", "superchat", "membership", "change"];
 
 async function openCustomized() {
 	const view = renderCards();
@@ -143,7 +143,7 @@ describe("Cards per-UP 作用域接线", () => {
 		}
 	});
 
-	it("切语后四张预览使用当前语言的新图，不保存设置或发送测试推送", async () => {
+	it("切语后五张预览使用当前语言的新图，不保存设置或发送测试推送", async () => {
 		let renderedLocale = "zh-CN";
 		vi.mocked(api.post).mockImplementation(async (_url, body) => ({
 			ok: true,
@@ -166,6 +166,7 @@ describe("Cards per-UP 作用域接线", () => {
 					`/previews/${locale}/post.png`,
 					`/previews/${locale}/superchat.png`,
 					`/previews/${locale}/membership.png`,
+					`/previews/${locale}/change.png`,
 				]);
 			});
 		}
@@ -184,7 +185,7 @@ describe("Cards per-UP 作用域接线", () => {
 		}));
 		const { container } = renderCards();
 		await waitFor(() =>
-			expect(screen.getAllByRole("img", { name: "卡片实时预览" })).toHaveLength(4),
+			expect(screen.getAllByRole("img", { name: "卡片实时预览" })).toHaveLength(5),
 		);
 		fireEvent.click(screen.getAllByRole("button", { name: "SC 提醒" })[0]);
 		const text = container.querySelector('[data-code="text"] textarea') as HTMLTextAreaElement;
@@ -306,7 +307,7 @@ describe("Cards per-UP 作用域接线", () => {
 									? "カードのリアルタイムプレビュー"
 									: "卡片即時預覽",
 					}).length,
-				).toBe(4),
+				).toBe(5),
 			);
 			fireEvent.click(screen.getByText("UID 123456"));
 			await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards-perup"));
@@ -425,7 +426,7 @@ describe("Cards per-UP 作用域接线", () => {
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 	});
 
-	it("全局 tab → 四张卡各发一次预览(全家福,取代旧的内层 kind 选择器)", async () => {
+	it("全局 tab → 五张卡各发一次预览(全家福,取代旧的内层 kind 选择器)", async () => {
 		renderCards();
 		await waitFor(() => expect(useDraftStore.getState().current?.pageKey).toBe("cards"));
 
@@ -457,7 +458,7 @@ describe("Cards per-UP 作用域接线", () => {
 		);
 	});
 
-	it("per-UP 的全局 tab 全家福:四种卡各自带这条订阅的 id(作品另带第几条)", async () => {
+	it("per-UP 的全局 tab 全家福:五种卡各自带这条订阅的 id(作品另带第几条)", async () => {
 		await openCustomized();
 		await waitForCustomizedPreviews();
 		const contentOf = (kind: string) => previewBodies(kind).map((b) => b.content);
@@ -467,7 +468,7 @@ describe("Cards per-UP 作用域接线", () => {
 
 	it("per-UP 切到「直播开播」→ 预览带这条订阅的 id", async () => {
 		await openCustomized();
-		// 先等四张订阅预览都发出，避免把之前的请求算成这次切换的结果。
+		// 先等五张订阅预览都发出，避免把之前的请求算成这次切换的结果。
 		await waitForCustomizedPreviews();
 		vi.mocked(api.post).mockClear();
 		fireEvent.click(screen.getAllByRole("button", { name: "直播开播" })[0] as HTMLElement);
@@ -484,7 +485,7 @@ describe("Cards per-UP 作用域接线", () => {
 
 	it("per-UP 切到 SC → 预览带这条订阅的 id(服务端据此把收的人写成它)", async () => {
 		await openCustomized();
-		// 先等四张订阅预览都发出，避免把之前的请求算成这次切换的结果。
+		// 先等五张订阅预览都发出，避免把之前的请求算成这次切换的结果。
 		await waitForCustomizedPreviews();
 		vi.mocked(api.post).mockClear();
 		fireEvent.click(screen.getAllByRole("button", { name: "SC 提醒" })[0] as HTMLElement);

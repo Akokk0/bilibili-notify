@@ -102,6 +102,7 @@ export async function startBuiltinPipeline(
 		profileReports: runtime.profileReports,
 		// 核心抓会员自定义图走宿主自己的抓图口(BN 自己的请求客户端,不借 B 站集成的)。
 		imageFetcher: runtime.imageFetcher,
+		keepProfileImage: (ref) => runtime.profileImages.keep(ref),
 		resolveImageRef: imageRefDataUrl(runtime.imageStore),
 		// AI 点评看只有图库引用的图(拓展作品)时核心要量字节数,读口回字节与类型。
 		readImage: (ref) => runtime.imageStore.read(ref),
@@ -125,9 +126,9 @@ export async function startBuiltinPipeline(
 		aiToolProviders: runtime.aiToolProviders,
 		problems: runtime.problems,
 	});
-	// 内置来源(B 站)由 `compose.ts` 造并登记,登记即 start;关停时推送链路自己先停它再关作品入口。
-	await builtins.registerSources(pipeline);
+	// 登记即 start，先接通资料变更推送，避免丢掉来源启动时的上报。
 	runtime.attachPipeline(pipeline);
+	await builtins.registerSources(pipeline);
 
 	return {
 		pipeline,

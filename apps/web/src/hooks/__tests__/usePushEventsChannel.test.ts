@@ -18,12 +18,14 @@
  */
 
 import type { LiveSession, LiveSessionChange } from "@bilibili-notify/internal";
+import { featuresRecord } from "@bilibili-notify/internal/features";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	type DailyHistoryCountView,
 	type FollowersRefreshEntry,
 	type FollowersResponse,
+	groupHistoryKey,
 	HISTORY_DAILY_QUERY_KEY,
 	type HistoryDailyResponse,
 	type HistoryEntryView,
@@ -82,16 +84,7 @@ function pushView(id: string, over: Partial<PushEventView> = {}): PushEventView 
 	};
 }
 
-const zeroCounts = (): DailyHistoryCountView["counts"] => ({
-	post: 0,
-	liveStart: 0,
-	liveStreaming: 0,
-	liveEnd: 0,
-	superchat: 0,
-	membership: 0,
-	viewerChat: 0,
-	viewerEnter: 0,
-});
+const zeroCounts = (): DailyHistoryCountView["counts"] => featuresRecord(() => 0);
 
 describe("handlePushEnvelope — push-events 子事件分发", () => {
 	let h: Harness;
@@ -862,6 +855,21 @@ describe("handlePushEnvelope — push-events 子事件分发", () => {
 			expect(h.qc.getQueryData(HISTORY_DAILY_QUERY_KEY)).toBeUndefined();
 			expect(h.invalidate).not.toHaveBeenCalled();
 		});
+	});
+
+	it("history-recorded 携带 groupSnapshot 时会写入对应聚合历史缓存", () => {
+		const key = groupHistoryKey("g1", ["member-a"]);
+		h.qc.setQueryData<HistoryResponse>(key, { entries: [] });
+		const view = pushView("hg1", {
+			subscriptionId: "member-other",
+			groupSnapshot: { subscriptionGroupId: "g1", name: "楚河" },
+		});
+		handlePushEnvelope(
+			env({ type: "push-events", event: "history-recorded", data: view }),
+			h.qc,
+			h.toast,
+		);
+		expect(h.qc.getQueryData<HistoryResponse>(key)?.entries).toEqual([view]);
 	});
 
 	it("不识别的 event:不 push,不动 qc", () => {

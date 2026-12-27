@@ -101,6 +101,64 @@ it("按聚合先筛当前成员再取最近记录，含旧订阅快照，不串�
 	expect((await app.request("/?subscriptionGroupId=")).status).toBe(400);
 });
 
+it("按聚合查询包含已删除成员携带 groupSnapshot 的记录、排除已移出成员、并透出 groupSnapshot", async () => {
+	const dataRoot = mkdtempSync(join(tmpdir(), "bn-group-history-snapshot-"));
+	const historyStore = createHistoryStore({
+		dataRoot,
+		images: makeHistoryImages(dataRoot).historyImages,
+		bus: createNodeMessageBus(),
+		logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+	});
+	const subscriptionGroupId = randomUUID();
+	const currentMember = {
+		...makeEmptySubscription({
+			id: randomUUID(),
+			identity: { sourceKey: "bilibili", externalId: "100" },
+		}),
+		subscriptionGroupId,
+	};
+	const detachedMember = makeEmptySubscription({
+		id: randomUUID(),
+		identity: { sourceKey: "bilibili", externalId: "200" },
+	});
+	const app = createHistoryRoute({
+		store: { getSubscriptions: () => [currentMember, detachedMember] },
+		runtime: { dataRoot, historyStore },
+	} as unknown as RouteDeps);
+	const record = (
+		subscriptionId: string,
+		identity: typeof currentMember.identity,
+		groupSnapshot?: { subscriptionGroupId: string; name: string },
+	) =>
+		historyStore.record({
+			subscriptionId,
+			identity,
+			pushId: randomUUID(),
+			feature: "post",
+			targetId: null,
+			messages: [{ role: "main", payload: { kind: "text", text: "正文" } }],
+			...(groupSnapshot ? { groupSnapshot } : {}),
+		});
+	const preJoin = await record(currentMember.id, currentMember.identity);
+	const detached = await record(detachedMember.id, detachedMember.identity, {
+		subscriptionGroupId,
+		name: "楚河",
+	});
+	const deletedMember = await record(
+		randomUUID(),
+		{ sourceKey: "bilibili", externalId: "300" },
+		{ subscriptionGroupId, name: "楚河" },
+	);
+	const res = await app.request("/?limit=10&subscriptionGroupId=" + subscriptionGroupId);
+	expect(res.status).toBe(200);
+	const body = (await res.json()) as {
+		entries: { id: string; groupSnapshot?: { subscriptionGroupId: string; name: string } }[];
+	};
+	expect(body.entries.map((e) => e.id)).toEqual([deletedMember.id, preJoin.id]);
+	expect(body.entries[0]?.groupSnapshot).toEqual({ subscriptionGroupId, name: "楚河" });
+	expect(body.entries.some((e) => e.id === detached.id)).toBe(false);
+});
+
 const ROW = "11111111-1111-4111-8111-111111111111";
 const TS = "2026-09-20T08:00:00.000Z";
 

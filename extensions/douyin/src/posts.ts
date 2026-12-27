@@ -16,7 +16,19 @@ function stamp(aweme: Record<string, unknown>) {
 	return { id, time };
 }
 
-function captionTopics(caption: string, fields: unknown): ExtensionRichText | undefined {
+function captionBody(caption: string, title: string | undefined) {
+	const trimmed = caption.trimStart();
+	if (!title || !trimmed.startsWith(title)) return caption;
+	const rest = trimmed.slice(title.length);
+	return /^[\s#]|^$/.test(rest) ? rest.trimStart() : caption;
+}
+
+function captionTopics(
+	caption: string,
+	fields: unknown,
+	bodyStart: number,
+	useCaptionRange: boolean,
+): ExtensionRichText | undefined {
 	if (!caption || !Array.isArray(fields)) return;
 	// 换算 Unicode 码点下标，保留正文的 UTF-16 坐标供切片。
 	const offsets = [0];
@@ -29,8 +41,8 @@ function captionTopics(caption: string, fields: unknown): ExtensionRichText | un
 	for (const field of fields) {
 		const extra = object(field);
 		const name = text(extra.hashtag_name);
-		const start = count(extra.start);
-		const end = count(extra.end);
+		const start = count(useCaptionRange ? (extra.caption_start ?? extra.start) : extra.start);
+		const end = count(useCaptionRange ? (extra.caption_end ?? extra.end) : extra.end);
 		if (
 			extra.type !== 1 ||
 			!name ||
@@ -49,19 +61,51 @@ function captionTopics(caption: string, fields: unknown): ExtensionRichText | un
 	}
 	if (!topics.length) return;
 	const segments: ExtensionRichText = [];
-	let cursor = 0;
+	let cursor = bodyStart;
 	for (const { start, end, name } of topics.sort((a, b) => a.start - b.start || b.end - a.end)) {
 		if (start < cursor) continue;
 		if (start > cursor) segments.push({ kind: "text", text: caption.slice(cursor, start) });
 		segments.push({ kind: "topic", text: caption.slice(start, end), name });
 		cursor = end;
 	}
+	if (!segments.length) return;
 	if (cursor < caption.length) segments.push({ kind: "text", text: caption.slice(cursor) });
 	return segments;
 }
 
-function postStats(value: unknown): ExtensionPostReport["post"]["stats"] {
-	const statistics = object(value);
+function postCaption(row: Record<string, unknown>, photos: boolean) {
+	const description = text(row.desc);
+	const caption = description ?? text(row.caption) ?? "";
+	const itemTitle = text(row.item_title)?.trim();
+	const candidate = itemTitle ?? text(row.preview_title)?.trim();
+	// 平台有时把整段原文填入标题，避免把正文中的话题也当成标题吞掉。
+	const title =
+		candidate === caption.trim() && (!itemTitle || caption.includes("#")) ? undefined : candidate;
+	const body = captionBody(caption, title);
+	// 话题坐标基于含标题的原文，拼接正文时再跳过重叠的标题。
+	const richText = captionTopics(
+		caption,
+		row.text_extra,
+		caption.length - body.length,
+		!description,
+	);
+	// 仅将已校验话题前的单行短句移入视频标题，其余文案原样保留。
+	if (!photos && description && !title && richText?.[0]?.kind === "text") {
+		const [lead, ...topics] = richText;
+		const line = lead.text.trim();
+		if (
+			line &&
+			[...line].length <= 40 &&
+			!/[#\r\n]/.test(line) &&
+			topics.every((segment) => segment.kind === "topic" || !segment.text.trim())
+		) {
+			return { title: line, body: body.slice(lead.text.length), richText: topics };
+		}
+	}
+	return { title, body, richText };
+}
+
+function postStats(statistics: Record<string, unknown>): ExtensionPostReport["post"]["stats"] {
 	const likes = count(statistics.digg_count);
 	const comments = count(statistics.comment_count);
 	const shares = count(statistics.share_count);
@@ -90,18 +134,19 @@ export async function toPostReport(
 	const author = object(row.author);
 	const name = text(author.nickname);
 	const avatar = fetchImages ? await image(ctx, author.avatar_thumb, signal) : undefined;
-	const caption = text(row.desc) ?? "";
-	const richText = captionTopics(caption, row.text_extra);
-	const stats = postStats(row.statistics);
+	const photos = Array.isArray(row.images) && row.images.length > 0;
+	const { title, body, richText } = postCaption(row, photos);
+	const statistics = object(row.statistics);
+	const stats = postStats(statistics);
 	const post: ExtensionPostReport["post"] = {
-		text: caption,
+		text: body,
 		publishedAt: new Date(time * 1000).toISOString(),
 		...(name && { creator: { name, ...(avatar && { avatar }) } }),
 		...(richText && { richText }),
 		...(stats && { stats }),
 	};
-	const photos = Array.isArray(row.images) && row.images.length > 0;
 	if (photos && Array.isArray(row.images)) {
+		if (title) post.title = title;
 		if (fetchImages) {
 			const images = [];
 			for (const field of row.images) {
@@ -115,8 +160,12 @@ export async function toPostReport(
 		const cover = fetchImages
 			? await image(ctx, video.cover ?? video.origin_cover, signal)
 			: undefined;
-		const duration = count(video.duration);
+		const duration = count(video.duration) ?? count(row.duration);
+		// 公开响应中的 0 无法区分未展示和确实没有播放。
+		const views = count(statistics.play_count);
 		post.video = {
+			...(title && { title }),
+			...(views && { views }),
 			...(cover && { cover }),
 			...(duration !== undefined && { durationSec: Math.round(duration / 1000) }),
 		};

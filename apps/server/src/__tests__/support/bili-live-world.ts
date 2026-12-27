@@ -434,6 +434,7 @@ export async function bootBiliLiveWorld(
 		aiToolProviders: createAiToolProviderRegistry(),
 		problems: problemTable,
 		profileReports: { report: () => {} },
+		keepProfileImage: async () => true,
 		bus,
 		liveTable,
 		adapters: registryOf([adapter]),

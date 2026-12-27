@@ -80,4 +80,45 @@ describe("HTTP 412 风控页算风控", () => {
 		expect(error).not.toBeInstanceOf(RiskControlError);
 		expect(fetch).toHaveBeenCalledTimes(4);
 	});
+
+	it.each(["fetchLiveRoomInfo", "fetchUpDetails"] as const)(
+		"%s 用于可选资料时透传中止信号，不再重试",
+		async (method) => {
+			vi.useFakeTimers();
+			const { api, http } = await makeApi();
+			const controller = new AbortController();
+			const fetch = vi.spyOn(http, "fetch").mockImplementation(async (target) => {
+				controller.abort();
+				return httpReply(500, target);
+			});
+			const request = api[method]("42", controller.signal).catch((error: unknown) => error);
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(await request).toBeInstanceOf(Error);
+			expect(fetch.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+			expect(fetch).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it.each(["fetchUserCard", "fetchUserInfo"] as const)("%s 在取消时停止重试", async (method) => {
+		vi.useFakeTimers();
+		const { api, http } = await makeApi();
+		(api as unknown as { wbiKeys: { imgKey: string; subKey: string } }).wbiKeys = {
+			imgKey: "a".repeat(32),
+			subKey: "b".repeat(32),
+		};
+		const controller = new AbortController();
+		const fetch = vi.spyOn(http, "fetch").mockImplementation(async (target) => {
+			controller.abort();
+			return httpReply(500, target);
+		});
+		const request = (
+			method === "fetchUserCard"
+				? api.fetchUserCard("42", controller.signal)
+				: api.fetchUserInfo("42", undefined, controller.signal)
+		).catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(await request).toBeInstanceOf(Error);
+		expect(fetch.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
 });

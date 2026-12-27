@@ -22,6 +22,7 @@
 | 12 | 官网实时交互登录 `ctx.beginInteractiveLogin` |
 | 13 | 官网实时交互登录支持用户手动检查账号 `checkSession` |
 | 14 | 官网扫码不再要求维护资源域名白名单（宿主改为通用公网 HTTPS 安全规则），仍保留字段以兼容旧版宿主 |
+| 15 | 订阅源在清单声明可识别观看限制 `contributes.subscription.supportsLiveAccessCheck` |
 
 创建器默认生成独立Git工程、示例来源、完整vp命令、锁文件、提交hooks与GitHub Actions：
 
@@ -163,6 +164,8 @@ export function activate(ctx: ExtensionContext): void {
 作品上报和群聊链接预览可用 `post.stats.saves` 传收藏数。平台未给出数值时省略，明确为零时传 `0`。使用此字段的拓展要求 `apiRevision: 3`。
 
 直播上报与 `fetchLiveStatus` 可以通过 `details.isRestricted` 说明观看限制，使用该字段需声明 `apiRevision: 11` 或更高版本。需要口令或权限时传 `true`，解除限制时传 `false`。查询失败或来源不支持时省略该字段，宿主会保留同场已知状态。推送过滤由宿主处理，来源仍应正常上报场次和互动。
+
+能识别观看限制的直播源请在 `contributes.subscription` 声明 `supportsLiveAccessCheck: true`，并设置 `apiRevision: 15` 或更高。只有支持直播的来源可声明这项能力。订阅和高级规则据此显示「不推送受限直播」。省略该项时面板隐藏来源开关，已有配置和旧版上报仍有效。若同一场直播的权限改变，发送带最新 `details.isRestricted` 的在播 `status`，无需重复上报开播。
 
 直播上报与 `fetchLiveStatus` 可以在 `details` 中提供 `heatScore`（平台直播热度）和 `vipViewers`（贵宾席人数），要求 `apiRevision: 5`。两项都接受非负整数，缺少时省略。开播和正在直播卡在人气位优先显示 `heatScore`，在观众人数位优先显示 `vipViewers`。缺少贵宾数据时，有 `totalViewers` 就按「累计观看人数」展示。全房此刻在线与本场累计观看分别使用 `currentViewers` 和 `totalViewers` 上报。
 

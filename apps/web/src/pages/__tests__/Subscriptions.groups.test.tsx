@@ -264,7 +264,10 @@ it("聚合资料未返回时不把成员展示为可独立操作的卡片", asyn
 	renderPage();
 	await screen.findByText("抖音乙");
 	expect(screen.queryByText("UP甲")).toBeNull();
-	await act(() => finish());
+	await act(async () => {
+		finish();
+		await result;
+	});
 	await screen.findByText("暂时无法读取聚合信息。请刷新后重试。");
 	expect(screen.queryByText("UP甲")).toBeNull();
 });
@@ -436,6 +439,74 @@ it("聚合卡标题旁按平台去重显示 logo，启用计数在头像行右�
 	expect(within(screen.getByRole("dialog")).queryByText("前往高级规则")).toBeNull();
 });
 
+it("聚合成员只改了暂停前的选择，也会分别保存两组子项", async () => {
+	await renderGroup(true);
+	fireEvent.click(screen.getByText("楚河"));
+	const d = within(screen.getByRole("dialog"));
+	fireEvent.click(d.getByText("推送目标"));
+	fireEvent.click(d.getAllByRole("button", { name: "编辑订阅项" })[0] as HTMLElement);
+	const toggle = (label: string) =>
+		fireEvent.click(d.getByRole("button", { name: `${label} · UP甲` }));
+	toggle("资料变更提醒");
+	toggle("个人资料");
+	toggle("个人资料 · 昵称");
+	toggle("个人资料 · 签名");
+	toggle("个人资料 · 粉丝团名称");
+	toggle("个人资料");
+	toggle("直播间资料");
+	toggle("直播间资料 · 分区");
+	toggle("直播间资料");
+	fireEvent.click(d.getByText("保存更改"));
+	const original = { routing: BILI.routing, extraTargets: BILI.extraTargets };
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [
+				{
+					id: BILI.id,
+					before: original,
+					after: {
+						...original,
+						pausedChanges: { defaults: ["profileAvatar", "liveTitle", "liveCover"] },
+					},
+				},
+			],
+		}),
+	);
+});
+
+it("聚合成员逐项关完提醒仍绑定目标，重新管理时可显式移除", async () => {
+	const member = named(makeEmptySubscription({ sourceKey: "bilibili", externalId: "222" }), "UP乙");
+	member.routing.liveArea = ["target"];
+	const openTargets = async (account: Subscription) => {
+		await renderGroup(true, account);
+		fireEvent.click(screen.getByText("楚河"));
+		const dialog = within(screen.getByRole("dialog"));
+		fireEvent.click(dialog.getByText("推送目标"));
+		return dialog;
+	};
+	const dialog = await openTargets(member);
+	fireEvent.click(dialog.getByLabelText("资料变更提醒 · UP乙"));
+	fireEvent.click(dialog.getByLabelText("直播间资料 · 分区 · UP乙"));
+	fireEvent.click(dialog.getByText("保存更改"));
+	const empty = { routing: { ...member.routing, liveArea: [] }, extraTargets: member.extraTargets };
+	const bound = { ...empty, pausedChanges: { targets: { target: [] } } };
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [{ id: member.id, before: { ...empty, routing: member.routing }, after: bound }],
+		}),
+	);
+	cleanup();
+	const reopened = await openTargets({ ...member, ...bound });
+	expect(reopened.getByText("1 / 2 个成员")).toBeTruthy();
+	fireEvent.click(reopened.getByLabelText("移除 UP乙 的目标"));
+	fireEvent.click(reopened.getByText("保存更改"));
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [{ id: member.id, before: bound, after: empty }],
+		}),
+	);
+});
+
 it("已接收全部内容但单独开启 @全体的成员，重新管理时仍显示自定义并可恢复跟随", async () => {
 	const member = structuredClone(EXT);
 	for (const list of Object.values(member.routing)) list.push("target");
@@ -498,6 +569,7 @@ it("按目标卡片添加和移除成员，部分覆盖时可一键添加到其�
 
 it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟随态目标胶囊并随聚合保存", async () => {
 	const member = structuredClone(EXT);
+	member.overrides.liveStart = { isRestrictedLiveFilterEnabled: true };
 	for (const list of Object.values(member.routing)) list.push("target");
 	await renderGroup(true, member, [], true);
 	fireEvent.click(screen.getByText("楚河"));
@@ -508,7 +580,10 @@ it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟�
 	expect(within(targetSection).getByText("开播")).toBeTruthy();
 	const editBtns = d.getAllByRole("button", { name: "编辑订阅项" });
 	expect(editBtns[1]?.getAttribute("data-bn")).toContain("btn");
+	fireEvent.click(editBtns[0] as HTMLElement);
 	fireEvent.click(editBtns[1] as HTMLElement);
+	expect(d.getByLabelText("不推送受限直播 · UP甲")).toBeTruthy();
+	expect(d.queryByLabelText("不推送受限直播 · 抖音乙")).toBeNull();
 	fireEvent.click(d.getByLabelText("开播 · 抖音乙"));
 	expect(within(targetSection).getByText("跟随订阅项 · 1 项已开启")).toBeTruthy();
 	expect(within(targetSection).queryByText("开播")).toBeNull();
@@ -519,10 +594,15 @@ it("在推送目标页可展开并编辑成员默认订阅项，实时同步跟�
 			deliveries: [
 				{
 					id: EXT.id,
-					before: { routing: member.routing, extraTargets: member.extraTargets },
+					before: {
+						routing: member.routing,
+						extraTargets: member.extraTargets,
+						isRestrictedLiveFilterEnabled: true,
+					},
 					after: {
 						routing: member.routing,
 						extraTargets: member.extraTargets,
+						isRestrictedLiveFilterEnabled: true,
 						features: { liveStart: false, extras: { atAllPost: true } },
 					},
 				},
@@ -582,4 +662,22 @@ it("批量退订整组时明确列出聚合名称，确认信息随成员请求�
 		expect(api.delete).toHaveBeenCalledWith(
 			"/api/subscriptions/" + s.id + "?confirmSubscriptionGroupId=group-1",
 		);
+});
+
+it("聚合弹窗手机端阻止滚动穿透并取消候选账号列表的双层嵌套滚动", async () => {
+	await renderGroup();
+	fireEvent.click(screen.getByText("楚河"));
+	const dialog = screen.getByRole("dialog");
+	const bodyClasses = dialog.querySelector('[data-bn~="modal-body"]')?.className.split(/\s+/) ?? [];
+	expect(bodyClasses).toContain("overscroll-y-contain");
+
+	const candidateRow = within(dialog)
+		.getByRole("checkbox", { name: /UP甲/ })
+		.closest('[data-bn~="option"]');
+	const candidateList = candidateRow?.parentElement;
+	const listClasses = candidateList?.className.split(/\s+/) ?? [];
+	expect(listClasses).toContain("sm:max-h-64");
+	expect(listClasses).toContain("sm:overflow-y-auto");
+	expect(listClasses).not.toContain("max-h-64");
+	expect(listClasses).not.toContain("overflow-y-auto");
 });

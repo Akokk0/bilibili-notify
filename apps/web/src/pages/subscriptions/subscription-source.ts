@@ -1,6 +1,7 @@
 /** 来源表的面板投影。来源身份、声明与运行态共用一个公共读口。 */
 import type { SourceEntry, SourceRunStatus } from "@bilibili-notify/contract";
 import type { ExtraKey, Identity, MembershipProgram } from "@bilibili-notify/internal";
+import { FEATURE_DESCRIPTORS } from "../../config/push-features";
 import { i18n } from "../../i18n";
 import { FEATURE_KEYS, type FeatureKey, type Subscription } from "../../types/domain";
 
@@ -19,6 +20,7 @@ export interface SubscriptionPlatform {
 	externalIdNoun?: string;
 	displayIdNoun?: string;
 	features: readonly FeatureKey[];
+	supportsLiveAccessCheck?: boolean;
 	featureHints?: Partial<Record<FeatureKey, string>>;
 	supportedExtras: readonly ExtraKey[];
 	membershipPrograms?: MembershipProgram[];
@@ -44,6 +46,7 @@ export function subscriptionPlatformOf(
 		externalIdNoun: descriptor?.externalIdNoun,
 		displayIdNoun: descriptor?.displayIdNoun,
 		features: FEATURE_KEYS.filter((key) => descriptor?.supportedFeatures.includes(key)),
+		supportsLiveAccessCheck: descriptor?.supportsLiveAccessCheck,
 		featureHints: descriptor?.featureHints,
 		supportedExtras: descriptor?.supportedExtras ?? [],
 		membershipPrograms: descriptor?.membershipPrograms,
@@ -65,7 +68,7 @@ export function featureLabelOf(
 	platform: Pick<SubscriptionPlatform, "postNoun"> | undefined,
 ): string {
 	if (key === "post" && platform?.postNoun) return platform.postNoun;
-	const labels: Record<FeatureKey, string> = {
+	const labels: Partial<Record<FeatureKey, string>> = {
 		post: i18n.t("sources.features.post"),
 		liveStart: i18n.t("sources.features.liveStart"),
 		liveStreaming: i18n.t("sources.features.liveStreaming"),
@@ -75,7 +78,7 @@ export function featureLabelOf(
 		viewerChat: i18n.t("sources.features.viewerChat"),
 		viewerEnter: i18n.t("sources.features.viewerEnter"),
 	};
-	return labels[key];
+	return labels[key] ?? FEATURE_DESCRIPTORS[key].label;
 }
 
 export function extraLabelOf(key: ExtraKey): string {

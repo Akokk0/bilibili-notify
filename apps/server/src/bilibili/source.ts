@@ -170,6 +170,7 @@ export const BILI_SOURCE_DESCRIPTOR: SourceDescriptor = {
 			superchat: t("bilibili.source.featureHints.superchat"),
 		};
 	},
+	supportsLiveAccessCheck: true,
 	supportedExtras: ["atAllPost", "atAllLiveStart", "wordcloud", "liveSummary"],
 	membershipPrograms: [GUARD_PROGRAM],
 };
@@ -505,7 +506,11 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 					logger: deps.serviceCtx.logger,
 				});
 				problems = layers;
+				const lifetime = new AbortController();
+				mine.push({ dispose: () => lifetime.abort() });
+				const sourceSignal = AbortSignal.any([ctx.signal, lifetime.signal]);
 				roomIds = createRoomIds({
+					signal: sourceSignal,
 					api: biliApi,
 					state: ctx.state,
 					subscriptions: () => ctx.subscriptions(),
@@ -636,7 +641,11 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 					}
 				};
 
+				const liveRooms = rooms;
 				profileFetcher = createProfileFetcher({
+					signal: sourceSignal,
+					refreshRoomProfile: (externalId, signal, caller) =>
+						liveRooms.refreshRoomProfile(externalId, signal, caller),
 					api: biliApi,
 					problems: layers,
 					state: ctx.state,

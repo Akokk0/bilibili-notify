@@ -1320,7 +1320,7 @@ describe("拓展 id 的命名空间", () => {
 it("全新1.0契约仍接受1/0的严格清单,拒历史v1及伪装旧v2嵌套", () => {
 	const current = currentManifest({ apiVersion: 1 });
 	expect(parseExtensionManifest(current).ok).toBe(true);
-	expect(EXTENSION_API_RANGE).toEqual({ min: 1, current: 1, revision: 14 });
+	expect(EXTENSION_API_RANGE).toEqual({ min: 1, current: 1, revision: 15 });
 	expect(parseExtensionManifest(historicalV1()).ok).toBe(false);
 	expect(parseExtensionManifest({ ...current, provides: ["push"] }).ok).toBe(false);
 	const oldV2 = {
@@ -1330,6 +1330,20 @@ it("全新1.0契约仍接受1/0的严格清单,拒历史v1及伪装旧v2嵌套",
 	expect(parseExtensionManifest(oldV2).ok).toBe(false);
 	expect(parseExtensionManifest({ ...oldV2, apiVersion: 2 }).ok).toBe(false);
 	expect(parseExtensionManifest({ ...current, apiVersion: 3 }).ok).toBe(false);
+});
+
+it("直播源从修订 15 起可声明观看限制识别能力，旧清单仍可省略", () => {
+	const source = sub({ supportedFeatures: ["liveStart"], supportsLiveAccessCheck: true });
+	const raw = { ...source, apiRevision: 15 };
+	expect(ok(raw).contributes.subscription?.supportsLiveAccessCheck).toBe(true);
+	expect(incompatible(raw, { ...EXTENSION_API_RANGE, revision: 14 }).requires.apiRevision).toBe(15);
+	expect(unreadable({ ...source, apiRevision: 14 }).join(" ")).toContain("apiRevision");
+	expect(
+		unreadable({ ...sub({ supportsLiveAccessCheck: true }), apiRevision: 15 }).join(" "),
+	).toContain("supportsLiveAccessCheck");
+	expect(ok(sub({ supportedFeatures: ["liveStart"] })).contributes.subscription).not.toHaveProperty(
+		"supportsLiveAccessCheck",
+	);
 });
 
 it("viewerEnter 要求 apiRevision 9 且同时声明 liveStart 与 liveEnd", () => {

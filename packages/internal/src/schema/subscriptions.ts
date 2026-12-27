@@ -2,7 +2,15 @@ import { z } from "zod";
 import { AI_CREATOR_PROMPT_MAX, DEFAULT_ROAST_SCHEDULE } from "../ai";
 // `extrasRecord` 直接从零依赖的词表取:它是内部工具,没必要跟着 EXTRA_KEYS 那批
 // 一起经 ./common 重导出去撑大根入口的 API 面。
-import { EXTRA_KEYS, extrasRecord, FEATURE_KEYS, type FeatureKey, PUSH_EXTRAS } from "../features";
+import {
+	CHANGE_KEYS,
+	EXTRA_KEYS,
+	extrasRecord,
+	FEATURE_KEYS,
+	type FeatureKey,
+	featuresRecord,
+	PUSH_EXTRAS,
+} from "../features";
 import { IMAGE_REF_PATTERN } from "../image-ref";
 import { packageText } from "../texts";
 import { CardSkinIdSchema, CardSkinKnobOverridesSchema } from "./card-skin";
@@ -30,26 +38,13 @@ import { RoastScheduleSchema } from "./roast-schedule";
 export const EXTERNAL_ID_MAX = 256;
 
 /**
- * 路由：每个特性 → PushTarget.id[]。空数组 = 该特性不推。
- * 用 record + 显式 keys 而不是 partial，便于 UI 始终展示所有特性的开关。
+ * 每个特性都要给出路由，空数组表示不推。按特性去重，避免同一目标重复推送和记录。
+ * 旧订阅缺少的变更提醒只在升级数据代或导入旧备份时补齐。
  */
-const SubscriptionRoutingObjectSchema = z.object(
-	Object.fromEntries(FEATURE_KEYS.map((k) => [k, z.array(z.uuid())])) as {
-		[K in FeatureKey]: z.ZodArray<z.ZodUUID>;
-	},
+export const SubscriptionRoutingSchema = z.object(
+	featuresRecord(() => z.array(z.uuid()).transform((ids) => [...new Set(ids)])),
 );
-export type SubscriptionRouting = z.infer<typeof SubscriptionRoutingObjectSchema>;
-
-/**
- * 解析时按 feature 去重 target UUID。重复 UUID 会让同一 feature 对同一目标
- * 重复推送 + 重复 delivery 记录。用**幂等 transform**而非 refine:既归一化
- * 当前/历史数据,又不会让既有含重复项的持久化配置在 parse 时直接 reject。
- */
-export const SubscriptionRoutingSchema = SubscriptionRoutingObjectSchema.transform((r) => {
-	const out = {} as SubscriptionRouting;
-	for (const k of FEATURE_KEYS) out[k] = [...new Set(r[k])];
-	return out;
-});
+export type SubscriptionRouting = z.infer<typeof SubscriptionRoutingSchema>;
 
 /**
  * 订阅的资料缓存，用于 UI 与卡片显示。non-authoritative。
@@ -124,6 +119,25 @@ function emptyExtraTargets(): SubscriptionExtraTargets {
 	return extrasRecord(() => ({}));
 }
 
+/** 暂停资料变更提醒前选中的子项。只在重新打开时恢复，不参与特性和路由判定。 */
+function changeSelection(min: number) {
+	return z
+		.array(z.enum(CHANGE_KEYS))
+		.min(min)
+		.max(CHANGE_KEYS.length)
+		.transform((keys) => [...new Set(keys)]);
+}
+const PausedChangesSchema = z
+	.strictObject({
+		defaults: changeSelection(1).optional(),
+		// 空数组保留目标绑定，表示没有可恢复的子项。
+		targets: z.record(z.uuid(), changeSelection(0)).optional(),
+	})
+	.transform((paused) => {
+		if (paused.targets && !Object.keys(paused.targets).length) delete paused.targets;
+		return paused.defaults || paused.targets ? paused : undefined;
+	});
+
 /**
  * 单 UP 的覆盖配置；任意字段为 undefined 表示继承 GlobalSettings.defaults。
  */
@@ -169,8 +183,20 @@ export const SubscriptionGroupSchema = z.strictObject({
 	enabled: z.boolean(),
 	tagIds: z.array(z.uuid()).default([]),
 	overrides: SubscriptionOverridesSchema.default({}),
+	roastSchedule: RoastScheduleSchema.default(() => structuredClone(DEFAULT_ROAST_SCHEDULE)),
 });
 export type SubscriptionGroup = z.infer<typeof SubscriptionGroupSchema>;
+
+/** 聚合编辑提交的成员推送设置与整条订阅共用路由校验。 */
+export const MemberDeliverySchema = z
+	.strictObject({
+		routing: SubscriptionRoutingSchema,
+		extraTargets: SubscriptionExtraTargetsSchema,
+		pausedChanges: PausedChangesSchema.optional(),
+		features: SubscriptionOverridesSchema.shape.features,
+		isRestrictedLiveFilterEnabled: z.boolean().optional(),
+	})
+	.superRefine(refineExtraTargetsWithinRouting);
 
 /**
  * 决策 3:每把附加项的目标必须是它那把主特性目标的子集 —— 遍历注册表,加一把附加项
@@ -279,6 +305,9 @@ export const SubscriptionTagListSchema = z.array(SubscriptionTagSchema).superRef
 	});
 });
 
+/** 单独校验隔离行的 id 时也沿用订阅的 UUID 约束。 */
+export const SubscriptionIdSchema = z.uuid();
+
 /**
  * 一条订阅(ADR-0021 决策 14、15):B 站与拓展同一种形状,盘上同一个文件 `config/subscriptions.json`,行行带
  * `identity`。订的是谁只看 `identity`;来源支不支持某项能力(特别关注、关注同步……)看来源,不看这一行。
@@ -287,7 +316,7 @@ export const SubscriptionTagListSchema = z.array(SubscriptionTagSchema).superRef
  */
 export const SubscriptionSchema = z
 	.object({
-		id: z.uuid(),
+		id: SubscriptionIdSchema,
 		identity: IdentitySchema,
 		subscriptionGroupId: z.uuid().optional(),
 		enabled: z.boolean(),
@@ -296,6 +325,7 @@ export const SubscriptionSchema = z
 		notes: z.string().optional(),
 		routing: SubscriptionRoutingSchema,
 		extraTargets: SubscriptionExtraTargetsSchema.default(emptyExtraTargets),
+		pausedChanges: PausedChangesSchema.optional(),
 		overrides: SubscriptionOverridesSchema,
 		/**
 		 * 这位的单人锐评定时推送。

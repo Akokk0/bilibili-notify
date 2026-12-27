@@ -50,7 +50,7 @@ const room = {
 	owner: creator,
 	title: "合成直播间",
 	user_count: 34,
-	cover: { url_list: ["https://media.example/live.png"] },
+	cover: { url_list: ["https://media.example/poster.png"] },
 };
 const base = makeExtensionSubscription({
 	extensionId: identity.sourceKey,
@@ -75,6 +75,7 @@ const video = {
 	aweme_id: "100103",
 	create_time: now - 1,
 	author: creator,
+	item_title: "视频短标题",
 	desc: "合成视频",
 	video: { duration: 6000, cover: { url_list: ["https://media.example/video.png"] } },
 };
@@ -263,7 +264,25 @@ beforeAll(async () => {
 			url.searchParams.get("room_id_str") === room.id_str &&
 			url.searchParams.get("web_rid") === "100002"
 		) {
-			reply({ status_code: 0, data: { data: [{ ...room, start_time: now - 120 }] } });
+			reply({ status_code: 0, data: { data: [room] } });
+			return;
+		}
+		if (
+			url.pathname === "/webcast.amemv.com/webcast/room/reflow/info/" &&
+			url.searchParams.get("room_id") === room.id_str
+		) {
+			if (req.headers.cookie) invalidRequests.push("room preview received a cookie");
+			reply({
+				status_code: 0,
+				data: {
+					room: {
+						...room,
+						start_time: now - 120,
+						screenshot_sover: { url_list: ["https://media.example/live.png"] },
+						game_data: { game_tag_info: { game_tag_name: "三角洲行动" } },
+					},
+				},
+			});
 			return;
 		}
 		invalidRequests.push(url.pathname);
@@ -277,6 +296,7 @@ beforeAll(async () => {
 		"www.douyin.com",
 		"www.iesdouyin.com",
 		"live.douyin.com",
+		"webcast.amemv.com",
 		"media.example",
 	]);
 	const fetchUpstream = HttpClient.prototype.fetch;
@@ -357,6 +377,7 @@ it("官方抖音包解析博主、同步资料，再把图文、视频和开下�
 			"viewerChat",
 			"viewerEnter",
 		],
+		supportsLiveAccessCheck: true,
 		supportedExtras: ["atAllPost", "atAllLiveStart", "wordcloud", "liveSummary"],
 	});
 	const authPath = "/api/sources/douyin/auth";
@@ -480,6 +501,8 @@ it("官方抖音包解析博主、同步资料，再把图文、视频和开下�
 			`data:image/png;base64,${imageBytes(`/media.example/${image}.png`).toString("base64")}`,
 		);
 	}
+	expect(cards.find((c) => c.includes(video.desc))).toContain(video.item_title);
+	expect(cards.find((c) => c.includes(room.title))).toContain("三角洲行动");
 	expect([...imageReads].sort()).toEqual([
 		"/media.example/account.png",
 		"/media.example/avatar.png",

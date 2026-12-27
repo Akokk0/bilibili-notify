@@ -1,19 +1,22 @@
 import {
 	creatorAccountLabel,
 	type PreviewResponse,
+	type SubscriptionGroup,
 	type TestPushResponse,
 } from "@bilibili-notify/contract";
 import {
 	CARD_KIND_EVENT_NAMES,
+	CARD_PREVIEW_SCENES,
 	DEFAULT_POST_MAX_LINES,
 	POST_MAX_LINES_MAX,
 } from "@bilibili-notify/internal/card-skin";
+import { CHANGE_KEYS, type FeatureKey } from "@bilibili-notify/internal/features";
 /**
  * Cards page — image plugin card preview. Ports `GlassPreviewTab` from
  * `.bn-design/variation-ac.jsx`.
  *
  * A scope switcher (全局默认 / 各 UP) sits on top. Three columns: a left rail
- * (SectionNav) = 全局 + the four card kinds. On the 全局 tab the middle column holds the
+ * (SectionNav) = 全局 + the available card kinds. On the 全局 tab the middle column holds the
  * skin library and its knobs and the right column shows a four-card 全家福; to see
  * one kind you open its tab. On a kind tab the middle column holds the live cover
  * gallery (live only) and 测试推送 + preview-content form, and the right column is
@@ -42,12 +45,13 @@ import {
 } from "@bilibili-notify/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ChromeAutoDetect } from "../components/chrome-autodetect";
 import { Field, Picker, TArea, TInput, TNum, TSelect } from "../components/forms";
 import { HeroStrip } from "../components/hero-strip";
 import { InheritNote } from "../components/inherit-note";
 import { useResourceState } from "../components/library/resource-drafts";
-import { type Scope, ScopeTabs } from "../components/scope-tabs";
+import { type Scope, type ScopeGroupItem, ScopeTabs } from "../components/scope-tabs";
 import { targetDisplay } from "../components/target-display";
 import { type MembershipProgram, membershipTiersOf } from "../config/membership-programs";
 import { PUSH_TONE } from "../config/push-features";
@@ -60,6 +64,7 @@ import { useT, useTextOptions } from "../i18n";
 import { ApiError, api } from "../services/api";
 import { CONNECTIONS_QUERY, SUBSCRIPTIONS_QUERY, TARGETS_QUERY } from "../services/list-queries";
 import { type Subscription, subscriptionIdentityOf } from "../types/domain";
+type SubscriptionOverrides = Subscription["overrides"];
 import type { CardsSettings } from "../types/globals";
 import { walkTreeDiff } from "../utils/walkTreeDiff";
 import { CardSkinKnobsSection } from "./cards/CardSkinKnobs";
@@ -69,12 +74,22 @@ import { GalleryPicker } from "./cards/GalleryPicker";
 import type { CardSkinKnobsBySkin } from "./cards/knob-ops";
 import { previewErrorHint, previewErrorTitle } from "./cards/preview-error";
 import { enqueuePreview, PREVIEW_TIMEOUT_MS } from "./cards/preview-queue";
-import { displayName } from "./subscriptions/helpers";
+import { displayName, profileAvatarUrl, subscriptionColor } from "./subscriptions/helpers";
+import {
+	GROUPS_PATH,
+	GROUPS_QUERY_KEY,
+	useSubscriptionGroups,
+} from "./subscriptions/subscription-groups";
 import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
 
-/** 本页能预览的四种卡(卡种键与全仓同一套,没有页面自己的缩写)。 */
-type PreviewKind = "live" | "post" | "superchat" | "membership";
-const PREVIEW_KINDS = ["live", "post", "superchat", "membership"] as const;
+/** 本页能预览的卡片(卡种键与全仓同一套,没有页面自己的缩写)。 */
+type PreviewKind = (typeof PREVIEW_KINDS)[number];
+function supportsPreview(features: readonly FeatureKey[], kind: PreviewKind) {
+	return kind === "change"
+		? CHANGE_KEYS.some((key) => features.includes(key))
+		: features.includes(kind === "live" ? "liveStart" : kind);
+}
+const PREVIEW_KINDS = ["live", "post", "superchat", "membership", "change"] as const;
 
 /** 预览与测试推送请求里的样式:直播封面 + 作品正文行数上限(字体与玻璃归皮肤的旋钮)。 */
 interface PreviewStyle {
@@ -96,6 +111,7 @@ interface PreviewContent {
 	/** `nth`:作品卡取最近的第几条(1 = 最新那条);挑了订阅才有用。 */
 	post: { nth: number };
 	/** 金额、配色档位、展示时长互相独立，只用于示例。 */
+	change: { scene: string };
 	superchat: { text: string; amount: number; rank: number; durationSec: number };
 	/** `program`:会员体系 id;`tierKey`:那一档在这个体系里的 key。两个一起随预览请求体发给服务端。 */
 	membership: { program: string; text: string; tierKey: string };
@@ -106,6 +122,7 @@ const DEFAULT_PREVIEW_CONTENT: PreviewContent = {
 	subscriptionId: "",
 	post: { nth: 1 },
 	// 留言默认空:服务端画示例留言(一句话只在服务端字典里存一份)。
+	change: { scene: CARD_PREVIEW_SCENES.change[0].id },
 	superchat: { text: "", amount: 30, rank: 1, durationSec: 60 },
 	// membership.text 默认空:挑了订阅时服务端取那个来源登录着的账号名,没挑或没登录才是示例名。
 	membership: { program: "", text: "", tierKey: "" },
@@ -130,6 +147,7 @@ function previewContentOf(
 const KIND_META: Record<PreviewKind, { tone: string; icon: IconName }> = {
 	live: { tone: PUSH_TONE.live, icon: "live" },
 	post: { tone: PUSH_TONE.post, icon: "dyn" },
+	change: { tone: PUSH_TONE.profile, icon: "user" },
 	superchat: { tone: PUSH_TONE.superchat, icon: "sc" },
 	membership: {
 		tone: PUSH_TONE.membership,
@@ -207,7 +225,7 @@ function PreviewImage({
 
 	const query = useQuery({
 		queryKey: ["card-preview", debouncedSpec, locale, voice],
-		// 经串行队列 —— 全家福一屏四张卡,四个请求一起打出去的话,后三个只是挂在服务端
+		// 经串行队列 —— 全家福一次预览多张卡,请求一起打出去的话,后续请求只是挂在服务端
 		// 渲染闸门口空等(服务端本来就串行,见 runtime/serial-gate.ts)。等在浏览器这边
 		// 总耗时一样,但每条连接的存活时间只剩自己那张卡的渲染时间,不会被反代的读超时
 		// 连坐掐断。详见 cards/preview-queue.ts。
@@ -675,7 +693,15 @@ function PreviewContentFields({
 				</>
 			) : null}
 			{/* 卡片类型由左侧「卡片类型」导航选择;此处只显示当前类型的内容字段。 */}
-			{realData ? (
+			{kind === "change" ? (
+				<Field code="scene">
+					<TSelect
+						value={content.change.scene}
+						onChange={(scene) => setContent((c) => ({ ...c, change: { scene } }))}
+						options={CARD_PREVIEW_SCENES.change.map(({ id, label }) => ({ value: id, label }))}
+					/>
+				</Field>
+			) : realData ? (
 				kind === "post" ? (
 					// per-UP 作品:仍用这条订阅的真实作品,但可选渲染「第几条」。
 					<>
@@ -802,49 +828,98 @@ function PreviewHead({ title, note }: { title: React.ReactNode; note: React.Reac
 	);
 }
 
-/** 该 UP 是否单独设了直播封面(`overrides.cards.liveCoverImageIds`;空列表也算 —— 那是「不用自定义封面」)。 */
-function hasCoverOverride(sub: Subscription): boolean {
-	return sub.overrides.cards?.liveCoverImageIds !== undefined;
+/** 该作用域是否单独设了直播封面(`overrides.cards.liveCoverImageIds`;空列表也算 —— 那是「不用自定义封面」)。 */
+function hasCoverOverride(owner: { overrides: SubscriptionOverrides }): boolean {
+	return owner.overrides.cards?.liveCoverImageIds !== undefined;
 }
-/** 该 UP 是否单独设了作品正文行数上限(`overrides.cards.postMaxLines`)。 */
-function hasPostMaxLinesOverride(sub: Subscription): boolean {
-	return sub.overrides.cards?.postMaxLines !== undefined;
+/** 该作用域是否单独设了作品正文行数上限(`overrides.cards.postMaxLines`)。 */
+function hasPostMaxLinesOverride(owner: { overrides: SubscriptionOverrides }): boolean {
+	return owner.overrides.cards?.postMaxLines !== undefined;
 }
-/** 该 UP 单独拧过皮肤旋钮没有(非空才算;按皮肤 id 分层,哪一套拧过都算)。 */
-function hasCardSkinKnobs(sub: Subscription): boolean {
-	const k = sub.overrides.cardSkinKnobs;
+/** 该作用域单独拧过皮肤旋钮没有(非空才算;按皮肤 id 分层,哪一套拧过都算)。 */
+function hasCardSkinKnobs(owner: { overrides: SubscriptionOverrides }): boolean {
+	const k = owner.overrides.cardSkinKnobs;
 	return k !== undefined && Object.keys(k).length > 0;
 }
-/** 该 sub 已覆盖的卡片切片数(0..4),供 ScopeTabs 计数徽章。 */
-function cardOverrideCount(sub: Subscription): number {
+/** 该作用域已覆盖的卡片切片数(0..4),供 ScopeTabs 计数徽章。 */
+function cardOverrideCount(owner: { overrides: SubscriptionOverrides }): number {
 	return (
-		(hasCoverOverride(sub) ? 1 : 0) +
-		(hasPostMaxLinesOverride(sub) ? 1 : 0) +
-		(sub.overrides.cardSkin ? 1 : 0) +
-		(hasCardSkinKnobs(sub) ? 1 : 0)
+		(hasCoverOverride(owner) ? 1 : 0) +
+		(hasPostMaxLinesOverride(owner) ? 1 : 0) +
+		(owner.overrides.cardSkin ? 1 : 0) +
+		(hasCardSkinKnobs(owner) ? 1 : 0)
 	);
 }
-function hasCardCustomization(sub: Subscription): boolean {
+function hasCardCustomization(owner: { overrides: SubscriptionOverrides }): boolean {
 	return (
-		hasCoverOverride(sub) ||
-		hasPostMaxLinesOverride(sub) ||
-		sub.overrides.cardSkin !== undefined ||
-		hasCardSkinKnobs(sub)
+		hasCoverOverride(owner) ||
+		hasPostMaxLinesOverride(owner) ||
+		owner.overrides.cardSkin !== undefined ||
+		hasCardSkinKnobs(owner)
 	);
+}
+
+/** 按皮肤 id 逐枚合并两层旋钮覆盖(顶层优先),并去掉空层。 */
+function mergeKnobLayers(
+	base?: CardSkinKnobsBySkin,
+	top?: CardSkinKnobsBySkin,
+): CardSkinKnobsBySkin {
+	const out: CardSkinKnobsBySkin = {};
+	const skinIds = new Set([...Object.keys(base ?? {}), ...Object.keys(top ?? {})]);
+	for (const skinId of skinIds) {
+		const merged = { ...(base?.[skinId] ?? {}), ...(top?.[skinId] ?? {}) };
+		if (Object.keys(merged).length > 0) out[skinId] = merged;
+	}
+	return out;
+}
+
+/** 仅移除卡片三片覆盖,保留其他 overrides(如 rules/ai)。聚合 PATCH 不收 null 哨兵。 */
+function stripCardOverrides(existing: SubscriptionOverrides): SubscriptionOverrides {
+	const { cards: _cards, cardSkin: _cardSkin, cardSkinKnobs: _cardSkinKnobs, ...rest } = existing;
+	return rest;
+}
+
+/** 用草稿中的卡片覆盖整体替换卡片三片,保留非卡片切片,绝不带 null。 */
+function withCardOverrides(
+	existing: SubscriptionOverrides,
+	next: {
+		liveCoverImageIds: string[] | undefined;
+		postMaxLines: number | undefined;
+		cardSkin: string | undefined;
+		cardSkinKnobs: CardSkinKnobsBySkin;
+	},
+): SubscriptionOverrides {
+	const out: SubscriptionOverrides = { ...stripCardOverrides(existing) };
+	const cards: NonNullable<SubscriptionOverrides["cards"]> = {};
+	if (next.liveCoverImageIds !== undefined) cards.liveCoverImageIds = next.liveCoverImageIds;
+	if (next.postMaxLines !== undefined) cards.postMaxLines = next.postMaxLines;
+	if (Object.keys(cards).length > 0) out.cards = cards;
+	if (next.cardSkin !== undefined) out.cardSkin = next.cardSkin;
+	const knobs = mergeKnobLayers(undefined, next.cardSkinKnobs);
+	if (Object.keys(knobs).length > 0) out.cardSkinKnobs = knobs;
+	return out;
 }
 
 export default function Cards() {
 	const qc = useQueryClient();
 	const globalsQuery = useCoreSettings();
 	const subsQuery = useQuery(SUBSCRIPTIONS_QUERY);
+	const groups = useSubscriptionGroups(subsQuery.data);
+	const groupList = useMemo(() => [...groups.byId.values()], [groups.byId]);
+	const [searchParams, setSearchParams] = useSearchParams();
 
 	const [scope, setScope] = useResourceState<Scope>("cards.scope", "__global");
-	// 客户端临时添加(还没设覆盖)的 sub.id;刷新即清空。
+	// 客户端临时添加(还没设覆盖)的 sub.id / group.id;刷新即清空。
 	const [addedSubIds, setAddedSubIds] = useResourceState<Set<string>>(
 		"cards.added",
 		() => new Set(),
 	);
+	const [addedGroupIds, setAddedGroupIds] = useResourceState<Set<string>>(
+		"cards.addedGroups",
+		() => new Set(),
+	);
 	const [pendingRemoval, setPendingRemoval] = useState<Subscription | null>(null);
+	const [pendingGroupRemoval, setPendingGroupRemoval] = useState<SubscriptionGroup | null>(null);
 
 	// 全局草稿:出图总开关 + 直播封面
 	const [gCards, setGCards] = useSettingsDraft(globalsQuery.data?.defaults.cards, "cards.settings");
@@ -888,10 +963,27 @@ export default function Cards() {
 		DEFAULT_PREVIEW_CONTENT,
 	);
 
-	// 按订阅覆盖卡片皮肤与旋钮对所有订阅开放(ADR-0021 决策 12):真数据由各自的来源出,来源没有真实预览就画示例。
+	// 按订阅/聚合覆盖卡片皮肤与旋钮对所有订阅开放(ADR-0021 决策 12):真数据由各自的来源出,来源没有真实预览就画示例。
 	const allSubs = useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
+	const groupEntries = useMemo(() => {
+		const map = new Map<string, { group: SubscriptionGroup; members: Subscription[] }>();
+		for (const group of groupList) {
+			const members = allSubs.filter((sub) => sub.subscriptionGroupId === group.id);
+			if (members.length > 0) map.set(group.id, { group, members });
+		}
+		return map;
+	}, [groupList, allSubs]);
 	const isGlobalScope = scope === "__global";
-	const focusedSub = isGlobalScope ? undefined : allSubs.find((s) => s.id === scope);
+	const isGroupScope = scope.startsWith("group:");
+	const focusedGroupId = isGroupScope ? scope.slice("group:".length) : undefined;
+	const focusedGroupEntry = focusedGroupId ? groupEntries.get(focusedGroupId) : undefined;
+	const focusedGroup = focusedGroupEntry?.group;
+	const focusedSub =
+		!isGlobalScope && !isGroupScope ? allSubs.find((s) => s.id === scope) : undefined;
+	const focusedOwner = focusedGroup ?? focusedSub;
+	const memberGroup = focusedSub?.subscriptionGroupId
+		? groups.byId.get(focusedSub.subscriptionGroupId)
+		: undefined;
 	// 来源接口把内置来源排在拓展前面。
 	const defaultSourceKey = sourceEntries?.[0]?.key;
 	const [sourceKey, setSourceKey] = useResourceState<string | undefined>(
@@ -902,20 +994,31 @@ export default function Cards() {
 		sourceEntries?.filter(
 			(source) =>
 				(source.status === "running" || source.key === defaultSourceKey) &&
-				PREVIEW_KINDS.some((kind) =>
-					source.descriptor.supportedFeatures.includes(kind === "live" ? "liveStart" : kind),
-				),
+				PREVIEW_KINDS.some((kind) => supportsPreview(source.descriptor.supportedFeatures, kind)),
 		) ?? [];
 	const selectedSource = isGlobalScope
 		? (previewSources.find((source) => source.key === sourceKey) ??
 			previewSources.find((source) => source.key === defaultSourceKey))
 		: undefined;
 	const previewSourceKey = isGlobalScope ? (selectedSource?.key ?? defaultSourceKey) : undefined;
-	const previewKinds = selectedSource
-		? PREVIEW_KINDS.filter((k) =>
-				selectedSource.descriptor.supportedFeatures.includes(k === "live" ? "liveStart" : k),
-			)
-		: PREVIEW_KINDS;
+	const previewSource =
+		selectedSource ?? sourceEntries?.find((s) => s.key === focusedSub?.identity.sourceKey);
+	const previewKinds = (() => {
+		if (previewSource)
+			return PREVIEW_KINDS.filter((kind) =>
+				supportsPreview(previewSource.descriptor.supportedFeatures, kind),
+			);
+		if (!focusedGroupEntry || !sourceEntries) return PREVIEW_KINDS;
+		const features = new Set<FeatureKey>();
+		for (const member of focusedGroupEntry.members) {
+			const source = sourceEntries.find((s) => s.key === member.identity.sourceKey);
+			if (!source) return PREVIEW_KINDS;
+			for (const feature of source.descriptor.supportedFeatures) features.add(feature);
+		}
+		const supported = [...features];
+		const matched = PREVIEW_KINDS.filter((kind) => supportsPreview(supported, kind));
+		return matched.length ? matched : PREVIEW_KINDS;
+	})();
 	const selectedTab =
 		activeTab !== "__global" && previewKinds.includes(activeTab) ? activeTab : "__global";
 	const isGlobalTab = selectedTab === "__global";
@@ -924,28 +1027,31 @@ export default function Cards() {
 		? allSubs.filter((sub) => sub.identity.sourceKey === previewSourceKey)
 		: allSubs;
 
-	// 选中 UP 的存储覆盖 → 编辑草稿。
-	const seededPuCover = focusedSub?.overrides.cards?.liveCoverImageIds;
-	const seededPuPostMaxLines = focusedSub?.overrides.cards?.postMaxLines;
-	const seededPuSkin = focusedSub?.overrides.cardSkin;
+	// 选中聚合/UP 的存储覆盖 → 编辑草稿。
+	const seededPuCover = focusedOwner?.overrides.cards?.liveCoverImageIds;
+	const seededPuPostMaxLines = focusedOwner?.overrides.cards?.postMaxLines;
+	const seededPuSkin = focusedOwner?.overrides.cardSkin;
 	const seededPuKnobs = useMemo<CardSkinKnobsBySkin>(
-		() => focusedSub?.overrides.cardSkinKnobs ?? {},
-		[focusedSub?.overrides.cardSkinKnobs],
+		() => focusedOwner?.overrides.cardSkinKnobs ?? {},
+		[focusedOwner?.overrides.cardSkinKnobs],
 	);
 
 	const perSubBaseline = useMemo(
-		() => ({
-			liveCoverImageIds: seededPuCover,
-			postMaxLines: seededPuPostMaxLines,
-			cardSkin: seededPuSkin,
-			cardSkinKnobs: seededPuKnobs,
-		}),
-		[seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
+		() =>
+			focusedOwner
+				? {
+						liveCoverImageIds: seededPuCover,
+						postMaxLines: seededPuPostMaxLines,
+						cardSkin: seededPuSkin,
+						cardSkinKnobs: seededPuKnobs,
+					}
+				: undefined,
+		[focusedOwner, seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
 	);
-	// 每条订阅单独识别基线；管理返回时合并新快照，显式切作用域仍从该订阅重新开始。
+	// 每个作用域单独识别基线；管理返回时合并新快照，显式切作用域仍从该作用域重新开始。
 	const [perSubDraft, setPerSubDraft] = useSettingsDraft(
 		perSubBaseline,
-		`cards.subscription.${scope}`,
+		isGroupScope ? `cards.group.${focusedGroupId ?? ""}` : `cards.subscription.${scope}`,
 	);
 	const puCover = perSubDraft?.liveCoverImageIds;
 	const puPostMaxLines = perSubDraft?.postMaxLines;
@@ -960,12 +1066,47 @@ export default function Cards() {
 	const setPuKnobs = (cardSkinKnobs: CardSkinKnobsBySkin) =>
 		setPerSubDraft((d) => (d ? { ...d, cardSkinKnobs } : d));
 
-	// 选中的 UP 从订阅列表消失 → 回退全局。
+	// 支持 `/cards?group=<groupId>` 深链跳转
+	const groupParam = searchParams.get("group");
 	useEffect(() => {
+		if (!groupParam || !groups.byId.has(groupParam)) return;
+		if (!groupEntries.has(groupParam)) return;
+		setAddedGroupIds((set) => {
+			const next = new Set(set);
+			next.add(groupParam);
+			return next;
+		});
+		setScope(`group:${groupParam}`);
+		setSearchParams(
+			(prev) => {
+				prev.delete("group");
+				return prev;
+			},
+			{ replace: true },
+		);
+	}, [groupParam, groups.byId, groupEntries, setAddedGroupIds, setScope, setSearchParams]);
+
+	// 选中的聚合或 UP 从列表消失 → 回退全局。
+	useEffect(() => {
+		if (isGroupScope) {
+			if (subsQuery.data && !groups.loading && !focusedGroupEntry) {
+				setScope("__global");
+			}
+			return;
+		}
 		if (!isGlobalScope && subsQuery.data && !allSubs.some((s) => s.id === scope)) {
 			setScope("__global");
 		}
-	}, [isGlobalScope, scope, subsQuery.data, allSubs, setScope]);
+	}, [
+		isGlobalScope,
+		isGroupScope,
+		scope,
+		subsQuery.data,
+		groups.loading,
+		focusedGroupEntry,
+		allSubs,
+		setScope,
+	]);
 
 	const saveGlobal = useMutation({
 		mutationFn: async (payload: { cards: CardsSettings; cardSkinKnobs: CardSkinKnobsBySkin }) => {
@@ -1037,6 +1178,23 @@ export default function Cards() {
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
 	});
 
+	const saveGroup = useMutation({
+		mutationFn: async (group: SubscriptionGroup) => {
+			await api.patch<SubscriptionGroup>(`${GROUPS_PATH}/${group.id}`, {
+				overrides: withCardOverrides(group.overrides, {
+					liveCoverImageIds: puCover,
+					postMaxLines: puPostMaxLines,
+					cardSkin: puSkin,
+					cardSkinKnobs: puKnobs,
+				}),
+			});
+		},
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+			void qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey });
+		},
+	});
+
 	const removeCardCustomization = useMutation({
 		mutationFn: async (sub: Subscription) =>
 			api.patch<Subscription>(`/api/subscriptions/${sub.id}`, {
@@ -1045,7 +1203,42 @@ export default function Cards() {
 		onSuccess: () => qc.invalidateQueries({ queryKey: ["subscriptions"] }),
 	});
 
-	// Tab 栏:已有卡片覆盖 / 本轮客户端添加的 sub。
+	const removeGroupCardCustomization = useMutation({
+		mutationFn: async (group: SubscriptionGroup) =>
+			api.patch<SubscriptionGroup>(`${GROUPS_PATH}/${group.id}`, {
+				overrides: stripCardOverrides(group.overrides),
+			}),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+			void qc.invalidateQueries({ queryKey: SUBSCRIPTIONS_QUERY.queryKey });
+		},
+	});
+
+	// Tab 栏:已有卡片覆盖 / 本轮客户端添加的聚合与 sub。
+	const toScopeGroupItem = (entry: {
+		group: SubscriptionGroup;
+		members: Subscription[];
+	}): ScopeGroupItem => {
+		const face =
+			entry.members.find((m) => m.id === entry.group.avatarSubscriptionId) ?? entry.members[0];
+		return {
+			id: `group:${entry.group.id}`,
+			name: entry.group.name,
+			subtitle: t("subs.groups.overview", { count: entry.members.length }),
+			color: face
+				? subscriptionColor(face, subscriptionPlatformOf(face.identity, sourceEntries))
+				: "var(--color-bn-pink)",
+			avatarUrl: face ? profileAvatarUrl(face.cachedProfile) : undefined,
+			overridesCount: cardOverrideCount(entry.group),
+		};
+	};
+	const tabGroups = [...groupEntries.values()]
+		.filter(({ group }) => hasCardCustomization(group) || addedGroupIds.has(group.id))
+		.map(toScopeGroupItem);
+	const availableGroups = [...groupEntries.values()]
+		.filter(({ group }) => !tabGroups.some((item) => item.id === `group:${group.id}`))
+		.map(toScopeGroupItem);
+
 	const tabSubs = useMemo(
 		() => allSubs.filter((s) => hasCardCustomization(s) || addedSubIds.has(s.id)),
 		[allSubs, addedSubIds],
@@ -1054,6 +1247,40 @@ export default function Cards() {
 		const taken = new Set(tabSubs.map((s) => s.id));
 		return allSubs.filter((s) => !taken.has(s.id));
 	}, [allSubs, tabSubs]);
+
+	function handleAddGroup(scopeId: string): void {
+		const groupId = scopeId.slice("group:".length);
+		setAddedGroupIds((set) => {
+			const next = new Set(set);
+			next.add(groupId);
+			return next;
+		});
+		setScope(scopeId);
+	}
+	function detachGroup(groupId: string): void {
+		setAddedGroupIds((set) => {
+			const next = new Set(set);
+			next.delete(groupId);
+			return next;
+		});
+		if (scope === `group:${groupId}`) setScope("__global");
+	}
+	function handleRemoveGroup(scopeId: string): void {
+		const groupId = scopeId.slice("group:".length);
+		const entry = groupEntries.get(groupId);
+		if (!entry) return;
+		if (hasCardCustomization(entry.group)) {
+			setPendingGroupRemoval(entry.group);
+			return;
+		}
+		detachGroup(groupId);
+	}
+	function confirmRemoveGroup(): void {
+		if (!pendingGroupRemoval) return;
+		removeGroupCardCustomization.mutate(pendingGroupRemoval);
+		detachGroup(pendingGroupRemoval.id);
+		setPendingGroupRemoval(null);
+	}
 
 	function handleAddSub(id: string): void {
 		setAddedSubIds((set) => {
@@ -1120,16 +1347,41 @@ export default function Cards() {
 		[seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
 	);
 
-	// 预览内容:全局 = 挑的那条订阅(可不挑)+ 可编辑的示例消息;per-UP = 正在改的这条订阅。真数据由服务端问那条订阅的
-	// 来源要,取不到就画示例并说原因。useMemo 稳定引用 —— 否则每次 render 新建对象会不断重置 PreviewImage 的防抖定时器。
+	// 聚合预览按卡种挑一个支持该能力的成员(优先头像成员)。
+	const groupPreviewMemberFor = (k: PreviewKind): Subscription | undefined => {
+		if (!focusedGroupEntry) return undefined;
+		const { group, members } = focusedGroupEntry;
+		const avatarSub = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
+		const supports = (sub: Subscription | undefined) => {
+			if (!sub) return false;
+			if (!sourceEntries) return true;
+			const src = sourceEntries.find((s) => s.key === sub.identity.sourceKey);
+			return !src || supportsPreview(src.descriptor.supportedFeatures, k);
+		};
+		if (supports(avatarSub)) return avatarSub;
+		return members.find((m) => supports(m)) ?? avatarSub;
+	};
+
+	// 预览内容:全局 = 挑的那条订阅(可不挑)+ 可编辑的示例消息;聚合 = 优先头像成员(不支持该卡种时选支持成员);
+	// per-UP = 正在改的这条订阅。真数据由服务端问那条订阅的来源要,取不到就画示例并说原因。
 	const previewSubscriptionId = isGlobalScope
 		? previewSubscriptions.find((sub) => sub.id === content.subscriptionId)?.id
-		: focusedSub?.id;
+		: isGroupScope
+			? groupPreviewMemberFor(kind)?.id
+			: focusedSub?.id;
 	const previewSub = allSubs.find((sub) => sub.id === previewSubscriptionId);
-	const membershipSourceKey = previewSub?.identity.sourceKey ?? selectedSource?.key;
-	const membershipSources = membershipSourceKey
-		? sourceEntries?.filter((source) => source.key === membershipSourceKey)
-		: sourceEntries;
+	const membershipSources = isGroupScope
+		? focusedGroupEntry && sourceEntries
+			? sourceEntries.filter((source) =>
+					focusedGroupEntry.members.some((m) => m.identity.sourceKey === source.key),
+				)
+			: sourceEntries
+		: (() => {
+				const membershipSourceKey = previewSub?.identity.sourceKey ?? selectedSource?.key;
+				return membershipSourceKey
+					? sourceEntries?.filter((source) => source.key === membershipSourceKey)
+					: sourceEntries;
+			})();
 	const membershipPrograms =
 		membershipSources?.flatMap((source) => source.descriptor.membershipPrograms ?? []) ?? [];
 	const firstPreviewableProgram = membershipSources
@@ -1171,22 +1423,37 @@ export default function Cards() {
 		[kind, resolvedContent, previewSubscriptionId, previewSourceKey],
 	);
 
+	const inheritedKnobs = useMemo(
+		() =>
+			isGroupScope
+				? (globalsQuery.data?.defaults.cardSkinKnobs ?? {})
+				: mergeKnobLayers(
+						globalsQuery.data?.defaults.cardSkinKnobs,
+						memberGroup?.overrides.cardSkinKnobs,
+					),
+		[isGroupScope, globalsQuery.data?.defaults.cardSkinKnobs, memberGroup?.overrides.cardSkinKnobs],
+	);
+
 	useDirtyDraft({
-		pageKey: isGlobalScope ? "cards" : "cards-perup",
+		pageKey: isGlobalScope ? "cards" : isGroupScope ? "cards-group" : "cards-perup",
 		pageLabel: isGlobalScope
 			? t("cards.page.label")
-			: t("cards.page.perSubLabel", {
-					name: focusedSub
-						? displayName(focusedSub, subscriptionPlatformOf(focusedSub.identity, sourceEntries))
-						: "",
-				}),
-		draft: isGlobalScope ? globalIslandDraft : perUpIslandDraft,
-		baseline: isGlobalScope ? globalIslandBaseline : perUpIslandBaseline,
+			: isGroupScope
+				? t("cards.page.perSubLabel", { name: focusedGroup?.name ?? "" })
+				: t("cards.page.perSubLabel", {
+						name: focusedSub
+							? displayName(focusedSub, subscriptionPlatformOf(focusedSub.identity, sourceEntries))
+							: "",
+					}),
+		draft: isGlobalScope ? globalIslandDraft : focusedOwner ? perUpIslandDraft : null,
+		baseline: isGlobalScope ? globalIslandBaseline : focusedOwner ? perUpIslandBaseline : null,
 		onSave: async () => {
 			if (isGlobalScope) {
 				if (gCards !== null) {
 					await saveGlobal.mutateAsync({ cards: gCards, cardSkinKnobs: gSkinKnobs });
 				}
+			} else if (focusedGroup) {
+				await saveGroup.mutateAsync(focusedGroup);
 			} else if (focusedSub) {
 				await savePerUp.mutateAsync(focusedSub);
 			}
@@ -1196,7 +1463,7 @@ export default function Cards() {
 				if (!globalsQuery.data) return;
 				setGCards(globalsQuery.data.defaults.cards);
 				setGSkinKnobs(globalsQuery.data.defaults.cardSkinKnobs ?? {});
-			} else {
+			} else if (perSubBaseline) {
 				setPerSubDraft(perSubBaseline);
 			}
 		},
@@ -1206,42 +1473,66 @@ export default function Cards() {
 		return <LoadingBlock label={t("cards.page.loading")} />;
 	}
 
-	// 预览请求带的样式:全局 = 全局样式;per-UP = 这位 UP 的覆盖(有就用,没有跟随全局)。
-	// 与服务端出图的取法是同一条(订阅的 ?? 全局的),预览才是所见即所推。
+	// 三层继承(全局 → 聚合 → 成员):聚合作用域继承全局,成员作用域优先继承所属聚合。
+	const coverBase = isGroupScope
+		? gCards.liveCoverImageIds
+		: (memberGroup?.overrides.cards?.liveCoverImageIds ?? gCards.liveCoverImageIds);
+	const postMaxLinesBase = isGroupScope
+		? gCards.postMaxLines
+		: (memberGroup?.overrides.cards?.postMaxLines ?? gCards.postMaxLines);
+	const inheritedSkinId = isGroupScope ? undefined : memberGroup?.overrides.cardSkin;
+
+	// 预览请求带的样式:全局 = 全局样式;聚合 = 聚合覆盖(无则全局);成员 = 成员覆盖(无则聚合再无则全局)。
 	const effPostMaxLines = isGlobalScope
 		? gCards.postMaxLines
-		: (puPostMaxLines ?? gCards.postMaxLines);
+		: (puPostMaxLines ?? postMaxLinesBase);
 	const effStyle: PreviewStyle = {
-		liveCoverImageIds: isGlobalScope
-			? gCards.liveCoverImageIds
-			: (puCover ?? gCards.liveCoverImageIds),
+		liveCoverImageIds: isGlobalScope ? gCards.liveCoverImageIds : (puCover ?? coverBase),
 		...(effPostMaxLines !== undefined ? { postMaxLines: effPostMaxLines } : {}),
 	};
-	// 全局 tab:右侧四张卡「全家福」,逐类型用同一份生效样式 + 各自内容渲染。
+	// 全局 tab:右侧卡片「全家福」,逐类型用同一份生效样式 + 各自内容渲染。
 	const familyPreviews = previewKinds
 		.filter((fk) => fk !== "membership" || membershipAvailable)
 		.map((fk) => ({
 			fk,
 			style: effStyle,
-			content: previewContentOf(fk, resolvedContent, previewSubscriptionId, previewSourceKey),
+			content: previewContentOf(
+				fk,
+				resolvedContent,
+				isGroupScope ? groupPreviewMemberFor(fk)?.id : previewSubscriptionId,
+				previewSourceKey,
+			),
 		}));
 
 	/**
-	 * 预览要用哪套皮肤。全局作用域**一个字都不传** —— 「不指皮肤 = 全局在用的那套」
-	 * 是服务端那一处的解释,面板再抄一份就是第二个缺省,迟早分家。per-UP 传的是**草稿**
-	 * 那个值(`puSkin`),这样选择器里刚点的那套立刻就能在预览里看到,不必先保存。
+	 * 预览要用哪套皮肤。全局作用域不传;聚合传草稿;成员传草稿或继承的聚合皮肤。
 	 */
-	const previewSkin = isGlobalScope ? undefined : puSkin;
-	/** 同上:per-UP 那侧的草稿旋钮;全局作用域不传,没拧过也不传(请求体与从前一字不差)。 */
-	const previewKnobs = isGlobalScope || Object.keys(puKnobs).length === 0 ? undefined : puKnobs;
+	const previewSkin = isGlobalScope ? undefined : (puSkin ?? inheritedSkinId);
+	/** 预览草稿旋钮:成员需折叠聚合旋钮(服务端预览只合并全局 + 请求体)。 */
+	const effMemberKnobs =
+		!isGlobalScope && !isGroupScope
+			? mergeKnobLayers(memberGroup?.overrides.cardSkinKnobs, puKnobs)
+			: puKnobs;
+	const previewKnobs =
+		isGlobalScope || Object.keys(effMemberKnobs).length === 0 ? undefined : effMemberKnobs;
 	/** 左侧类型导航的副标题(对齐 Rules 左栏的「label + desc」观感)。 */
 	const kindDesc: Record<PreviewKind, string> = {
 		live: t("cards.kind.liveDesc"),
 		post: t("cards.kind.postDesc"),
 		superchat: t("cards.kind.superchatDesc"),
 		membership: t("cards.kind.membershipDesc"),
+		change: t("cards.kind.changeDesc"),
 	};
-	const scopeName = isGlobalScope ? t("cards.preview.scopeGlobal") : t("cards.preview.scopeSub");
+	const scopeName = isGlobalScope
+		? t("cards.preview.scopeGlobal")
+		: isGroupScope
+			? t("cards.preview.scopeGroup")
+			: t("cards.preview.scopeSub");
+	const ownerDisplayName = focusedGroup
+		? focusedGroup.name
+		: focusedSub
+			? displayName(focusedSub, subscriptionPlatformOf(focusedSub.identity, sourceEntries))
+			: "";
 
 	return (
 		<div className="bn-anim-page-in flex flex-col gap-4">
@@ -1282,23 +1573,38 @@ export default function Cards() {
 				onChange={setScope}
 				tabSubs={tabSubs}
 				availableSubs={availableSubs}
+				tabGroups={tabGroups}
+				availableGroups={availableGroups}
+				onAddGroup={handleAddGroup}
+				onRemoveGroup={handleRemoveGroup}
 				onAddSub={handleAddSub}
 				onRemoveSub={handleRemoveSub}
 				overridesCountFor={cardOverrideCount}
 				globalHint={t("cards.scope.globalHint")}
-				perUpHint={(sub) =>
-					sub ? (
+				perUpHint={(sub) => {
+					if (!sub) return null;
+					const grp = sub.subscriptionGroupId
+						? groups.byId.get(sub.subscriptionGroupId)
+						: undefined;
+					const account = creatorAccountLabel(
+						subscriptionIdentityOf(sub),
+						subscriptionPlatformOf(sub.identity, sourceEntries),
+						sub.cachedProfile?.displayId,
+					);
+					return grp ? (
 						<EmphasizedName
-							text={t("cards.scope.perSubHint", { name: NAME_MARK })}
-							name={creatorAccountLabel(
-								subscriptionIdentityOf(sub),
-								subscriptionPlatformOf(sub.identity, sourceEntries),
-								sub.cachedProfile?.displayId,
-							)}
+							text={t("cards.scope.perMemberHint", { name: NAME_MARK, group: grp.name })}
+							name={account}
 							className="text-bn-pink"
 						/>
-					) : null
-				}
+					) : (
+						<EmphasizedName
+							text={t("cards.scope.perSubHint", { name: NAME_MARK })}
+							name={account}
+							className="text-bn-pink"
+						/>
+					);
+				}}
 			/>
 
 			{/* 中间那栏 440 而不是 380(2026-09-19 主人:「又被挤占了」):旋钮那节的标签列吃掉
@@ -1338,7 +1644,7 @@ export default function Cards() {
 						<EmptyNote>{t("cards.skin.byCardHint")}</EmptyNote>
 					) : null}
 
-					{/* 卡片皮肤 —— 仅「全局」tab。皮肤是**整套外观**(七种卡一起换),不分卡种,
+					{/* 卡片皮肤 —— 仅「全局」tab。皮肤是**整套外观**(所有卡片一起换),不分卡种,
 					    所以它不该出现在类型 tab 上;旧的「卡片版式」一节正是按卡种各一份,
 					    那一节连同它的数据模型一起退役了(ADR-0014 决策 15 / 20)。 */}
 					{isGlobalTab &&
@@ -1357,17 +1663,19 @@ export default function Cards() {
 									icon={<Icon.palette size={14} />}
 									badge={puSkin ? t("cards.skin.badgeOwn") : t("cards.skin.badgeInherit")}
 								>
-									<CardSkinPicker value={puSkin} onChange={setPuSkin} />
+									<CardSkinPicker
+										value={puSkin}
+										onChange={setPuSkin}
+										inheritSkinId={inheritedSkinId}
+									/>
 								</GlassBox>
-								{/* 这位 UP 实际用的那套(单独指了就是它,否则全局那套)的旋钮,ADR-0014 决策 17
-								    的 🔗。「跟随全局」的起始位置取**已保存**的全局那份 —— per-UP 预览在服务端
-								    也是与它合并,两边对得上。 */}
+								{/* 这位作用域实际用的那套(单独指了就是它,否则继承聚合/全局)的旋钮。 */}
 								<CardSkinKnobsSection
 									value={puKnobs}
 									onChange={setPuKnobs}
 									perUp={{
-										inherit: globalsQuery.data?.defaults.cardSkinKnobs ?? {},
-										skinId: puSkin,
+										inherit: inheritedKnobs,
+										skinId: puSkin ?? inheritedSkinId,
 									}}
 								/>
 							</>
@@ -1397,7 +1705,7 @@ export default function Cards() {
 							</GlassBox>
 						) : (
 							<PerUpCoverSection
-								base={gCards.liveCoverImageIds}
+								base={coverBase}
 								value={puCover}
 								onChange={setPuCover}
 								onAssetDeleted={sweepDeletedAsset}
@@ -1426,7 +1734,7 @@ export default function Cards() {
 							</div>
 						) : (
 							<PerUpPostMaxLinesSection
-								base={gCards.postMaxLines}
+								base={postMaxLinesBase}
 								value={puPostMaxLines}
 								onChange={setPuPostMaxLines}
 							/>
@@ -1446,11 +1754,11 @@ export default function Cards() {
 							setMockContent={setContent}
 							realData={!isGlobalScope}
 							realDataLabel={
-								focusedSub
+								previewSub
 									? t("cards.preview.realDataNoteOf", {
 											name: displayName(
-												focusedSub,
-												subscriptionPlatformOf(focusedSub.identity, sourceEntries),
+												previewSub,
+												subscriptionPlatformOf(previewSub.identity, sourceEntries),
 											),
 										})
 									: undefined
@@ -1525,13 +1833,8 @@ export default function Cards() {
 									? t("cards.preview.filteredHint")
 									: isGlobalScope
 										? t("cards.preview.familyGlobalHint")
-										: focusedSub
-											? t("cards.preview.familySubHint", {
-													name: displayName(
-														focusedSub,
-														subscriptionPlatformOf(focusedSub.identity, sourceEntries),
-													),
-												})
+										: ownerDisplayName
+											? t("cards.preview.familySubHint", { name: ownerDisplayName })
 											: ""}
 							</div>
 						</>
@@ -1580,13 +1883,8 @@ export default function Cards() {
 								<span className="italic text-bn-text-secondary">
 									{isGlobalScope
 										? t("cards.preview.globalFooter")
-										: focusedSub
-											? t("cards.preview.subFooter", {
-													name: displayName(
-														focusedSub,
-														subscriptionPlatformOf(focusedSub.identity, sourceEntries),
-													),
-												})
+										: ownerDisplayName
+											? t("cards.preview.subFooter", { name: ownerDisplayName })
 											: ""}
 								</span>
 							</div>
@@ -1613,6 +1911,24 @@ export default function Cards() {
 					danger
 					onConfirm={confirmRemoveSub}
 					onCancel={() => setPendingRemoval(null)}
+				/>
+			) : null}
+
+			{pendingGroupRemoval ? (
+				<ConfirmDialog
+					title={t("cards.remove.title")}
+					message={
+						<EmphasizedName
+							text={t("cards.remove.groupMessage", { name: NAME_MARK })}
+							name={pendingGroupRemoval.name}
+							className="text-bn-text-primary"
+						/>
+					}
+					confirmLabel={t("cards.remove.confirm")}
+					cancelLabel={t("cards.remove.cancel")}
+					danger
+					onConfirm={confirmRemoveGroup}
+					onCancel={() => setPendingGroupRemoval(null)}
 				/>
 			) : null}
 		</div>

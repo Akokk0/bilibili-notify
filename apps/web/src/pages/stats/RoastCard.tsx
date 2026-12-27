@@ -17,6 +17,7 @@ import { RoastShell, roastError } from "./RoastShell";
 interface UpMeta {
 	sourceKey: string;
 	nouns: SourceNounsView;
+	sourceNouns?: ReadonlyArray<{ sourceKey: string; nouns: SourceNounsView }>;
 	name: string;
 	color: string;
 	/** 头像:B 站是 CDN 图链,拓展是面板同源的相对地址;没缓存到时 Avatar 退回首字母。 */
@@ -55,7 +56,14 @@ export function RoastCard({ days, meta }: { days: number; meta: Map<string, UpMe
 				meta.get(who.subscriptionId),
 			)
 		: [...meta.values()];
-	const platforms = new Map(participants.map((who) => [who?.sourceKey, who?.nouns ?? {}]));
+	const platforms = new Map<string | undefined, SourceNounsView>();
+	for (const who of participants) {
+		if (who?.sourceNouns?.length) {
+			for (const entry of who.sourceNouns) platforms.set(entry.sourceKey, entry.nouns);
+		} else {
+			platforms.set(who?.sourceKey, who?.nouns ?? {});
+		}
+	}
 	const { creatorNoun } = sourceNounsOf([...platforms.values()], {
 		creatorNoun: tx("subs.new.creatorNoun"),
 		postNoun: tx("stats.roast.postNoun"),

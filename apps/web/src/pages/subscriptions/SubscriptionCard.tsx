@@ -1,9 +1,10 @@
 import { creatorAccountLabel } from "@bilibili-notify/contract";
+import { BASE_FEATURE_KEYS, CHANGE_KEYS } from "@bilibili-notify/internal/features";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { Avatar, ErrorNote, Icon, Pill, Toggle, WarnNote } from "@bilibili-notify/ui";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { DescriptorIcon } from "../../components/platform-meta";
-import { PUSH_TONE } from "../../config/push-features";
+import { familyTone, PUSH_TONE } from "../../config/push-features";
 import { useLongPress } from "../../hooks/useLongPress";
 import { useT } from "../../i18n";
 import {
@@ -19,22 +20,6 @@ import {
 	type SubscriptionPlatform,
 	visibleFeaturesOf,
 } from "./subscription-source";
-
-/**
- * 订阅功能开关的胶囊色。键空间是 FeatureKey(历史行与推送色表用的也是它),
- * 用的是同一套家族色,所以借 PUSH_TONE 而不是再抄一份十六进制。两档衍生能力
- * (特别弹幕/特别进房)统一走 derived。
- */
-const FEATURE_TONE: Record<string, string> = {
-	post: PUSH_TONE.post,
-	liveStart: PUSH_TONE.live,
-	liveStreaming: PUSH_TONE.live,
-	liveEnd: PUSH_TONE.live,
-	membership: PUSH_TONE.membership,
-	superchat: PUSH_TONE.superchat,
-	viewerChat: PUSH_TONE.derived,
-	viewerEnter: PUSH_TONE.derived,
-};
 
 export interface SubscriptionCardProps {
 	sub: Subscription;
@@ -280,6 +265,9 @@ export function SubscriptionFeatures({
 	const tx = useT();
 	const visible = visibleFeaturesOf(sub, ext);
 	const features = subscribedFeatures(sub, globalFeatures).filter((k) => visible.includes(k));
+	const changes = CHANGE_KEYS.filter((key) => features.includes(key));
+	const individual =
+		changes.length > 1 ? BASE_FEATURE_KEYS.filter((key) => features.includes(key)) : features;
 	return (
 		<div className="flex flex-wrap items-center gap-1">
 			{features.length === 0 ? (
@@ -287,11 +275,26 @@ export function SubscriptionFeatures({
 					{tx("sourceUi.pages.up.UpCard.UpCard.6")}
 				</span>
 			) : (
-				features.map((f) => (
-					<Pill key={f} color={FEATURE_TONE[f] ?? "var(--color-bn-inactive)"} subtle size="sm">
+				individual.map((f) => (
+					<Pill
+						key={f}
+						color={f === "viewerEnter" || f === "viewerChat" ? PUSH_TONE.derived : familyTone(f)}
+						subtle
+						size="sm"
+					>
 						{featureLabelOf(f, ext)}
 					</Pill>
 				))
+			)}
+			{changes.length > 1 && (
+				<span
+					className="inline-flex"
+					title={changes.map((key) => featureLabelOf(key, ext)).join(" · ")}
+				>
+					<Pill color={PUSH_TONE.profile} subtle size="sm">
+						{tx("sources.alerts.changes")} · {changes.length}
+					</Pill>
+				</span>
 			)}
 		</div>
 	);

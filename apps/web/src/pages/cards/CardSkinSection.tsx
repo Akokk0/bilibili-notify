@@ -436,8 +436,10 @@ export function CardSkinPicker({
 	value,
 	onChange,
 	inherit = true,
+	inheritSkinId,
 }: {
 	inherit?: boolean;
+	inheritSkinId?: string;
 	value: string | undefined;
 	onChange: (next: string | undefined) => void;
 }) {
@@ -447,6 +449,9 @@ export function CardSkinPicker({
 	const skins = useMemo(() => sortSkins(listQuery.data?.skins ?? []), [listQuery.data?.skins]);
 	const active = listQuery.data?.active ?? "";
 	const activeName = skins.find((s) => s.id === active)?.name ?? active;
+	const inheritedName = inheritSkinId
+		? (skins.find((s) => s.id === inheritSkinId)?.name ?? inheritSkinId)
+		: "";
 
 	return (
 		<div className="space-y-3">
@@ -465,9 +470,11 @@ export function CardSkinPicker({
 							? [
 									{
 										value: "",
-										label: activeName
-											? tx("skinUi.CardSkinSection.30", { value0: activeName })
-											: tx("skinUi.CardSkinSection.31"),
+										label: inheritSkinId
+											? tx("cards.skin.followGroup", { value0: inheritedName })
+											: activeName
+												? tx("skinUi.CardSkinSection.30", { value0: activeName })
+												: tx("skinUi.CardSkinSection.31"),
 									},
 								]
 							: []),

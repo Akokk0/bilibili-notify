@@ -1,6 +1,7 @@
 import {
 	type Disposable,
 	type ExtensionContext,
+	type ExtensionLiveDetails,
 	type ExtensionSourceContext,
 	type Failure,
 	fail,
@@ -29,6 +30,7 @@ export interface DouyinSourceClient {
 	search(keyword: string, signal: AbortSignal): ApiResponse;
 	posts(id: string, cursor: string, signal: AbortSignal): ApiResponse;
 	room(webRid: string, roomId: string, signal: AbortSignal): ApiResponse;
+	roomPreview(roomId: string, signal: AbortSignal): ApiResponse;
 	openLiveSocket(
 		roomId: string,
 		viewerId: string,
@@ -41,6 +43,7 @@ interface LiveWatcher {
 	controller: AbortController;
 	/** Identifies transitions independently of updates to the room details. */
 	revision: number;
+	appliedRead: number;
 	observation?: LiveObservation;
 	ended?: LiveRoom;
 	socket?: Disposable & { signal: AbortSignal };
@@ -61,6 +64,16 @@ function afterSocketEnd(
 		: observation;
 }
 
+// HTTP 快照和直播间消息可能乱序到达。只有同场累计值取最大值，在线人数等仍取最近一次。
+function mergeLiveDetails(previous: ExtensionLiveDetails, next: ExtensionLiveDetails) {
+	const details = { ...previous, ...next };
+	for (const field of ["totalViewers", "likes"] as const) {
+		const prior = previous[field];
+		if (prior !== undefined && prior > (next[field] ?? 0)) details[field] = prior;
+	}
+	return details;
+}
+
 export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceClient) {
 	const directory = createCreatorDirectory(ctx, client);
 	let life: AbortController | undefined;
@@ -70,6 +83,7 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 	let active: ExtensionSourceContext | undefined;
 	const pending = new Set<string>();
 	const watchers = new Map<string, Watcher>();
+	let readSequence = 0;
 
 	// Bind a whole operation (including pagination and image downloads) to the
 	// account that started it, even when the transport has finished its first call.
@@ -117,7 +131,9 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 			}
 			if (liveEnabled !== Boolean(entry.live)) {
 				entry.live?.controller.abort();
-				entry.live = liveEnabled ? { controller: new AbortController(), revision: 0 } : undefined;
+				entry.live = liveEnabled
+					? { controller: new AbortController(), revision: 0, appliedRead: 0 }
+					: undefined;
 				if (!liveEnabled) resolveSocketProblem(active, id);
 			}
 			pending.add(id);
@@ -131,6 +147,7 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 		id: string,
 		entry: Watcher,
 		observed: LiveObservation,
+		read: number,
 	) {
 		const live = entry.live;
 		if (!live) return;
@@ -139,6 +156,9 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 		// A cached observation of the ended room must not stop a newer room.
 		if (observed.kind === "live" && next.kind === "offline" && previous?.kind === "live") return;
 		const matched = previous?.kind === "live" && next.kind === "live" && sameRoom(previous, next);
+		// 轮询和宿主查询会并发读图。同场慢请求不能覆盖较新的观看限制，明确下播仍优先。
+		if (matched && read < live.appliedRead) return;
+		live.appliedRead = read;
 		if (!matched || live.socket?.signal.aborted) {
 			live.socket?.dispose();
 			live.socket = undefined;
@@ -147,11 +167,11 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 			? {
 					...next,
 					startedAt: next.startedAt ?? previous.startedAt,
-					details: { ...previous.details, ...next.details },
+					details: mergeLiveDetails(previous.details, next.details),
 				}
 			: next;
-		const changes = liveChanges(previous, next);
-		if (changes.length > 0) live.revision++;
+		const changes = liveChanges(previous, live.observation);
+		if (!matched && changes.length > 0) live.revision++;
 		for (const change of changes) source.reportLive(id, change);
 		if (next.kind !== "live") {
 			if (previous?.kind === "live") resolveSocketProblem(source, id);
@@ -177,6 +197,11 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 			signal,
 			{
 				ready: () => resolveSocketProblem(source, id),
+				totals(values) {
+					const current = live.observation;
+					if (signal.aborted || current?.kind !== "live" || !sameRoom(current, next)) return;
+					live.observation = { ...current, details: mergeLiveDetails(current.details, values) };
+				},
 				interaction(report) {
 					if (!signal.aborted) source.reportLiveInteraction?.(id, report);
 				},
@@ -252,11 +277,12 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 					!live.controller.signal.aborted
 				) {
 					const liveSignal = AbortSignal.any([signal, live.controller.signal]);
-					const observed = await observeLive(ctx, client, found.user, liveSignal);
+					const read = ++readSequence;
+					const observed = await observeLive(ctx, client, found.user, liveSignal, live.observation);
 					// 过期轮询既不能改变场次，也不能重新登记或清除新场次的问题。
 					if (!liveSignal.aborted && live.revision === liveRevision) {
 						record(id, "live", observed, liveSignal);
-						if (observed.ok) noteLive(source, id, entry, observed.observation);
+						if (observed.ok) noteLive(source, id, entry, observed.observation, read);
 					}
 				}
 			} else record(id, "profile", found, signal);
@@ -322,6 +348,8 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 				: directory.searchCreators(query, request);
 		},
 		async fetchLiveStatus(identity, signal) {
+			// 宿主对整个查询限时 15 秒，补图要扣除资料和房间核验的耗时。
+			const deadline = Date.now() + 13_000;
 			const { externalId } = identity;
 			const entry = watchers.get(externalId);
 			const live = entry?.live;
@@ -333,13 +361,16 @@ export function createDouyinSource(ctx: ExtensionContext, client: DouyinSourceCl
 			);
 			if (signal.aborted) return fail("indeterminate", ctx.i18n.t("error.stopped"));
 			const found = await directory.lookup(externalId, signal);
-			const observed = found.ok ? await observeLive(ctx, client, found.user, signal) : found;
+			const read = ++readSequence;
+			const observed = found.ok
+				? await observeLive(ctx, client, found.user, signal, live?.observation, deadline)
+				: found;
 			if (signal.aborted) return fail("indeterminate", ctx.i18n.t("error.stopped"));
 			if (live?.observation && live.revision !== liveRevision) return liveStatus(live.observation);
 			record(externalId, "live", observed, signal);
 			if (!observed.ok) return observed;
 			if (entry && live && active) {
-				noteLive(active, externalId, entry, observed.observation);
+				noteLive(active, externalId, entry, observed.observation, read);
 				if (live.observation) return liveStatus(live.observation);
 			}
 			return liveStatus(observed.observation);

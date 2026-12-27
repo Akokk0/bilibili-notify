@@ -7,7 +7,8 @@
  * 头像是那条订阅的。起点 / 24h / 7d 三格两支同一个画法。
  */
 
-import type { ExtensionEntryView, SourceEntry } from "@bilibili-notify/contract";
+import type { ExtensionEntryView, SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
+import { DEFAULT_ROAST_SCHEDULE } from "@bilibili-notify/internal/ai";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createTestQueryClient, renderWithQueryClient } from "../../__tests__/test-query";
@@ -100,6 +101,7 @@ function renderPanel(
 	entries: FollowersRefreshEntry[],
 	subs: Subscription[],
 	extensions?: ExtensionEntryView[],
+	groups?: ReadonlyMap<string, SubscriptionGroup>,
 ) {
 	(api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => {
 		if (path === "/api/stats/followers") return Promise.resolve({ entries });
@@ -107,7 +109,12 @@ function renderPanel(
 	});
 	const qc = createTestQueryClient();
 	const view = renderWithQueryClient(
-		<FansPanel subs={subs} sources={sourcesOf(extensions)} extensions={extensions} />,
+		<FansPanel
+			subs={subs}
+			groups={groups}
+			sources={sourcesOf(extensions)}
+			extensions={extensions}
+		/>,
 		qc,
 	);
 	return { ...view, qc };
@@ -246,4 +253,32 @@ it("follower labels redraw without changing the profile and use singular and plu
 		await qc.invalidateQueries({ queryKey: ["stats", "followers"] });
 	});
 	expect(await screen.findByText("2 followers")).toBeTruthy();
+});
+
+it("粉丝面板将同一聚合的成员合并为 1 行并累加粉丝与涨跌", async () => {
+	const s1: Subscription = {
+		...biliSub("s-bili", "12345", "B 站甲"),
+		subscriptionGroupId: "g1",
+	};
+	const s2: Subscription = {
+		...extSub("s-dy", "sec-1", {
+			cachedProfile: { name: "抖音乙", refreshedAt: "2026-09-24T00:00:00Z" },
+		}),
+		subscriptionGroupId: "g1",
+	};
+	const group: SubscriptionGroup = {
+		id: "g1",
+		name: "楚河",
+		avatarSubscriptionId: "s-bili",
+		enabled: true,
+		tagIds: [],
+		overrides: {},
+		roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
+	};
+	renderPanel([BILI_ENTRY, EXT_ENTRY], [s1, s2], [DOUYIN], new Map([[group.id, group]]));
+	await waitFor(() => expect(screen.getByText("楚河")).toBeTruthy());
+	expect(screen.getByText("● 1 位订阅")).toBeTruthy();
+	expect(screen.getByText("2.3万 粉丝")).toBeTruthy();
+	expect(screen.queryByText("B 站甲")).toBeNull();
+	expect(screen.queryByText("抖音乙")).toBeNull();
 });

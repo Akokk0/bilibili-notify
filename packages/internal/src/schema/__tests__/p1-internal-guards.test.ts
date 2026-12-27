@@ -10,6 +10,7 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
+import { featuresRecord } from "../../features";
 import { ContentFiltersSchema, TimeRangeSchema } from "../common";
 import { HistoryPayloadSchema } from "../history";
 import { SubscriptionRoutingSchema } from "../subscriptions";
@@ -58,14 +59,9 @@ describe("SubscriptionRouting — 重复 UUID 去重 (P1)", () => {
 	it("同 feature 重复 target 解析后归一(幂等,不 reject)", () => {
 		const dup = "550e8400-e29b-41d4-a716-446655440000";
 		const parsed = SubscriptionRoutingSchema.parse({
+			...featuresRecord(() => []),
 			post: [dup, dup, dup],
 			liveStart: [dup],
-			liveStreaming: [],
-			liveEnd: [],
-			membership: [],
-			superchat: [],
-			viewerChat: [],
-			viewerEnter: [],
 		});
 		expect(parsed.post).toEqual([dup]);
 		expect(parsed.liveStart).toEqual([dup]);

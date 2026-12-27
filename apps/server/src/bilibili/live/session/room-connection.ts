@@ -31,6 +31,7 @@ type ActivityReason =
 	| "heartbeat"
 	| "danmu"
 	| "superchat"
+	| "room-change"
 	| "watched"
 	| "liked"
 	| "guard"
@@ -49,6 +50,7 @@ export type RoomEvent = Extract<
 			| "superchat"
 			| "guard-buy"
 			| "user-action"
+			| "room-change"
 			| "watched"
 			| "live-start"
 			| "live-end";
@@ -254,6 +256,7 @@ export class RoomConnection {
 				return this.reconnect("error", { error: event.error });
 			case "danmu":
 			case "superchat":
+			case "room-change":
 			case "watched":
 			case "live-start":
 			case "live-end":

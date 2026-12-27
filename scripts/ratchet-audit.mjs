@@ -9,8 +9,11 @@
  * 判据(什么算一处命中)各守卫自己写,这里只管对账。
  *
  * @param found `{ [文件]: { line, text }[] }`,没有命中的文件可以不出现
- * @param tables.what 命中叫什么,拼进提示(如「出站原语」)
- * @param tables.advice 可选。超限与表外两种提示后面各带上这句(怎么办);不传时输出一字不变
+ * @param {object} tables 对账规则和提示文案
+ * @param {object} tables.allowlist 按文件记录放行理由，可为空表
+ * @param {object} tables.ratchet 按文件记录命中次数上限，可为空表
+ * @param {string} tables.what 命中项名称，如「出站原语」
+ * @param {string} [tables.advice] 超限或表外命中时附加的处理建议
  * @returns 人话描述的问题清单;空数组 = 通过
  */
 export function auditRatchet(found, { allowlist, ratchet, what, advice }) {

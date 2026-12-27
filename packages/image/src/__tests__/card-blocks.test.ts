@@ -13,6 +13,7 @@
 
 import { CARD_KINDS, CARD_SKIN_BUILTIN_BLOCKS } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
+import { CHANGE_BLOCKS } from "../blocks/change";
 import { LIVE_BLOCKS } from "../blocks/live";
 import { MEMBERSHIP_BLOCKS } from "../blocks/membership";
 import { POST_BLOCKS } from "../blocks/post";
@@ -24,6 +25,7 @@ import { WORDCLOUD_BLOCKS } from "../blocks/wordcloud";
 // ── 一、目录对表 ──────────────────────────────────────────────────────────────
 
 const TABLES: Record<string, Record<string, BlockRenderer<never>>> = {
+	change: CHANGE_BLOCKS,
 	live: LIVE_BLOCKS,
 	post: POST_BLOCKS,
 	superchat: SUPERCHAT_BLOCKS,
@@ -96,6 +98,7 @@ const NON_ATOM: Record<string, readonly string[]> = {
 	membership: [],
 	// 三种不可编辑卡:一块就是一整张卡。
 	roastBoard: ["body"],
+	change: ["body"],
 	roastSolo: ["body"],
 	wordcloud: ["body"],
 };

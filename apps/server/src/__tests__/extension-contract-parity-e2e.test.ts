@@ -255,6 +255,11 @@ const SUBSCRIPTION_CELL_ROWS = {
 	searchAccepts: driven(TITLE.subscriptionCells),
 	externalIdRegex: driven(TITLE.externalIdRegex),
 	supportedFeatures: driven(TITLE.subscriptionCells),
+	supportsLiveAccessCheck: {
+		state: "elsewhere",
+		file: "apps/server/src/__tests__/douyin-source-e2e.test.ts",
+		it: "官方抖音包解析博主、同步资料，再把图文、视频和开下播送到所选目标并计入历史统计",
+	},
 	featureHints: {
 		state: "elsewhere",
 		file: "apps/server/src/routes/__tests__/sources-list-route.test.ts",
@@ -1599,17 +1604,17 @@ describe("拓展契约逐成员对拍 e2e:假源经订阅源与平台适配器�
 		it("七张行表的行数,与走通 / 不开 / 宿主填各有几行(提交 9 抄进 architecture)", () => {
 			const size = (table: keyof Tables) => Object.keys(TABLES[table]).length;
 			expect(size("Source")).toBe(11);
-			expect(size("SubscriptionCell")).toBe(15);
+			expect(size("SubscriptionCell")).toBe(16);
 			expect(size("SourceContext")).toBe(8);
 			expect(size("PlatformAdapter")).toBe(16);
 			expect(size("PushCell")).toBe(5);
 			expect(size("AdapterContext")).toBe(3);
 			expect(size("IntegrationContext")).toBe(14);
-			expect(entries).toHaveLength(72);
+			expect(entries).toHaveLength(73);
 			const of = (state: Row["state"]) => entries.filter((e) => e.row.state === state);
-			// 本文件驱动40行，引用测试覆盖21行，不开10行，宿主填1行。
+			// 本文件驱动40行，引用测试覆盖22行，不开10行，宿主填1行。
 			expect(of("driven")).toHaveLength(40);
-			expect(of("elsewhere")).toHaveLength(21);
+			expect(of("elsewhere")).toHaveLength(22);
 			expect(of("closed")).toHaveLength(10);
 			expect(of("hostFilled")).toHaveLength(1);
 			expect(

@@ -43,6 +43,18 @@ function props(overrides: Partial<SubscriptionCardProps> = {}): SubscriptionCard
 	};
 }
 
+it("只选一种资料变更时直接显示名称，多项合并显示数量并保留具体项目", () => {
+	const settings = props();
+	settings.sub.overrides.features = { profileBio: true };
+	const view = render(<SubscriptionCard {...settings} />);
+	expect(view.getByText("签名变更")).toBeTruthy();
+	const sub = { ...settings.sub, overrides: { features: { profileBio: true, liveCover: true } } };
+	view.rerender(<SubscriptionCard {...settings} sub={sub} />);
+	expect(view.getByText("资料变更提醒 · 2")).toBeTruthy();
+	expect(view.getByTitle("签名变更 · 直播封面变更")).toBeTruthy();
+	expect(view.queryByText("签名变更")).toBeNull();
+});
+
 it("选中、来源暂停与手动停用可叠加，恢复后保留原订阅卡挂点", () => {
 	const base = props();
 	const active = { ...base, sub: { ...base.sub, enabled: true } };

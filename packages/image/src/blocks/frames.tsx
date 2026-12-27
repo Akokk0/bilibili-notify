@@ -81,6 +81,7 @@ export interface CardPropsByKind {
 	membership: MembershipCardView;
 	roastBoard: RoastBoardCardInput;
 	roastSolo: RoastSoloCardInput;
+	change: import("../types").ChangeCardInput;
 	wordcloud: WordCloudCardInput;
 }
 
@@ -155,6 +156,7 @@ export const FRAMES: Record<CardKind, FrameRenderer> = {
 	membership: (children, extra) => tierFrame(GUARD_GLASS_CLASS, children, extra),
 
 	roastBoard: (children, extra) => roastFrame(children, 600, extra),
+	change: (children, extra) => roastFrame(children, 600, extra),
 	roastSolo: (children, extra) => roastFrame(children, 430, extra),
 
 	wordcloud: (children, extra) => (

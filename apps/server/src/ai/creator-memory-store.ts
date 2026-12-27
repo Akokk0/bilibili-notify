@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type {
 	CreatorMemoryItemView,
@@ -23,9 +23,22 @@ import { logText, t } from "../i18n/index.js";
 import { dataPath } from "../runtime/roots.js";
 
 const CREATOR_MEMORY_DIR = ["ai", "memory"] as const;
+const GROUP_MEMORY_DIR = "groups";
+const SAFE_GROUP_STEM_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+export const GROUP_MEMORY_SOURCE_KEY = "__group";
 const LIST_IDENTITIES_BATCH_SIZE = 16;
 const POST_SUMMARY_MAX_CHARS = 240;
 const RECENT_COMMENT_MAX_CHARS = 500;
+
+export function groupMemoryIdentity(subscriptionGroupId: string): Identity {
+	return { sourceKey: GROUP_MEMORY_SOURCE_KEY, externalId: subscriptionGroupId };
+}
+
+export function parseGroupMemoryIdentity(identity: Identity): string | undefined {
+	if (identity.sourceKey !== GROUP_MEMORY_SOURCE_KEY) return undefined;
+	const trimmed = identity.externalId.trim();
+	return trimmed ? trimmed : undefined;
+}
 
 export interface CreatorMemoryState {
 	identity: Identity;
@@ -52,6 +65,7 @@ const RecentCommentSchema = z.object({
 
 const CreatorMemoryFileSchema = z.object({
 	version: z.literal(1),
+	mergedInto: z.string().optional(),
 	identity: z.object({
 		sourceKey: z.string(),
 		externalId: z.string(),
@@ -82,7 +96,61 @@ export interface CreatorMemoryStore {
 	): Promise<void>;
 	deleteComment(identity: Identity, postId: string): Promise<Result>;
 	clearComments(identity: Identity): Promise<void>;
+	mergeIntoGroup(subscriptionGroupId: string, sourceIdentities: readonly Identity[]): Promise<void>;
+	copyGroupToMembers(
+		subscriptionGroupId: string,
+		targetIdentities: readonly Identity[],
+		opts?: { removeGroupFile?: boolean },
+	): Promise<void>;
 	close(): Promise<void>;
+}
+
+function mergeMemoryItems(
+	sources: readonly (readonly CreatorMemoryItemView[])[],
+): CreatorMemoryItemView[] {
+	const tagged: Array<{ item: CreatorMemoryItemView; sourceIndex: number }> = [];
+	sources.forEach((items, sourceIndex) => {
+		for (const item of items) tagged.push({ item, sourceIndex });
+	});
+	tagged.sort((a, b) => {
+		const byTime = b.item.updatedAt.localeCompare(a.item.updatedAt);
+		return byTime !== 0 ? byTime : a.sourceIndex - b.sourceIndex;
+	});
+	const seenContent = new Set<string>();
+	const seenIds = new Set<string>();
+	const out: CreatorMemoryItemView[] = [];
+	for (const { item } of tagged) {
+		const key = normalizeMemoryKey(item.content);
+		if (seenContent.has(key)) continue;
+		seenContent.add(key);
+		const id = seenIds.has(item.id) ? randomUUID() : item.id;
+		seenIds.add(id);
+		out.push(id === item.id ? item : { ...item, id });
+		if (out.length >= AI_MEMORY_MAX_ITEMS) break;
+	}
+	return out;
+}
+
+function mergeRecentComments(
+	sources: readonly (readonly CreatorRecentCommentView[])[],
+): CreatorRecentCommentView[] {
+	const tagged: Array<{ item: CreatorRecentCommentView; sourceIndex: number }> = [];
+	sources.forEach((items, sourceIndex) => {
+		for (const item of items) tagged.push({ item, sourceIndex });
+	});
+	tagged.sort((a, b) => {
+		const byTime = b.item.createdAt.localeCompare(a.item.createdAt);
+		return byTime !== 0 ? byTime : a.sourceIndex - b.sourceIndex;
+	});
+	const seenPosts = new Set<string>();
+	const out: CreatorRecentCommentView[] = [];
+	for (const { item } of tagged) {
+		if (seenPosts.has(item.postId)) continue;
+		seenPosts.add(item.postId);
+		out.push(item);
+		if (out.length >= AI_RECENT_COMMENTS_MAX) break;
+	}
+	return out;
 }
 
 function normalizeMemoryKey(text: string): string {
@@ -111,8 +179,20 @@ export function createCreatorMemoryStore(opts: {
 	const dir = dataPath(dataRoot, ...CREATOR_MEMORY_DIR);
 	const writes = createSerialQueue();
 
-	const fileOf = (identity: Identity): string => join(dir, `${creatorHashKey(identity)}.json`);
-	const queueKey = (identity: Identity): string => creatorHashKey(identity);
+	const fileOf = (identity: Identity): string => {
+		const subscriptionGroupId = parseGroupMemoryIdentity(identity);
+		if (subscriptionGroupId) {
+			const stem = SAFE_GROUP_STEM_RE.test(subscriptionGroupId)
+				? subscriptionGroupId
+				: creatorHashKey(identity);
+			return join(dir, GROUP_MEMORY_DIR, `${stem}.json`);
+		}
+		return join(dir, `${creatorHashKey(identity)}.json`);
+	};
+	const queueKey = (identity: Identity): string => {
+		const subscriptionGroupId = parseGroupMemoryIdentity(identity);
+		return subscriptionGroupId ? `group:${subscriptionGroupId}` : creatorHashKey(identity);
+	};
 
 	const emptyFile = (identity: Identity): CreatorMemoryFile => ({
 		version: 1,
@@ -123,31 +203,28 @@ export function createCreatorMemoryStore(opts: {
 
 	async function readFileRecord(
 		filePath: string,
-		fallbackIdentity?: Identity,
+		mode: "lenient" | "strict" = "lenient",
 	): Promise<CreatorMemoryFile | null> {
 		let raw: string;
 		try {
 			raw = await readFile(filePath, "utf8");
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+			if (mode === "strict") throw err;
 			logger.warn(logText("log.memory.readFailed"), { path: filePath }, err);
-			return fallbackIdentity ? emptyFile(fallbackIdentity) : null;
+			return null;
 		}
 		try {
-			const parsed = CreatorMemoryFileSchema.safeParse(JSON.parse(raw));
-			if (!parsed.success) {
-				logger.warn(logText("log.memory.corruptFile"), { path: filePath });
-				return null;
-			}
-			return parsed.data;
+			return CreatorMemoryFileSchema.parse(JSON.parse(raw));
 		} catch (err) {
+			if (mode === "strict") throw err;
 			logger.warn(logText("log.memory.corruptFile"), { path: filePath }, err);
 			return null;
 		}
 	}
 
 	async function readForWrite(identity: Identity): Promise<CreatorMemoryFile> {
-		return (await readFileRecord(fileOf(identity), identity)) ?? emptyFile(identity);
+		return (await readFileRecord(fileOf(identity))) ?? emptyFile(identity);
 	}
 
 	async function writeRecord(identity: Identity, record: CreatorMemoryFile): Promise<void> {
@@ -177,7 +254,7 @@ export function createCreatorMemoryStore(opts: {
 		},
 
 		async get(identity) {
-			const rec = await readFileRecord(fileOf(identity), identity);
+			const rec = await readFileRecord(fileOf(identity));
 			if (!rec) {
 				return { identity, memories: [], recentComments: [] };
 			}
@@ -298,6 +375,71 @@ export function createCreatorMemoryStore(opts: {
 				const rec = await readForWrite(identity);
 				if (rec.recentComments.length === 0) return;
 				await writeRecord(identity, { ...rec, recentComments: [] });
+			});
+		},
+
+		async mergeIntoGroup(subscriptionGroupId, sourceIdentities) {
+			if (sourceIdentities.length === 0) return;
+			const target = groupMemoryIdentity(subscriptionGroupId);
+			await writes.run([queueKey(target), ...sourceIdentities.map(queueKey)], async () => {
+				const existing = await readFileRecord(fileOf(target), "strict");
+				const sources = [];
+				for (const identity of sourceIdentities) {
+					const record = await readFileRecord(fileOf(identity), "strict");
+					if (!record || (existing && record.mergedInto === subscriptionGroupId)) continue;
+					if (record.memories.length || record.recentComments.length)
+						sources.push({ identity, record });
+				}
+				if (sources.length === 0) return;
+				const memories = mergeMemoryItems([
+					existing?.memories ?? [],
+					...sources.map(({ record }) => record.memories),
+				]);
+				const recentComments = mergeRecentComments([
+					existing?.recentComments ?? [],
+					...sources.map(({ record }) => record.recentComments),
+				]);
+				// 先落盘共享本，再移走已并入的个人条目。重启时重复执行仍可按内容和作品去重。
+				await writeRecord(target, { ...(existing ?? emptyFile(target)), memories, recentComments });
+				const shared = new Set(memories.map((item) => normalizeMemoryKey(item.content)));
+				const posts = new Set(recentComments.map((item) => item.postId));
+				for (const { identity, record } of sources) {
+					const remaining = record.memories.filter(
+						(item) => !shared.has(normalizeMemoryKey(item.content)),
+					);
+					const comments = record.recentComments.filter((item) => !posts.has(item.postId));
+					if (!remaining.length && !comments.length) {
+						await rm(fileOf(identity), { force: true });
+						continue;
+					}
+					// 超出共享上限的条目留给本人，不能因为重启填补刚刚清空的位置。
+					await writeRecord(identity, {
+						...record,
+						mergedInto: subscriptionGroupId,
+						memories: remaining,
+						recentComments: comments,
+					});
+				}
+			});
+		},
+
+		async copyGroupToMembers(subscriptionGroupId, targetIdentities, copyOpts) {
+			const target = groupMemoryIdentity(subscriptionGroupId);
+			await writes.run([queueKey(target), ...targetIdentities.map(queueKey)], async () => {
+				const group = await readFileRecord(fileOf(target), "strict");
+				if (!group) return;
+				for (const identity of targetIdentities) {
+					const current = (await readFileRecord(fileOf(identity), "strict")) ?? emptyFile(identity);
+					if (!group.memories.length && !group.recentComments.length && !current.mergedInto)
+						continue;
+					await writeRecord(identity, {
+						...current,
+						mergedInto: undefined,
+						memories: mergeMemoryItems([group.memories, current.memories]),
+						recentComments: mergeRecentComments([group.recentComments, current.recentComments]),
+					});
+				}
+				if (copyOpts?.removeGroupFile) await rm(fileOf(target), { force: true });
 			});
 		},
 

@@ -2,6 +2,7 @@ import type { SourceEntry, SubscriptionGroup } from "@bilibili-notify/contract";
 import { Avatar, HintNote } from "@bilibili-notify/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { FIELD_LABELS } from "../../config/field-labels";
 import { useDirtyDraft } from "../../hooks/useDirtyDraft";
 import { useT } from "../../i18n";
 import { api } from "../../services/api";
@@ -32,6 +33,9 @@ function supportedOptions(section: SectionId, scope: SubscriptionRuleScope) {
 		case "live":
 			return [
 				...messages,
+				...(scope.timing.liveStart.includes("isRestrictedLiveFilterEnabled")
+					? [FIELD_LABELS["liveStart.isRestrictedLiveFilterEnabled"].label]
+					: []),
 				...(scope.superchat ? [featureLabelOf("superchat", undefined)] : []),
 				...scope.ranked.map(({ program }) => program.name),
 			];
@@ -64,6 +68,9 @@ export function groupRuleMeta(
 	const programs = rows.flatMap((r) => r.scope.programs);
 	const scope = subscriptionRuleScope({
 		features: [...new Set(rows.flatMap((r) => r.features))],
+		supportsLiveAccessCheck: rows.some((r) =>
+			r.scope.timing.liveStart.includes("isRestrictedLiveFilterEnabled"),
+		),
 		supportedExtras: [
 			...new Set(rows.filter((r) => r.scope.msg.includes("liveEnd")).flatMap((r) => r.extras)),
 		],

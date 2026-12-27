@@ -93,6 +93,7 @@ describe("LiveThresholdsSection · 直播拆键", () => {
 		const { onPatch, field } = renderSection();
 		const row = field("liveStart.isRestrictedLiveFilterEnabled");
 		expect(row?.textContent).toContain("不推送受限直播");
+		expect(row?.textContent).toMatch(/来源.*识别.*口令.*权限.*付费/);
 		const toggle = row?.querySelector("button") as HTMLButtonElement;
 		expect(isOn(toggle)).toBe(false);
 		fireEvent.click(toggle);

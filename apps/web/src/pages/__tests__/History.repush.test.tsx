@@ -144,14 +144,41 @@ it("聚合历史接收成员新增和补发，忽略其他账号的实时记录"
 		qc,
 	);
 	await screen.findByText("下播了");
-	wsRow(qc, "history-recorded", row({ id: "h2", nameSnapshot: "新记录" }));
-	wsRow(qc, "history-recorded", row({ id: "h3", subscriptionId: "s2", nameSnapshot: "其他账号" }));
-	await screen.findByText(/新记录/);
-	expect(screen.queryByText(/其他账号/)).toBeNull();
+	wsRow(
+		qc,
+		"history-recorded",
+		row({
+			id: "h2",
+			nameSnapshot: "新记录",
+			messages: [
+				{ text: "新成员动态", kind: "text", role: "main", ok: true },
+				{ text: "词云", kind: "text", role: "extra", ok: false, code: "unknown", message: "boom" },
+				{ text: "总结", kind: "text", role: "extra" },
+			],
+		}),
+	);
+	wsRow(
+		qc,
+		"history-recorded",
+		row({
+			id: "h3",
+			subscriptionId: "s2",
+			nameSnapshot: "其他账号",
+			messages: [{ text: "其他账号动态", kind: "text", role: "main", ok: true }],
+		}),
+	);
+	await screen.findByText("新成员动态");
+	expect(screen.queryByText("其他账号动态")).toBeNull();
 	wsRow(
 		qc,
 		"history-updated",
-		row({ id: "h2", nameSnapshot: "新记录", status: "delivered", repush: undefined }),
+		row({
+			id: "h2",
+			nameSnapshot: "新记录",
+			status: "delivered",
+			repush: undefined,
+			messages: [{ text: "新成员动态", kind: "text", role: "main", ok: true }],
+		}),
 	);
 	await waitFor(() => expect(screen.getAllByRole("button", { name: "补一次" })).toHaveLength(1));
 });

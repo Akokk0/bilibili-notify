@@ -1,5 +1,8 @@
 import { gunzipSync } from "node:zlib";
-import type { ExtensionLiveInteractionReport } from "@bilibili-notify/extension";
+import type {
+	ExtensionLiveDetails,
+	ExtensionLiveInteractionReport,
+} from "@bilibili-notify/extension";
 import protobuf from "protobufjs/light.js";
 
 // Wire field numbers for the public room stream. Only the fields BN consumes
@@ -43,6 +46,18 @@ const root = protobuf.Root.fromJSON({
 				status: { type: "uint32", id: 2 },
 			},
 		},
+		RoomUserSeq: {
+			fields: {
+				common: { type: "Common", id: 1 },
+				totalUser: { type: "int64", id: 7 },
+			},
+		},
+		Like: {
+			fields: {
+				common: { type: "Common", id: 1 },
+				total: { type: "uint64", id: 3 },
+			},
+		},
 		Chat: {
 			fields: {
 				common: { type: "Common", id: 1 },
@@ -76,6 +91,8 @@ const root = protobuf.Root.fromJSON({
 const PushFrame = root.lookupType("PushFrame");
 const Response = root.lookupType("Response");
 const Control = root.lookupType("Control");
+const RoomUserSeq = root.lookupType("RoomUserSeq");
+const Like = root.lookupType("Like");
 const Chat = root.lookupType("Chat");
 const Member = root.lookupType("Member");
 const Gift = root.lookupType("Gift");
@@ -110,9 +127,12 @@ interface Interaction {
 	report: ExtensionLiveInteractionReport;
 }
 
+export type RoomTotals = Pick<ExtensionLiveDetails, "totalViewers" | "likes">;
+
 interface RoomFrame {
 	ended: boolean;
 	ack?: Uint8Array;
+	totals?: RoomTotals;
 	interactions: Interaction[];
 }
 
@@ -205,6 +225,13 @@ export function readRoomFrame(bytes: Uint8Array, roomId: string): RoomFrame | un
 				)
 			: undefined;
 	let ended = false;
+	let totals: RoomTotals | undefined;
+	function noteTotal(common: Common | undefined, field: keyof RoomTotals, raw: string | undefined) {
+		const value = Number(raw);
+		if (common?.roomId !== roomId || !Number.isSafeInteger(value) || value <= 0) return;
+		totals ??= {};
+		totals[field] = Math.max(totals[field] ?? 0, value);
+	}
 	const interactions: Interaction[] = [];
 	for (const message of response.messages ?? []) {
 		if (!message.payload) continue;
@@ -212,6 +239,15 @@ export function readRoomFrame(bytes: Uint8Array, roomId: string): RoomFrame | un
 			if (message.method === "WebcastControlMessage") {
 				const control = decode<{ common?: Common; status?: number }>(Control, message.payload);
 				if (control.common?.roomId === roomId && control.status === 3) ended = true;
+			} else if (message.method === "WebcastRoomUserSeqMessage") {
+				const viewers = decode<{ common?: Common; totalUser?: string }>(
+					RoomUserSeq,
+					message.payload,
+				);
+				noteTotal(viewers.common, "totalViewers", viewers.totalUser);
+			} else if (message.method === "WebcastLikeMessage") {
+				const like = decode<{ common?: Common; total?: string }>(Like, message.payload);
+				noteTotal(like.common, "likes", like.total);
 			} else {
 				const interaction = interactionOf(message, roomId);
 				if (interaction) interactions.push(interaction);
@@ -220,5 +256,5 @@ export function readRoomFrame(bytes: Uint8Array, roomId: string): RoomFrame | un
 			// A malformed message does not invalidate the rest of the batch.
 		}
 	}
-	return { ack, ended, interactions };
+	return { ack, ended, totals, interactions };
 }

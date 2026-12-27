@@ -7,7 +7,7 @@
  *   - jsonl 仍 append-only:追加写的是**补丁行**,读回来按行 id 合并
  *   - 四态:全到 = delivered;本体到了附加没到 = partial;本体没到 = failed;`target: null` = no-targets
  *   - 无目标行消息照存、图照存进图库,只是没有结果
- *   - 按日聚合:total 数行、不计无目标;failures = failed + partial;counts 按 8 把特性键
+ *   - 按日聚合:total 数行、不计无目标;failures = failed + partial;counts 按特性键
  *   - 被静音 / 免扰挡下的行:盘上 `status: "silenced"`、每条消息 `isSilenced: true`、没有 `result`;
  *     追加附加项后仍是 silenced;不进按日聚合,补发成功后才计入它建行那天
  */
@@ -17,7 +17,7 @@ import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HistoryEntry, NotificationPayload } from "@bilibili-notify/internal";
-import { fail, ok } from "@bilibili-notify/internal";
+import { FEATURE_KEYS, fail, ok } from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { distinctPng } from "../../__tests__/support/chat-images.js";
 import { makeHistoryImages } from "../../__tests__/support/history-images.js";
@@ -364,18 +364,7 @@ describe("aggregateDaily — 新口径", () => {
 		const [today] = (await store.aggregateDaily({ days: 1, tzOffsetMin: TZ, now })) ?? [];
 		expect(today).toMatchObject({ total: 4, failures: 2 });
 		expect(today?.counts).toMatchObject({ post: 2, liveEnd: 1, superchat: 1, membership: 0 });
-		expect(Object.keys(today?.counts ?? {}).sort()).toEqual(
-			[
-				"post",
-				"liveStart",
-				"liveStreaming",
-				"liveEnd",
-				"membership",
-				"superchat",
-				"viewerChat",
-				"viewerEnter",
-			].sort(),
-		);
+		expect(Object.keys(today?.counts ?? {}).sort()).toEqual([...FEATURE_KEYS].sort());
 	});
 });
 

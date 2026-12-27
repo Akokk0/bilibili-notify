@@ -68,6 +68,7 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 
 - **类型**住 `packages/internal/src/source.ts`：`Source { descriptor, searchCreators(…), fetchProfile(identity, signal), fetchVideoViews?(…), fetchLiveStatus?(…), liveInteractions?, health?(), start(ctx), stop(), auth? }`（`health?()` 3a-40 加的，同步、可选、只交一句 `{ summary }`，`status` 指令读它）、`SourceContext`（公共五格 `logger` / `signal` / `onDispose` / `state` / `secrets`，加 `subscriptions()` / `onSubscriptionsChanged(fn)` / `reportPost(externalId, report)` / `reportLive(externalId, report)` / `reportLiveInteraction(externalId, report)` / `reportProblem(…)` / `resolveProblem(…)`（3a-30 加的两个，见下「问题」）/ `registerLinkResolver(resolver)`（3b-27 加的：来源在自己的 `start(ctx)` 里登记链接解析器，键取这个来源的键，停下时宿主自动撤，见 [commands.md](./commands.md) 末尾「链接解析」）/ `registerAiToolProvider(provider)`（3b-34 加的：来源在自己的 `start(ctx)` 里登记只读 AI 工具提供方，键取这个来源的键，停下时宿主自动撤）、`SourceDescriptor { label, externalIdNoun?, postNoun?, externalIdRegex?, membershipPrograms? }`（`label` 必填，平台名，`status` 里冒号前取它，3a-40）、拓展可见的 `SourceSubscriptionView { externalId, features, monitorsLive }`。内置来源使用 `BuiltinSourceSubscriptionView`，可额外收到 `needsLiveAccessCheck`。宿主逐格列出公共五格、不展开集成上下文（B 站交进来的对象运行时带着 `http` 与 `cookies`，展开会原样抄进来）。
 - **登记表** `SourceRegistry`（`apps/server/src/subscriptions/registry.ts`，建在 `AppRuntime.sourceRegistry`）：一个来源键一个主人，`register` 认领键后 `await source.start(ctx)`，`start` 抛了就放键、错原样抛；回的把手撤登记时放键，`stopQuietly` 调 `source.stop()` 并等它落定（失败只记 warn；最多等 30 秒，到时也往下走），再收来源上下文。`stopQuietly` 仍与适配器登记表共用，但来源登记表会等它。`get` 问键，`list` 按登记先后列全部（会员档位读口用）；对外的来源视图带 `descriptor`、`searchCreators`、`fetchProfile`、可选的 `fetchVideoViews` / `fetchLiveStatus` / `liveInteractions` / `health` / `auth`，方法逐格转发以保住 `this`。内置来源由 `compose.ts`、拓展来源由装载器经 `pipeline.registerSource` 调同一个登记口（来源上下文由 `createPipelineRuntime` 建，因为作品入口、总线、关停次序都在那里）；`pipeline.dispose()` 改成异步，先停登记过的来源并等在途撤登记落定，再关作品入口。撤销登记时立即取消该来源未送出的作品，退出期间的迟到上报也不能借用重新登记的同名来源。
+- **观看限制**由来源通过 `SourceDescriptor.supportsLiveAccessCheck` 声明，拓展从修订 15 起可在清单订阅段设置。面板按声明显示过滤开关，聚合中只要有成员支持就可统一设置。实际过滤读取同场 `details.isRestricted`，缺省保留已知状态，只有明确受限时才跳过推送。
 - **名单**是 `sourceSubscriptionViews`（`subscriptions/source-subscriptions.ts`）算出来的，全仓只有这一个算法，每次现算、别缓存：只取身份落在这个来源上、**启用中**的订阅；`features` 是按全局默认折好的开关（聚合覆盖全局，成员再覆盖聚合），不看有没有目标；同一个人遗留的重复订阅合成一条、`features` 取并集，`monitorsLive` 取或。只有同一条订阅需要监听直播且启用了「不推送受限直播」，才为该身份标记 `needsLiveAccessCheck`。拓展适配器只转交公开字段。条目按第一次出现的先后排列。作品开关关着的人**也在名单里**（只是 `features` 里没有 `post`）：名单只按启用与否列，开着哪些由 `features` 说，「查不查」由来源照它自己定 —— B 站动态轮询的 `postAnchors` 只含 `features` 有 `post` 的人，B 站的关注同步也只对这些人做（3a-31，见下「关注同步」）。
 - **「名单可能变了」**有两路：`subscription-changed`，与 `config-changed` 里 `globals` 那一档（全局特性开关变了要重算，不去列举哪个输入变了）。两路都无条件叫全部回调，宿主不替来源去重；每个回调单独 `try/catch`，一个抛了不影响排在后面的。来源自己对比新旧名单，没有进出就什么都不做。
 - **上报**：`ctx.reportPost(externalId, report)` 按身份 `listByIdentity` 取全部订阅，逐条交一份 `PostEvent`（`postNoun` 取描述符的）给作品入口；没有订阅就记 debug 丢掉，来源已停下还在上报则记 error 丢掉。停用的、作品开关关着的不在这里筛，入口按订阅现折设置再查一次（这就是「核心收到上报后兜底再查一次」）。
@@ -82,12 +83,20 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 
 ## 资料与头像
 
+**变更提醒**按来源声明的能力展示。个人资料、直播间资料的总开关各自批量切换可用子项，只支持一项时直接显示该项。订阅的 `pausedChanges.defaults` 和 `pausedChanges.targets` 分别记住默认设置和各自定义目标暂停前的选择，聚合编辑同样按成员保存。恢复时只启用来源仍支持的项目。逐项关闭最后一项后，若该目标已无路由且没有暂停前的选择，`pausedChanges.targets[targetId] = []` 保留绑定。再开总开关会全选该组可用子项，显式移除目标才解除绑定。监听和投递仍按七项独立的特性开关和路由判断。旧目标只有在勾选全部旧订阅项且没有附加项覆盖时才跟随新增项目。
+
+个人资料使用 `fetchProfile`，固定房间资料经 `reportLive({ kind: "room" })` 独立上报，不创建直播场次。七项各自记录首次有效值。关闭某项、停用成员或暂停聚合会撤销对应的记录，恢复时不追发。持续启用的项目跨重启继续比较。
+
+开始拉取个人资料或收到上报时，按项记下当前启用周期。重新开启后，旧请求的结果不能建立或覆盖新一轮的比较值。来源返回的缓存粉丝团名仅供展示，只有本次查询确认的名称参与比较。头像和固定封面的版本各自与图库引用分开记录，下载失败后补图不重复提醒。
+
+B 站来源只在同一身份至少有一条启用中的订阅开了封面提醒时，经 `ctx.fetchImage` 抓取主播设置的固定封面。来源按身份复用同一版本的下载和图库引用，图床或签名变化不影响版本。上报只带 `coverRevision` 和 `cover.ref`，抓图失败时只带版本，下轮重试。该身份关闭封面提醒或来源停止时，来源清空对应的内存缓存，恢复后首次刷新重新抓图。直播卡的封面和实时截图仍独立选取。
+
 **资料缓存**是 `SubscriptionStateStore`（`apps/server/src/runtime/subscription-state-store.ts`，`<数据根>/runtime/subscription-state.json`，按订阅 id）里的 `cachedProfile: CreatorProfile { name, avatar?, bio?, followers?, fanClubName?, refreshedAt }`。它**不是配置**：写它不发 `config-changed`（那一档会重建路由表、通知拓展、让来源 reconcile），面板看得见的名字 / 头像 / 粉丝变了才经 `runtime/profile-cache.ts` 合并发 `subscription-profiles-changed`。`GET /api/subscriptions` 在 `subscriptionView` 里把它 join 进 视图。
 
 | | B 站 | 拓展 |
 |---|---|---|
 | 新建时 | 路由调 `ProfileRefresh.refreshSubscription` 立刻经来源 `fetchProfile` 刷这一条，失败不回滚新建 | 面板把解析门里挑中的候选（`{ id, name, avatar?, fans? }`，头像是 data URL）预填成 `SubscriptionCreateRequest` 的 `cachedProfile { name, avatarUrl?, followers? }`，随 `POST /api/subscriptions` 交进来（data URL 是个网址，所以放 `avatarUrl`），`seedExtensionProfile` 经资料缓存写口的 `seed` 种资料：排在同一条队里，轮到时还没有资料才种、头像这时才存进图库；拓展收到新建通知就先报了的不动 |
-| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），粉丝牌名从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
+| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），开启粉丝团名称提醒时按需查询粉丝牌名，其他时候从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
 | 头像存的是 | `avatar`：抓进图库的引用；头像来源地址与引用记在 B 站自己的 `ctx.state` 的 `profile:<uid>`（`bilibili/profile.ts` 的 `syncProfileAvatar`：480 宽、第一帧、webp 的缩放版，缩放版抓不到不回退原图）。只给订阅名单里的人抓头像、写状态；地址与引用没变就不重抓。核心资料缓存不存 `avatarUrl` | `avatar`：图库引用 `ImageRef`，面板从 `/api/images/<ref>` 取；没有头像就**缺着 `avatar`**，不写空串。**卡片也读它**：动态与直播出卡时按订阅 id 读 `cachedProfile.avatar`（缺键就是没有），动态外层作者、开播 / 直播中 / 下播、会员、醒目留言卡的主播头像都读这一格，出卡时零网络 |
 | `followers` | 资料刷新来的粉丝数 | 可缺 —— 缺了写 0 就是在面板上印一句「0 粉丝」的假话 |
 
@@ -125,7 +134,7 @@ schema 在 `packages/internal/src/schema/extension-manifest.ts`，接受 1.0 契
 
 ### 契约档位与契约小号（决策 18 / 59）
 
-- `EXTENSION_API_RANGE = { min: 1, current: 1, revision: 5 }`。按实际使用的能力声明修订号，省略按 0。安装、发现、装载与市场共享版本判断，包内清单仍需通过 1.0 的严格校验。同号旧格式解析失败记 `unreadable`，旧 2/3 大档记 `incompatible`。[修订号能力表](../../packages/extension/DEVELOPMENT.md#版本与工程)
+- `EXTENSION_API_RANGE = { min: 1, current: 1, revision: 15 }`。按实际使用的能力声明修订号，省略按 0。安装、发现、装载与市场共享版本判断，包内清单仍需通过 1.0 的严格校验。同号旧格式解析失败记 `unreadable`，旧 2/3 大档记 `incompatible`。[修订号能力表](../../packages/extension/DEVELOPMENT.md#版本与工程)
 - 公开 SDK 首版的开发契约为 1/0；同为1/0的开发包无法按数字区分，不保留旧格式兼容。以后正式发布后的契约演进仍须回ADR-0019决策59审议，不能用本片起号规则替未来变更默认豁免。
 - 守卫 `packages/internal/src/schema/__tests__/extension-contract-shape.test.ts`：当前清单、译文、视图、当前的三种上报、搜人候选、直播拉取结果与来源健康这几份 zod 转成 JSON Schema 算摘要，与 `PINNED_REVISION` **成对**钉住，形状一动就红，报错里写着该怎么改（发过版 → 抬小号 + 更新摘要与 `PINNED_REVISION`；没发版 → 只更新摘要；新摘要照 Received 填）。以后加一份拓展交给 BN 的 schema，就往它的 `CONTRACT` 表里加一行。
 - ⚠️ 守卫**看不见的**：`refine` / `superRefine` 里的规矩、`checkExtensionReport` 的逐格丢弃/截断、ctx 多一个方法（纯 TS）。放宽这些同样要抬小号，自己想。

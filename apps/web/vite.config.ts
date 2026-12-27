@@ -32,12 +32,12 @@ export default defineConfig({
 				codeSplitting: {
 					groups: [
 						{
-							// 同一种语言的面板和共享词典可一起缓存，切换语言仍是同步的。
+							// 同语言、同语气的面板和共享词典一起缓存。平实和女仆文案分包，切换仍同步。
 							debugName: "locale-dictionaries",
 							tags: ["$initial"],
 							name(id) {
-								const locale = /\/locales\/([^/.]+)(?:\.maid)?\.json$/.exec(id)?.[1];
-								return locale ? `locale-${locale}` : null;
+								const dictionary = /\/locales\/([^/.]+(?:\.maid)?)\.json$/.exec(id)?.[1];
+								return dictionary ? `locale-${dictionary}` : null;
 							},
 						},
 						// 仅归并首屏静态依赖，后续路由及其专用依赖仍由动态 import 加载。

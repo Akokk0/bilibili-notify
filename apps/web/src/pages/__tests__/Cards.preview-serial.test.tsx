@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * 回归测试 —— 全家福的四张卡不许一起打出去。
+ * 回归测试 —— 全家福的五张卡不许一起打出去。
  *
  * 用户报告(0.5.1 升级后):卡片页四格里第一张出图正常,另外三张全是「渲染失败 ·
  * Failed to fetch」,而服务端日志一路「渲染完成」,没有任何错误。
@@ -72,14 +72,14 @@ describe("全家福预览的请求节奏", () => {
 
 		renderCards();
 
-		// 第一张未返回时只能有一个请求。继续记录到整组都已发出，防止后面三张并发。
+		// 第一张未返回时只能有一个请求。继续记录到整组都已发出，防止后面四张并发。
 		await waitFor(() => expect(previewBodies()).toHaveLength(1), { timeout: 3000 });
 		held.open();
-		await waitFor(() => expect(previewBodies()).toHaveLength(4), { timeout: 3000 });
+		await waitFor(() => expect(previewBodies()).toHaveLength(5), { timeout: 3000 });
 		expect(peak).toBe(1);
 	});
 
-	it("全部放行后四种卡片一个不落", async () => {
+	it("全部放行后五种卡片一个不落", async () => {
 		vi.mocked(api.post).mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,xx" });
 
 		renderCards();
@@ -87,7 +87,7 @@ describe("全家福预览的请求节奏", () => {
 		await waitFor(
 			() => {
 				const kinds = new Set(previewBodies().map(({ kind }) => kind));
-				expect(kinds).toEqual(new Set(["live", "post", "superchat", "membership"]));
+				expect(kinds).toEqual(new Set(["live", "post", "superchat", "membership", "change"]));
 			},
 			{ timeout: 5000 },
 		);

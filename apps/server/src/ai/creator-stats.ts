@@ -41,7 +41,11 @@ export function createCreatorStatsReader(deps: {
 				days,
 				timezoneOffsetMinutes(deps.timezone(), new Date()),
 			);
-			const row = rows.find((r) => r.subscriptionId === subscriptionId);
+			const row = rows.find(
+				(r) =>
+					r.subscriptionId === subscriptionId ||
+					r.members?.some((m) => m.subscriptionId === subscriptionId),
+			);
 			if (!row) return undefined;
 			return {
 				followers: row.followers,
