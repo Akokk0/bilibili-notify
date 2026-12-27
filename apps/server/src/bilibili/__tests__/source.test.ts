@@ -613,7 +613,7 @@ describe("createBiliSource", () => {
 		);
 
 		expect(result).toMatchObject({ ok: true, name: "阿甲", followers: 7 });
-		expect(fetchUserCard).toHaveBeenCalledWith("1");
+		expect(fetchUserCard).toHaveBeenCalledWith("1", expect.any(AbortSignal));
 		expect(state.get("profile:1")).toEqual({});
 		await source.stop();
 	});
@@ -645,6 +645,44 @@ describe("createBiliSource", () => {
 		).toMatchObject({ ok: false, code: "rate_limited" });
 		expect(fetchUserUpstat).toHaveBeenCalledTimes(2);
 		await source.stop();
+	});
+
+	it("来源停止时取消在途粉丝牌请求，迟到的结果不写资料状态", async () => {
+		vi.useFakeTimers();
+		const { deps, login } = makeDeps({
+			setTimeout: (fn, ms) => {
+				const timer = setTimeout(fn, ms);
+				return { dispose: () => clearTimeout(timer) };
+			},
+		});
+		const fan = deferred<Awaited<ReturnType<Api["fetchUpDetails"]>>>();
+		const fetchUpDetails = vi.fn<Api["fetchUpDetails"]>(() => fan.promise);
+		login.api = {
+			...login.api,
+			fetchUserCard: async () => ok({ data: { card: { name: "阿甲", face: "" } } }),
+			fetchUpDetails,
+		} as unknown as Api;
+		const source = createBiliSource(deps);
+		const { ctx, state } = makeCtx();
+		ctx.subscriptions = () => [
+			{ externalId: "1", monitorsLive: false, features: new Set(["fanClubName"]) },
+		];
+		await source.start(ctx);
+		const request = source.fetchProfile(
+			{ sourceKey: "bilibili", externalId: "1" },
+			new AbortController().signal,
+		);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(fetchUpDetails).toHaveBeenCalledTimes(1);
+		await source.stop();
+		expect(fetchUpDetails.mock.calls[0]?.[1]?.aborted).toBe(true);
+		expect(await request).toMatchObject({ ok: false, code: "unavailable" });
+		fan.resolve({ code: 0, data: { medal_name: "迟到" } } as Awaited<
+			ReturnType<Api["fetchUpDetails"]>
+		>);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(state.get("profile:1")).toBeUndefined();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it("累计视频播放量要求登录，成功只交真实累计值，空响应不当成零", async () => {

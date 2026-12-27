@@ -57,9 +57,9 @@ export function liveDetailsFromRoomInfo(
 	const shortId = countOf(data?.short_id);
 	const roomId = countOf(data?.room_id);
 	return present({
-		title: text(data?.title) || undefined,
+		title: text(data?.title).trim() || undefined,
 		cover,
-		category: text(data?.area_name) || undefined,
+		category: text(data?.area_name).trim() || undefined,
 		url:
 			shortId !== undefined || roomId !== undefined
 				? buildRoomLink({ short_id: shortId ?? 0, room_id: roomId ?? 0 })

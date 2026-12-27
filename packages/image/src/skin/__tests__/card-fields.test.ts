@@ -205,6 +205,7 @@ function wordCloudProps(over: Partial<WordCloudCardInput> = {}): WordCloudCardIn
 
 /** 七种卡的「样样都有」夹具。 */
 const FULL: Record<CardKind, () => CardFields> = {
+	change: () => cardFieldsOf("change", { creator: { name: "test" }, label: "test", time: "test" }),
 	live: () => cardFieldsOf("live", liveProps()),
 	post: () =>
 		cardFieldsOf("post", dynamicProps(dynamicNode({ video: NODE_VIDEO, images: FULL_PICS }))),
@@ -217,6 +218,7 @@ const FULL: Record<CardKind, () => CardFields> = {
 
 /** 七种卡的「什么都没有」夹具:可选字段全缺、作品卡的 node 上没有标签、视频与图。 */
 const EMPTY: Record<CardKind, () => CardFields> = {
+	change: () => cardFieldsOf("change", { creator: { name: "" }, label: "", time: "" }),
 	live: () => cardFieldsOf("live", emptyLiveProps()),
 	post: () =>
 		cardFieldsOf(

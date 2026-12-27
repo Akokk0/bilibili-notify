@@ -29,6 +29,11 @@ export class RoomSession {
 	private watchedNumber?: number;
 	private lastViewersReportAt = 0;
 	private lastLiveStart = 0;
+	/** 请求发出之后收到的实时字段不能被旧快照覆盖。 */
+	private roomVersion = { title: 0, category: 0 };
+	get roomRevision() {
+		return this.roomVersion;
+	}
 	private lastEndAt = 0;
 
 	constructor(
@@ -128,6 +133,25 @@ export class RoomSession {
 	private onEvent(event: RoomEvent): void | Promise<void> {
 		if (!this.connection.alive) return;
 		switch (event.kind) {
+			case "room-change": {
+				const title = event.title.trim();
+				const category = event.areaName?.trim();
+				if (!title && !category) return;
+				this.roomVersion = {
+					title: this.roomVersion.title + Number(!!title),
+					category: this.roomVersion.category + Number(!!category),
+				};
+				const details = { ...(title && { title }), ...(category && { category }) };
+				this.ctx.source.reportLive(this.room.externalId, { kind: "room", details });
+				if (this.state.isLive && (!this.pending || this.pending.phase === "access")) {
+					this.ctx.source.reportLive(this.room.externalId, {
+						kind: "status",
+						isLive: true,
+						details,
+					});
+				}
+				return;
+			}
 			case "watched":
 				return this.onViewers(event.num);
 			case "live-start":

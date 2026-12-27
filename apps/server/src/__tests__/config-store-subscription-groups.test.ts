@@ -274,6 +274,50 @@ describe("聚合订阅", () => {
 		expect(reopened.getSubscriptions("effective").map((s) => s.enabled)).toEqual([true, false]);
 	});
 
+	it("聚合可保存和清除成员暂停前的变更项，拒绝覆盖并发编辑", async () => {
+		const store = await open();
+		const account = sub("1");
+		await store.upsertSubscription(account);
+		const group = {
+			id: randomUUID(),
+			name: "主播",
+			enabled: true,
+			avatarSubscriptionId: account.id,
+			overrides: {},
+			tagIds: [],
+		};
+		const base = { routing: account.routing, extraTargets: account.extraTargets };
+		const pausedChanges: Subscription["pausedChanges"] = { defaults: ["profileBio", "liveArea"] };
+		const paused = { ...base, pausedChanges };
+		await store.createSubscriptionGroup(group, [account.id], {
+			deliveries: [{ id: account.id, before: base, after: paused }],
+		});
+		expect(store.getSubscription(account.id)?.pausedChanges).toEqual(pausedChanges);
+
+		// 旧调用只改路由，不带记忆字段。
+		await store.patchSubscriptionGroup(group.id, {}, undefined, {
+			deliveries: [{ id: account.id, before: base, after: base }],
+		});
+		expect(store.getSubscription(account.id)?.pausedChanges).toEqual(pausedChanges);
+
+		await expect(
+			store.patchSubscriptionGroup(group.id, { enabled: false }, undefined, {
+				deliveries: [
+					{
+						id: account.id,
+						before: { ...base, pausedChanges: { defaults: ["profileName"] } },
+						after: base,
+					},
+				],
+			}),
+		).rejects.toMatchObject({ code: "conflict" });
+		expect(store.getSubscriptionGroups()[0]?.enabled).toBe(true);
+		await store.patchSubscriptionGroup(group.id, {}, undefined, {
+			deliveries: [{ id: account.id, before: paused, after: base }],
+		});
+		expect(store.getSubscription(account.id)?.pausedChanges).toBeUndefined();
+	});
+
 	it("deliveries 可原子更新成员 features 与受限直播过滤并保留其他 liveStart 覆盖", async () => {
 		const store = await open();
 		const account = {

@@ -14,6 +14,7 @@ import {
 import { isGcmBlob } from "@bilibili-notify/storage";
 import { z } from "zod";
 import { t } from "../i18n/index.js";
+import { upgradeChangeRouting } from "../migration/change-routing.js";
 import { BACKUP_SALT_BYTES, type EncryptedSecrets } from "./crypto.js";
 import { BackupRejectedError } from "./rejected-error.js";
 
@@ -36,7 +37,7 @@ import { BackupRejectedError } from "./rejected-error.js";
 
 export const BACKUP_FORMAT = "bilibili-notify-backup" as const;
 /**
- * 25 = 聚合订阅附带独立定时锐评配置 roastSchedule（ADR-0059 修订）。24 / 23 由导入入口逐版转换。
+ * 25 = 聚合订阅附带独立定时锐评配置 roastSchedule（ADR-0059 修订），订阅路由增加变更提醒。24 / 23 由导入入口转换。
  * 24 = 订阅附带聚合表，成员以 subscriptionGroupId 引用。上一版由导入入口转换（ADR-0059）。
  * 23 = 联网搜索开关改为 `ai.search.scenes.{post,live,roast}` 以后导出的备份；旧 `engines.dynamic` 不再由现代schema读取。
  * 22 = 文字模板只存改过的以后导出的备份(设置 `defaults.templates` 里没改过的文字格不在,读时按当前语言取出厂;
@@ -197,7 +198,7 @@ const encrypted = z.object({
  *   - `schemaVersion` newer than {@link BACKUP_SCHEMA_VERSION} → refuse (a newer
  *     export may carry fields/semantics this build cannot safely apply; never
  *     silently down-migrate).
- *   - Only version 23 has an upgrade path. A pre-1.0 backup carries 0.x shapes
+ *   - Only versions 23 and 24 have an upgrade path. A pre-1.0 backup carries 0.x shapes
  *     only the migrator understands (ADR-0022 决策 6).
  *
  * Use this on the JSON body of an import request (already parsed by the HTTP
@@ -287,17 +288,15 @@ function assertGroupSections(
 /** 只转换已解密的业务数据。缺订阅与显式空订阅在覆盖时含义不同。 */
 export function upgradeBackupSections(version: number, sections: BackupSections): BackupSections {
 	assertGroupSections(version, sections);
-	if (version === 23 && sections.subscriptions) return { ...sections, subscriptionGroups: [] };
-	if (version === 24 && sections.subscriptionGroups) {
-		return {
-			...sections,
-			subscriptionGroups: sections.subscriptionGroups.map((group) => ({
-				...group,
-				roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
-			})),
-		};
-	}
-	return sections;
+	if (!sections.subscriptions || (version !== 23 && version !== 24)) return sections;
+	const upgraded = { ...sections, subscriptions: sections.subscriptions.map(upgradeChangeRouting) };
+	if (version === 23) upgraded.subscriptionGroups = [];
+	else if (sections.subscriptionGroups)
+		upgraded.subscriptionGroups = sections.subscriptionGroups.map((group) => ({
+			...group,
+			roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE),
+		}));
+	return upgraded;
 }
 
 /** Parse a backup document from JSON text, then {@link validateBackup} it. */

@@ -261,7 +261,7 @@ function createInProcessSource(options: InProcessOptions = {}): {
 		color: "#336699",
 		icon: `data:image/png;base64,${IN_PROCESS_TIER_ICON_BASE64}`,
 		searchAccepts: ["id", "name"],
-		supportedFeatures: ["post", "liveStart", "liveEnd", "membership"],
+		supportedFeatures: ["post", "liveStart", "liveEnd", "membership", "liveCover", "profileName"],
 		supportedExtras: ["atAllPost", "liveSummary"],
 		featureHints: { post: "Probe post hint", liveEnd: "Probe end hint" },
 		postTemplates: { postVideo: "{name} · probe video" },

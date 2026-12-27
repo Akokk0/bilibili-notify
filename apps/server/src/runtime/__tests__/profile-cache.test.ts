@@ -9,10 +9,18 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Logger, Subscription } from "@bilibili-notify/internal";
+import {
+	DEFAULT_FEATURE_FLAGS,
+	makeEmptySubscription,
+	type Logger,
+	type LiveRoomProfile,
+	type Subscription,
+} from "@bilibili-notify/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createChangeBaselines } from "../change-baselines.js";
 import { createNodeMessageBus } from "../message-bus.js";
 import { createProfileCacheWriter, type ProfileCacheWriter } from "../profile-cache.js";
+import { updateRoomProfile } from "../room-profile.js";
 import {
 	createSubscriptionStateStore,
 	type SubscriptionStateStore,
@@ -30,7 +38,9 @@ let bus: ReturnType<typeof createNodeMessageBus>;
 let subscriptionState: SubscriptionStateStore;
 let keep: ReturnType<typeof vi.fn<(ref: string) => Promise<boolean>>>;
 let writer: ProfileCacheWriter;
+let subscription: Subscription;
 let announced: string[][];
+const changes = vi.fn();
 /** 已经被删掉的订阅;写口提交前现查它。默认谁都在,删订阅的测试把 id 加进来。 */
 let gone: Set<string>;
 
@@ -40,11 +50,24 @@ beforeEach(async () => {
 	subscriptionState = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
 	keep = vi.fn(async () => true);
 	gone = new Set();
+	changes.mockClear();
+	subscription = makeEmptySubscription({
+		id: A,
+		identity: { sourceKey: "example", externalId: "1" },
+	});
+	subscription.overrides.features = {
+		profileName: true,
+		profileAvatar: true,
+		profileBio: true,
+		fanClubName: true,
+	};
 	writer = createProfileCacheWriter({
+		pushChange: changes,
 		bus,
 		subscriptionState,
 		images: { keep },
-		subscription: (id) => (gone.has(id) ? undefined : ({ id } as Subscription)),
+		subscription: (id) => (gone.has(id) ? undefined : { ...subscription, id }),
+		listSubscriptions: () => (gone.has(A) ? [] : [subscription]),
 		logger: makeLogger(),
 		coalesceMs: 30,
 	});
@@ -61,17 +84,179 @@ afterEach(async () => {
 	await rm(dataDir, { recursive: true, force: true });
 });
 
+async function restartWriter(defaultFeatures?: () => typeof DEFAULT_FEATURE_FLAGS) {
+	await writer.close();
+	await subscriptionState.close();
+	subscriptionState = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
+	await subscriptionState.load();
+	writer = createProfileCacheWriter({
+		pushChange: changes,
+		bus,
+		subscriptionState,
+		images: { keep },
+		subscription: () => subscription,
+		listSubscriptions: () => [subscription],
+		defaultFeatures,
+		logger: makeLogger(),
+	});
+}
+
 describe("profile-cache", () => {
+	it("重启后首次刷新前关掉再开启全局改名提醒，不补推停用期间的变化", async () => {
+		await writer.prepareWrite(A)({ name: "甲" });
+		subscription.overrides.features = {};
+		let profileName = true;
+		await restartWriter(() => ({ ...DEFAULT_FEATURE_FLAGS, profileName }));
+		for (profileName of [false, true]) bus.emit("config-changed", { scope: "globals" });
+		await writer.prepareWrite(A)({ name: "乙" });
+		await writer.prepareWrite(A)({ name: "丙" });
+		expect(changes.mock.calls.map(([ev]) => [ev.before, ev.after])).toEqual([["乙", "丙"]]);
+	});
+
+	it("头像换图时下载失败也通知一次，保留旧头像，补图不重复通知", async () => {
+		await writer.prepareWrite(A)({ avatar: OLD_AVATAR, avatarRevision: "v1" });
+		await writer.prepareWrite(A)({ avatarRevision: "v2" });
+		expect(subscriptionState.get(A)?.cachedProfile?.avatar).toBe(OLD_AVATAR);
+		expect(changes.mock.calls.map(([ev]) => [ev.feature, ev.image.ref])).toEqual([
+			["profileAvatar", undefined],
+		]);
+		await writer.prepareWrite(A)({ avatarRevision: "v2" });
+		const avatar = "b".repeat(64) + ".png";
+		await writer.prepareWrite(A)({ avatarRevision: "v2", avatar });
+		await writer.prepareWrite(A)({ avatarRevision: "v3", avatar });
+		expect(subscriptionState.get(A)?.cachedProfile?.avatar).toBe(avatar);
+		expect(changes).toHaveBeenCalledOnce();
+	});
+
+	it.each([OLD_AVATAR, "c".repeat(64) + ".png"])(
+		"取图失败后再次换头像，不能用旧缓存去重或对比 %s",
+		async (avatar) => {
+			await writer.prepareWrite(A)({ avatar: OLD_AVATAR, avatarRevision: "v1" });
+			await writer.prepareWrite(A)({ avatarRevision: "v2" });
+			await restartWriter();
+			await writer.prepareWrite(A)({ avatar, avatarRevision: avatar === OLD_AVATAR ? "v1" : "v3" });
+			expect(changes.mock.calls.map(([ev]) => [ev.image.ref, ev.previousImage])).toEqual([
+				[undefined, undefined],
+				[avatar, undefined],
+			]);
+		},
+	);
+
+	it("缓存的粉丝团名可供展示，但查询恢复后仍与上次确认的名字比较", async () => {
+		await writer.prepareWrite(A)({ fanClubName: "旧牌" });
+		await writer.prepareWrite(A)({ fanClubName: "新牌", fanClubNameFromCache: true });
+		expect(subscriptionState.get(A)?.cachedProfile?.fanClubName).toBe("新牌");
+		expect(changes).not.toHaveBeenCalled();
+		await restartWriter();
+		await writer.prepareWrite(A)({ fanClubName: "新牌" });
+		await writer.prepareWrite(A)({ fanClubName: "新牌" });
+		expect(changes.mock.calls.map(([event]) => [event.before, event.after])).toEqual([
+			["旧牌", "新牌"],
+		]);
+	});
+
+	it("成员暂停恢复后各项资料独立建立基线，缺项和沿用的头像不算首次取值", async () => {
+		await writer.prepareWrite(A)({
+			name: "甲",
+			avatar: OLD_AVATAR,
+			bio: "旧签名",
+			fanClubName: "旧牌",
+		});
+		for (const enabled of [false, true]) {
+			subscription.enabled = enabled;
+			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+		}
+		const avatar = "b".repeat(64) + ".png";
+		await writer.prepareWrite(A)({ followers: 10 });
+		await writer.prepareWrite(A)({ name: "乙", bio: "" });
+		await writer.prepareWrite(A)({ name: "丙", avatar, fanClubName: "新牌" });
+		await writer.prepareWrite(A)({ avatar: OLD_AVATAR, bio: "新签名", fanClubName: "终牌" });
+		expect(changes.mock.calls.map(([v]) => [v.feature, v.before, v.image?.ref ?? v.after])).toEqual(
+			[
+				["profileName", "乙", "丙"],
+				["profileAvatar", undefined, OLD_AVATAR],
+				["profileBio", "", "新签名"],
+				["fanClubName", "新牌", "终牌"],
+			],
+		);
+	});
+
+	it("改名提醒重开后立刻重启，忽略此前排队的资料，签名继续与上次比较", async () => {
+		await writer.prepareWrite(A)({ name: "甲", bio: "原签名" });
+		const pending = writer.prepareWrite(A)({ name: "排队中" });
+		for (const profileName of [false, true]) {
+			subscription.overrides.features = { profileName, profileBio: true };
+			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+		}
+		await pending;
+		await restartWriter();
+		await writer.prepareWrite(A)({ name: "乙", bio: "新签名" });
+		await writer.prepareWrite(A)({ name: "丙" });
+		expect(changes.mock.calls.map(([event]) => [event.before, event.after])).toEqual([
+			["原签名", "新签名"],
+			["乙", "丙"],
+		]);
+	});
+
+	it("重新开启后先收到新上报，迟到的旧请求不能覆盖已确认的昵称", async () => {
+		const late = writer.prepareWrite(A);
+		for (const profileName of [false, true]) {
+			subscription.overrides.features = { profileName };
+			bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+		}
+		await writer.prepareWrite(A)({ name: "新昵称" });
+		await late({ name: "旧昵称", followers: 17 });
+		await writer.prepareWrite(A)({ name: "新昵称" });
+		expect(changes).not.toHaveBeenCalled();
+		expect(subscriptionState.get(A)?.cachedProfile?.followers).toBe(17);
+	});
+
+	it("签名清空后缺项不覆盖空值，重启再填也能提醒", async () => {
+		await writer.prepareWrite(A)({ name: "甲" });
+		await writer.prepareWrite(A)({ bio: "旧签名" });
+		expect(changes).not.toHaveBeenCalled();
+		await writer.prepareWrite(A)({ bio: "" });
+		await writer.prepareWrite(A)({ followers: 2 });
+		await restartWriter();
+		await writer.prepareWrite(A)({ bio: "新签名" });
+		await writer.prepareWrite(A)({ bio: "新签名" });
+		expect(changes.mock.calls.map(([event]) => [event.before, event.after])).toEqual([
+			["旧签名", ""],
+			["", "新签名"],
+		]);
+		expect(subscriptionState.get(A)?.bioCleared).toBeUndefined();
+	});
+
+	it("只报告已知字段的变化，跳过首次资料、补齐、重复值和丢失的图库引用", async () => {
+		await writer.prepareWrite(A)({ name: "甲", avatar: OLD_AVATAR, bio: "签名" });
+		await writer.prepareWrite(A)({ fanClubName: "旧牌", followers: 10 });
+		expect(changes).not.toHaveBeenCalled();
+		const avatar = "b".repeat(64) + ".png";
+		const update = { name: "乙", avatar, bio: "", fanClubName: "新牌" };
+		await writer.prepareWrite(A)(update);
+		await writer.prepareWrite(A)(update);
+		keep.mockResolvedValue(false);
+		await writer.prepareWrite(A)({ followers: 11 });
+		expect(changes.mock.calls[1]?.[0].previousImage).toBe(OLD_AVATAR);
+		expect(changes.mock.calls.map(([v]) => [v.feature, v.before, v.image?.ref ?? v.after])).toEqual(
+			[
+				["profileName", "甲", "乙"],
+				["profileAvatar", undefined, avatar],
+				["profileBio", "签名", ""],
+				["fanClubName", "旧牌", "新牌"],
+			],
+		);
+	});
 	it("展示账号独立保存和更新，省略保留、空串清除且变化会通知界面", async () => {
-		expect(await writer.write(A, { name: "名字", displayId: "public_42" })).toBe(true);
+		expect(await writer.prepareWrite(A)({ name: "名字", displayId: "public_42" })).toBe(true);
 		expect(subscriptionState.get(A)?.cachedProfile?.displayId).toBe("public_42");
-		expect(await writer.write(A, { displayId: "public_43" })).toBe(true);
+		expect(await writer.prepareWrite(A)({ displayId: "public_43" })).toBe(true);
 		expect(subscriptionState.get(A)?.cachedProfile?.displayId).toBe("public_43");
-		expect(await writer.write(A, { bio: "更新简介" })).toBe(false);
+		expect(await writer.prepareWrite(A)({ bio: "更新简介" })).toBe(false);
 		expect(subscriptionState.get(A)?.cachedProfile?.displayId).toBe("public_43");
-		expect(await writer.write(A, { displayId: "" })).toBe(true);
+		expect(await writer.prepareWrite(A)({ displayId: "" })).toBe(true);
 		expect(subscriptionState.get(A)?.cachedProfile?.displayId).toBeUndefined();
-		expect(await writer.write(A, { displayId: "public_44" })).toBe(true);
+		expect(await writer.prepareWrite(A)({ displayId: "public_44" })).toBe(true);
 		await subscriptionState.close();
 		const reopened = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
 		await reopened.load();
@@ -90,7 +275,7 @@ describe("profile-cache", () => {
 			},
 		});
 
-		expect(await writer.write(A, { name: "新名字" })).toBe(true);
+		expect(await writer.prepareWrite(A)({ name: "新名字" })).toBe(true);
 		expect(subscriptionState.get(A)?.cachedProfile).toMatchObject({
 			name: "新名字",
 			avatar: OLD_AVATAR,
@@ -99,9 +284,9 @@ describe("profile-cache", () => {
 			fanClubName: "旧粉丝团",
 		});
 
-		expect(await writer.write(A, { bio: "新简介", followers: 2, fanClubName: "新粉丝团" })).toBe(
-			true,
-		);
+		expect(
+			await writer.prepareWrite(A)({ bio: "新简介", followers: 2, fanClubName: "新粉丝团" }),
+		).toBe(true);
 		expect(subscriptionState.get(A)?.cachedProfile).toMatchObject({
 			name: "新名字",
 			avatar: OLD_AVATAR,
@@ -116,7 +301,7 @@ describe("profile-cache", () => {
 		await subscriptionState.patch(A, {
 			cachedProfile: { name: "甲", avatar: OLD_AVATAR, refreshedAt: "old" },
 		});
-		await writer.write(A, { name: "新甲" });
+		await writer.prepareWrite(A)({ name: "新甲" });
 		expect(keep).toHaveBeenCalledWith(OLD_AVATAR);
 		expect(subscriptionState.get(A)?.cachedProfile?.avatar).toBe(OLD_AVATAR);
 
@@ -125,7 +310,7 @@ describe("profile-cache", () => {
 			cachedProfile: { name: "乙", avatar: OLD_AVATAR, refreshedAt: "old" },
 		});
 		keep.mockResolvedValueOnce(false);
-		await writer.write(B, { name: "新乙" });
+		await writer.prepareWrite(B)({ name: "新乙" });
 		expect(subscriptionState.get(B)?.cachedProfile).not.toHaveProperty("avatar");
 	});
 
@@ -134,13 +319,13 @@ describe("profile-cache", () => {
 			cachedProfile: { name: "甲", followers: 1, refreshedAt: "old" },
 		});
 
-		expect(await writer.write(A, { followers: 2 })).toBe(true);
-		expect(await writer.write(A, { avatar: OLD_AVATAR })).toBe(true);
-		expect(await writer.write(A, { bio: "新简介" })).toBe(false);
+		expect(await writer.prepareWrite(A)({ followers: 2 })).toBe(true);
+		expect(await writer.prepareWrite(A)({ avatar: OLD_AVATAR })).toBe(true);
+		expect(await writer.prepareWrite(A)({ bio: "新简介" })).toBe(false);
 	});
 
 	it("没有旧资料又没给名字、简介、粉丝时,只写空名字与刷新时间,不写假的 0", async () => {
-		expect(await writer.write(A, {})).toBe(true);
+		expect(await writer.prepareWrite(A)({})).toBe(true);
 		const profile = subscriptionState.get(A)?.cachedProfile;
 		expect(profile).toMatchObject({ name: "" });
 		expect(profile?.refreshedAt).toBeTypeOf("string");
@@ -151,8 +336,8 @@ describe("profile-cache", () => {
 	});
 
 	it("空简介不是一格数据,bio 为空串时结果里没有 bio", async () => {
-		await writer.write(A, { name: "甲", bio: "旧简介" });
-		await writer.write(A, { bio: "" });
+		await writer.prepareWrite(A)({ name: "甲", bio: "旧简介" });
+		await writer.prepareWrite(A)({ bio: "" });
 		expect(subscriptionState.get(A)?.cachedProfile).not.toHaveProperty("bio");
 	});
 
@@ -172,8 +357,8 @@ describe("profile-cache", () => {
 			return true;
 		});
 
-		const first = writer.write(A, { name: "拉的" });
-		const second = writer.write(A, { name: "报的", avatar: NEW_AVATAR, fanClubName: "团" });
+		const first = writer.prepareWrite(A)({ name: "拉的" });
+		const second = writer.prepareWrite(A)({ name: "报的", avatar: NEW_AVATAR, fanClubName: "团" });
 		release();
 		await Promise.all([first, second]);
 
@@ -198,7 +383,7 @@ describe("profile-cache", () => {
 			return true;
 		});
 
-		const pending = writer.write(A, { name: "拉的" });
+		const pending = writer.prepareWrite(A)({ name: "拉的" });
 		await vi.waitFor(() => expect(keep).toHaveBeenCalledWith(OLD_AVATAR));
 		gone.add(A);
 		await subscriptionState.prune([]);
@@ -254,7 +439,7 @@ describe("profile-cache 新建时种资料(seed)", () => {
 	});
 
 	it("排在同一订阅先排进来的写后面:先报的那次写完,种资料看见了就不动", async () => {
-		const reported = writer.write(A, { name: "先报的" });
+		const reported = writer.prepareWrite(A)({ name: "先报的" });
 		const build = vi.fn(async () => ({ name: "候选" }));
 		const seeded = writer.seed(A, build);
 
@@ -272,4 +457,101 @@ describe("profile-cache 新建时种资料(seed)", () => {
 		expect(build).not.toHaveBeenCalled();
 		expect(subscriptionState.get(A)).toBeUndefined();
 	});
+});
+
+function roomWriter(store: SubscriptionStateStore) {
+	const baselines = createChangeBaselines({
+		field: "roomBaselines",
+		store,
+		bus,
+		logger: makeLogger(),
+		defaults: () => ({
+			...DEFAULT_FEATURE_FLAGS,
+			liveTitle: true,
+			liveArea: true,
+			liveCover: true,
+		}),
+		subscription: () => subscription,
+		listSubscriptions: () => [subscription],
+	});
+	const controller = new AbortController();
+	return {
+		report: (details: LiveRoomProfile) =>
+			updateRoomProfile(store, changes, A, details, controller.signal, baselines.capture(A), keep),
+		dispose() {
+			controller.abort();
+			baselines.dispose();
+		},
+	};
+}
+
+it("房间资料独立落盘，重启后仅提醒实际变化，局部更新、重复上报不误报", async () => {
+	const first = roomWriter(subscriptionState);
+	await first.report({ title: "旧标题", category: "聊天", coverRevision: "v1" });
+	first.dispose();
+	const restored = createSubscriptionStateStore({ dataRoot: dataDir, logger: makeLogger() });
+	await restored.load();
+	expect(restored.get(A)?.roomBaselines).toEqual(["liveTitle", "liveArea", "liveCover"]);
+	expect(restored.get(A)?.cachedLiveRoom).toEqual({
+		title: "旧标题",
+		category: "聊天",
+		coverRevision: "v1",
+	});
+	const next = roomWriter(restored);
+	await next.report({ coverRevision: "v1" });
+	expect(changes).not.toHaveBeenCalled();
+	await next.report({ title: "新标题" });
+	const details = { title: "新标题", category: "音乐", coverRevision: "v2" };
+	await next.report(details);
+	await next.report(details);
+	expect(changes.mock.calls.map(([v]) => [v.feature, v.before, v.after])).toEqual([
+		["liveTitle", "旧标题", "新标题"],
+		["liveArea", "聊天", "音乐"],
+		["liveCover", undefined, undefined],
+	]);
+	next.dispose();
+	await restored.close();
+});
+
+it("来源只给图库引用也能比较固定封面，补报相同图片不重复提醒", async () => {
+	const room = roomWriter(subscriptionState);
+	const second = "b".repeat(64) + ".png";
+	for (const ref of [OLD_AVATAR, second, second]) {
+		await room.report({ cover: { ref } });
+	}
+	expect(
+		changes.mock.calls.map(([event]) => [event.feature, event.previousImage, event.image.ref]),
+	).toEqual([["liveCover", OLD_AVATAR, second]]);
+	expect(await subscriptionState.listImageRefs()).toEqual([second]);
+	room.dispose();
+});
+
+it("固定封面只存当前引用，同图换版本不提醒，获取失败后补图不重推", async () => {
+	const room = roomWriter(subscriptionState);
+	const second = "b".repeat(64) + ".png";
+	const report = (coverRevision: string, ref?: string) =>
+		room.report({ coverRevision, ...(ref && { cover: { ref } }) });
+	await report("a", OLD_AVATAR);
+	await report("a", OLD_AVATAR);
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
+	await report("b", OLD_AVATAR);
+	expect(changes).not.toHaveBeenCalled();
+	await report("c", second);
+	expect(keep).toHaveBeenCalledWith(OLD_AVATAR);
+	expect(changes.mock.calls[0]?.[0]).toMatchObject({
+		previousImage: OLD_AVATAR,
+		image: { ref: second },
+	});
+	expect(await subscriptionState.listImageRefs()).toEqual([second]);
+	await report("d");
+	expect(await subscriptionState.listImageRefs()).toEqual([]);
+	await report("d", OLD_AVATAR);
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
+	expect(changes).toHaveBeenCalledTimes(2);
+	keep.mockImplementationOnce(async () => {
+		room.dispose();
+		return true;
+	});
+	await report("e", second);
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
 });

@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import {
+	type ChangeKey,
 	type CreatorProfile,
 	createSerialQueue,
 	type ImageRef,
+	type LiveRoomProfile,
 	type Logger,
 } from "@bilibili-notify/internal";
 import { atomicWriteJson } from "@bilibili-notify/storage";
@@ -32,12 +34,28 @@ import { dataPath } from "./roots.js";
  * passthrough.
  */
 export interface SubscriptionState {
+	/** 只记录本次连续启用期间已取到值的字段。资料和房间各随自己的缓存原子更新。 */
+	profileBaselines?: ChangeKey[];
+	roomBaselines?: ChangeKey[];
 	/**
 	 * Cached B-station public profile mirror for UI display. ProfileRefresh-owned.
 	 * 拓展订阅那一支由来源上下文的 `reportProfile` 写(`reported-profiles.ts`,ADR-0019 决策 7 / 62),头像存进图库、
 	 * 这里只放引用(`avatar`);所以这座仓是图库的一家引用方,见 {@link SubscriptionStateStore.listImageRefs}。
 	 */
 	cachedProfile?: CreatorProfile;
+	/** 来源最近观察到的头像版本，取图失败时仍用它去重。 */
+	avatarRevision?: string;
+	/** 面板展示的图片对应的版本。取图失败时保留旧图，但不能拿它参与下一次变更对比。 */
+	avatarImageRevision?: string;
+	/** 只有来源本次确认的粉丝团名才参与变更比较，展示缓存可能来自其他请求。 */
+	confirmedFanClubName?: string;
+	/** 房间资料跨场次保留。固定封面只存来源提供的版本和图库引用。 */
+	cachedLiveRoom?: Pick<LiveRoomProfile, "title" | "category"> & {
+		coverRevision?: string;
+		cover?: ImageRef;
+	};
+	/** 资料缓存不保留空签名。记录来源明确给过空串，重启后仍能区分首次取得与重新填写。 */
+	bioCleared?: true;
 }
 
 export interface SubscriptionStateStore {
@@ -61,7 +79,7 @@ export interface SubscriptionStateStore {
 	load(): Promise<void>;
 	/**
 	 * 所有订阅资料里存进图库的头像(去重)—— 图库清扫要的「这一家引用着谁」,装配时登记成引用方交出去。
-	 * 两支订阅的 `avatar` 都算;B 站头像的来源网址不在核心资料缓存里,不算。
+	 * 资料头像和直播间固定封面都算;B 站头像的来源网址不在核心资料缓存里,不算。
 	 *
 	 * 读的是内存里最新的那一份(patch 在写盘之前就换了它)。还没载入就被问,先把盘上的载进来再答 ——
 	 * 清扫要是赶在开机载入之前,拿一份空名单去删图,所有拓展订阅的头像过了宽限期就没了。
@@ -200,6 +218,8 @@ export function createSubscriptionStateStore(
 				const avatar = record.cachedProfile?.avatar;
 				// 盘上是裸 JSON.parse 读出来的,不是字符串的不当引用。
 				if (typeof avatar === "string") refs.add(avatar);
+				const cover = record.cachedLiveRoom?.cover;
+				if (typeof cover === "string") refs.add(cover);
 			}
 			return [...refs];
 		},

@@ -13,7 +13,7 @@ import { makeEmptySubscription, type Subscription } from "../../types/domain";
 import type { GlobalSettings } from "../../types/globals";
 import Cards from "../Cards";
 import { makeDefaults, makeSource } from "../rules/__tests__/fixtures";
-import { editPreview, previewBodies, setupCards } from "./cards-fixture";
+import { previewBodies, setupCards } from "./cards-fixture";
 
 vi.mock("../../services/api", () => ({
 	api: {
@@ -208,7 +208,7 @@ describe("Cards 聚合订阅与三层继承", () => {
 		);
 		renderCardsAt("/cards");
 		const tab = await screen.findByText("B站楚河");
-		await editPreview(() => fireEvent.click(tab));
+		fireEvent.click(tab);
 
 		expect(await screen.findByText("跟随聚合（极光）")).toBeTruthy();
 		expect(screen.getByText(/优先继承聚合「楚河聚合」，再继承全局/)).toBeTruthy();
@@ -236,7 +236,7 @@ describe("Cards 聚合订阅与三层继承", () => {
 		);
 	});
 
-	it("多平台聚合预览：直播用头像成员(抖音)，醒目留言用支持成员(B站)", async () => {
+	it("多平台聚合预览：直播用头像成员(抖音)，醒目留言和变更卡用支持成员(B站)", async () => {
 		setupApi(makeGroup());
 		renderCardsAt("/cards?group=group-1");
 		await screen.findByText("仅作用于聚合「楚河聚合」，未开启的项跟随全局，成员自己的设置优先。");
@@ -250,6 +250,9 @@ describe("Cards 聚合订阅与三层继承", () => {
 				);
 				expect(live).toBeDefined();
 				expect(sc).toBeDefined();
+				expect(previewBodies("change").map((b) => b.content?.subscriptionId)).toContain(
+					BILI_MEMBER.id,
+				);
 			},
 			{ timeout: 2500 },
 		);

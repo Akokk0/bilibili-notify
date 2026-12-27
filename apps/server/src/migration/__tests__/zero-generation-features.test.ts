@@ -23,7 +23,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { makeDefaultGlobalSettings, type PushTarget } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
-import { useZeroSandbox } from "./support.js";
+import { CHANGE_FLAGS_OFF, EMPTY_CHANGE_ROUTES, useZeroSandbox } from "./support.js";
 import { makeZeroGlobals, withoutZeroBilibiliApp } from "./zero-fixtures.js";
 
 const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
@@ -201,8 +201,8 @@ describe("0.x 推送特性老形状 → 迁移器接缝", () => {
 			expect(await readFile(join(sandbox.zero, "state", name), "utf8"), name).toBe(text);
 		}
 
-		// 新代里的**文件本身**已经是最新的形状(不只是开机读得进来)。
-		const globalsOnDisk = await sandbox.readConfig<{ defaults: { features: unknown } }>(
+		// 冻结的 0.x 迁移产物是格式 1，变更提醒在配置仓装载时补齐。
+		const globalsOnDisk = await sandbox.readConfig<{ defaults: { features: Row } }>(
 			"settings/core.json",
 		);
 		// `liveStreaming` 是直播拆键(⑬d)补的:开播开着、pushTime 是出厂的 0 → 关。
@@ -256,14 +256,15 @@ describe("0.x 推送特性老形状 → 迁移器接缝", () => {
 
 		// 配置仓开机读出来的也是最新的形状。
 		const store = await sandbox.load();
-		expect(store.getGlobals().defaults.features).toEqual(globalsOnDisk.defaults.features);
+		expect(store.getGlobals().defaults.features).toEqual({
+			...globalsOnDisk.defaults.features,
+			...CHANGE_FLAGS_OFF,
+		});
 		const subs = store.getSubscriptions();
 		expect(subs.map((s) => s.id).sort()).toEqual([SUB_ID, EXT_SUB_ID].sort());
 		const sub = subs.find((s) => s.id === SUB_ID);
 		expect(sub).toMatchObject({
 			identity: { sourceKey: "bilibili", externalId: "12345" },
-			// 下播目标 = 下播 ∪ 词云 ∪ 总结;老键不留。
-			routing: { post: [T1], liveStart: [T1, T2], liveEnd: [T1, T2] },
 			extraTargets: {
 				atAllPost: { [T1]: true },
 				atAllLiveStart: { [T2]: false },
@@ -272,16 +273,18 @@ describe("0.x 推送特性老形状 → 迁移器接缝", () => {
 			},
 			overrides: { features: { liveEnd: true, extras: { wordcloud: true, atAllPost: true } } },
 		});
-		expect(Object.keys(sub?.routing ?? {}).sort()).toEqual([
-			"liveEnd",
-			"liveStart",
-			"liveStreaming",
-			"membership",
-			"post",
-			"superchat",
-			"viewerChat",
-			"viewerEnter",
-		]);
+		// 下播目标合并词云和总结，旧路由里两个目标都只选了部分内容。
+		expect(sub?.routing).toEqual({
+			post: [T1],
+			liveStart: [T1, T2],
+			liveStreaming: [T1, T2],
+			liveEnd: [T1, T2],
+			membership: [],
+			superchat: [],
+			viewerChat: [],
+			viewerEnter: [],
+			...EMPTY_CHANGE_ROUTES,
+		});
 		expect(subs.find((s) => s.id === EXT_SUB_ID)).toMatchObject({
 			identity: { sourceKey: "douyin", externalId: "MS4wLjABAAAA-sec_uid" },
 			overrides: { features: { liveEnd: false, extras: { wordcloud: false } } },
@@ -296,9 +299,7 @@ describe("0.x 推送特性老形状 → 迁移器接缝", () => {
 		const report = await sandbox.migrate();
 
 		expect(report.rewritten).toContain("config/settings/core.json");
-		const onDisk = await sandbox.readConfig<{ defaults: { features: unknown } }>(
-			"settings/core.json",
-		);
+		const onDisk = await sandbox.readConfig<{ defaults: { features: Row } }>("settings/core.json");
 		expect(onDisk.defaults.features).toEqual({
 			post: true,
 			liveStart: true,
@@ -313,7 +314,10 @@ describe("0.x 推送特性老形状 → 迁移器接缝", () => {
 		expect(await readFile(join(sandbox.zero, "state", "globals.json"), "utf8")).toBe(original);
 
 		const store = await sandbox.load();
-		expect(store.getGlobals().defaults.features).toEqual(onDisk.defaults.features);
+		expect(store.getGlobals().defaults.features).toEqual({
+			...onDisk.defaults.features,
+			...CHANGE_FLAGS_OFF,
+		});
 	});
 
 	it("0.x 最新形状的设置与订阅(没有老代的东西要迁):只剩 1.0 的改名;订阅的别的格原样过去,只有身份收进 identity", async () => {

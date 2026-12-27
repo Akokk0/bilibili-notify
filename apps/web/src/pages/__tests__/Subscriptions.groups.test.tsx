@@ -439,6 +439,74 @@ it("聚合卡标题旁按平台去重显示 logo，启用计数在头像行右�
 	expect(within(screen.getByRole("dialog")).queryByText("前往高级规则")).toBeNull();
 });
 
+it("聚合成员只改了暂停前的选择，也会分别保存两组子项", async () => {
+	await renderGroup(true);
+	fireEvent.click(screen.getByText("楚河"));
+	const d = within(screen.getByRole("dialog"));
+	fireEvent.click(d.getByText("推送目标"));
+	fireEvent.click(d.getAllByRole("button", { name: "编辑订阅项" })[0] as HTMLElement);
+	const toggle = (label: string) =>
+		fireEvent.click(d.getByRole("button", { name: `${label} · UP甲` }));
+	toggle("资料变更提醒");
+	toggle("个人资料");
+	toggle("个人资料 · 昵称");
+	toggle("个人资料 · 签名");
+	toggle("个人资料 · 粉丝团名称");
+	toggle("个人资料");
+	toggle("直播间资料");
+	toggle("直播间资料 · 分区");
+	toggle("直播间资料");
+	fireEvent.click(d.getByText("保存更改"));
+	const original = { routing: BILI.routing, extraTargets: BILI.extraTargets };
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [
+				{
+					id: BILI.id,
+					before: original,
+					after: {
+						...original,
+						pausedChanges: { defaults: ["profileAvatar", "liveTitle", "liveCover"] },
+					},
+				},
+			],
+		}),
+	);
+});
+
+it("聚合成员逐项关完提醒仍绑定目标，重新管理时可显式移除", async () => {
+	const member = named(makeEmptySubscription({ sourceKey: "bilibili", externalId: "222" }), "UP乙");
+	member.routing.liveArea = ["target"];
+	const openTargets = async (account: Subscription) => {
+		await renderGroup(true, account);
+		fireEvent.click(screen.getByText("楚河"));
+		const dialog = within(screen.getByRole("dialog"));
+		fireEvent.click(dialog.getByText("推送目标"));
+		return dialog;
+	};
+	const dialog = await openTargets(member);
+	fireEvent.click(dialog.getByLabelText("资料变更提醒 · UP乙"));
+	fireEvent.click(dialog.getByLabelText("直播间资料 · 分区 · UP乙"));
+	fireEvent.click(dialog.getByText("保存更改"));
+	const empty = { routing: { ...member.routing, liveArea: [] }, extraTargets: member.extraTargets };
+	const bound = { ...empty, pausedChanges: { targets: { target: [] } } };
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [{ id: member.id, before: { ...empty, routing: member.routing }, after: bound }],
+		}),
+	);
+	cleanup();
+	const reopened = await openTargets({ ...member, ...bound });
+	expect(reopened.getByText("1 / 2 个成员")).toBeTruthy();
+	fireEvent.click(reopened.getByLabelText("移除 UP乙 的目标"));
+	fireEvent.click(reopened.getByText("保存更改"));
+	await waitFor(() =>
+		expect(api.patch).toHaveBeenCalledWith("/api/subscriptions/groups/group-1", {
+			deliveries: [{ id: member.id, before: bound, after: empty }],
+		}),
+	);
+});
+
 it("已接收全部内容但单独开启 @全体的成员，重新管理时仍显示自定义并可恢复跟随", async () => {
 	const member = structuredClone(EXT);
 	for (const list of Object.values(member.routing)) list.push("target");

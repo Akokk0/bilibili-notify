@@ -1,6 +1,6 @@
 import type { AiToolProvider } from "./ai-tool";
 import type { AuthState } from "./auth-state";
-import type { ExtraKey, FeatureKey } from "./features";
+import type { BASE_FEATURE_KEYS, ExtraKey, FeatureKey } from "./features";
 import type { Identity } from "./identity";
 import type { ImageRef } from "./image-ref";
 import type { LinkResolver } from "./link-preview";
@@ -57,7 +57,7 @@ export interface SourceDescriptor {
 	/** 支持哪些特性:面板的特性开关只列这几种;订阅上「开没开」才叫 `features`。 */
 	supportedFeatures: readonly FeatureKey[];
 	/** 特性开关的小字；只覆盖显示，不声明能力。不给时由核心推导中性默认。 */
-	featureHints?: Partial<Record<FeatureKey, string>>;
+	featureHints?: Partial<Record<(typeof BASE_FEATURE_KEYS)[number], string>>;
 	/** 支持的附加项;不给就不露。拓展清单在 1.0 不开放这一格。 */
 	supportedExtras?: readonly ExtraKey[];
 	/** 会员体系:卡片预览按它找档、示例卡取最低一档。没有会员体系的来源不写。 */
@@ -87,8 +87,8 @@ export interface SourceContext extends IntegrationContext {
 	/** 交一条作品。没有返回值;判新、去重、限流归来源。 */
 	reportPost(externalId: string, report: PostReport): void;
 	/**
-	 * 交一条直播信号(开播、直播状态、下播),发生了就报。没有返回值;宿主按身份展开成这个人名下每一条订阅的一份,
-	 * 判场次、断流接续、出卡、推送都归核心。图一律先 `storeImage` 存进图库再带引用。时刻写 ISO;`startedAt` /
+	 * 交一条直播信号(房间资料、开播、直播状态、下播),发生了就报。没有返回值;宿主按身份展开成这个人名下每一条订阅的一份,
+	 * 判场次、断流接续、出卡、推送都归核心。房间资料独立于场次，固定封面先存进图库再交引用。时刻写 ISO;`startedAt` /
 	 * `endedAt` 解析不出、下播没带 `endedAt`、来源已停下的上报被丢弃并记错误。
 	 */
 	reportLive(externalId: string, report: LiveSignalReport): void;
@@ -214,6 +214,13 @@ export interface CreatorProfileReport {
 	fanClubName?: string;
 }
 
+/** 仅内部来源的轮询结果。图片下载失败仍可按不含地址的版本标识检测头像变化。 */
+export interface SourceProfileReport extends CreatorProfileReport {
+	avatarRevision?: string;
+	/** 查询没有返回新值时，可以继续展示旧牌名，但不能把它当成这轮的观察结果。 */
+	fanClubNameFromCache?: true;
+}
+
 /** 订阅源搜人输入框接受的输入种类;提示句按这份声明拼(contract 的 `creatorSearchHint`),不让来源自己写一句。 */
 export const CREATOR_SEARCH_KINDS = ["id", "link", "name"] as const;
 export type CreatorSearchKind = (typeof CREATOR_SEARCH_KINDS)[number];
@@ -270,7 +277,7 @@ export interface Source {
 	 * 当一时的、下一轮照问;撞了风控整轮刹车是来源自己的事。`signal` 中止(宿主不等了)后来源应尽快收手。
 	 * 核心对同一来源串行调用。
 	 */
-	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<CreatorProfileReport>>;
+	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<SourceProfileReport>>;
 	/** 创作者全部视频的累计播放量。仅显式开启统计后调用；缺失或失败不能返回零。 */
 	fetchVideoViews?(identity: Identity, signal: AbortSignal): Promise<Result<{ views: number }>>;
 	/**

@@ -1,5 +1,5 @@
 import {
-	type CreatorProfileReport,
+	type SourceProfileReport,
 	createSerialQueue,
 	type Disposable,
 	type FollowersRefreshEntry,
@@ -47,7 +47,7 @@ export interface ProfileRefreshOptions {
 	/**
 	 * 与女仆回落共用同一个来源闸的 `fetchProfile`:超时、抛错收口、同一来源串行都在这里。
 	 */
-	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<CreatorProfileReport>>;
+	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<SourceProfileReport>>;
 	serviceCtx: ServiceContext;
 	isStatsEnabled(): boolean;
 }
@@ -194,7 +194,8 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	/** 拉一条在册来源的订阅;失败只跳过这一条,资料缓存保持上一次的数。 */
 	async function refreshOne(sub: Subscription): Promise<void> {
 		const identity = subscriptionIdentityOf(sub);
-		let result: Result<CreatorProfileReport>;
+		const write = opts.profileCache.prepareWrite(sub.id);
+		let result: Result<SourceProfileReport>;
 		try {
 			result = await opts.fetchProfile(identity, opts.serviceCtx.signal);
 		} catch (err) {
@@ -236,13 +237,15 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		}
 		let changed = false;
 		try {
-			changed = await opts.profileCache.write(sub.id, {
+			changed = await write({
 				name: profile.name,
 				...(profile.displayId === undefined ? {} : { displayId: profile.displayId }),
 				...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
+				...(profile.avatarRevision !== undefined && { avatarRevision: profile.avatarRevision }),
 				...(profile.bio === undefined ? {} : { bio: profile.bio }),
 				...(profile.followers === undefined ? {} : { followers: profile.followers }),
 				...(profile.fanClubName === undefined ? {} : { fanClubName: profile.fanClubName }),
+				...(profile.fanClubNameFromCache && { fanClubNameFromCache: true }),
 			});
 		} catch (err) {
 			logger.warn(logText("log.profile.writeFailed"), { identity, error: err });

@@ -1,5 +1,5 @@
 import {
-	type CreatorProfileReport,
+	type SourceProfileReport,
 	createSerialGate,
 	fail,
 	type Identity,
@@ -198,7 +198,7 @@ export function fetchSourceProfile(
 	deps: FetchSourceProfileDeps,
 	identity: Identity,
 	signal?: AbortSignal,
-): Promise<Result<CreatorProfileReport>> {
+): Promise<Result<SourceProfileReport>> {
 	const fetchProfile = deps.sources.get(identity.sourceKey)?.fetchProfile;
 	return fetchSourceMember(
 		deps,

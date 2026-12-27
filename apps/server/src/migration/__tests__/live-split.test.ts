@@ -23,7 +23,7 @@ import {
 	splitGlobalLiveSettings,
 	splitSubscriptionLiveSettings,
 } from "../live-split.js";
-import { useZeroSandbox } from "./support.js";
+import { EMPTY_CHANGE_ROUTES, useZeroSandbox } from "./support.js";
 import {
 	makeZeroGlobals,
 	zeroBiliRow,
@@ -258,7 +258,10 @@ describe("直播拆键 · 迁移器接缝", () => {
 		expect(((await subscriptionRow(EXT_SUB_ID)).routing as Obj).liveStreaming).toEqual([T2]);
 
 		const store = await sandbox.load();
-		expect(store.getSubscriptions().find((s) => s.id === SUB_ID)?.routing).toEqual(routing);
+		expect(store.getSubscriptions().find((s) => s.id === SUB_ID)?.routing).toEqual({
+			...routing,
+			...EMPTY_CHANGE_ROUTES,
+		});
 	});
 
 	it("订阅覆盖 pushTime 0、全局 3 → 这条写 features.liveStreaming:false,不写间隔;schedule 空了就删掉", async () => {

@@ -1,4 +1,5 @@
 import {
+	CARD_KIND_NAMES,
 	CARD_SKIN_LIMITS,
 	type CardKind,
 	type CardSkinCard,
@@ -833,6 +834,22 @@ export class ImageRenderer {
 			.catch((e) => {
 				throw new Error(packageText("image.image-renderer.12", { value0: e }));
 			});
+	}
+
+	async generateChangeCard(
+		data: import("./types").ChangeCardInput,
+		opts: CardSkinChoice = {},
+		options?: { priority?: RenderPriority },
+	): Promise<Buffer> {
+		return this.renderWithSkin({
+			kind: "change",
+			title: CARD_KIND_NAMES.change,
+			skinId: this.skinIdOf(opts),
+			skinKnobs: opts.cardSkinKnobs,
+			font: await this.resolveFont(),
+			props: data,
+			priority: options?.priority,
+		});
 	}
 
 	async generateRoastSoloCard(

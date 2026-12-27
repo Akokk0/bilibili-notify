@@ -21,7 +21,7 @@ import {
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
 import { subscriptionPlatformOf } from "../subscription-source";
-import { SubscriptionDialog } from "../SubscriptionDialog";
+import { SubscriptionDialog, type SubscriptionDialogProps } from "../SubscriptionDialog";
 
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
 afterEach(cleanup);
@@ -29,10 +29,7 @@ afterEach(cleanup);
 const biliSub = (): Subscription =>
 	makeEmptySubscription({ sourceKey: "bilibili", externalId: "100" });
 
-function renderDialog(
-	sub: Subscription,
-	extra: Partial<Parameters<typeof SubscriptionDialog>[0]> = {},
-) {
+function renderDialog(sub: Subscription, extra: Partial<SubscriptionDialogProps> = {}) {
 	const onSave = vi.fn();
 	render(
 		<SubscriptionDialog
@@ -61,6 +58,122 @@ function streamingToggle(): HTMLButtonElement {
 	return within(row).getByRole("button") as HTMLButtonElement;
 }
 
+it("只开分区提醒时，关闭直播间资料并保存，重新打开仍只恢复分区", async () => {
+	const sub = biliSub();
+	sub.overrides.features = { liveArea: true };
+	const { onSave } = renderDialog(sub);
+	const toggleRoom = async () => {
+		await userEvent.click(screen.getByRole("button", { name: "资料变更提醒" }));
+		await userEvent.click(screen.getByRole("button", { name: "直播间资料" }));
+	};
+	await toggleRoom();
+	await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+	const paused = onSave.mock.calls[0]?.[0] as Subscription;
+	expect(paused.overrides.features?.liveArea).toBeFalsy();
+	cleanup();
+	renderDialog(JSON.parse(JSON.stringify(paused)));
+	await toggleRoom();
+	expect(isOn(screen.getByRole("button", { name: "直播间资料 · 分区" }))).toBe(true);
+	expect(isOn(screen.getByRole("button", { name: "直播间资料 · 标题" }))).toBe(false);
+	expect(isOn(screen.getByRole("button", { name: "直播间资料 · 封面" }))).toBe(false);
+});
+
+it("来源每组各支持一项时，直接切换单项，不显示重复的总开关", async () => {
+	const sub = biliSub();
+	const platform = subscriptionPlatformOf(sub.identity, [makeSource()]);
+	const { onSave } = renderDialog(sub, {
+		platform: { ...platform, features: ["profileName", "liveArea"] },
+	});
+	const panel = screen.getByRole("button", { name: "资料变更提醒" });
+	await userEvent.click(panel);
+	expect(screen.queryByRole("button", { name: /^(个人资料|直播间资料)$/ })).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "昵称变更" }));
+	await userEvent.click(screen.getByRole("button", { name: "直播分区变更" }));
+	expect(panel.textContent).toContain("2/2");
+	await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+	expect(onSave.mock.calls[0]?.[0].overrides.features).toEqual({
+		profileName: true,
+		liveArea: true,
+	});
+});
+
+it("来源只支持一项，关闭自定义目标的唯一提醒后再编辑，目标仍可恢复", async () => {
+	const sub = biliSub();
+	sub.routing.liveArea = ["room"];
+	const platform = subscriptionPlatformOf(sub.identity, [makeSource()]);
+	const options: Partial<SubscriptionDialogProps> = {
+		platform: { ...platform, features: ["liveArea"] },
+		targets: [
+			{ id: "room", name: "测试群", connectionId: "conn", kind: "endpoint", enabled: true },
+		],
+	};
+	const { onSave } = renderDialog(sub, options);
+	const toggle = async () => {
+		await userEvent.click(screen.getByRole("button", { name: "资料变更提醒 · 测试群" }));
+		await userEvent.click(screen.getByRole("button", { name: "直播分区变更 · 测试群" }));
+		await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+	};
+	await toggle();
+	const saved = onSave.mock.calls[0]?.[0];
+	expect(saved.routing.liveArea).toEqual([]);
+	cleanup();
+	const reopened = renderDialog(saved, options);
+	await toggle();
+	expect(reopened.onSave.mock.calls[0]?.[0]).toEqual(sub);
+});
+
+it("个人资料与直播变更各自默认关闭，只保存选中的两项", async () => {
+	const { onSave } = renderDialog(biliSub());
+	const panel = screen.getByRole("button", { name: "资料变更提醒" });
+	expect(panel.getAttribute("aria-expanded")).toBe("false");
+	expect(panel.textContent).toContain("0/7");
+	expect(screen.queryByRole("button", { name: "个人资料" })).toBeNull();
+	await userEvent.click(panel);
+	const profile = screen.getByRole("button", { name: "个人资料" });
+	const profileItems = ["昵称", "头像", "签名", "粉丝团名称"].map((label) =>
+		screen.getByRole("button", { name: `个人资料 · ${label}` }),
+	);
+	expect(isOn(profile)).toBe(false);
+	for (const item of profileItems) expect(item.hasAttribute("disabled")).toBe(true);
+	await userEvent.click(profile);
+	for (const item of profileItems) expect(isOn(item)).toBe(true);
+	for (const item of profileItems) await userEvent.click(item);
+	expect(isOn(profile)).toBe(false);
+	expect(panel.textContent).toContain("0/7");
+	await userEvent.click(profile);
+	for (const item of profileItems) {
+		if (item.getAttribute("aria-label") !== "个人资料 · 签名") await userEvent.click(item);
+	}
+	const master = screen.getByRole("button", { name: "直播间资料" });
+	const child = (label: string) => screen.getByRole("button", { name: `直播间资料 · ${label}` });
+	expect(isOn(master)).toBe(false);
+	const controls = ["标题", "分区", "封面"].map(child);
+	for (const control of controls) expect(control.hasAttribute("disabled")).toBe(true);
+	await userEvent.click(master);
+	for (const control of controls) {
+		expect(control.hasAttribute("disabled")).toBe(false);
+		expect(isOn(control)).toBe(true);
+	}
+	await userEvent.click(child("标题"));
+	await userEvent.click(child("封面"));
+	await userEvent.click(master);
+	expect(child("分区")).toBe(controls[1]);
+	for (const control of controls) expect(control.hasAttribute("disabled")).toBe(true);
+	await userEvent.click(master);
+	expect(isOn(child("标题"))).toBe(false);
+	expect(isOn(child("分区"))).toBe(true);
+	expect(isOn(child("封面"))).toBe(false);
+	await userEvent.click(panel);
+	expect(panel.textContent).toContain("2/7");
+	expect(panel.textContent).toContain("签名变更");
+	expect(panel.textContent).toContain("直播分区变更");
+	expect(screen.queryByRole("button", { name: "直播间资料" })).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: /保存/ }));
+	expect(onSave.mock.calls[0]?.[0].overrides.features).toEqual({
+		profileBio: true,
+		liveArea: true,
+	});
+});
 describe("SubscriptionDialog · B 站订阅的「直播中」", () => {
 	it("直播组里开播之后多一行「直播中」,小字写明它是开播后隔几小时再提醒一次;出厂是关的", () => {
 		renderDialog(biliSub());
@@ -129,6 +242,7 @@ describe("SubscriptionDialog · 拓展订阅的「直播中」", () => {
 			}),
 		]);
 		renderDialog(extSub(), { platform });
+		expect(screen.queryByRole("button", { name: "资料变更提醒" })).toBeNull();
 		expect(screen.getByText("直播中")).toBeTruthy();
 		expect(screen.getByText("开播后每隔几小时再提醒一次")).toBeTruthy();
 	});

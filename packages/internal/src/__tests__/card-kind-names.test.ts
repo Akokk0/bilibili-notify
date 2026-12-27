@@ -77,7 +77,7 @@ export function kindNameEntries(path: string, text?: string, strongOnly = false)
  * 特性键(`post` / `membership` / `superchat`……)与卡种键重名、名字也撞(「动态」「上舰」「SC」),所以一张**特性名**表
  * 三个键全中并不是抄了卡种表。只有这四个键是卡种独有的 —— 凑够三个键且里头至少有一个独有的,才算抄了一张卡种表。
  */
-const KIND_ONLY_KEYS = new Set<string>(["live", "roastBoard", "roastSolo", "wordcloud"]);
+const KIND_ONLY_KEYS = new Set<string>(["change", "live", "roastBoard", "roastSolo", "wordcloud"]);
 const TABLE_THRESHOLD = 3;
 
 /** 这几个键够不够算「又抄了一张卡种表」。 */
@@ -86,11 +86,11 @@ export function looksLikeKindTable(keys: string[]): boolean {
 }
 
 describe("卡种中文名的表", () => {
-	it("全名与短名:键恰好是七种卡;事件名:恰好是按事件推的四种", () => {
+	it("全名与短名:键恰好是八种卡;事件名:恰好是按事件推的五种", () => {
 		expect(Object.keys(CARD_KIND_NAMES).sort()).toEqual([...CARD_KINDS].sort());
 		expect(Object.keys(CARD_KIND_SHORT_NAMES).sort()).toEqual([...CARD_KINDS].sort());
 		expect(Object.keys(CARD_KIND_EVENT_NAMES).sort()).toEqual(
-			["live", "membership", "post", "superchat"].sort(),
+			["change", "live", "membership", "post", "superchat"].sort(),
 		);
 	});
 

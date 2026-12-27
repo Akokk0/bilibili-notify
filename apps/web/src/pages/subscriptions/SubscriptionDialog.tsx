@@ -4,6 +4,12 @@ import type {
 	SubscriptionCreateRequest,
 } from "@bilibili-notify/contract";
 import { creatorAccountLabel } from "@bilibili-notify/contract";
+import {
+	CHANGE_KEYS,
+	type ChangeKey,
+	PROFILE_CHANGE_KEYS,
+	LIVE_CHANGE_KEYS,
+} from "@bilibili-notify/internal/features";
 import { formatCount } from "@bilibili-notify/internal/format";
 import { DEFAULT_LIVE_START } from "@bilibili-notify/internal/live-monitor";
 import { isPrivateTarget } from "@bilibili-notify/internal/push-target";
@@ -21,7 +27,7 @@ import {
 	Pill,
 	Toggle,
 } from "@bilibili-notify/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { TInput } from "../../components/forms";
 import { DescriptorIcon } from "../../components/platform-meta";
 import { TargetLabel, targetDisplay } from "../../components/target-display";
@@ -59,6 +65,7 @@ import {
 import { resolveTagNames } from "./tag-edit";
 import { TagEditDialog } from "./TagEditDialog";
 
+type FeatureSelection = FeatureKey | readonly ChangeKey[];
 type FeatureGroup = {
 	label: string;
 	keys: ReadonlyArray<{ key: FeatureKey; sub?: string }>;
@@ -69,18 +76,12 @@ const liveStreamingSubOf = () => i18n.t("sourceUi.pages.up.UpDialog.text.1");
 
 const featureGroupsOf = (): ReadonlyArray<FeatureGroup> => [
 	{
-		label: featureLabelOf("post", undefined),
-		keys: [{ key: "post" }],
+		label: i18n.t("sources.alerts.common"),
+		keys: [{ key: "post" }, { key: "liveStart" }, { key: "liveStreaming" }, { key: "liveEnd" }],
 	},
 	{
-		label: i18n.t("extension.reportDiscrepancies.kindLive"),
-		keys: [
-			{ key: "liveStart", sub: i18n.t("sourceUi.pages.up.UpDialog.sub.3") },
-			{ key: "liveStreaming", sub: liveStreamingSubOf() },
-			{ key: "liveEnd" },
-			{ key: "membership" },
-			{ key: "superchat" },
-		],
+		label: i18n.t("sources.alerts.interactions"),
+		keys: [{ key: "membership" }, { key: "superchat" }],
 	},
 	{
 		label: i18n.t("sourceUi.pages.up.UpDialog.label.7"),
@@ -105,11 +106,10 @@ function extrasUnder(feature: FeatureKey): ExtraKey[] {
 function featureGroupsFor(
 	platform: SubscriptionPlatform,
 	visible: readonly FeatureKey[],
-	labelOf: FeatureLabelOf,
 ): ReadonlyArray<FeatureGroup> {
 	return featureGroupsOf()
 		.map((g) => ({
-			label: g.keys.some(({ key }) => key === "post") ? labelOf("post") : g.label,
+			label: g.label,
 			keys: g.keys
 				.filter(({ key }) => visible.includes(key))
 				.map(({ key }) => ({
@@ -262,14 +262,53 @@ function compactFeatures(f: FeaturesOverride): FeaturesOverride | undefined {
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** 总开关只批量切换来源支持的提醒项。记忆与实际推送分开，另一组的选择保持原样。 */
+function changeGroupSelection(
+	items: readonly ChangeKey[],
+	on: boolean,
+	paused: readonly ChangeKey[] | undefined,
+	selected: (key: ChangeKey) => boolean,
+) {
+	const restore = items.filter((key) => paused?.includes(key));
+	const remember = CHANGE_KEYS.filter((key) =>
+		items.includes(key) ? !on && selected(key) : paused?.includes(key),
+	);
+	return { keys: on && restore.length ? restore : items, remember };
+}
+
+function withPausedChanges(
+	sub: Subscription,
+	keys: ChangeKey[] | undefined,
+	targetId?: string,
+): Subscription {
+	const paused = { ...sub.pausedChanges };
+	if (targetId === undefined) {
+		if (keys?.length) paused.defaults = keys;
+		else delete paused.defaults;
+	} else {
+		const targets = { ...paused.targets };
+		// 逐项关完后用空选择保留绑定。再次开启时没有要恢复的子项，按首次开启全选。
+		if (keys && (keys.length || !FEATURE_KEYS.some((k) => sub.routing[k].includes(targetId))))
+			targets[targetId] = keys;
+		else delete targets[targetId];
+		if (Object.keys(targets).length) paused.targets = targets;
+		else delete paused.targets;
+	}
+	return { ...sub, pausedChanges: Object.keys(paused).length ? paused : undefined };
+}
+
 /**
  * 路由不全或单独指定了附加项都属于自定义。显式关闭同样是覆盖。
- * 没有关联任何内容的目标由 sessionAttached 跟踪。
+ * 没有关联任何内容的自定义目标由 pausedChanges.targets 保留。
  */
 export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]): Set<string> {
 	if (!sub) return new Set();
 	const out = new Set<string>();
 	for (const t of targets) {
+		if (sub.pausedChanges?.targets?.[t.id]) {
+			out.add(t.id);
+			continue;
+		}
 		const referenced = FEATURE_KEYS.some((k) => sub.routing[k].includes(t.id));
 		if (!referenced) continue;
 		const incomplete = FEATURE_KEYS.some((k) => !sub.routing[k].includes(t.id));
@@ -291,29 +330,36 @@ export function detachTargetFromDraft(d: Subscription, targetId: string): Subscr
 			extraTargets = { ...extraTargets, [k]: rest };
 		}
 	}
-	return { ...d, routing, extraTargets };
+	return withPausedChanges({ ...d, routing, extraTargets }, undefined, targetId);
 }
 
 function setMemberRoute(
 	d: Subscription,
 	targetId: string,
-	k: FeatureKey,
+	k: FeatureSelection,
 	on: boolean,
 ): Subscription {
-	const list = d.routing[k];
-	const has = list.includes(targetId);
-	const next =
-		on && !has ? [...list, targetId] : !on && has ? list.filter((id) => id !== targetId) : list;
-	const routing = { ...d.routing, [k]: next };
+	const paused = d.pausedChanges?.targets?.[targetId];
+	const { keys, remember } =
+		typeof k === "string"
+			? { keys: [k], remember: paused ?? [] }
+			: changeGroupSelection(k, on, paused, (key) => d.routing[key].includes(targetId));
+	const routing = { ...d.routing };
 	let extraTargets = d.extraTargets;
-	if (!on) {
-		for (const ek of extrasUnder(k)) {
+	for (const key of keys) {
+		const list = routing[key];
+		if (on) {
+			if (!list.includes(targetId)) routing[key] = [...list, targetId];
+			continue;
+		}
+		routing[key] = list.filter((id) => id !== targetId);
+		for (const ek of extrasUnder(key)) {
 			if (!(targetId in extraTargets[ek])) continue;
 			const { [targetId]: _gone, ...rest } = extraTargets[ek];
 			extraTargets = { ...extraTargets, [ek]: rest };
 		}
 	}
-	return { ...d, routing, extraTargets };
+	return withPausedChanges({ ...d, routing, extraTargets }, remember, targetId);
 }
 
 function setMemberExtra(
@@ -356,7 +402,7 @@ export function setMemberMode(
 		for (const k of FEATURE_KEYS) {
 			if (!routing[k].includes(targetId)) clearExtras(k);
 		}
-		return { ...d, routing, extraTargets };
+		return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
 	}
 	let routing = d.routing;
 	for (const k of FEATURE_KEYS) {
@@ -366,15 +412,26 @@ export function setMemberMode(
 	}
 	// 切回 follow:per-target 的附加项显式覆写清掉,回归「跟订阅默认走」。
 	for (const k of FEATURE_KEYS) clearExtras(k);
-	return { ...d, routing, extraTargets };
+	return withPausedChanges({ ...d, routing, extraTargets }, undefined, targetId);
 }
 
 export function setMemberFeature(
 	d: Subscription,
-	k: FeatureKey,
+	k: FeatureSelection,
 	on: boolean,
 	globalFeatures: FeatureFlagValues,
 ): Subscription {
+	if (typeof k !== "string") {
+		// 独立开关没有子项需要记忆，目标则要保留暂停记录，避免唯一一条路由关闭后丢失关联。
+		const { keys, remember } = changeGroupSelection(
+			k,
+			on,
+			d.pausedChanges?.defaults,
+			(key) => k.length > 1 && effFeature(d, key, globalFeatures),
+		);
+		const next = keys.reduce((sub, key) => setMemberFeature(sub, key, on, globalFeatures), d);
+		return withPausedChanges(next, remember);
+	}
 	const { [k]: _drop, ...rest } = d.overrides.features ?? {};
 	const next: FeaturesOverride = on === globalFeatures[k] ? rest : { ...rest, [k]: on };
 	return { ...d, overrides: { ...d.overrides, features: compactFeatures(next) } };
@@ -459,12 +516,13 @@ export function SubscriptionDialog({
 	const targetsByIdMap = useMemo(() => makeTargetsById(targets), [targets]);
 
 	const attachedIds = useMemo(() => {
-		const ids = new Set<string>(sessionAttached);
+		const ids = new Set([...sessionAttached, ...customSet]);
 		if (draft) {
 			for (const k of FEATURE_KEYS) for (const id of draft.routing[k]) ids.add(id);
+			for (const id of Object.keys(draft.pausedChanges?.targets ?? {})) ids.add(id);
 		}
 		return ids;
-	}, [draft, sessionAttached]);
+	}, [draft, sessionAttached, customSet]);
 
 	const attachedTargets = useMemo(
 		() => targets.filter((t) => attachedIds.has(t.id)),
@@ -497,7 +555,7 @@ export function SubscriptionDialog({
 	const visibleFeatures = visibleFeaturesOf(draft, ext);
 	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, ext);
 	const tagNames = resolveTagNames(draft.tagIds, tags ?? []);
-	const featureGroups = featureGroupsFor(ext, visibleFeatures, labelOf);
+	const featureGroups = featureGroupsFor(ext, visibleFeatures);
 	const extrasFor = (feature: FeatureKey): ExtraKey[] =>
 		extrasUnder(feature).filter((k) => ext.supportedExtras.includes(k));
 	// create 模式下 draft 本身就是「待提交」,无论用户改没改字段都视为 dirty——保存按钮
@@ -536,7 +594,7 @@ export function SubscriptionDialog({
 	 *
 	 * value === global default 时删 override,保持 schema 干净。
 	 */
-	function setFeatureEnabled(k: FeatureKey, on: boolean): void {
+	function setFeatureEnabled(k: FeatureSelection, on: boolean): void {
 		setDraft((d) => (d ? setMemberFeature(d, k, on, globalFeatures) : d));
 	}
 
@@ -554,9 +612,7 @@ export function SubscriptionDialog({
 	}
 
 	/**
-	 * Pull a target into the subscription's push list. Follow-mode 默认 = 加进所有 9 个
-	 * features 的 routing(features 总开关之后再单独控制是否实际推送)。这样用户
-	 * 关掉某 feature 再开回来时,这个 target 不会被遗漏。
+	 * 跟随订阅项的目标默认加入所有路由。这样关掉某项再打开时，目标仍能收到推送。
 	 *
 	 * 不再按 effFeature 过滤添加:routing 是「per-target 收哪些 feature」的意图表达,
 	 * 跟 features 总开关解耦,新加 target 默认意图就是「全部都收」。
@@ -610,7 +666,7 @@ export function SubscriptionDialog({
 	 * Side effect:关掉某把主特性时,同步把该 target 从它名下附加项的三态表里删掉
 	 * ——schema 强制「附加项的 key ⊆ 主特性目标」,留着会 parse 失败。
 	 */
-	function toggleRouteForTarget(targetId: string, k: FeatureKey, on: boolean): void {
+	function toggleRouteForTarget(targetId: string, k: FeatureSelection, on: boolean): void {
 		setDraft((d) => (d ? setMemberRoute(d, targetId, k, on) : d));
 	}
 
@@ -630,7 +686,7 @@ export function SubscriptionDialog({
 	/**
 	 * Flip a target between follow and custom mode.
 	 * - To custom: routing 对齐订阅项生效特性(routingAlignedToFeatures)——「从跟随
-	 *   订阅项现状起步」再由用户在矩阵里微调,而非默认全 9 项全开。
+	 *   订阅项现状起步」再由用户在矩阵里微调,避免默认全开。
 	 * - To follow: 把 target 加回所有主特性的 routing，
 	 *   per-target 的附加项显式覆写一并清掉,回归「跟订阅默认走」。
 	 */
@@ -651,12 +707,7 @@ export function SubscriptionDialog({
 		});
 	}
 
-	const staleIds = (() => {
-		const set = new Set<string>();
-		for (const k of FEATURE_KEYS)
-			for (const id of draft.routing[k]) if (!targetsByIdMap.has(id)) set.add(id);
-		return [...set];
-	})();
+	const staleIds = [...attachedIds].filter((id) => !targetsByIdMap.has(id));
 
 	return (
 		<ModalShell
@@ -1009,13 +1060,14 @@ export function SubscriptionFeatureSwitches({
 	globalFeatures: FeatureFlagValues;
 	globalLiveStart: LiveStartSettings;
 	scopeName?: string;
-	onToggleFeature: (k: FeatureKey, on: boolean) => void;
+	onToggleFeature: (k: FeatureSelection, on: boolean) => void;
 	onToggleExtra: (k: ExtraKey, on: boolean) => void;
 	onToggleRestrictedLive: (on: boolean) => void;
 }) {
 	const tx = useT();
 	const labelOf: FeatureLabelOf = (k) => featureLabelOf(k, platform);
-	const featureGroups = featureGroupsFor(platform, visibleFeaturesOf(sub, platform), labelOf);
+	const visible = visibleFeaturesOf(sub, platform);
+	const featureGroups = featureGroupsFor(platform, visible);
 	const extrasFor = (feature: FeatureKey): ExtraKey[] =>
 		extrasUnder(feature).filter((k) => platform.supportedExtras.includes(k));
 	const restrictedLabel = tx("sourceUi.config.field.labels.label.189");
@@ -1071,6 +1123,12 @@ export function SubscriptionFeatureSwitches({
 					</div>
 				</div>
 			))}
+			<ChangeSettings
+				features={visible}
+				scopeName={scopeName}
+				value={(key) => effFeature(sub, key, globalFeatures)}
+				onChange={onToggleFeature}
+			/>
 		</div>
 	);
 }
@@ -1099,6 +1157,129 @@ function BasicRow({
 				{sub ? <div className="mt-0.5 text-bn-xs text-bn-text-secondary">{sub}</div> : null}
 			</div>
 			{children}
+		</div>
+	);
+}
+
+/** 展开只是查看设置。订阅、聚合成员和自定义目标都按各自的选择显示摘要。 */
+function ChangeSettings({
+	features,
+	scopeName,
+	value,
+	onChange,
+}: {
+	features: readonly FeatureKey[];
+	scopeName?: string;
+	value: (key: FeatureKey) => boolean;
+	onChange: (keys: FeatureSelection, on: boolean) => void;
+}) {
+	const tx = useT();
+	const [open, setOpen] = useState(false);
+	const panelId = useId();
+	const items = CHANGE_KEYS.filter((key) => features.includes(key));
+	if (!items.length) return null;
+	const groups = [
+		{
+			title: tx("sources.profileChanges"),
+			hint: tx("sources.profileChanges.hint"),
+			offHint: tx("sources.profileChanges.offHint"),
+			keys: PROFILE_CHANGE_KEYS.filter((key) => features.includes(key)),
+		},
+		{
+			title: tx("sources.roomChanges"),
+			hint: tx("sources.roomChanges.hint"),
+			offHint: tx("sources.roomChanges.offHint"),
+			keys: LIVE_CHANGE_KEYS.filter((key) => features.includes(key)),
+		},
+	].filter(({ keys }) => keys.length);
+	const labels = {
+		profileName: tx("sources.profileChanges.name"),
+		profileAvatar: tx("sources.profileChanges.avatar"),
+		profileBio: tx("sources.profileChanges.bio"),
+		fanClubName: tx("sources.profileChanges.fanClubName"),
+		liveTitle: tx("sources.roomChanges.title"),
+		liveArea: tx("sources.roomChanges.area"),
+		liveCover: tx("sources.roomChanges.cover"),
+	};
+	const groupLabel = ({ title, keys }: (typeof groups)[number]) =>
+		keys.length === 1 && keys[0] ? featureLabelOf(keys[0], undefined) : title;
+	const selected = items.filter(value);
+	const label = tx("sources.alerts.changes");
+	const scoped = (name: string) => (scopeName ? `${name} · ${scopeName}` : name);
+	const summary = selected.length
+		? selected.map((key) => featureLabelOf(key, undefined)).join(" · ")
+		: groups.map(groupLabel).join(" · ");
+	return (
+		<div
+			data-bn="list"
+			className="overflow-hidden rounded-lg border border-bn-border bg-bn-surface"
+		>
+			<button
+				type="button"
+				data-bn="list-header"
+				aria-label={scoped(label)}
+				aria-expanded={open}
+				aria-controls={panelId}
+				aria-describedby={`${panelId}-count`}
+				onClick={() => setOpen(!open)}
+				className="flex w-full cursor-pointer items-center gap-3 bg-bn-surface-muted px-3 py-2.5 text-left transition hover:bg-bn-hover-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-bn-pink"
+			>
+				<span className="min-w-0 flex-1">
+					<span className="block text-bn-sm font-semibold text-bn-text-primary">{label}</span>
+					{!open && (
+						<span
+							className="mt-0.5 block truncate text-bn-xs text-bn-text-secondary"
+							title={summary}
+						>
+							{summary}
+						</span>
+					)}
+				</span>
+				<span
+					id={`${panelId}-count`}
+					className={`shrink-0 text-bn-xs font-semibold tabular-nums ${selected.length ? "text-bn-pink" : "text-bn-text-tertiary"}`}
+				>
+					{selected.length}/{items.length}
+				</span>
+				<span
+					className={`shrink-0 text-bn-text-tertiary transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+				>
+					<Icon.chevronRight size={14} />
+				</span>
+			</button>
+			<div id={panelId} hidden={!open}>
+				{groups.map((group) => {
+					const { keys, hint, offHint } = group;
+					const name = groupLabel(group);
+					const enabled = keys.some(value);
+					return (
+						<div key={keys[0]} className="border-t border-bn-border-subtle px-3 py-2.5">
+							<FeatureToggleRow
+								label={name}
+								sub={keys.length > 1 ? hint : undefined}
+								ariaLabel={scoped(name)}
+								value={enabled}
+								onChange={(on) => onChange(keys, on)}
+							/>
+							{keys.length > 1 && (
+								<div className="mt-2 ml-9 flex flex-wrap gap-x-5 gap-y-2 text-bn-xs">
+									{keys.map((key) => (
+										<SubscriptionToggleRow
+											key={key}
+											parentOn={enabled}
+											offHint={offHint}
+											value={value(key)}
+											onChange={(on) => onChange(key, on)}
+											label={labels[key]}
+											ariaLabel={scoped(`${name} · ${labels[key]}`)}
+										/>
+									))}
+								</div>
+							)}
+						</div>
+					);
+				})}
+			</div>
 		</div>
 	);
 }
@@ -1164,9 +1345,9 @@ function SubscriptionToggleRow({
 	onChange: (on: boolean) => void;
 	label: string;
 	/** 父开着时的 tooltip。 */
-	hint: string;
+	hint?: string;
 	/** 父关着时的 tooltip —— 说清楚「先开哪个」。 */
-	offHint: string;
+	offHint?: string;
 	ariaLabel?: string;
 }) {
 	return (
@@ -1389,7 +1570,7 @@ export function GroupMemberTarget({
 			sub={sub}
 			globalFeatures={globalFeatures}
 			features={platform.features}
-			groups={featureGroupsFor(platform, platform.features, labelOf)}
+			groups={featureGroupsFor(platform, platform.features)}
 			labelOf={labelOf}
 			extrasFor={(feature) =>
 				extrasUnder(feature).filter((key) => platform.supportedExtras.includes(key))
@@ -1447,7 +1628,7 @@ function TargetRoutingCard({
 	labelOf: FeatureLabelOf;
 	extrasFor: (feature: FeatureKey) => ExtraKey[];
 	onToggleMode: (toCustom: boolean) => void;
-	onToggleRoute: (k: FeatureKey, on: boolean) => void;
+	onToggleRoute: (k: FeatureSelection, on: boolean) => void;
 	onSetExtra: (extraKey: ExtraKey, explicit: boolean | undefined) => void;
 	onDetach: () => void;
 }) {
@@ -1593,6 +1774,12 @@ function TargetRoutingCard({
 							</div>
 						</div>
 					))}
+					<ChangeSettings
+						features={features}
+						scopeName={member?.name ?? target.name}
+						value={(key) => sub.routing[key].includes(target.id)}
+						onChange={onToggleRoute}
+					/>
 				</div>
 			) : null}
 		</div>

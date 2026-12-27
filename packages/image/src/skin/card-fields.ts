@@ -192,6 +192,7 @@ function wordCloudFields(p: WordCloudCardInput): CardFields {
 
 // ── 入口 ──────────────────────────────────────────────────────────────────────
 
+export function cardFieldsOf(kind: "change", props: import("../types").ChangeCardInput): CardFields;
 export function cardFieldsOf(kind: "live", props: LiveCardView): CardFields;
 export function cardFieldsOf(kind: "post", props: PostCardView): CardFields;
 export function cardFieldsOf(kind: "superchat", props: SuperchatCardView): CardFields;
@@ -217,6 +218,22 @@ export function cardFieldsOf(
 			return membershipFields(props as MembershipCardView);
 		case "roastBoard":
 			return roastBoardFields(props as RoastBoardCardInput);
+		case "change": {
+			const p = props as import("../types").ChangeCardInput;
+			return {
+				creator: { name: str(p.creator.name), avatar: str(p.creator.avatar) },
+				change: {
+					label: str(p.label),
+					time: str(p.time),
+					before: str(p.before),
+					after: str(p.after),
+					beforeImage: str(p.beforeImage),
+					afterImage: str(p.afterImage),
+					avatar: !!p.avatar,
+					long: !!p.long,
+				},
+			};
+		}
 		case "roastSolo":
 			return roastSoloFields(props as RoastSoloCardInput);
 		case "wordcloud":

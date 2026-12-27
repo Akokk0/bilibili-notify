@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FEATURE_KEYS, type FeatureKey } from "../features";
+import { BASE_FEATURE_KEYS } from "../features";
 import type { Dict } from "../i18n";
 import { isDictKey, malformedPlaceholders } from "../i18n";
 import type { SettingsField } from "../settings-field";
@@ -118,7 +118,7 @@ const ManifestTranslationSchema = z.strictObject({
 						.optional(),
 					featureHints: z
 						.partialRecord(
-							z.enum(FEATURE_KEYS),
+							z.enum(BASE_FEATURE_KEYS),
 							LocaleTextSchema.refine((text) => text.trim().length > 0),
 						)
 						.optional(),
@@ -171,7 +171,7 @@ interface DisplayTranslation {
 	creatorNoun?: string;
 	externalIdNoun?: string;
 	displayIdNoun?: string;
-	featureHints?: Partial<Record<FeatureKey, string>>;
+	featureHints?: Partial<Record<(typeof BASE_FEATURE_KEYS)[number], string>>;
 	postTemplates?: PostTemplates;
 	liveTemplates?: LiveTemplates;
 }
@@ -518,7 +518,7 @@ function subscriptionOf(
 			const templates = textMap(LIVE_TEMPLATE_KEYS, source[key], here, issues, 4096);
 			if (templates) out.liveTemplates = templates;
 		} else if (key === "featureHints") {
-			const hints = textMap(FEATURE_KEYS, source[key], here, issues);
+			const hints = textMap(BASE_FEATURE_KEYS, source[key], here, issues);
 			if (hints !== undefined) out.featureHints = hints;
 		} else if (
 			key === "color" ||

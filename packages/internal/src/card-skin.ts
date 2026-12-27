@@ -1,3 +1,4 @@
+import type { ChangeKey } from "./features";
 import { translate } from "./i18n";
 import { PACKAGE_DICTS, type PackageTranslator, packageText } from "./texts/index";
 /**
@@ -110,7 +111,7 @@ export const FONT_ASSET_WARN_BYTES = 8 * 1024 * 1024;
 // ---- 卡片皮肤(ADR-0014)的零依赖词表 ----------------------------------------
 
 /**
- * 七种卡。前四种有块可排;后三种(AI 周报榜单 / 单人锐评 / 弹幕词云)各自整张是**一个固定
+ * 前四种卡有块可排，其余卡种各自整张是**一个固定
  * 内置块**,皮肤只管外框(ADR-0014 决策 3)。
  */
 export const CARD_KINDS = [
@@ -121,11 +122,12 @@ export const CARD_KINDS = [
 	"roastBoard",
 	"roastSolo",
 	"wordcloud",
+	"change",
 ] as const;
 export type CardKind = (typeof CARD_KINDS)[number];
 
 /**
- * 七种卡的中文名。卡片工坊的提示词与聊天里的工具小条共用这一份 —— 各写一份的话,
+ * 各卡种的中文名。卡片工坊的提示词与聊天里的工具小条共用这一份 —— 各写一份的话,
  * 加第八种卡时总有一边漏掉,而漏掉的那边是静默的。
  */
 function createCardKindNames(text: PackageTranslator): Readonly<Record<CardKind, string>> {
@@ -148,6 +150,9 @@ function createCardKindNames(text: PackageTranslator): Readonly<Record<CardKind,
 		get roastSolo() {
 			return text("internal.card-skin.6");
 		},
+		get change() {
+			return text("internal.change.name");
+		},
 		get wordcloud() {
 			return text("internal.card-skin.7");
 		},
@@ -157,7 +162,7 @@ function createCardKindNames(text: PackageTranslator): Readonly<Record<CardKind,
 export const CARD_KIND_NAMES = /* @__PURE__ */ createCardKindNames(packageText);
 
 /**
- * 七种卡的中文**短名**:皮肤编辑器顶栏的 tab、回落告警里「哪种卡」这一处。与 {@link CARD_KIND_NAMES}(带「卡」字的全名)
+ * 各卡种的中文**短名**:皮肤编辑器顶栏的 tab、回落告警里「哪种卡」这一处。与 {@link CARD_KIND_NAMES}(带「卡」字的全名)
  * 是同一张表的两种写法,**卡种中文名只许住在这里**(`__tests__/card-kind-names.test.ts` 扫源码钉着:别处再写一份就红)。
  */
 export const CARD_KIND_SHORT_NAMES: Readonly<Record<CardKind, string>> = {
@@ -171,6 +176,9 @@ export const CARD_KIND_SHORT_NAMES: Readonly<Record<CardKind, string>> = {
 	get membership() {
 		return packageText("internal.card-skin.10");
 	},
+	get change() {
+		return packageText("internal.change.short");
+	},
 	get roastBoard() {
 		return packageText("internal.card-skin.11");
 	},
@@ -183,12 +191,15 @@ export const CARD_KIND_SHORT_NAMES: Readonly<Record<CardKind, string>> = {
 };
 
 /**
- * 卡片页类型导航上的名字 —— 只有按事件推的四种卡在那里出现(锐评与词云不走那一页)。名字说的是「什么事件触发它」,
+ * 卡片页类型导航上的名字 —— 只有按事件推的卡在那里出现(锐评与词云不走那一页)。名字说的是「什么事件触发它」,
  * 所以与短名不同(「直播开播」「SC 提醒」);同样只许住在这里。
  */
 export const CARD_KIND_EVENT_NAMES: Readonly<
-	Record<"live" | "post" | "superchat" | "membership", string>
+	Record<"live" | "post" | "superchat" | "membership" | "change", string>
 > = {
+	get change() {
+		return CARD_KIND_SHORT_NAMES.change;
+	},
 	get live() {
 		return packageText("internal.card-skin.14");
 	},
@@ -202,6 +213,16 @@ export const CARD_KIND_EVENT_NAMES: Readonly<
 		return packageText("internal.card-skin.17");
 	},
 };
+
+export const CHANGE_LABELS = {
+	profileName: () => packageText("internal.change.profileName"),
+	profileAvatar: () => packageText("internal.change.profileAvatar"),
+	profileBio: () => packageText("internal.change.profileBio"),
+	fanClubName: () => packageText("internal.change.fanClubName"),
+	liveTitle: () => packageText("internal.change.liveTitle"),
+	liveArea: () => packageText("internal.change.liveArea"),
+	liveCover: () => packageText("internal.change.liveCover"),
+} satisfies Record<ChangeKey, () => string>;
 
 // ---- 预览场景 ---------------------------------------------------------------
 
@@ -298,6 +319,50 @@ export const CARD_PREVIEW_SCENES: Readonly<Record<CardKind, readonly PreviewScen
 			id: "default",
 			get label() {
 				return packageText("internal.card-skin.26");
+			},
+		},
+	],
+	change: [
+		{
+			id: "profile-name",
+			get label() {
+				return CHANGE_LABELS.profileName();
+			},
+		},
+		{
+			id: "profile-avatar",
+			get label() {
+				return CHANGE_LABELS.profileAvatar();
+			},
+		},
+		{
+			id: "profile-bio",
+			get label() {
+				return CHANGE_LABELS.profileBio();
+			},
+		},
+		{
+			id: "fan-club-name",
+			get label() {
+				return CHANGE_LABELS.fanClubName();
+			},
+		},
+		{
+			id: "live-title",
+			get label() {
+				return CHANGE_LABELS.liveTitle();
+			},
+		},
+		{
+			id: "live-area",
+			get label() {
+				return CHANGE_LABELS.liveArea();
+			},
+		},
+		{
+			id: "live-cover",
+			get label() {
+				return CHANGE_LABELS.liveCover();
 			},
 		},
 	],
@@ -619,6 +684,17 @@ function createCardSkinFields(text: PackageTranslator): Record<CardKind, readonl
 		roastBoard: [f("report.days", "number", () => text("internal.card-skin.78"))],
 		roastSolo: [...CREATOR_FIELDS, f("report.days", "number", () => text("internal.card-skin.79"))],
 		wordcloud: [...CREATOR_FIELDS],
+		change: [
+			...CREATOR_FIELDS,
+			f("change.label", "text", () => text("internal.change.label")),
+			f("change.time", "text", () => text("internal.change.time")),
+			f("change.before", "text", () => text("internal.change.before")),
+			f("change.after", "text", () => text("internal.change.after")),
+			f("change.beforeImage", "image", () => text("internal.change.beforeImage")),
+			f("change.afterImage", "image", () => text("internal.change.afterImage")),
+			f("change.avatar", "bool", () => text("internal.change.avatar")),
+			f("change.long", "bool", () => text("internal.change.long")),
+		],
 	};
 }
 
@@ -1486,6 +1562,14 @@ function createCardSkinBuiltinBlocks(
 			body: {
 				get label() {
 					return text("internal.card-skin.178");
+				},
+				hooks: {},
+			},
+		},
+		change: {
+			body: {
+				get label() {
+					return text("internal.change.short");
 				},
 				hooks: {},
 			},

@@ -4,7 +4,7 @@ import {
 	EXTENSION_IMAGE_MAX_CHARS,
 	LIST_ITEM_ID_KEY,
 } from "../extension/wire";
-import { EXTENSION_SOURCE_FEATURES, FEATURE_KEYS } from "../features";
+import { EXTENSION_SOURCE_FEATURES, BASE_FEATURE_KEYS } from "../features";
 import { RESERVED_EXTENSION_IDS } from "../identity";
 import { fail, type Issue, ok, type Result } from "../result";
 import type { SettingsField, SettingsListField } from "../settings-field";
@@ -654,7 +654,7 @@ const ContributesSchema = z
 					.optional(),
 				featureHints: z
 					.partialRecord(
-						z.enum(FEATURE_KEYS),
+						z.enum(BASE_FEATURE_KEYS),
 						z.string().refine((text) => text.trim().length > 0),
 					)
 					.optional(),

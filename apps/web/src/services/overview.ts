@@ -54,22 +54,24 @@ const LOGS_LIVE_KEY = "live";
 export const logsQueryKey = (day?: string) =>
 	["system", "logs", { day: day ?? LOGS_LIVE_KEY }] as const;
 
-/** Bucket history entries by ISO date (YYYY-MM-DD) and by 4 feature families. */
-/** 柱状图的一天:四个家族各一根柱。键是 ui 的 StatsBar 定的(动态那根叫 `dyn`)。 */
+/** Bucket history entries by ISO date (YYYY-MM-DD) and by feature family. */
+/** 柱状图的一天:各家族分段堆叠。键是 ui 的 StatsBar 定的(动态那根叫 `dyn`)。 */
 export interface DailyBucket {
 	d: string;
 	live: number;
 	dyn: number;
 	sc: number;
 	guard: number;
+	profile: number;
 }
 
-/** 家族 → 柱子键。八把特性折成四族那条规则只有 FEATURE_DESCRIPTORS 一份,这里只改个名(柱子键是 ui 的 StatsBar 定的)。 */
+/** 家族 → 柱子键。特性归到家族那条规则只有 FEATURE_DESCRIPTORS 一份,这里只改个名(柱子键是 ui 的 StatsBar 定的)。 */
 const BAR_KEY_OF_FAMILY = {
 	live: "live",
 	post: "dyn",
 	superchat: "sc",
 	membership: "guard",
+	profile: "profile",
 } as const satisfies Record<PushFamily, keyof Omit<DailyBucket, "d">>;
 
 function barKeyOf(feature: FeatureKey): keyof Omit<DailyBucket, "d"> {
@@ -85,7 +87,7 @@ export function historyDailyPath(): string {
 	return `/api/history/daily?days=${HISTORY_DAILY_DAYS}&tzOffset=${new Date().getTimezoneOffset()}`;
 }
 
-/** 把按日计数折叠成柱状图的 4 家族桶,标签 YYYY-MM-DD → MM/DD。 */
+/** 把按日计数折叠成柱状图的家族桶,标签 YYYY-MM-DD → MM/DD。 */
 export function foldDailyBuckets(days: DailyHistoryCount[]): DailyBucket[] {
 	return days.map((day) => {
 		const bucket: DailyBucket = {
@@ -94,6 +96,7 @@ export function foldDailyBuckets(days: DailyHistoryCount[]): DailyBucket[] {
 			dyn: 0,
 			sc: 0,
 			guard: 0,
+			profile: 0,
 		};
 		for (const [feature, n] of Object.entries(day.counts) as [FeatureKey, number][]) {
 			bucket[barKeyOf(feature)] += n;

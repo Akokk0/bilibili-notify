@@ -205,6 +205,7 @@ export interface BusEvents {
 	 * `GET /api/problems` 过期、自己去取,数据本身不上 bus。
 	 */
 	"problems-changed": { reporter: string };
+
 	/**
 	 * 拓展报的资料更新(ADR-0019 决策 7 / 62)落进资料缓存与图库里的头像之后,面板看得见的那几格(名字 /
 	 * 头像 / 粉丝数)真变了的订阅 id。**按窗口合并过**:拓展起来时可能一口气报一百条资料,一阵只发一次。

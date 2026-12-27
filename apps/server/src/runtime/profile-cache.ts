@@ -1,7 +1,9 @@
 import {
 	type CreatorProfile,
 	createSerialQueue,
+	DEFAULT_FEATURE_FLAGS,
 	type Disposable,
+	type FeatureFlagValues,
 	type ImageRef,
 	type Logger,
 	type MessageBus,
@@ -9,7 +11,9 @@ import {
 } from "@bilibili-notify/internal";
 import { logText } from "../i18n/index.js";
 import type { ImageWriter } from "../images/image-store.js";
+import { type PushFieldChange, reportFieldChange } from "../subscriptions/field-changes.js";
 import { createKeyedCoalescer } from "../util/keyed-coalescer.js";
+import { createChangeBaselines, type RecordChangeBaselines } from "./change-baselines.js";
 import type { SubscriptionStateStore } from "./subscription-state-store.js";
 
 /**
@@ -31,16 +35,18 @@ export interface ProfileCacheUpdate {
 	displayId?: string;
 	/** 已经存进图库的引用;没给 = 沿用旧的那张(先 keep 续期,图不在了就缺这一格)。 */
 	avatar?: ImageRef;
+	avatarRevision?: string;
 	bio?: string;
 	followers?: number;
 	fanClubName?: string;
+	fanClubNameFromCache?: true;
 }
 
 export interface ProfileCacheWriter extends Disposable {
-	/** 把这一次并进这条订阅的资料缓存;回「面板看得见的那几格变没变」。 */
-	write(id: string, update: ProfileCacheUpdate): Promise<boolean>;
+	/** 拉取前或收到上报时记录提醒的启用周期。提交时返回面板可见的资料是否变化。 */
+	prepareWrite(id: string): (update: ProfileCacheUpdate) => Promise<boolean>;
 	/**
-	 * 新建订阅时种资料:与 {@link write} 排同一条队,轮到时这条订阅还没有资料才种 —— 拓展收到新建通知就先报了的,
+	 * 新建订阅时种资料:与 {@link prepareWrite} 返回的写口排同一条队,轮到时这条订阅还没有资料才种 —— 拓展收到新建通知就先报了的,
 	 * 不动它。`build` 只在要种时才跑(头像在里面存进图库,不种就不存);回种没种。
 	 */
 	seed(id: string, build: () => Promise<ProfileCacheUpdate>): Promise<boolean>;
@@ -71,6 +77,7 @@ function visiblyChanged(prev: CreatorProfile | undefined, next: CreatorProfile):
 
 export function createProfileCacheWriter(opts: {
 	bus: MessageBus;
+	pushChange: PushFieldChange;
 	subscriptionState: Pick<SubscriptionStateStore, "get" | "patch">;
 	images: Pick<ImageWriter, "keep">;
 	/**
@@ -78,6 +85,8 @@ export function createProfileCacheWriter(opts: {
 	 * `patch` 在同一个同步段:删订阅在前的这次不写,在后的它排的 prune 在 patch 之后跑。
 	 */
 	subscription: (id: string) => Subscription | undefined;
+	listSubscriptions: () => readonly Subscription[];
+	defaultFeatures?: () => FeatureFlagValues;
 	logger: Logger;
 	coalesceMs?: number;
 }): ProfileCacheWriter {
@@ -86,6 +95,15 @@ export function createProfileCacheWriter(opts: {
 	let disposed = false;
 	/** 按订阅 id 串行:同一条订阅的两次写,后一次读到的一定是前一次写完的资料。 */
 	const writes = createSerialQueue();
+	const baselines = createChangeBaselines({
+		field: "profileBaselines",
+		store: opts.subscriptionState,
+		bus: opts.bus,
+		logger: log,
+		subscription: opts.subscription,
+		listSubscriptions: opts.listSubscriptions,
+		defaults: opts.defaultFeatures ?? (() => DEFAULT_FEATURE_FLAGS),
+	});
 	/** 窗口里攒着的、变了的订阅 id。 */
 	const pending = new Set<string>();
 	/** 攒的是一整批订阅 id、到点一起发,所以合并器只有 {@link CHANGED_KEY} 这一个键。 */
@@ -122,13 +140,44 @@ export function createProfileCacheWriter(opts: {
 		}
 	}
 
-	async function commit(id: string, update: ProfileCacheUpdate): Promise<boolean> {
-		const prev = opts.subscriptionState.get(id)?.cachedProfile;
-		const avatar =
-			update.avatar === undefined ? await carryOverAvatar(id, prev?.avatar) : update.avatar;
+	async function commit(
+		id: string,
+		report: ProfileCacheUpdate,
+		record: RecordChangeBaselines,
+	): Promise<boolean> {
+		const state = opts.subscriptionState.get(id);
+		const prev = state?.cachedProfile;
+		const previousBio = prev?.bio ?? (state?.bioCleared ? "" : undefined);
+		const priorAvatar =
+			state?.avatarRevision === state?.avatarImageRevision ? prev?.avatar : undefined;
+		let avatar = report.avatar ?? (await carryOverAvatar(id, prev?.avatar));
+		const previousImage =
+			report.avatar && report.avatar !== priorAvatar
+				? await carryOverAvatar(id, priorAvatar)
+				: undefined;
+		// 核订阅在不在、确认启用周期、排进资料缓存仓的写队在同一个同步段完成。
+		if (opts.subscription(id) === undefined) return false;
+		const baseline = record({
+			profileName: !!report.name?.trim(),
+			profileAvatar: report.avatarRevision !== undefined || report.avatar !== undefined,
+			profileBio: report.bio !== undefined,
+			fanClubName: !report.fanClubNameFromCache && !!report.fanClubName?.trim(),
+		});
+		const update = { ...report };
+		if (baseline.superseded("profileName")) delete update.name;
+		if (baseline.superseded("profileBio")) delete update.bio;
+		if (baseline.superseded("fanClubName")) delete update.fanClubName;
+		if (baseline.superseded("profileAvatar")) {
+			avatar = prev?.avatar;
+			delete update.avatar;
+			delete update.avatarRevision;
+		}
 		const bio = update.bio === "" ? undefined : (update.bio ?? prev?.bio);
 		const followers = update.followers ?? prev?.followers;
 		const fanClubName = update.fanClubName ?? prev?.fanClubName;
+		const confirmedFanClubName = update.fanClubNameFromCache
+			? undefined
+			: update.fanClubName?.trim();
 		const displayId =
 			update.displayId === undefined
 				? prev?.displayId
@@ -146,23 +195,63 @@ export function createProfileCacheWriter(opts: {
 			...(fanClubName === undefined ? {} : { fanClubName }),
 			refreshedAt: new Date().toISOString(),
 		};
-		// 栅栏:核订阅在不在与排进资料缓存仓的写队放在**同一个同步段**。删订阅在前 → 这次不写;
-		// 删订阅在后 → 它排的 prune 在这次 patch 之后跑,刚写下的条目当场被清掉。
-		if (opts.subscription(id) === undefined) return false;
-		await opts.subscriptionState.patch(id, { cachedProfile: next });
+		await opts.subscriptionState.patch(id, {
+			...baseline.patch,
+			cachedProfile: next,
+			...((update.avatarRevision !== undefined ||
+				(update.avatar && state?.avatarRevision !== undefined)) && {
+				avatarRevision: update.avatarRevision,
+				...(update.avatar && { avatarImageRevision: update.avatarRevision }),
+			}),
+			...(confirmedFanClubName && { confirmedFanClubName }),
+			...(update.bio !== undefined && (update.bio === "") !== !!state?.bioCleared
+				? { bioCleared: update.bio === "" ? true : undefined }
+				: {}),
+		});
+		// 只比较已有资料。图库淘汰和来源没给的字段都不能算变更。
+		if (prev && !disposed) {
+			if (baseline.compare("profileName"))
+				reportFieldChange(opts.pushChange, id, "profileName", prev.name, next.name || undefined);
+			// 来源报告版本时以版本识别补图，以引用排除同图换址。没拿到新图不能把缓存的旧图当成新图。
+			const avatarChanged =
+				update.avatarRevision !== undefined && state?.avatarRevision !== undefined
+					? update.avatarRevision !== state.avatarRevision &&
+						(!update.avatar || update.avatar !== priorAvatar)
+					: priorAvatar && update.avatar && priorAvatar !== update.avatar;
+			if (baseline.compare("profileAvatar") && avatarChanged) {
+				opts.pushChange({
+					subscriptionId: id,
+					feature: "profileAvatar",
+					image: update.avatar ? { ref: update.avatar } : {},
+					...(previousImage && { previousImage }),
+				});
+			}
+			if (baseline.compare("profileBio"))
+				reportFieldChange(opts.pushChange, id, "profileBio", previousBio, update.bio);
+			if (baseline.compare("fanClubName"))
+				reportFieldChange(
+					opts.pushChange,
+					id,
+					"fanClubName",
+					state?.confirmedFanClubName,
+					confirmedFanClubName,
+				);
+		}
 		return visiblyChanged(prev, next);
 	}
 
 	return {
-		write(id, update) {
-			return writes.run(id, () => commit(id, update));
+		prepareWrite(id) {
+			const record = baselines.capture(id);
+			return (update) => writes.run(id, () => commit(id, update, record));
 		},
 		seed(id, build) {
+			const record = baselines.capture(id);
 			return writes.run(id, async () => {
 				if (opts.subscription(id) === undefined) return false;
 				if (opts.subscriptionState.get(id)?.cachedProfile !== undefined) return false;
 				// 没有旧资料,`commit` 写下的就是 build 给的这几格;订阅在 build 途中被删了它回 false。
-				return commit(id, await build());
+				return commit(id, await build(), record);
 			});
 		},
 		announce,
@@ -171,11 +260,13 @@ export function createProfileCacheWriter(opts: {
 			changedWindow.dispose();
 			pending.clear();
 			await writes.close();
+			baselines.dispose();
 		},
 		dispose() {
 			disposed = true;
 			changedWindow.dispose();
 			pending.clear();
+			baselines.dispose();
 		},
 	};
 }

@@ -27,7 +27,7 @@ const CHAT = [{ features: ["viewerChat"] }] as const;
 const ENTER = [{ features: ["viewerEnter"] }] as const;
 
 /**
- * 判据(ADR-0027 决策 1 的 🔗 2026-10-13,3b-16):五把直播类开关任一开着,或「某把特别开关开着、且名单上有人带它」。
+ * 判据(ADR-0027 决策 1 的 🔗 2026-10-13,3b-16):直播类开关任一开着,或「某把特别开关开着、且名单上有人带它」。
  * 只看折好的开关与名单,不看推送目标。
  *
  * 验红(施工时真改坏跑过):把 `needsLiveMonitor` 里特别那两支的开关一半去掉 → (b)(d) 红;把「名单上有人带它」
@@ -80,12 +80,12 @@ describe("needsLiveMonitor —— 监听直播间的唯一判定", () => {
 		expect(needsLiveMonitor(input({}, both))).toBe(false);
 	});
 
-	it("(e) 五把直播开关任一开着,名单空 → 监听;特别开关关着、名单上有人也不拦它", () => {
+	it("(e) 直播开关任一开着,名单空 → 监听;特别开关关着、名单上有人也不拦它", () => {
 		expect(needsLiveMonitor(input({ liveEnd: true }, []))).toBe(true);
 		expect(needsLiveMonitor(input({ liveEnd: true, viewerChat: false }, CHAT))).toBe(true);
 	});
 
-	it("五把直播类开关就是这五个键", () => {
+	it("资料变更不占用直播监听", () => {
 		expect([...LIVE_ROOM_CREATOR_KEYS]).toEqual([
 			"liveStart",
 			"liveStreaming",

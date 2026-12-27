@@ -504,6 +504,57 @@ describe("ConfigStore", () => {
 		expect(store.getTargets()).toHaveLength(0);
 	});
 
+	it("重载后保留默认和单个目标暂停前的变更项，不打开特性或路由", async () => {
+		const connection = makeWebhookConnection();
+		await store.upsertConnection(connection);
+		const id = managedEndpointTargetId(connection.id);
+		const sub = makeSampleSubscription();
+		sub.pausedChanges = {
+			defaults: ["profileAvatar", "liveTitle"],
+			targets: { [id]: ["liveCover"] },
+		};
+		await store.upsertSubscription(sub);
+
+		const reopened = createTestConfigStore(dataDir);
+		await reopened.load();
+		const saved = reopened.getSubscription(sub.id);
+		expect(saved?.pausedChanges).toEqual(sub.pausedChanges);
+		expect(saved?.overrides).toEqual({});
+		expect(saved?.routing.liveCover).toEqual([]);
+	});
+
+	it("删除目标时清掉仅存的暂停记录，保留默认选择与其他目标", async () => {
+		const connection = makeWebhookConnection();
+		const kept = makeWebhookConnection();
+		await store.upsertConnection(connection);
+		await store.upsertConnection(kept);
+		const removedId = managedEndpointTargetId(connection.id);
+		const keptId = managedEndpointTargetId(kept.id);
+		const first = makeSampleSubscription("1");
+		const second = makeSampleSubscription("2");
+		first.pausedChanges = { targets: { [removedId]: ["profileBio"] } };
+		second.pausedChanges = {
+			defaults: ["profileAvatar"],
+			targets: { [removedId]: ["liveCover"], [keptId]: ["liveArea"] },
+		};
+		await store.upsertSubscription(first);
+		await store.upsertSubscription(second);
+
+		await store.deleteConnection(connection.id);
+		expect(store.getSubscription(first.id)?.pausedChanges).toBeUndefined();
+		expect(store.getSubscription(second.id)?.pausedChanges).toEqual({
+			defaults: ["profileAvatar"],
+			targets: { [keptId]: ["liveArea"] },
+		});
+		await store.deleteConnection(kept.id);
+		expect(store.getSubscription(second.id)?.pausedChanges).toEqual({
+			defaults: ["profileAvatar"],
+		});
+
+		// 删除前打开的草稿不能把目标仅通过暂停记录重新挂回来。
+		await expect(store.upsertSubscription(first)).rejects.toMatchObject({ code: "conflict" });
+	});
+
 	it("deleteTarget 级联清理订阅 routing / extraTargets 并保持 schema 自洽", async () => {
 		const connection = makeOnebotConnection();
 		await store.upsertConnection(connection);
@@ -995,6 +1046,7 @@ describe("ConfigStore", () => {
 		const sub = makeSampleSubscription("77777");
 		sub.routing.post = [legacyId];
 		sub.extraTargets.atAllPost[legacyId] = true;
+		sub.pausedChanges = { targets: { [legacyId]: ["liveArea"] } };
 		await store.upsertSubscription(sub);
 		await store.upsertConnection(connection);
 
@@ -1010,6 +1062,7 @@ describe("ConfigStore", () => {
 		const nextSub = store.getSubscriptions().find((s) => s.id === sub.id);
 		expect(nextSub?.routing.post).toEqual([managedId]);
 		expect(nextSub?.extraTargets.atAllPost).toEqual({ [managedId as string]: true });
+		expect(nextSub?.pausedChanges?.targets).toEqual({ [managedId as string]: ["liveArea"] });
 	});
 
 	it("patchTarget(managed) 拒绝外部修改，recordTargetReachability 允许内部状态写回", async () => {

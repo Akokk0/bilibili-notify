@@ -82,12 +82,20 @@ schema 在 `packages/internal/src/schema/subscriptions.ts`：**一种形状**，
 
 ## 资料与头像
 
+**变更提醒**按来源声明的能力展示。个人资料、直播间资料的总开关各自批量切换可用子项，只支持一项时直接显示该项。订阅的 `pausedChanges.defaults` 和 `pausedChanges.targets` 分别记住默认设置和各自定义目标暂停前的选择，聚合编辑同样按成员保存。恢复时只启用来源仍支持的项目。逐项关闭最后一项后，若该目标已无路由且没有暂停前的选择，`pausedChanges.targets[targetId] = []` 保留绑定。再开总开关会全选该组可用子项，显式移除目标才解除绑定。监听和投递仍按七项独立的特性开关和路由判断。旧目标只有在勾选全部旧订阅项且没有附加项覆盖时才跟随新增项目。
+
+个人资料使用 `fetchProfile`，固定房间资料经 `reportLive({ kind: "room" })` 独立上报，不创建直播场次。七项各自记录首次有效值。关闭某项、停用成员或暂停聚合会撤销对应的记录，恢复时不追发。持续启用的项目跨重启继续比较。
+
+开始拉取个人资料或收到上报时，按项记下当前启用周期。重新开启后，旧请求的结果不能建立或覆盖新一轮的比较值。来源返回的缓存粉丝团名仅供展示，只有本次查询确认的名称参与比较。头像和固定封面的版本各自与图库引用分开记录，下载失败后补图不重复提醒。
+
+B 站来源只在同一身份至少有一条启用中的订阅开了封面提醒时，经 `ctx.fetchImage` 抓取主播设置的固定封面。来源按身份复用同一版本的下载和图库引用，图床或签名变化不影响版本。上报只带 `coverRevision` 和 `cover.ref`，抓图失败时只带版本，下轮重试。该身份关闭封面提醒或来源停止时，来源清空对应的内存缓存，恢复后首次刷新重新抓图。直播卡的封面和实时截图仍独立选取。
+
 **资料缓存**是 `SubscriptionStateStore`（`apps/server/src/runtime/subscription-state-store.ts`，`<数据根>/runtime/subscription-state.json`，按订阅 id）里的 `cachedProfile: CreatorProfile { name, avatar?, bio?, followers?, fanClubName?, refreshedAt }`。它**不是配置**：写它不发 `config-changed`（那一档会重建路由表、通知拓展、让来源 reconcile），面板看得见的名字 / 头像 / 粉丝变了才经 `runtime/profile-cache.ts` 合并发 `subscription-profiles-changed`。`GET /api/subscriptions` 在 `subscriptionView` 里把它 join 进 视图。
 
 | | B 站 | 拓展 |
 |---|---|---|
 | 新建时 | 路由调 `ProfileRefresh.refreshSubscription` 立刻经来源 `fetchProfile` 刷这一条，失败不回滚新建 | 面板把解析门里挑中的候选（`{ id, name, avatar?, fans? }`，头像是 data URL）预填成 `SubscriptionCreateRequest` 的 `cachedProfile { name, avatarUrl?, followers? }`，随 `POST /api/subscriptions` 交进来（data URL 是个网址，所以放 `avatarUrl`），`seedExtensionProfile` 经资料缓存写口的 `seed` 种资料：排在同一条队里，轮到时还没有资料才种、头像这时才存进图库；拓展收到新建通知就先报了的不动 |
-| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），粉丝牌名从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
+| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），开启粉丝团名称提醒时按需查询粉丝牌名，其他时候从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
 | 头像存的是 | `avatar`：抓进图库的引用；头像来源地址与引用记在 B 站自己的 `ctx.state` 的 `profile:<uid>`（`bilibili/profile.ts` 的 `syncProfileAvatar`：480 宽、第一帧、webp 的缩放版，缩放版抓不到不回退原图）。只给订阅名单里的人抓头像、写状态；地址与引用没变就不重抓。核心资料缓存不存 `avatarUrl` | `avatar`：图库引用 `ImageRef`，面板从 `/api/images/<ref>` 取；没有头像就**缺着 `avatar`**，不写空串。**卡片也读它**：动态与直播出卡时按订阅 id 读 `cachedProfile.avatar`（缺键就是没有），动态外层作者、开播 / 直播中 / 下播、会员、醒目留言卡的主播头像都读这一格，出卡时零网络 |
 | `followers` | 资料刷新来的粉丝数 | 可缺 —— 缺了写 0 就是在面板上印一句「0 粉丝」的假话 |
 

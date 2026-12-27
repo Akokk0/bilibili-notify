@@ -4,10 +4,11 @@ import { DEFAULT_ROAST_SCHEDULE, SubscriptionTagListSchema } from "@bilibili-not
 import { atomicWriteJson, copyDirectoryToStaging } from "@bilibili-notify/storage";
 import { z } from "zod";
 import { t } from "../i18n/index.js";
+import { upgradeChangeRouting } from "../migration/change-routing.js";
 import { GENERATION_FILE } from "./generations.js";
 import { dataPath } from "./roots.js";
 
-// 只校验信封与标签。保留原始行，防止升级时丢掉配置仓隔离的订阅或写入默认值。
+// 信封与标签必须合法。订阅逐行迁移，保留配置仓隔离的原始行。
 const formatOne = z.looseObject({
 	tags: SubscriptionTagListSchema,
 	subscriptions: z.array(z.unknown()),
@@ -31,7 +32,14 @@ export async function upgradeSubscriptionFile(
 		throw error;
 	});
 	if (raw === undefined) return;
-	const data: unknown = JSON.parse(raw);
+	const file = upgradeGroups(JSON.parse(raw), fromFormatVersion);
+	await atomicWriteJson(path, {
+		...file,
+		subscriptions: file.subscriptions.map(upgradeChangeRouting),
+	});
+}
+
+function upgradeGroups(data: unknown, fromFormatVersion: number) {
 	if (fromFormatVersion === 1) {
 		const file = formatOne.parse(data);
 		// 旧版没有归属。不能把之前保留的同名扩展字段当成聚合引用。
@@ -39,8 +47,7 @@ export async function upgradeSubscriptionFile(
 			if (row && typeof row === "object" && "subscriptionGroupId" in row)
 				delete row.subscriptionGroupId;
 		}
-		await atomicWriteJson(path, { ...file, groups: [] });
-		return;
+		return { ...file, groups: [] };
 	}
 	if (fromFormatVersion === 2) {
 		const file = formatTwo.parse(data);
@@ -50,8 +57,7 @@ export async function upgradeSubscriptionFile(
 			}
 			return { ...group, roastSchedule: structuredClone(DEFAULT_ROAST_SCHEDULE) };
 		});
-		await atomicWriteJson(path, { ...file, groups });
-		return;
+		return { ...file, groups };
 	}
 	throw new Error(`Unsupported subscription format upgrade from version ${fromFormatVersion}`);
 }

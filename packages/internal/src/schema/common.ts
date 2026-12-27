@@ -10,7 +10,13 @@ import {
 	WEB_SEARCH_BACKEND_IDS,
 } from "../ai";
 import { POST_MAX_LINES_MAX } from "../card-skin";
-import { extrasRecord, FEATURE_KEYS, featuresRecord } from "../features";
+import {
+	CHANGE_KEYS,
+	type ChangeKey,
+	extrasRecord,
+	FEATURE_KEYS,
+	featuresRecord,
+} from "../features";
 import { DEFAULT_LIVE_START } from "../live-monitor";
 import { packageText } from "../texts/index";
 import { checkUserRegex } from "../util/regex-safety";
@@ -46,11 +52,17 @@ const FeatureFlagsObjectSchema = z.object({
  * 每个特性的开关 + 四个附加项。使用显式 object 而非 z.record(boolean) 是为了让
  * inherit-merge 时类型保留键名。0.x 附加项的两代老形状由迁移器改写(`apps/server/src/migration/features.ts`)。
  */
-export const FeatureFlagsSchema = FeatureFlagsObjectSchema;
+// 老配置没有变更提醒。只给全局层补默认值，逐订阅的 partial 仍然表示继承。
+export const FeatureFlagsSchema = FeatureFlagsObjectSchema.extend(
+	Object.fromEntries(CHANGE_KEYS.map((k) => [k, z.boolean().default(false)])) as Record<
+		ChangeKey,
+		z.ZodDefault<z.ZodBoolean>
+	>,
+);
 export type FeatureFlags = z.infer<typeof FeatureFlagsObjectSchema>;
 
 /**
- * per-UP 覆盖:七把开关各自可选,附加项是一个**内部也可选**的小对象 —— 只关词云不该顺手
+ * per-UP 覆盖:各项开关独立可选,附加项是一个**内部也可选**的小对象 —— 只关词云不该顺手
  * 把总结也盖掉(resolve 对它做嵌套合并)。
  */
 export const FeatureFlagsPartialSchema = FeatureFlagsObjectSchema.partial().extend({

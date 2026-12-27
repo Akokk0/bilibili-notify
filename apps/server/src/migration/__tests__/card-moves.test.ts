@@ -20,6 +20,7 @@
 import { GlobalSettingsSchema, SubscriptionSchema } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
 import { moveGlobalCards, moveSubscriptionCards } from "../card-moves.js";
+import { upgradeChangeRouting } from "../change-routing.js";
 import { ZERO_GLOBAL_LIVE_FACTS } from "../live-split.js";
 import { migrateGlobalsToCurrent } from "../settings.js";
 import { toCurrentRow } from "../subscriptions.js";
@@ -275,7 +276,7 @@ describe("逐订阅覆盖:cardStyle / cardStyleByKind → cards", () => {
 		});
 		row.overrides = { cardStyle: { liveCoverImages: ["c.png"] } };
 		const current = toCurrentRow(row, ZERO_GLOBAL_LIVE_FACTS);
-		const parsed = SubscriptionSchema.parse(current);
+		const parsed = SubscriptionSchema.parse(upgradeChangeRouting(current));
 		expect(parsed.overrides.cards).toEqual({ liveCoverImageIds: ["c.png"] });
 		expect(parsed.overrides).not.toHaveProperty("cardStyle");
 	});

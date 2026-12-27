@@ -7,7 +7,7 @@ import {
 	type CardSkinManifest,
 	type ConnectionCapabilities,
 	type CreatorCandidate,
-	type CreatorProfileReport,
+	type SourceProfileReport,
 	type DeliveryResult,
 	type Disposable,
 	type GlobalSettings,
@@ -49,11 +49,13 @@ import { createPostQueue } from "../posts/post-queue.js";
 import { makePostSettingsReader } from "../posts/post-settings.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import { boundLivePush, boundPostPush } from "../push/bound-push.js";
+import { createChangePush } from "../push/change-push.js";
 import { createConnectionProbeEngine } from "../push/connection-probe-engine.js";
 import type { PlatformAdapterRegistry } from "../push/registry.js";
 import type { HostTargetDispatcher, SendInterceptHandler } from "../push/target-dispatcher.js";
 import type { createTargetTester } from "../push/target-tester.js";
 import type { RegisterBuiltinSourceOptions } from "../subscriptions/builtin-sources.js";
+import type { PushFieldChange } from "../subscriptions/field-changes.js";
 import type { SourceRegistry } from "../subscriptions/registry.js";
 import type { MuteState } from "./mute-state.js";
 import { createPipelineCards } from "./pipeline-cards.js";
@@ -104,6 +106,7 @@ export interface PipelineRuntime extends Disposable {
 	 * (`displayNameOf` 那条链的后两段)。拓展的上报按它补缺的作者名(`extensions/extension-source.ts`)。
 	 */
 	fallbackCreatorName(identity: Identity): string;
+	readonly pushFieldChange: PushFieldChange;
 	readonly push: PushRouter;
 	/**
 	 * 全局静音。`push` 已经接了闸(订阅推送在 `PushRouter.push` 交进来时被挡),
@@ -111,7 +114,7 @@ export interface PipelineRuntime extends Disposable {
 	 */
 	readonly muteState: MuteState;
 	/** 经同一来源串行闸取资料:资料刷新与女仆回落共用这一口。 */
-	fetchProfile(identity: Identity, signal?: AbortSignal): Promise<Result<CreatorProfileReport>>;
+	fetchProfile(identity: Identity, signal?: AbortSignal): Promise<Result<SourceProfileReport>>;
 	fetchVideoViews(identity: Identity, signal?: AbortSignal): Promise<Result<{ views: number }>>;
 	/**
 	 * 在某个来源里搜人(宿主外壳 `searchSourceCreators`):与 `fetchProfile`、查直播状态共用同一道来源串行闸,
@@ -280,6 +283,8 @@ export interface PipelineRuntimeOptions {
 	 * 头像、正文小图标都是图库引用,出图前经它转成 data URL。不给 = 引用一律画占位(只测不画图的推送链路时)。
 	 */
 	resolveImageRef?: (ref: ImageRef) => Promise<string | undefined>;
+	/** 房间快照换图前，保护仍要交给变更卡的旧封面。 */
+	keepProfileImage: (ref: ImageRef) => Promise<boolean>;
 	/**
 	 * 图库引用 → 字节与类型(`runtime.imageStore.read`):AI 点评看只有图库引用的图(拓展作品)时,核心要量字节数
 	 * (超 3 MiB 的跳过)再编成 data URL,所以不复用上面那个回拼好的串的 `resolveImageRef`。必给 —— 漏给是编译不过,不是悄悄不给 AI 看图。
@@ -455,6 +460,10 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 
 	// ---------- Bus wiring ----------
 	const handles: Disposable[] = [postQueue];
+	const sendChange = createChangePush(opts, push, () => cards.imageRenderer, fallbackCreatorName);
+	const pushFieldChange: PushFieldChange = (change) => {
+		if (!disposing) sendChange(change);
+	};
 
 	// 订阅来源的直播(ADR-0019 决策 57 / 58 / 61 / 67):场次(开播 / 下播、断流接续)由 `liveSessions` 算一份,
 	// 推送吃它(ADR-0020 决策 6);开播 / 下播卡由事件触发,周期「正在直播」、重启补推由推送那头的小计时器管;
@@ -487,7 +496,13 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 			})
 		: undefined;
 	if (live) handles.push(live);
-	const registrations = createSourceRegistrations(opts, postQueue, live, coreLiveCtx.logger);
+	const registrations = createSourceRegistrations(
+		opts,
+		postQueue,
+		live,
+		coreLiveCtx.logger,
+		pushFieldChange,
+	);
 
 	// 订阅删了:关于它的问题跟着清(宿主在清,不补「已恢复」)。表是总线的消费者,不是转发器 ——
 	// `problems-changed` 不会再翻回 `subscription-changed`。
@@ -628,6 +643,7 @@ export function createPipelineRuntime(opts: PipelineRuntimeOptions): PipelineRun
 	return {
 		targetTests,
 		registerSource: registrations.registerSource,
+		pushFieldChange,
 		fallbackCreatorName,
 		push,
 		muteState,

@@ -14,6 +14,7 @@
 
 import { SubscriptionSchema } from "@bilibili-notify/internal";
 import { describe, expect, it } from "vite-plus/test";
+import { upgradeChangeRouting } from "../change-routing.js";
 import { ZERO_GLOBAL_LIVE_FACTS } from "../live-split.js";
 import { toCurrentRow } from "../subscriptions.js";
 import { zeroEmptySubscription } from "./zero-fixtures.js";
@@ -115,10 +116,12 @@ describe("特别关注名单搬家:specialUsers → specialViewers", () => {
 
 	it("搬完的整行过 SubscriptionSchema:名单是 1.0 的形状", () => {
 		const parsed = SubscriptionSchema.parse(
-			migrate([
-				{ uid: "1003", kinds: ["danmaku", "enter"], template: "t" },
-				{ uid: "1001", kinds: ["danmaku"] },
-			]),
+			upgradeChangeRouting(
+				migrate([
+					{ uid: "1003", kinds: ["danmaku", "enter"], template: "t" },
+					{ uid: "1001", kinds: ["danmaku"] },
+				]),
+			),
 		);
 		expect(parsed.specialViewers).toEqual([
 			{ id: "1003", features: ["viewerChat", "viewerEnter"] },
