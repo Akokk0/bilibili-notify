@@ -715,7 +715,7 @@ describe("新建 B 站来源的订阅:外部 id 就是 UID,只能是数字", () 
 			};
 			expect(body.code).toBe("invalid");
 			// 话里点的是描述符的名字,核心里没有「UID」这类平台专有的字。
-			expect(body.message).toContain("B 站");
+			expect(body.message).toContain("哔哩哔哩");
 			expect(body.issues).toEqual([
 				{ path: ["identity", "externalId"], message: expect.any(String) },
 			]);

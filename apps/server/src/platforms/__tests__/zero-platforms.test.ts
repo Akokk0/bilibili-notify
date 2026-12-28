@@ -7,19 +7,15 @@ import {
 	zeroPlatform,
 } from "../../migration/zero-platforms.js";
 
-/**
- * 迁移里的冻结副本(`migration/zero-platforms.ts`)不 import 活的平台表 —— 活表以后要删,迁移只写一次。
- * 这份测试把冻结副本钉在**今天的**内置适配器上:「迁来的」与「新建的」是同一张脸,
- * 哪天有人改了活表的一格而没想起迁移,红在这里。
- */
-describe("迁移的冻结平台表 ≡ 内置适配器的模板候选", () => {
+/** 0.x 迁移表保持原样。QQ 更新了名称与图标，连接能力和寻址字段仍须逐项一致。 */
+describe("迁移的冻结平台表与内置适配器的模板候选", () => {
 	it("拓展借来的 bot 用的中性占位 ≡ internal 的 neutralPlatformSnapshot", () => {
 		for (const platform of ["telegram", "onebot", "x"]) {
 			expect(zeroNeutralSnapshot(platform)).toEqual(neutralPlatformSnapshot(platform));
 		}
 	});
 
-	it("每个内置适配器的模板候选,去掉 platform 以后逐格 ≡ 冻结表里那一行的快照", async () => {
+	it("内置候选只允许 QQ 的名称、短名和图标与冻结快照不同", async () => {
 		const seen: string[] = [];
 		for (const adapter of builtinAdapterStubs()) {
 			const candidates =
@@ -29,7 +25,21 @@ describe("迁移的冻结平台表 ≡ 内置适配器的模板候选", () => {
 				const { platform, ...snapshot } = descriptor;
 				const frozen = zeroPlatform(platform);
 				expect(frozen, `冻结表里没有 ${platform}`).toBeDefined();
-				expect(snapshot, platform).toEqual(frozen?.snapshot);
+				if (platform === "qq-official") {
+					expect(frozen?.snapshot).toMatchObject({
+						label: "QQ 官方机器人",
+						shortLabel: "QQ官方",
+						icon: "qq",
+					});
+					expect(snapshot).toEqual({
+						...frozen?.snapshot,
+						label: "QQ",
+						shortLabel: "QQ",
+						icon: expect.stringMatching(/^data:image\/png;base64,iVBORw0KGgo/),
+					});
+				} else {
+					expect(snapshot, platform).toEqual(frozen?.snapshot);
+				}
 				// 负责它的适配器键也一样
 				expect(frozen?.adapterKey, platform).toBe(adapter.adapterKey);
 				seen.push(platform);

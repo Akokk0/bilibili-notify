@@ -163,24 +163,9 @@ describe("关于页 · 新手指引 section", () => {
 	);
 
 	it.each([
-		[
-			"en",
-			"Route A: QQ official bot (qq-official)",
-			"Route B: OneBot client (NapCat)",
-			"Channel check",
-		],
-		[
-			"ja",
-			"ルートA：QQ公式ボット（qq-official）",
-			"ルートB：OneBotクライアント（NapCat）",
-			"通知経路の確認",
-		],
-		[
-			"zh-TW",
-			"路線 A：QQ 官方機器人（qq-official）",
-			"路線 B：OneBot 協定端（NapCat）",
-			"通道驗收",
-		],
+		["en", "Route A: QQ (qq-official)", "Route B: OneBot client (NapCat)", "Channel check"],
+		["ja", "ルートA：QQ（qq-official）", "ルートB：OneBotクライアント（NapCat）", "通知経路の確認"],
+		["zh-TW", "路線 A：QQ（qq-official）", "路線 B：OneBot 協定端（NapCat）", "通道驗收"],
 	] as const)(
 		"%s keeps both QQ setup routes and executable deployment examples",
 		async (locale, official, onebot, check) => {

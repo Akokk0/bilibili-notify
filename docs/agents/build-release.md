@@ -19,7 +19,7 @@ CI、本体、开发工具和官方拓展发行都调用 `.github/workflows/gate
 
 | workflow | 结构 |
 | --- | --- |
-| `ci.yml` | `gate` |
+| `ci.yml` | 推送到 `dev` 或 PR 指向 `dev`、`main` 时运行 `gate` |
 | `npm-release.yml`（本体） | 标签推送走 `gate` → 应用内更新。手动补发按同一标签的门禁结果执行所选产物 |
 | `tooling-release.yml`(SDK 与创建器) | 手动触发，`gate` → `build` → 按需 `publish` |
 | `extension-release.yml`（官方拓展） | `gate` → 构建 ZIP → 发布版本资产 → 发布签名索引 |

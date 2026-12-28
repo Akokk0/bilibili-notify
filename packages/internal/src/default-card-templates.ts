@@ -1,18 +1,34 @@
 import type { CardSkinCard, CardSkinManifest } from "./schema/card-skin";
 import { packageText as t } from "./texts";
 
-/** 出厂皮肤与用户包共用同一套模板语言。构造时展开公用片段，每个卡种可单独复制。 */
+/**
+ * 出厂皮肤与用户包共用同一套模板语言。构造时展开公用片段，每个卡种可单独复制。
+ * 来源标识跟随作者行字号，略微上移以对齐文字的视觉中心，尤其是小字号的会员名牌。
+ */
 const paper = `
 .paper{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px 16px 12px;color:#19191f;font-size:16px;line-height:1.5;overflow-wrap:anywhere;background:rgba(255,255,255,var(--bn-knob-glass-opacity,.82));backdrop-filter:blur(var(--bn-knob-glass-blur,10px));border-radius:12px;box-shadow:0 4px 14px rgba(24,55,93,.09)}
 .paper img{object-fit:cover;max-width:100%}
 .paper small{font-size:12px;color:#8a8a94}
 .paper h2{font-size:17px;line-height:1.45}
 .person{display:flex;align-items:center;gap:10px}
-.person img{width:44px;height:44px;flex:none;border-radius:50%}
+.person>img{width:44px;height:44px;flex:none;border-radius:50%}
 .person strong{display:block;line-height:1.4}
 .person small{display:block}
+.person>div{min-width:0}
+.byline{display:flex;align-items:center;gap:5px}
+.byline strong{min-width:0}
+.source{display:flex;align-items:center;flex:none}
+.paper .source img{display:block;width:1.1em;height:1.1em;object-fit:contain;transform:translateY(-.06em)}
+.source span{max-width:7em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:#61666d}
 .meta{display:flex;gap:12px;align-items:center;color:#73737c;font-size:13px}
 `;
+
+const sourceMark = `<span class="source" bn-if="source.label">
+  <img bn-if="source.icon" src="{source.icon}" alt="{source.label}" bn-hook="source-icon" bn-edit="diameter radius opacity">
+  <span bn-else="" bn-hook="source-label" bn-edit="size color weight">{source.label}</span>
+</span>`;
+
+const creatorLine = `<div class="byline">${sourceMark}<strong bn-hook="name" bn-edit="size color weight font">{creator.name}</strong></div>`;
 
 function card(width: number, frame: string, content: string, styles: string): CardSkinCard {
 	const scoped = (paper + styles)
@@ -28,10 +44,10 @@ function card(width: number, frame: string, content: string, styles: string): Ca
 		css: frame + scoped,
 	};
 }
-function person(subtitle: string, who = "creator", alt = t("image.blocks.post.1")) {
+function person(subtitle: string, alt: string) {
 	return `<header class="person">
-  <img src="{${who}.avatar}" alt="${alt}" bn-hook="avatar" bn-edit="diameter radius stroke">
-  <div><strong bn-hook="name" bn-edit="size color weight font">{${who}.name}</strong>${subtitle}</div>
+  <img src="{creator.avatar}" alt="${alt}" bn-hook="avatar" bn-edit="diameter radius stroke">
+  <div>${creatorLine}${subtitle}</div>
 </header>`;
 }
 function live(frame: string) {
@@ -47,7 +63,7 @@ function live(frame: string) {
   <img src="{live.cover}" alt="${t("image.blocks.live.10")}" bn-hook="cover" bn-edit="radius opacity">
   <b bn-state="live.state" bn-hook="status" bn-edit="color background size radius"><span bn-if="live.isStreaming">${t("image.blocks.live.1")}</span><span bn-if="live.isEnded">${t("image.blocks.live.2")}</span><span bn-if="live.isOffline">${t("image.blocks.live.3")}</span></b>
 </figure>
-${person('<small bn-if="live.time" bn-hook="time" bn-edit="size color">{live.time}</small>', "creator", t("image.blocks.live.4"))}
+${person('<small bn-if="live.time" bn-hook="time" bn-edit="size color">{live.time}</small>', t("image.blocks.live.4"))}
 <h2 bn-if="live.title" bn-hook="title" bn-edit="size color weight font">{live.title}</h2>
 <section class="counts" bn-hook="stats" bn-edit="size color weight">
   <div>
@@ -93,8 +109,9 @@ function metric(field: string, label: string, path: string, size = 15) {
 const authorStyles = `.paper{gap:0;color:#18191c;box-shadow:0 4px 16px rgba(0,0,0,.12)}
 .person{gap:12px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid rgba(0,0,0,.06)}
 .person>div{min-width:0}
-.person img{width:52px;height:52px}
-.person strong{font-size:17px;font-weight:700;line-height:1}
+.person>img{width:52px;height:52px}
+.byline{font-size:17px}
+.person strong{font-weight:700;line-height:1}
 .person .premium{color:#fb7299}
 .person small{margin-top:3px;color:#999}
 `;
@@ -108,8 +125,11 @@ function post(frame: string) {
 <header class="person">
   <img src="{creator.avatar}" alt="${t("image.blocks.post.1")}" bn-hook="avatar" bn-edit="diameter radius stroke">
   <div>
-    <strong class="premium" bn-if="creator.isPremium" bn-hook="name" bn-edit="size color weight font">${author}</strong>
-    <strong bn-else="" bn-hook="name" bn-edit="size color weight font">${author}</strong>
+    <div class="byline">
+      ${sourceMark}
+      <strong class="premium" bn-if="creator.isPremium" bn-hook="name" bn-edit="size color weight font">${author}</strong>
+      <strong bn-else="" bn-hook="name" bn-edit="size color weight font">${author}</strong>
+    </div>
     <small bn-hook="time" bn-edit="size color"><span bn-if="post.isReposted">{post.time}</span><span bn-else="">{post.time}<span bn-if="post.label"> · {post.label}</span></span></small>
   </div>
 </header>
@@ -215,8 +235,11 @@ ${authorStyles}.paper figure{position:relative}
 	);
 }
 
-const hostTag =
-	'<div class="host"><img src="{creator.avatar}" alt="" bn-hook="creator-avatar" bn-edit="diameter radius"><span bn-hook="creator-name" bn-edit="size color weight">{creator.name}</span></div>';
+const hostTag = `<div class="host">
+  <img src="{creator.avatar}" alt="" bn-hook="creator-avatar" bn-edit="diameter radius">
+  ${sourceMark}
+  <span bn-hook="creator-name" bn-edit="size color weight">{creator.name}</span>
+</div>`;
 const viewerAvatar = () =>
 	`<img class="viewer" src="{viewer.avatar}" alt="${t("image.blocks.superchat.1")}" bn-hook="avatar" bn-edit="diameter radius stroke">`;
 const viewerName =
@@ -226,7 +249,8 @@ const tier = `
 .viewer{flex:none;border-radius:50%}
 .viewer-name{max-width:100%;background:var(--bn-card-tier-color);color:#fff;border-radius:15px}
 .host{display:flex;align-items:center;min-width:0;max-width:100%}
-.host img{flex:none;border-radius:50%}
+.host .source span{max-width:4em;color:inherit}
+.host>img{flex:none;border-radius:50%}
 `;
 function superchat(frame: string) {
 	return card(
@@ -254,7 +278,7 @@ ${viewerName}
 .recipient{display:flex;align-items:center;justify-content:center;gap:8px;max-width:100%;font-size:12px;color:#666;margin-top:8px}
 .recipient>span{flex:none}
 .host{gap:2px}
-.host img{width:18px;height:18px;border:1px solid rgba(0,0,0,.1)}
+.host>img{width:18px;height:18px;border:1px solid rgba(0,0,0,.1)}
 .paper p{margin-top:12px;padding:10px 12px;max-width:100%;border-radius:8px;background:rgba(255,255,255,.5);color:#333;white-space:pre-wrap;font-size:13px;line-height:1.6}
 `,
 	);
@@ -279,9 +303,9 @@ function membership(frame: string) {
 .pair>div{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0}
 .viewer-name{padding:6px 10px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .host{gap:5px;height:25px;border-radius:25px;background:var(--bn-card-tier-color);color:#fff;font-size:10px;font-weight:700}
-.host img{width:25px;height:25px}
-.host span{padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.host img+span{padding-left:0}
+.host>img{width:25px;height:25px}
+.host>span:last-child{padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.host>img~span:last-child{padding-left:0}
 .member p{margin-right:16px;font-size:16px;font-weight:700;font-style:italic;white-space:pre-line;color:var(--bn-card-tier-color)}
 .paper .badge{width:175px;height:175px;flex:none;object-fit:contain}
 `,
@@ -314,7 +338,7 @@ function change(frame: string) {
 <header class="person">
   <img bn-if="creator.avatar" src="{creator.avatar}" alt="${t("image.blocks.post.1")}" bn-hook="avatar" bn-edit="diameter radius stroke">
   <div>
-    <strong bn-hook="name" bn-edit="size color weight font">{creator.name}</strong>
+    ${creatorLine}
     <small bn-hook="time" bn-edit="size color">{change.time}</small>
   </div>
   <span class="kind" bn-hook="label" bn-edit="color background size weight radius">${lineIcon(15, "M14 5l5 5M3 21l5-1L21 7l-4-4L4 16z")}{change.label}</span>
@@ -365,7 +389,7 @@ function roastSolo(frame: string) {
 <header class="person">
   <img bn-if="creator.avatar" src="{creator.avatar}" alt="${t("image.roast.avatar")}" bn-hook="avatar" bn-edit="diameter radius stroke">
   <span bn-else="" class="initial">{creator.initial}</span>
-  <div><strong bn-hook="name" bn-edit="size color weight font">{creator.name}</strong><small>${period()}</small></div>
+  <div>${creatorLine}<small>${period()}</small></div>
 </header>
 <section class="verdict" bn-hook="verdict" bn-edit="size color weight">{report.verdict}</section>
 <section>
@@ -378,7 +402,7 @@ function roastSolo(frame: string) {
 		report +
 			`
 .person{gap:14px}
-.person img{width:40px;height:40px}
+.person>img{width:40px;height:40px}
 .initial{width:40px;height:40px;font-size:18px}
 .person small{margin-top:4px;font-size:11.5px}
 .verdict{font-size:13.5px;line-height:1.65;font-weight:600}
@@ -396,7 +420,7 @@ function roastBoard(frame: string) {
 		600,
 		frame,
 		`
-<header><h2 bn-hook="title" bn-edit="size color font weight">${lineIcon(16, "M4 20V13m8 7V8m8 12V3")}${t("image.roast.boardTitle", { creatorNoun: "{report.creatorNoun}" })}</h2><small>${period()}</small></header>
+<header><h2 bn-hook="title" bn-edit="size color font weight">${lineIcon(16, "M4 20V13m8 7V8m8 12V3")}${t("image.roast.boardTitle", { creatorNoun: "{report.creatorNoun}" })}</h2><small>${period()}</small>${sourceMark}</header>
 <section class="winners">
   <div bn-for="board.awards" bn-state="item.award" bn-hook="award" bn-edit="background radius color">
     <h3 bn-if="item.isPigeon">${lineIcon(14, "M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5zM16 8 2 22m9-9h8")}${t("image.roast.pigeon")}</h3>
@@ -420,6 +444,7 @@ function roastBoard(frame: string) {
 		report +
 			`
 .paper header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.paper header small{margin-left:auto}
 .paper h2{display:flex;align-items:center;gap:7px;line-height:1;font-weight:700}
 .paper svg{flex:none}
 .winners{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -427,7 +452,7 @@ function roastBoard(frame: string) {
 .winners h3{display:flex;align-items:center;gap:5px;color:#2ac864;margin-bottom:7px}
 .winners [data-state="pigeon"] h3{color:#f85a54}
 .person{margin-bottom:6px;gap:8px;font-size:14px}
-.person img{width:26px;height:26px}
+.person>img{width:26px;height:26px}
 .initial{width:26px;height:26px;font-size:11px}
 .winners p{font-size:11.5px;line-height:1.55;color:#61666d}
 .row{position:relative;padding-left:13px;font-size:12px;line-height:1.6;color:#61666d}
@@ -448,7 +473,7 @@ function wordcloud(frame: string) {
 <header>
   <div class="person">
     <img bn-if="creator.avatar" src="{creator.avatar}" alt="${t("image.blocks.wordcloud.1")}" bn-hook="avatar" bn-edit="diameter radius stroke">
-    <div><strong bn-hook="name" bn-edit="size color weight font">{creator.name}</strong><small bn-if="cloud.title">{cloud.title}</small></div>
+    <div>${creatorLine}<small bn-if="cloud.title">{cloud.title}</small></div>
   </div>
   <div class="session">
     <h2 bn-hook="title" bn-edit="size color weight font">${lineIcon(21, "M7 18H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-6l-5 4zM8 10v1m4-4v7m4-5v3")}<span bn-if="cloud.title">${t("image.image-renderer.9")}</span><span bn-else="">${t("image.blocks.wordcloud.2")}</span></h2>
@@ -467,9 +492,10 @@ function wordcloud(frame: string) {
 .paper{padding:20px min(4%,24px) 18px;gap:0;box-shadow:0 4px 16px rgba(0,0,0,.12)}
 .paper header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
 .person{flex:1 1 200px;min-width:0;gap:12px}
-.person img{width:48px;height:48px;box-shadow:0 0 0 2px #fff9,0 3px 10px #4b44841a}
+.person>img{width:48px;height:48px;box-shadow:0 0 0 2px #fff9,0 3px 10px #4b44841a}
 .person div{min-width:0}
-.person strong{font-size:18px;color:#23243f;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.byline{font-size:18px}
+.person strong{color:#23243f;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .person small{font-size:14px;color:#646b84;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:3px}
 .session{display:flex;flex-direction:column;align-items:flex-end;min-width:0;margin-left:auto;gap:4px}
 .session h2{display:flex;align-items:center;gap:7px;font-size:16px;color:#6553cb}

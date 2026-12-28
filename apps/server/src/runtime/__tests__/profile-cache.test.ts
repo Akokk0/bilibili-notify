@@ -6,7 +6,7 @@
  * - 变了的订阅 id 在窗口尾沿合并、一次发出。
  */
 
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -484,6 +484,111 @@ function roomWriter(store: SubscriptionStateStore) {
 		},
 	};
 }
+
+// 将运行态目录临时换成普通文件，让真实的原子写入失败，再恢复原有数据。
+async function failWrite(write: () => Promise<unknown>) {
+	const dir = join(dataDir, "runtime");
+	const saved = join(dataDir, "saved");
+	await rename(dir, saved);
+	try {
+		await writeFile(dir, "x");
+		await expect(write()).rejects.toThrow();
+	} finally {
+		await rm(dir);
+		await rename(saved, dir);
+	}
+}
+
+it("房间资料落盘失败后重试，仍从上次成功保存的标题推送一次", async () => {
+	const room = roomWriter(subscriptionState);
+	await room.report({ title: "甲" });
+	await failWrite(() => room.report({ title: "乙" }));
+	expect(changes).not.toHaveBeenCalled();
+	await room.report({ title: "乙" });
+	await room.report({ title: "乙" });
+	expect(changes.mock.calls.map(([e]) => [e.before, e.after])).toEqual([["甲", "乙"]]);
+	room.dispose();
+});
+
+function setNameReminder(profileName: boolean) {
+	subscription.overrides.features = { ...subscription.overrides.features, profileName };
+	bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+}
+
+it.each(["恢复刷新", "没有上报"])(
+	"关闭改名提醒时清除失败，期间%s，重开并重启不补推",
+	async (scenario) => {
+		await writer.prepareWrite(A)({ name: "甲" });
+		vi.spyOn(subscriptionState, "patch").mockRejectedValueOnce(new Error("disk full"));
+		setNameReminder(false);
+		if (scenario === "恢复刷新") {
+			await writer.prepareWrite(A)({ name: "乙" });
+			expect(subscriptionState.get(A)?.profileBaselines).not.toContain("profileName");
+		}
+		setNameReminder(true);
+		await restartWriter();
+		await writer.prepareWrite(A)({ name: "丙" });
+		await writer.prepareWrite(A)({ name: "丁" });
+		expect(changes.mock.calls.map(([e]) => [e.before, e.after])).toEqual([["丙", "丁"]]);
+	},
+);
+
+it("改名提醒重新启用后首次落盘失败，下一次成功写入只建立基线", async () => {
+	await writer.prepareWrite(A)({ name: "甲" });
+	for (const enabled of [false, true]) {
+		subscription.enabled = enabled;
+		bus.emit("subscription-changed", { ops: [{ kind: "update", sub: subscription }] });
+	}
+	await writer.prepareWrite(A)({ followers: 1 });
+	await failWrite(() => writer.prepareWrite(A)({ name: "乙" }));
+	await writer.prepareWrite(A)({ name: "丙" });
+	expect(changes).not.toHaveBeenCalled();
+	await restartWriter();
+	await writer.prepareWrite(A)({ name: "丁" });
+	expect(changes.mock.calls.map(([e]) => [e.before, e.after])).toEqual([["丙", "丁"]]);
+});
+
+it("首笔签名写入期间关闭改名提醒，快照和关闭操作落盘后重启仍比较签名", async () => {
+	await writer.prepareWrite(A)({ name: "甲" });
+	const patch = subscriptionState.patch.bind(subscriptionState);
+	// 磁盘只够本次快照和一次开关更新，不能依赖第三次补写来恢复签名。
+	vi.spyOn(subscriptionState, "patch")
+		.mockImplementationOnce((id, partial) => {
+			const writing = patch(id, partial);
+			setNameReminder(false);
+			return writing;
+		})
+		.mockImplementationOnce(patch)
+		.mockRejectedValue(new Error("disk full"));
+	await writer.prepareWrite(A)({ name: "甲", bio: "原签名" });
+	setNameReminder(true);
+	await restartWriter();
+	await writer.prepareWrite(A)({ name: "乙", bio: "新签名" });
+	expect(changes.mock.calls.map(([e]) => [e.before, e.after])).toEqual([["原签名", "新签名"]]);
+});
+
+it("首笔写入途中重新开启改名提醒，重启后只比较持续开启的签名", async () => {
+	const patch = subscriptionState.patch.bind(subscriptionState);
+	vi.spyOn(subscriptionState, "patch").mockImplementationOnce((id, partial) => {
+		const writing = patch(id, partial);
+		setNameReminder(false);
+		setNameReminder(true);
+		return writing;
+	});
+	await writer.prepareWrite(A)({ name: "甲", bio: "旧签名" });
+	await restartWriter();
+	await writer.prepareWrite(A)({ name: "乙", bio: "新签名" });
+	expect(changes.mock.calls.map(([e]) => e.feature)).toEqual(["profileBio"]);
+});
+
+it("删除孤立订阅的写入失败时保留资料和图库引用", async () => {
+	await writer.prepareWrite(A)({ name: "甲", avatar: OLD_AVATAR });
+	await failWrite(() => subscriptionState.prune([]));
+	expect(subscriptionState.get(A)?.cachedProfile?.name).toBe("甲");
+	expect(await subscriptionState.listImageRefs()).toEqual([OLD_AVATAR]);
+	await subscriptionState.prune([]);
+	expect(subscriptionState.get(A)).toBeUndefined();
+});
 
 it("房间资料独立落盘，重启后仅提醒实际变化，局部更新、重复上报不误报", async () => {
 	const first = roomWriter(subscriptionState);

@@ -213,7 +213,7 @@
 	"bilibili.search.failedWithReason": "B 站無法完成搜尋：{reason}",
 	"bilibili.source.dynamicCell": "動態檢查頻率",
 	"bilibili.source.loginCheckCell": "登入心跳間隔",
-	"bilibili.source.label": "B 站",
+	"bilibili.source.label": "嗶哩嗶哩",
 	"bilibili.source.creatorNoun": "UP 主",
 	"bilibili.source.postNoun": "動態",
 	"bilibili.api.api-client.text.1": "重新導向超過 {value0} 次：{value1}",

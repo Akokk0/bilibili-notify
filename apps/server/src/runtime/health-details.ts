@@ -145,7 +145,8 @@ export function integrationHealthViews(options: {
 		const push = entry.manifest?.contributes.push;
 		const shortLabel = source?.shortLabel ?? push?.shortLabel;
 		const color = source?.color ?? push?.color;
-		const icon = identity?.icon ?? source?.icon ?? push?.icon;
+		// 订阅平台与账号菜单使用同一枚品牌图标。没有来源图标时保留拓展自身的图形。
+		const icon = source?.icon ?? identity?.icon ?? push?.icon;
 		const problemCount = options.problems.filter((problem) => problem.reporter === entry.id).length;
 		views.push({
 			key: entry.id,

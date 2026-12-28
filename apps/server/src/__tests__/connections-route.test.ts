@@ -193,6 +193,40 @@ describe("connections route — 写入的失败(真 store)", () => {
 		},
 	};
 
+	it("旧连接直接显示 QQ 的新名称和图标，保留自定义名称，不改写保存的快照", async () => {
+		const old = {
+			...snapshotFor("qq-official"),
+			label: "QQ 官方机器人",
+			shortLabel: "QQ官方",
+			icon: "qq",
+		};
+		await runtime.configStore.createConnection(
+			{
+				id: onebot.id,
+				name: "值班群",
+				platform: "qq-official",
+				adapterKey: "qq-official",
+				enabled: true,
+				settings: { appId: "102000000", appSecret: "" },
+			},
+			old,
+		);
+
+		const res = await app.request("/");
+		expect(await res.json()).toMatchObject([
+			{
+				name: "值班群",
+				platformSnapshot: {
+					label: "QQ",
+					shortLabel: "QQ",
+					icon: expect.stringMatching(/^data:image\/png;base64,/),
+					scopes: old.scopes,
+				},
+			},
+		]);
+		expect(runtime.configStore.getConnection(onebot.id)?.platformSnapshot).toEqual(old);
+	});
+
 	it("POST 体不是合法 JSON → 400 invalid", async () => {
 		const res = await app.request("/", jsonInit("POST", "{oops"));
 		expect(res.status).toBe(400);
@@ -372,6 +406,13 @@ describe("connections route — 写入的失败(真 store)", () => {
 	// 验红:把 `routes/connections.ts` 里抄快照的那句换回中性快照,图标那一格就红。
 	it("POST 挑拓展(桥)的一个候选 → 快照来自候选(带拓展给的图标),不是中性快照", async () => {
 		const icon = `data:image/png;base64,${"A".repeat(32)}`;
+		const listCandidates = vi.fn(async () => [
+			{
+				name: "小电视",
+				platform: { ...neutralPlatformDescriptor("telegram"), icon },
+				settings: { token: "t" },
+			},
+		]);
 		await runtime.adapterRegistry.register(
 			{
 				adapterKey: "fake-ext",
@@ -380,13 +421,7 @@ describe("connections route — 写入的失败(真 store)", () => {
 				isAvailable: () => true,
 				send: async () => ({ ok: true, latencyMs: 1 }),
 				probe: async () => ({ ok: true, latencyMs: 1 }),
-				listConnectionCandidates: async () => [
-					{
-						name: "小电视",
-						platform: { ...neutralPlatformDescriptor("telegram"), icon },
-						settings: { token: "t" },
-					},
-				],
+				listConnectionCandidates: listCandidates,
 				start() {},
 				stop() {},
 			},
@@ -402,10 +437,11 @@ describe("connections route — 写入的失败(真 store)", () => {
 		};
 		const res = await app.request("/", jsonInit("POST", body));
 		expect(res.status).toBe(200);
-		expect(runtime.configStore.getConnection(body.id)?.platformSnapshot).toEqual({
-			...snapshotFor("telegram"),
-			icon,
-		});
+		const snapshot = { ...snapshotFor("telegram"), icon };
+		expect(runtime.configStore.getConnection(body.id)?.platformSnapshot).toEqual(snapshot);
+		const list = await app.request("/");
+		expect(await list.json()).toMatchObject([{ platformSnapshot: snapshot }]);
+		expect(listCandidates).toHaveBeenCalledTimes(1);
 	});
 
 	it("POST 设置过不了适配器的规则 → 400 invalid,issues 的路径以 settings 打头", async () => {

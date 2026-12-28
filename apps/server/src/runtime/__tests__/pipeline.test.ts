@@ -923,7 +923,7 @@ it("变更卡沿用订阅皮肤，旧图缺失只画新图，出图失败仍发�
 	]);
 	expect(card).toHaveBeenCalledWith(
 		expect.objectContaining({ beforeImage: undefined, afterImage: "data:image/png;base64,bmV3" }),
-		expect.objectContaining({ cardSkin: "aurora" }),
+		expect.objectContaining({ sourceKey: sub.identity.sourceKey, cardSkin: "aurora" }),
 	);
 	card.mockRejectedValueOnce(new Error("出图失败"));
 	c.runtime.pushFieldChange({
@@ -1570,6 +1570,7 @@ describe("createPipelineRuntime — 拓展直播的图走图库", () => {
 			details: { url: "https://live.douyin.com/1", cover: { ref: COVER_REF } },
 		});
 		await vi.waitFor(() => expect(H.image[0].generateLiveCard).toHaveBeenCalledTimes(1));
+		expect(H.image[0].generateLiveCard.mock.calls[0]?.[1]).toMatchObject({ sourceKey: "douyin" });
 		const input = H.image[0].generateLiveCard.mock.calls[0]?.[0] as {
 			creator: { name: string; avatar?: string };
 			cover?: { ref?: string };
@@ -2248,6 +2249,19 @@ describe("createPipelineRuntime — boot wiring", () => {
 			posts: [{ publishedAt: "2026-10-01T00:00:00.000Z", title: "t" }],
 		});
 		expect(recentPosts).toHaveBeenCalledWith("s1", 5);
+	});
+
+	it("出卡时按内容来源现查平台名称与图标，撤销登记后不沿用旧图标", async () => {
+		const c = setup({ puppeteer: true, sourceKey: "acme" });
+		active = c;
+		const registration = await c.sourceRegistration;
+		const icon = "data:image/png;base64,iVBORw0KGgo=";
+		Object.assign(c.source.descriptor, { label: "示例平台", icon });
+		const { resolveCardSource } = H.image[0].opts;
+		expect(resolveCardSource("acme")).toMatchObject({ label: "示例平台", icon });
+		expect(resolveCardSource("other")).toBeUndefined();
+		registration?.dispose();
+		expect(resolveCardSource("acme")).toBeUndefined();
 	});
 
 	it("puppeteer 在位:构造 ImageRenderer", () => {

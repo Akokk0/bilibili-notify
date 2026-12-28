@@ -135,6 +135,16 @@ export function CommandsSettings({
 				/>
 			</Field>
 
+			<Field code="core.commands.isIgnoringUnknownCommands">
+				<Toggle
+					value={cfg.isIgnoringUnknownCommands}
+					onChange={(isIgnoringUnknownCommands) =>
+						onPatch({ commands: { isIgnoringUnknownCommands } })
+					}
+					ariaLabel={tx("commands.isIgnoringUnknownCommands.label")}
+				/>
+			</Field>
+
 			<Field code="core.commands.aliases" full>
 				{registry.isLoading ? (
 					<LoadingBlock variant="inset" label={tx("panelUi.components.commands-settings.7")} />

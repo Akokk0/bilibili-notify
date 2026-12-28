@@ -51,6 +51,12 @@ async function lookup(runs, jobs, extra = {}) {
 	return { id: await findPassedGate({ ...options, ...extra }), calls: paths.length };
 }
 
+it("dev 推送和指向 dev、main 的 PR 都运行 CI", () => {
+	const { on } = workflow("ci");
+	expect(on.push.branches).toEqual(["dev"]);
+	expect(on.pull_request.branches).toEqual(expect.arrayContaining(["dev", "main"]));
+});
+
 it("同一提交的发版与 dev CI 在 GitHub 队列里等同一轮门禁，PR 独立验证", () => {
 	const gate = workflow("gate");
 	expect(gate.concurrency.queue).toBe("max");

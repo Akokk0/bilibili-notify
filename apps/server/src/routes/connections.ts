@@ -4,8 +4,15 @@ import type {
 	ConnectionTestResponse,
 	ConnectionView,
 } from "@bilibili-notify/contract";
-import { fail, NewConnectionSchema, PushTargetScopeSchema } from "@bilibili-notify/internal";
+import {
+	type Connection,
+	fail,
+	NewConnectionSchema,
+	type ConnectionCandidate,
+	PushTargetScopeSchema,
+} from "@bilibili-notify/internal";
 import { Hono } from "hono";
+import { BUILTIN_INTEGRATION_KEYS } from "../compose.js";
 import { ConfigValidationError } from "../config/store.js";
 import { logText, t as serverText } from "../i18n/index.js";
 import { maskedCellsFailure } from "./masked-cells.js";
@@ -37,11 +44,44 @@ export function createConnectionsRoute(deps: RouteDeps): Hono {
 	const app = new Hono();
 	const log = deps.runtime.serviceCtx.logger;
 
-	/** 下发前密钥格打码(`secret` 标记);盘上与推送链路里仍是明文。 */
-	const viewsOf = (): ConnectionView[] =>
-		deps.store.getConnections().map((c) => connectionView(c, deps.connectionSecrets));
+	/** 内置候选是本地模板。只刷新展示字段，保留寻址快照，读取连接时也不向拓展查询在线机器人。 */
+	async function viewsOf(
+		signal: AbortSignal,
+		connections: readonly Connection[],
+		known?: { adapterKey: string; candidates: readonly ConnectionCandidate[] },
+	): Promise<ConnectionView[]> {
+		const templates = new Map<string, readonly ConnectionCandidate[]>();
+		for (const adapterKey of new Set(connections.map((item) => item.adapterKey))) {
+			if (!BUILTIN_INTEGRATION_KEYS.includes(adapterKey)) continue;
+			if (known?.adapterKey === adapterKey) {
+				templates.set(adapterKey, known.candidates);
+				continue;
+			}
+			const adapter = deps.runtime.adapterRegistry
+				.list()
+				.find((item) => item.adapterKey === adapterKey);
+			if (!adapter) continue;
+			try {
+				templates.set(adapterKey, await adapter.listConnectionCandidates(signal));
+			} catch (error) {
+				log.warn(logText("log.http.connectionCandidatesFailed"), { adapterKey, error });
+			}
+		}
+		return connections.map((connection) => {
+			const view = connectionView(connection, deps.connectionSecrets);
+			const brand = templates
+				.get(connection.adapterKey)
+				?.find((item) => item.platform.platform === connection.platform)?.platform;
+			if (!brand) return view;
+			const { label, shortLabel, icon, color } = brand;
+			return {
+				...view,
+				platformSnapshot: { ...view.platformSnapshot, label, shortLabel, icon, color },
+			};
+		});
+	}
 
-	app.get("/", (c) => c.json(viewsOf()));
+	app.get("/", async (c) => c.json(await viewsOf(c.req.raw.signal, deps.store.getConnections())));
 
 	/**
 	 * 连接能力快照(@全体 / 收不收得到回复 / 小程序卡三项),连接 id → 这条连接的能力。
@@ -142,7 +182,13 @@ export function createConnectionsRoute(deps: RouteDeps): Hono {
 		try {
 			// 只管新建 —— 整条覆盖里「没带这一格」与「清空这一格」分不开,编辑一律走 PATCH。
 			await deps.store.createConnection(draft.data, snapshot);
-			return c.json(viewsOf(), 200);
+			return c.json(
+				await viewsOf(c.req.raw.signal, deps.store.getConnections(), {
+					adapterKey: adapter.adapterKey,
+					candidates,
+				}),
+				200,
+			);
 		} catch (err) {
 			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
 			log.error(logText("log.http.operationFailed"), { operation: "POST /api/connections" }, err);
@@ -158,7 +204,7 @@ export function createConnectionsRoute(deps: RouteDeps): Hono {
 		if (masked) return respondFailure(c, masked);
 		try {
 			const next = await deps.store.patchConnection(id, read.body);
-			return c.json(connectionView(next, deps.connectionSecrets));
+			return c.json((await viewsOf(c.req.raw.signal, [next]))[0]);
 		} catch (err) {
 			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
 			log.error(

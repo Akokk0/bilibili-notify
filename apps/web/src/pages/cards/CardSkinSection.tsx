@@ -429,7 +429,7 @@ function CardSkinSelection() {
 /**
  * per-UP 的「这个 UP 用哪套皮肤」下拉(ADR-0014 决策 17)。
  *
- * `undefined` = 跟随全局(保存时把 `overrides.cardSkin` 这个键清掉,不是存一个空串)。
+ * `undefined` = 继承聚合或全局(保存时把 `overrides.cardSkin` 这个键清掉,不是存一个空串)。
  * 选项列全库 —— per-UP 想单独改排版的路子是「复制一份再改」,不是再叠一层版式补丁。
  */
 export function CardSkinPicker({
@@ -459,7 +459,13 @@ export function CardSkinPicker({
 				code="cardSkin"
 				full
 				label={inherit ? undefined : tx("library.cardSkinsTitle")}
-				hint={inherit ? undefined : tx("cards.skin.globalSelectHint")}
+				hint={
+					!inherit
+						? tx("cards.skin.globalSelectHint")
+						: inheritSkinId
+							? tx("cards.skin.memberHint")
+							: undefined
+				}
 			>
 				<TSelect
 					full

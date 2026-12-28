@@ -193,7 +193,7 @@ describe("GET /api/sources", () => {
 		expect(bili?.key).toBe("bilibili");
 		expect(bili?.status).toBe("running");
 		expect(bili?.descriptor).toMatchObject({
-			label: "B 站",
+			label: "哔哩哔哩",
 			shortLabel: "B",
 			color: "#fb7299",
 			creatorNoun: "UP主",
@@ -203,7 +203,7 @@ describe("GET /api/sources", () => {
 			supportedFeatures: [...FEATURE_KEYS],
 		});
 		expect(bili?.descriptor.membershipPrograms?.[0]).toMatchObject({ id: "guard", name: "大航海" });
-		expect(bili?.descriptor.icon).toMatch(/^data:image\/svg\+xml;base64,/);
+		expect(bili?.descriptor.icon).toBe(BILI_SOURCE_DESCRIPTOR.icon);
 	});
 
 	it("公共来源下发附加项能力,未声明的来源不补默认值", async () => {

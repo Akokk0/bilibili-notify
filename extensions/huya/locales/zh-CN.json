@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "支持过滤已识别的付费和加密直播。同一场直播调整观看权限时，后续提醒会跟随最新确认的状态。",
+	"marketplace.notes": "虎牙订阅改用 App 图标，方便在订阅列表和推送卡片中辨认来源。",
 	"request.unavailable": "暂时无法读取虎牙数据，稍后将重试。",
 	"request.cancelled": "虎牙请求已取消。",
 	"request.limited": "虎牙限制了请求频率，冷却结束后会自动重试。",

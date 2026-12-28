@@ -5,7 +5,7 @@ import type { SubscriptionStateStore } from "./subscription-state-store.js";
 
 /** 同一订阅依次合并房间快照和实时变更。缺字段不清空，首次见到的字段只记基线。 */
 export async function updateRoomProfile(
-	store: Pick<SubscriptionStateStore, "get" | "patch">,
+	store: Pick<SubscriptionStateStore, "get">,
 	pushChange: PushFieldChange,
 	id: string,
 	details: LiveRoomProfile,
@@ -14,7 +14,8 @@ export async function updateRoomProfile(
 	keep: (ref: ImageRef) => Promise<boolean>,
 ): Promise<void> {
 	if (signal.aborted) return;
-	const prev = store.get(id)?.cachedLiveRoom;
+	const state = store.get(id);
+	const prev = state?.cachedLiveRoom;
 	const title = details.title?.trim() || prev?.title;
 	const category = details.category?.trim() || prev?.category;
 	const incoming = details.cover?.ref;
@@ -31,21 +32,20 @@ export async function updateRoomProfile(
 	const previousImage =
 		changed && incoming && prev?.cover && (await keep(prev.cover)) ? prev.cover : undefined;
 	if (signal.aborted) return;
-	const baseline = record({
+	const baseline = record(state, {
 		liveTitle: !!details.title?.trim(),
 		liveArea: !!details.category?.trim(),
 		liveCover: hasCover,
 	});
 	if (
-		!baseline.patch &&
+		!baseline.needsSave &&
 		cover === prev?.cover &&
 		title === prev?.title &&
 		category === prev?.category &&
 		!versionChanged
 	)
 		return;
-	await store.patch(id, {
-		...baseline.patch,
+	await baseline.save({
 		cachedLiveRoom: {
 			...(title && { title }),
 			...(category && { category }),

@@ -366,6 +366,7 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 									name: creator.name,
 									...(avatar === undefined ? {} : { avatar }),
 								},
+								sourceKey: sub.identity.sourceKey,
 								cardSkin: settings.cardSkin,
 								cardSkinKnobs: settings.cardSkinKnobs,
 								// 来源拼好的平台叫法优先;没给就用核心字典里一句中性的。
@@ -435,6 +436,7 @@ export function createLiveInteractions(opts: LiveInteractionsOptions): LiveInter
 									name: creator.name,
 									...(avatar === undefined ? {} : { avatar }),
 								},
+								sourceKey: sub.identity.sourceKey,
 								cardSkin: settings.cardSkin,
 								cardSkinKnobs: settings.cardSkinKnobs,
 								fallbackText:

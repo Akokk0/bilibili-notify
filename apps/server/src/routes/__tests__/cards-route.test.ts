@@ -569,6 +569,23 @@ describe("cards route — /preview 示例数据", () => {
 		});
 	}
 
+	it("设置页示例卡的图标跟随来源选择，已卸载的来源不借用默认图标", async () => {
+		const first = "data:image/png;base64,AQID";
+		const second = "data:image/png;base64,BAUG";
+		const sources = sourceRegistryOf({ icon: first }, { icon: second });
+		const app = createCardsRoute({ deps: makeDeps(sources), puppeteer: makeFakePuppeteer() });
+		const preview = async (sourceKey?: string) => {
+			const res = await postPreview(app, { kind: "post", style: STYLE, content: { sourceKey } });
+			expect(await res.json()).toMatchObject({ ok: true });
+			return capturedHtml.at(-1);
+		};
+		expect(await preview()).toContain(first);
+		const selected = await preview("probe-1");
+		expect(selected).toContain(second);
+		expect(selected).not.toContain(first);
+		expect(await preview("removed")).not.toMatch(/bn-hook="source-icon"/);
+	});
+
 	it.each(["post", "live"] as const)("%s 示例使用对应来源登录账号的名字和头像", async (kind) => {
 		const sources = bilibiliLikeSources({
 			accountName: "站内样卡账号",
@@ -1211,36 +1228,47 @@ describe("cards route — /preview 挑了订阅:真数据问来源", () => {
 		expect(fetchPreview).not.toHaveBeenCalled();
 	});
 
-	it("测试推送:来源回了失败 → 推出去的是示例卡,送达了也带 sampleReason", async () => {
-		const TARGET_ID = "22222222-2222-4222-8222-222222222222";
-		const sendToTarget = vi.fn(async () => ({ ok: true, latencyMs: 3 }));
-		const deps = depsWith(async () => fail("unavailable", "接口短暂失败")) as unknown as {
-			runtime: { pipeline?: unknown };
-			store: { getTargets?: () => unknown };
-		};
-		deps.runtime.pipeline = { push: { sendToTarget } };
-		deps.store.getTargets = () => [{ id: TARGET_ID, name: "群一", enabled: true }];
-		const app = createCardsRoute({
-			deps: deps as unknown as RouteDeps,
-			puppeteer: makeFakePuppeteer(),
-		});
-		const res = await app.request("/test", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				targetId: TARGET_ID,
-				kind: "post",
-				style: STYLE,
-				content: { subscriptionId: SUB_ID },
-			}),
-		});
-		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ ok: true, latencyMs: 3, sampleReason: "接口短暂失败" });
-		expect(sendToTarget).toHaveBeenCalledWith(
-			TARGET_ID,
-			expect.objectContaining({ kind: "image" }),
-		);
-	});
+	it.each(["真实作品", "回退示例"])(
+		"测试推送跟随实际订阅的来源，%s 送达时保留回退说明",
+		async (mode) => {
+			const TARGET_ID = "22222222-2222-4222-8222-222222222222";
+			const sendToTarget = vi.fn(async () => ({ ok: true, latencyMs: 3 }));
+			const real = mode === "真实作品";
+			const deps = depsWith(async () =>
+				real ? postReport() : fail("unavailable", "接口短暂失败"),
+			);
+			const icon = "data:image/png;base64,BwgJ";
+			const source = deps.runtime.sourceRegistry.get(IDENTITY.sourceKey);
+			if (!source) throw new Error("missing subscription source");
+			source.descriptor.icon = icon;
+			Object.assign(deps.runtime, { pipeline: { push: { sendToTarget } } });
+			Object.assign(deps.store, {
+				getTargets: () => [{ id: TARGET_ID, name: "群一", enabled: true }],
+			});
+			const app = createCardsRoute({ deps, puppeteer: makeFakePuppeteer() });
+			const res = await app.request("/test", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					targetId: TARGET_ID,
+					kind: "post",
+					style: STYLE,
+					content: { subscriptionId: SUB_ID, sourceKey: "other" },
+				}),
+			});
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({
+				ok: true,
+				latencyMs: 3,
+				...(real ? {} : { sampleReason: "接口短暂失败" }),
+			});
+			expect(capturedHtml.at(-1)).toContain(icon);
+			expect(sendToTarget).toHaveBeenCalledWith(
+				TARGET_ID,
+				expect.objectContaining({ kind: "image" }),
+			);
+		},
+	);
 });
 
 describe("cards route — /preview sc/guard 示例消息", () => {
@@ -1463,6 +1491,42 @@ describe("cards route — /preview sc/guard 示例消息", () => {
 		expect(res.status).toBe(200);
 		expect(spy.mock.calls[0]?.[0]?.tier).not.toHaveProperty("icon");
 		spy.mockRestore();
+	});
+
+	it("会员预览按来源查找默认档或同名档，不混用另一来源的体系", async () => {
+		const program = (id: string) => ({
+			id,
+			name: id,
+			tiers: [
+				{ rank: 1, key: "silver", name: id + "银牌", announcement: "{tier}" },
+				{ rank: 2, key: "gold", name: id + "金牌", announcement: "{tier}" },
+			],
+		});
+		const sources = sourceRegistryOf(
+			{ membershipPrograms: [program("first")] },
+			{ membershipPrograms: [program("second")] },
+		);
+		const app = createCardsRoute({ deps: makeDeps(sources), puppeteer: makeFakePuppeteer() });
+		for (const [tierKey, expected] of [
+			[undefined, "second银牌"],
+			["gold", "second金牌"],
+		]) {
+			const res = await postPreview(app, {
+				kind: "membership",
+				style: STYLE,
+				content: { sourceKey: "probe-1", tierKey },
+			});
+			expect(await res.json()).toMatchObject({ ok: true });
+			expect(capturedHtml.at(-1)).toContain(expected);
+		}
+		const previous = capturedHtml.length;
+		const wrongProgram = await postPreview(app, {
+			kind: "membership",
+			style: STYLE,
+			content: { sourceKey: "probe-1", program: "first", tierKey: "gold" },
+		});
+		expect(await wrongProgram.json()).toMatchObject({ ok: false });
+		expect(capturedHtml).toHaveLength(previous);
 	});
 
 	it("guard:没带 tierKey → 最低一档(舰长)", async () => {

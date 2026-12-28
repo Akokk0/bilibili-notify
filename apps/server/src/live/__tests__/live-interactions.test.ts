@@ -533,6 +533,7 @@ describe("醒目留言", () => {
 		superchat();
 		await flush();
 		expect(superchatCard).toHaveBeenCalledTimes(1);
+		expect(superchatCard.mock.calls[0]?.[1]).toMatchObject({ sourceKey: EXT });
 		expect(superchatCard.mock.calls[0]?.[0]).toMatchObject({
 			viewer: { name: "粉丝", avatar: VIEWER_AVATAR },
 			creator: { name: "主播A" },
@@ -721,8 +722,10 @@ describe("会员", () => {
 		membership();
 		await flush();
 		expect(membershipCard).toHaveBeenCalledTimes(1);
+		expect(membershipCard.mock.calls[0]?.[1]).toMatchObject({ sourceKey: EXT });
 		expect(membershipCard.mock.calls[0]?.[0]).toMatchObject({
 			viewer: { name: "船员" },
+			creator: { name: "主播A" },
 			tier: {
 				name: "金牌",
 				rank: 2,

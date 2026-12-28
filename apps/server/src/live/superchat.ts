@@ -64,8 +64,11 @@ export async function pushSuperchat(options: SuperchatOptions, deps: SuperchatDe
 					currency: event.currency,
 					tier: event.tier,
 				},
-				// 醒目留言卡只认皮肤两格(封面只有直播卡带),恒带。
-				{ cardSkin: options.cardSkin, cardSkinKnobs: options.cardSkinKnobs },
+				{
+					sourceKey: options.sourceKey,
+					cardSkin: options.cardSkin,
+					cardSkinKnobs: options.cardSkinKnobs,
+				},
 			);
 		} catch (e) {
 			deps.logger.error(

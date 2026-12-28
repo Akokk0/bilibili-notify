@@ -19,7 +19,7 @@ import {
 	SELECTED_TINT_BG,
 	StatusDot,
 } from "@bilibili-notify/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useCoreSettings } from "../hooks/useSettings";
 import { useT } from "../i18n";
@@ -74,15 +74,16 @@ import { SkinStudio } from "./cards/SkinStudio";
 import { useStudioChat } from "./cards/StudioChat";
 import { useSkinHistory } from "./cards/use-skin-history";
 
-/** Stable card icons; localized names are read during rendering. */
-const KIND_ICONS: Record<CardKind, keyof typeof Icon> = {
+// 两种锐评只在导航中共用一个入口。预览、草稿和工坊继续使用各自的卡种键。
+const ROAST_KINDS = ["roastBoard", "roastSolo"] as const;
+const KIND_TABS = CARD_KINDS.filter((k) => k !== "roastSolo");
+const KIND_ICONS: Record<(typeof KIND_TABS)[number], keyof typeof Icon> = {
 	live: "live",
 	post: "dyn",
 	superchat: "sc",
 	membership: "guard",
 	roastBoard: "trophy",
 	change: "user",
-	roastSolo: "feather",
 	wordcloud: "sparkle",
 };
 
@@ -110,13 +111,14 @@ export default function CardSkinEditor() {
 	const [selection, setSelection] = useState<SkinSelection>(null);
 	const [scene, setScene] = useState<string>(CARD_PREVIEW_SCENES[kind][0]?.id ?? "");
 
-	// 换卡种时把场景也换成那种卡的第一个 —— 留着上一种卡的场景 id,预览那头会回落到
-	// 默认场景,而面板上那排按钮却一个都不高亮,看起来像坏了。
-	useEffect(() => {
-		setScene(CARD_PREVIEW_SCENES[kind][0]?.id ?? "");
-		// 换了卡种,上一张卡的选中就没意义了 —— 留着的话检查器会对着一个不存在的块。
+	const activeTab = kind === "roastSolo" ? "roastBoard" : kind;
+	const firstRoast = ROAST_KINDS.find((key) => draft?.cards[key]);
+	const switchKind = (next: CardKind) => {
+		if (next === kind) return;
+		setKind(next);
+		setScene(CARD_PREVIEW_SCENES[next][0]?.id ?? "");
 		setSelection(null);
-	}, [kind]);
+	};
 
 	const switchScene = (next: string) => {
 		setScene(next);
@@ -134,6 +136,15 @@ export default function CardSkinEditor() {
 	const readOnly = listQuery.data?.skins.find((s) => s.id === id)?.builtin === true;
 	const inUse = listQuery.data?.active === id;
 	const scenes = CARD_PREVIEW_SCENES[kind];
+	const fallbackMark = (
+		<span
+			aria-hidden="true"
+			className="text-bn-text-disabled"
+			title={tx("skinUi.CardSkinEditor.5")}
+		>
+			·
+		</span>
+	);
 
 	// 接管一种卡要抄出厂那份。**哪套是出厂的问列表要**(同 `readOnly` 的道理:服务端才是
 	// 权威),而且只在真缺这种卡时才去拉 —— 平时白打一趟。
@@ -348,14 +359,16 @@ export default function CardSkinEditor() {
 				{/* 窄屏将入口、卡种和操作区分行；卡种只在自己的区域横向滚动，不能把保存挤出视口。 */}
 				<div className="bn-no-scrollbar w-full min-w-0 overflow-x-auto xl:w-auto xl:shrink-0">
 					<div className="flex w-max gap-1 rounded-md bg-bn-surface-muted p-1">
-						{CARD_KINDS.map((k) => {
+						{KIND_TABS.map((k) => {
 							const IconComp = Icon[KIND_ICONS[k]];
-							const active = k === kind;
+							const active = k === activeTab;
+							const roast = k === "roastBoard";
+							const target = roast ? (firstRoast ?? k) : k;
 							return (
 								<button
 									type="button"
 									key={k}
-									onClick={() => setKind(k)}
+									onClick={() => !active && switchKind(target)}
 									aria-pressed={active}
 									data-bn={active ? "tab tab-active" : "tab"}
 									className={`flex items-center gap-1.5 rounded-sm px-3 py-1.25 font-semibold text-bn-xs transition ${
@@ -363,12 +376,8 @@ export default function CardSkinEditor() {
 									}`}
 								>
 									<IconComp size={13} />
-									{CARD_KIND_SHORT_NAMES[k]}
-									{draft?.cards[k] === undefined ? (
-										<span className="text-bn-text-disabled" title={tx("skinUi.CardSkinEditor.5")}>
-											·
-										</span>
-									) : null}
+									{roast ? tx("studio.roast") : CARD_KIND_SHORT_NAMES[k]}
+									{!draft?.cards[target] && fallbackMark}
 								</button>
 							);
 						})}
@@ -376,17 +385,33 @@ export default function CardSkinEditor() {
 				</div>
 
 				<div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 xl:w-auto xl:flex-1 xl:flex-nowrap">
-					{scenes.length > 1 ? (
+					{activeTab === "roastBoard" || scenes.length > 1 ? (
 						<>
 							<span className="text-bn-text-tertiary text-bn-xs">
 								{tx("skinUi.CardSkinEditor.6")}
 							</span>
 							<div className="bn-no-scrollbar min-w-0 max-w-full overflow-x-auto">
-								<Picker
-									value={scene}
-									onChange={switchScene}
-									options={scenes.map((sc) => ({ value: sc.id, label: sc.label }))}
-								/>
+								{activeTab === "roastBoard" ? (
+									<Picker
+										value={kind}
+										onChange={switchKind}
+										options={ROAST_KINDS.map((key) => ({
+											value: key,
+											label: (
+												<>
+													{CARD_KIND_SHORT_NAMES[key]}
+													{!draft?.cards[key] && fallbackMark}
+												</>
+											),
+										}))}
+									/>
+								) : (
+									<Picker
+										value={scene}
+										onChange={switchScene}
+										options={scenes.map((sc) => ({ value: sc.id, label: sc.label }))}
+									/>
+								)}
 							</div>
 						</>
 					) : null}
@@ -454,7 +479,7 @@ export default function CardSkinEditor() {
 				) : draft ? (
 					<SkinStudio
 						chat={chat}
-						key={`${id}:${kind}`}
+						key={`${id}:${activeTab}`}
 						id={id}
 						draft={draft}
 						kind={kind}

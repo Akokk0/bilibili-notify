@@ -38,7 +38,7 @@ function harness(commands: Parameters<typeof createCommandDispatcher>[0]["comman
 			if (payload.kind === "text") texts.push(payload.text);
 			return ok({ latencyMs: 0 });
 		},
-		config: () => ({ enabled: true, prefix: "/", aliases: {} }),
+		config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 		commands,
 	});
 	return {
@@ -130,7 +130,7 @@ function loginHarness(opts: {
 			}
 			return ok({ latencyMs: 0 });
 		},
-		config: () => ({ enabled: true, prefix: "/", aliases: {} }),
+		config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 		commands: [
 			createLoginCommand({
 				sources: () => opts.sources ?? [loginSource("bilibili", "B 站", opts)],

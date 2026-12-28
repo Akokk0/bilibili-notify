@@ -190,8 +190,8 @@ describe("packExtension", () => {
 	});
 });
 
-it.each(["weibo", "douyin", "xiaohongshu"])(
-	"%s 发行包提供拓展图标，账号和订阅徽标统一用 BN 粉色",
+it.each(["weibo", "douyin", "huya", "xiaohongshu"])(
+	"%s 发行包分别提供管理页 SVG 和来源 App 图标",
 	async (id) => {
 		const dist = resolve(REPO_ROOT, "extensions", id, "dist");
 		const files = {
@@ -204,15 +204,11 @@ it.each(["weibo", "douyin", "xiaohongshu"])(
 		const { manifest } = opened.pkg;
 		expect(safeExtensionIcon(manifest.icon)).toMatch(/<path\b/);
 		const { icon, color } = manifest.contributes.subscription;
-		expect(icon).toMatch(/^data:image\/svg\+xml;base64,/);
-		const sourceSvg = Buffer.from(icon.split(",")[1], "base64").toString("utf8");
-		expect(safeExtensionIcon(sourceSvg)).toMatch(/<path\b/);
+		expect(icon).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+		const png = Buffer.from(icon.split(",")[1], "base64");
+		expect(png.readUInt32BE(16)).toBe(png.readUInt32BE(20));
+		expect(png.includes("tRNS") || png[25] === 6).toBe(true);
 		expect(color).toBe("#fb7299");
-		const paints = Array.from(
-			sourceSvg.matchAll(/\b(?:fill|stroke)="([^"]+)"/g),
-			([, paint]) => paint,
-		);
-		expect(new Set(paints.filter((paint) => paint !== "none"))).toEqual(new Set([color]));
 	},
 );
 

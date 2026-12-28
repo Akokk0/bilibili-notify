@@ -294,10 +294,13 @@ describe("deliverPost — 按版式装配", () => {
 });
 
 describe("deliverPost — 出卡", () => {
-	it("出卡器收到这条作品(同一份内容)与这条订阅的皮肤 id", async () => {
+	it("出卡器收到这条作品、内容来源与这条订阅的皮肤 id", async () => {
 		const h = harness({ post: { text: "正文" }, settings: { cardSkin: "skin-1" } });
 		await run(h);
-		expect(h.generatePostCard).toHaveBeenCalledWith(h.event.post, { cardSkin: "skin-1" });
+		expect(h.generatePostCard).toHaveBeenCalledWith(h.event.post, {
+			sourceKey: "fake",
+			cardSkin: "skin-1",
+		});
 	});
 
 	// per-UP 旋钮覆盖(ADR-0014 决策 17 的 🔗)跟皮肤 id 同路。B 站动态与拓展作品都经这里出卡。
@@ -305,13 +308,18 @@ describe("deliverPost — 出卡", () => {
 		const cardSkinKnobs = { "skin-1": { accent: "#aaaaaa" } };
 		const h = harness({ settings: { cardSkin: "skin-1", cardSkinKnobs } });
 		await run(h);
-		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({ cardSkin: "skin-1", cardSkinKnobs });
+		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			sourceKey: "fake",
+			cardSkin: "skin-1",
+			cardSkinKnobs,
+		});
 	});
 
 	it("postMaxLines 随皮肤选项一并传给 generatePostCard", async () => {
 		const h = harness({ settings: { cardSkin: "skin-1", postMaxLines: 0 } });
 		await run(h);
 		expect(h.generatePostCard.mock.calls[0]?.[1]).toEqual({
+			sourceKey: "fake",
 			cardSkin: "skin-1",
 			postMaxLines: 0,
 		});

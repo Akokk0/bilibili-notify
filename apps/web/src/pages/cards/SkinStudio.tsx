@@ -4,6 +4,7 @@ import { Btn, GlassBox, HintNote, Picker, Toggle } from "@bilibili-notify/ui";
 import { type ReactNode, useCallback, useState } from "react";
 import { useSources } from "../../hooks/useSources";
 import { useT } from "../../i18n";
+import { supportsPreview } from "./preview-source";
 import { blockOf } from "./skin-draft-ops";
 import type { SkinSelection } from "./SkinBlocks";
 import { SkinPreviewPane } from "./SkinPreviewPane";
@@ -60,7 +61,9 @@ export function SkinStudio({
 	const dynamic = kind === "post" || kind === "live";
 	const template = card?.template !== undefined;
 	const styled = dynamic && draft.schemaVersion === 3;
-	const [mode, setMode] = useState<Mode>(template || styled ? "style" : "source");
+	const [preferredMode, setMode] = useState<Mode>(template || styled ? "style" : "source");
+	// 同一页签的场景共享编辑模式，缺少模板的场景只能在源码里接管。
+	const mode = preferredMode === "style" && !template && !styled ? "source" : preferredMode;
 	const [scope, setScope] = useState<"all" | "card" | "block">("all");
 	const [chosen, setChosen] = useState<CardStyleHook>("glass");
 	const [clean, setClean] = useState(false);
@@ -69,10 +72,10 @@ export function SkinStudio({
 	const [limit, setLimit] = useState(4);
 	const [frame, setFrame] = useState<{ key: string; doc: Document }>();
 	const directory = useSources();
-	const sources = (dynamic ? (directory.data?.sources ?? []) : []).filter(
+	const sources = (directory.data?.sources ?? []).filter(
 		(entry, i) =>
 			(i === 0 || entry.status === "running") &&
-			entry.descriptor.supportedFeatures.includes(kind === "post" ? "post" : "liveStart"),
+			supportsPreview(entry.descriptor.supportedFeatures, kind, entry.descriptor.supportedExtras),
 	);
 	const selected = sources.find((s) => s.key === source) ?? sources[0];
 	const sourceKey = selected?.key;
@@ -141,21 +144,22 @@ export function SkinStudio({
 				)}
 				{!template && draft.schemaVersion === 3 && edit && !viewingMeta && mode === "source" ? (
 					<StartTemplate
+						key={kind}
 						kind={kind}
 						card={card}
 						edit={edit}
 						onStart={() => onSelect({ kind: "frame" })}
 					/>
 				) : null}
+				{!comparing && sourceKey ? (
+					<Picker
+						value={sourceKey}
+						onChange={setSource}
+						options={sources.map((s) => ({ value: s.key, label: s.descriptor.label }))}
+					/>
+				) : null}
 				{!comparing && dynamic ? (
 					<>
-						{sourceKey ? (
-							<Picker
-								value={sourceKey}
-								onChange={setSource}
-								options={sources.map((s) => ({ value: s.key, label: s.descriptor.label }))}
-							/>
-						) : null}
 						<Picker<Sample>
 							value={example}
 							onChange={setSample}
@@ -231,7 +235,7 @@ export function SkinStudio({
 							onPreviewDocument={(doc) => setFrame({ doc, key: previewKey })}
 						/>
 					</div>
-					<div className="min-w-0 space-y-3">
+					<div key={kind} className="min-w-0 space-y-3">
 						{viewingMeta ? (
 							inspector
 						) : mode === "chat" ? (

@@ -65,5 +65,5 @@
 	},
 	"api.private": "This creator’s Douyin account is private.",
 	"auth.prepareFailed": "Could not initialize the Douyin sign-in session. Please try again later.",
-	"marketplace.notes": "Richer post and live cards with recent stream images. You can filter detected paid and members-only streams."
+	"marketplace.notes": "Subscriptions and notification cards now use the Douyin app icon to help you identify the source."
 }

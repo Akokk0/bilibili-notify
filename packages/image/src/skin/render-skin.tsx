@@ -53,6 +53,7 @@ import { escapeHtml } from "../html-escape";
 import { renderCard } from "../render";
 import type { PostCardView } from "../templates/post-card";
 import type { PostNode } from "../templates/post-content";
+import type { CardSource } from "../types";
 import { type CardFields, cardFieldsOf, readCardField } from "./card-fields";
 import type { ResolvedKnobAssets } from "./knob-assets";
 import { redundantDividers, renderCanvas } from "./render-canvas";
@@ -79,6 +80,7 @@ const BLOCK_TABLES: Record<CardKind, Record<string, BlockRenderer<never>>> = {
 } as unknown as Record<CardKind, Record<string, BlockRenderer<never>>>;
 
 export interface SkinRenderOptions<K extends CardKind = CardKind> {
+	source?: CardSource;
 	kind: K;
 	styles?: CardSkinManifest["styles"];
 	sharedCss?: string;
@@ -488,11 +490,14 @@ function evenCells(card: CardSkinCard, placed: PlacedBlock[]) {
  * 按 `renderBlocks` 那三条规矩收分割线,最后才压行号 —— 反过来的话,被收起的块会在网格
  * 里留一行空白,而 `gap` 会把那行空白撑成看得见的缝。
  */
-function placeBlocks(ctx: SkinAssemblyState, props: unknown): VNode[] {
+function placeBlocks(
+	ctx: SkinAssemblyState,
+	props: CardPropsByKind[CardKind],
+	source?: CardSource,
+): VNode[] {
 	const { kind, card } = ctx;
-	// 契约数据每层各算一份:`showIf` 与这一层所有自定义块的占位符共用它。(重载签名按 kind
-	// 分支,这里 kind 是运行时值,按同一份实现的宽签名调。)
-	const data = (cardFieldsOf as (k: CardKind, p: unknown) => CardFields)(kind, props);
+	// 来源只标注在本次推送的最外层，转发内层不会继承。
+	const data = cardFieldsOf(kind, props, source);
 	const table = BLOCK_TABLES[kind] as Record<string, BlockRenderer<unknown>>;
 	const blockProps = blockPropsOf(ctx, props);
 
@@ -599,7 +604,7 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 		used: new Set(),
 		rank: rankOf(kind, props),
 	};
-	const children = card.template ? [] : placeBlocks(ctx, props);
+	const children = card.template ? [] : placeBlocks(ctx, props, o.source);
 
 	// 翻译 CSS。按 `card.blocks` 的顺序走而不是按画出来的顺序 —— 内层先画完也不会把
 	// 它的规则插到前面去;真没画出来过的块照旧不留 CSS。
@@ -642,7 +647,7 @@ export function renderSkinnedCard<K extends CardKind>(o: SkinRenderOptions<K>): 
 	if (card.template) {
 		const nodes = bindTemplate(
 			card,
-			templateData(kind, props),
+			templateData(kind, props, o.source),
 			o.partials,
 			(name) => o.resolveAsset?.(name) ?? BLOCKED_IMG_PLACEHOLDER,
 			styleDeclarations,
@@ -669,6 +674,7 @@ export function cardOfManifest(manifest: CardSkinManifest, kind: CardKind): Card
 }
 
 export interface SkinCardHtmlOptions {
+	source?: CardSource;
 	skinId?: string;
 	/** `<title>`(截图不显示,排障时看得见)。 */
 	title?: string;
@@ -702,6 +708,7 @@ export async function renderCardWithSkin<K extends CardKind>(
 	const card = cardOfManifest(manifest, kind);
 	const { vnode, css } = renderSkinnedCard({
 		kind,
+		source: options.source,
 		styles: manifest.styles,
 		sharedCss: manifest.cards[kind] ? manifest.sharedCss : undefined,
 		partials: manifest.cards[kind] ? manifest.partials : undefined,

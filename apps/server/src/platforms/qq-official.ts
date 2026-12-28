@@ -38,6 +38,7 @@ import { httpFailure } from "./http-failure.js";
 import { imageGroupUrls } from "./image-group.js";
 import { createQQAtAllUsage } from "./qq-at-all-usage.js";
 import { createQQConnectionAuth } from "./qq-bind.js";
+import { QQ_BRAND } from "./qq-brand.js";
 import type { QQOfficialConnectionSettings } from "./qq-official-settings.js";
 import { QQOfficialConnectionSettingsSchema } from "./qq-official-settings.js";
 import { commonTestPayload } from "./test-payload.js";
@@ -1639,10 +1640,7 @@ export function createQQOfficialAdapter(opts: QQOfficialAdapterOptions): Platfor
 		// 脸同平台表 `qq-official` 那一行(这个适配器只连这一个平台);连接配置项随 4-29 和表单一起设计。
 		descriptor() {
 			return {
-				label: t("qqOfficial.adapter.label"),
-				shortLabel: t("qqOfficial.adapter.shortLabel"),
-				color: "#14b8a6",
-				icon: "qq",
+				...QQ_BRAND,
 				auth: {
 					description: t("qqOfficial.auth.description"),
 					warning: t("qqOfficial.auth.warning"),

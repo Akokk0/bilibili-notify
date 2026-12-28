@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "小紅書官網掃碼支援直接操作驗證頁。手機確認後，點「我已登入，檢查帳號」，尚未登入時可在原視窗繼續驗證。",
+	"marketplace.notes": "小紅書訂閱改用 App 圖示，方便在訂閱清單和推播卡片中辨認來源。",
 	"auth.required": "請先登入小紅書帳號。",
 	"auth.preparing": "正在取得小紅書登入 QR Code。",
 	"auth.qr": "未取得有效的登入 QR Code，請稍後再試。",

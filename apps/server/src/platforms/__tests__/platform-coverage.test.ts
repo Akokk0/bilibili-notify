@@ -146,7 +146,7 @@ describe("内置适配器的连接候选", () => {
 		);
 		expect(Object.fromEntries([...byPlatform].map(([k, c]) => [k, c.name]))).toEqual({
 			onebot: "OneBot v11",
-			"qq-official": "QQ 官方机器人",
+			"qq-official": "QQ",
 			feishu: "飞书机器人",
 			dingtalk: "钉钉机器人",
 			wecom: "企业微信机器人",

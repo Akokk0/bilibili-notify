@@ -20,6 +20,7 @@ export function createPipelineCards(
 		| "dataRoot"
 		| "loadFontFace"
 		| "resolveImageRef"
+		| "sources"
 		| "cardSkins"
 		| "puppeteer"
 	>,
@@ -48,6 +49,7 @@ export function createPipelineCards(
 			timezone: () => globals().timezone,
 			// 作品卡里的图库引用(配图 / 封面 / 头像 / 小图标)出图前经它转成可画的地址。
 			resolveImageRef: opts.resolveImageRef,
+			resolveCardSource: (key) => opts.sources.get(key)?.descriptor,
 			// 皮肤库那三口(接线层给);没给就是「只有内置默认皮肤」。
 			resolveCardSkin: opts.cardSkins?.get,
 			resolveCardSkinAsset: opts.cardSkins?.asset,

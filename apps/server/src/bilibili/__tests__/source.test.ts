@@ -424,7 +424,7 @@ describe("createBiliSource", () => {
 		await source.start(ctx);
 		expect(registerLinkResolver).toHaveBeenCalledTimes(1);
 		const resolver = registerLinkResolver.mock.calls[0]?.[0];
-		expect(resolver?.label).toBe("B 站");
+		expect(resolver?.label).toBe("哔哩哔哩");
 		expect(resolver?.matches("https://www.bilibili.com/video/BV1zMtU6uEEb")).toBe(true);
 		expect(resolver?.matches("https://example.com/video/BV1zMtU6uEEb")).toBe(false);
 		expect(linkResolverDisposed).not.toHaveBeenCalled();
@@ -1245,8 +1245,8 @@ describe("B 站来源 · health()(给 status 指令的那一行)", () => {
 		};
 	}
 
-	it("描述符的 label 是「B 站」", () => {
-		expect(createBiliSource(makeDeps().deps).descriptor.label).toBe("B 站");
+	it("描述符按界面语言显示平台全名", () => {
+		expect(createBiliSource(makeDeps().deps).descriptor.label).toBe("哔哩哔哩");
 	});
 
 	// 验红:`health()` 里把「没抓过」那一支删掉(落到 formatAgo(undefined)),这条红。
@@ -1939,9 +1939,13 @@ describe("createBiliSource — 登录那一套归来源:造一次、start 第一
 	});
 });
 
-it("内置来源的公共描述符提供可直接绘制的品牌图标", () => {
+it("内置来源提供可离线显示的方形 App 图标", () => {
 	const source = createBiliSource(makeDeps().deps);
-	expect(source.descriptor.icon).toMatch(/^data:image\/svg\+xml;base64,/);
+	const icon = source.descriptor.icon;
+	expect(icon).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+	const png = Buffer.from(icon?.split(",")[1] ?? "", "base64");
+	expect(png.readUInt32BE(16)).toBe(png.readUInt32BE(20));
+	expect(png.includes("tRNS") || png[25] === 6).toBe(true);
 });
 
 it("reads descriptor nouns through both the shared descriptor and existing source instance at use time", () => {
@@ -1976,10 +1980,10 @@ it("来源叫法随宿主切语言，即时使用各语言译文", () => {
 	const state = i18n.state();
 	try {
 		for (const [locale, label, creatorNoun, postNoun] of [
-			["zh-CN", "B 站", "UP主", "动态"],
+			["zh-CN", "哔哩哔哩", "UP主", "动态"],
 			["en", "Bilibili", "uploader", "post"],
 			["ja", "Bilibili", "投稿者", "投稿"],
-			["zh-TW", "B 站", "UP 主", "動態"],
+			["zh-TW", "嗶哩嗶哩", "UP 主", "動態"],
 		] as const) {
 			i18n.set({ locale, voice: "plain" });
 			expect(BILI_SOURCE_DESCRIPTOR.label).toBe(label);

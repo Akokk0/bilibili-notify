@@ -44,7 +44,7 @@
 	"bilibili.search.failedWithReason": "B 站没能完成搜索：{reason}",
 	"bilibili.source.dynamicCell": "动态检查频率",
 	"bilibili.source.loginCheckCell": "登录心跳间隔",
-	"bilibili.source.label": "B 站",
+	"bilibili.source.label": "哔哩哔哩",
 	"bilibili.source.creatorNoun": "UP主",
 	"bilibili.source.postNoun": "动态",
 	"bilibili.api.api-client.text.1": "重定向超过 {value0} 跳: {value1}",

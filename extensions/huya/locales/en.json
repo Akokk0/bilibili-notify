@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "Filter detected paid and password-protected streams. Notifications follow confirmed changes in access.",
+	"marketplace.notes": "Subscriptions and notification cards now use the Huya app icon to help you identify the source.",
 	"request.unavailable": "Huya data is temporarily unavailable. Try again later.",
 	"request.cancelled": "The Huya request was cancelled.",
 	"request.limited": "Huya is rate limiting requests. BN will retry after the cooldown.",

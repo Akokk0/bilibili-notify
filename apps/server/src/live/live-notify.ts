@@ -93,6 +93,7 @@ export async function pushLiveNotify(
 			card = await deps.renderer.generateLiveCard(params.input, {
 				// 没有自定义封面就不带这一格(卡吃来源自己的封面);皮肤 id 与旋钮覆盖恒要带上。
 				...(params.liveCover === undefined ? {} : { liveCoverImage: params.liveCover }),
+				sourceKey: params.sourceKey,
 				cardSkin: params.cardSkin,
 				cardSkinKnobs: params.cardSkinKnobs,
 			});

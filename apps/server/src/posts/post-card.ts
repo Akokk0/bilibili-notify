@@ -58,6 +58,7 @@ export async function renderPostCard(
 				: { ...post, creator: { ...post.creator, avatar } };
 		// 皮肤 id 与这条订阅的旋钮覆盖恒要带上。
 		card = await image.generatePostCard(forCard, {
+			sourceKey: event.identity.sourceKey,
 			cardSkin: settings.cardSkin,
 			cardSkinKnobs: settings.cardSkinKnobs,
 			...(settings.postMaxLines === undefined ? {} : { postMaxLines: settings.postMaxLines }),

@@ -74,6 +74,19 @@
 | `bn-hook="作者"` | 给可微调区域命名。同一卡种中同名区域联动，每张卡最多 40 个名称。 |
 | `bn-edit="color size"` | 只开放列出的属性，用空格分隔。省略时开放全部微调项。 |
 
+### 平台标识
+
+每种卡片都能读取平台名称 `{source.label}` 和图标 `{source.icon}`。BN 在渲染时提供图标，皮肤包无需自带平台素材。下面的写法在缺少图标时显示平台名。
+
+```html
+<span bn-if="source.label">
+  <img bn-if="source.icon" src="{source.icon}" alt="{source.label}" class="platform-icon">
+  <span bn-else>{source.label}</span>
+</span>
+```
+
+聚合订阅的单条通知显示实际发出内容的平台。跨平台汇总或来源不明时两个字段都为空，标识整块收起。转发作品只在外层标明来源。
+
 ### 作品、预约和转发
 
 作品卡里的预约也由皮肤绘制。下面的模板把预约信息排成一条票根。按钮文案缺失时，只保留左侧内容。

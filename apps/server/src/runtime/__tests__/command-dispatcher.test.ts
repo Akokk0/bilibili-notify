@@ -56,7 +56,12 @@ function makeDispatcher(
 		},
 	);
 	// 配置是**现读**的:主人在面板上改完前缀 / 别名,reconcile 之后就该生效。
-	const config = { enabled: true, prefix, aliases: {} as Record<string, string[]> };
+	const config = {
+		enabled: true,
+		isIgnoringUnknownCommands: false,
+		prefix,
+		aliases: {} as Record<string, string[]>,
+	};
 	const dispatcher = createCommandDispatcher({
 		logger: log,
 		masterIdentity: () => (master === null ? undefined : { platform: PLATFORM, address: master }),
@@ -210,6 +215,25 @@ describe("前缀闸", () => {
 		await dispatcher.handleMessage({ address: MASTER, text: "/不存在" }, META);
 
 		expect(reply).toHaveBeenCalled();
+	});
+
+	it("忽略未知指令时不回复或建议，已注册指令和参数错误仍照常处理", async () => {
+		const run = vi.fn(async () => {});
+		const { dispatcher, reply, config } = makeDispatcher([
+			{ name: "mute", signature: "<时长:duration>", run },
+		]);
+		const send = (text: string) => dispatcher.handleMessage({ address: MASTER, text }, META);
+		config.isIgnoringUnknownCommands = true;
+		await send("/quality");
+		await send("/mut 3h");
+		expect(reply).not.toHaveBeenCalled();
+		await send("/mute");
+		expect(reply).toHaveBeenCalledOnce();
+		await send("/mute 3h");
+		expect(run).toHaveBeenCalledOnce();
+		config.isIgnoringUnknownCommands = false;
+		await send("/mut 3h");
+		expect(reply.mock.calls.at(-1)?.[0]).toContain("/mute");
 	});
 
 	// 一句「没有这条指令」把主人扔回去自己翻帮助,而他多半只是漏了个字母。
@@ -739,7 +763,7 @@ describe("run 的结果:失败由框架统一回话", () => {
 			logger: { ...logger, warn, error },
 			masterIdentity: () => ({ platform: PLATFORM, address: MASTER }),
 			sendToAddress: async () => fail("unavailable", "连接断了"),
-			config: () => ({ enabled: true, prefix: "/", aliases: {} }),
+			config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 			commands: [{ name: "status", run: async () => fail("unavailable", "x") }],
 		});
 
@@ -764,7 +788,7 @@ describe("run 的结果:失败由框架统一回话", () => {
 			sendToAddress: async () => {
 				throw new Error("派发器炸了");
 			},
-			config: () => ({ enabled: true, prefix: "/", aliases: {} }),
+			config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 			commands: [
 				{
 					name: "status",
@@ -884,7 +908,7 @@ describe("回话回到发指令的会话", () => {
 			logger: { ...logger, warn },
 			masterIdentity: () => ({ platform: PLATFORM, address: MASTER }),
 			sendToAddress: async () => failure,
-			config: () => ({ enabled: true, prefix: "/", aliases: {} }),
+			config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 			commands: [
 				{
 					name: "状态",

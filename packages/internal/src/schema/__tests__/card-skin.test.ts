@@ -1319,6 +1319,7 @@ describe("BLOCK_CARD_SKIN — 没有不小心叠上的块", () => {
 // 改下面的字面量,每一处改名都在这里留下一笔 diff。㉔b 已把**字段路径**改到最终名字,㉔c 已把**块 key 与挂点**改到最终名字;**卡种键**(㉔e)
 // 还是老叫法,随那一片改。**字面量是故意写死的,不从常量现算** —— 现算的断言在常量被改坏时跟着一起变,永远不会红。
 
+const SOURCE_FIELDS = ["source.label:text", "source.icon:image"];
 const FIELDS: Record<string, string[]> = {
 	live: [
 		"creator.name:text",
@@ -1339,6 +1340,7 @@ const FIELDS: Record<string, string[]> = {
 		"stats.totalViewers:text",
 		"stats.followersDelta:text",
 		"stats.hasFollowersDelta:bool",
+		...SOURCE_FIELDS,
 	],
 	post: [
 		"creator.name:text",
@@ -1364,6 +1366,7 @@ const FIELDS: Record<string, string[]> = {
 		"stats.comments:text",
 		"stats.likes:text",
 		"stats.saves:text",
+		...SOURCE_FIELDS,
 	],
 	superchat: [
 		"viewer.name:text",
@@ -1375,6 +1378,7 @@ const FIELDS: Record<string, string[]> = {
 		"superchat.duration:text",
 		"superchat.rank:number",
 		"superchat.text:text",
+		...SOURCE_FIELDS,
 	],
 	membership: [
 		"viewer.name:text",
@@ -1385,8 +1389,9 @@ const FIELDS: Record<string, string[]> = {
 		"membership.tierName:text",
 		"membership.icon:image",
 		"membership.announcement:text",
+		...SOURCE_FIELDS,
 	],
-	roastBoard: ["report.days:number"],
+	roastBoard: ["report.days:number", ...SOURCE_FIELDS],
 	change: [
 		"creator.name:text",
 		"creator.avatar:image",
@@ -1398,9 +1403,10 @@ const FIELDS: Record<string, string[]> = {
 		"change.afterImage:image",
 		"change.avatar:bool",
 		"change.long:bool",
+		...SOURCE_FIELDS,
 	],
-	roastSolo: ["creator.name:text", "creator.avatar:image", "report.days:number"],
-	wordcloud: ["creator.name:text", "creator.avatar:image"],
+	roastSolo: ["creator.name:text", "creator.avatar:image", "report.days:number", ...SOURCE_FIELDS],
+	wordcloud: ["creator.name:text", "creator.avatar:image", ...SOURCE_FIELDS],
 };
 
 const BLOCKS: Record<string, Record<string, string[]>> = {

@@ -6,11 +6,10 @@ import {
 } from "@bilibili-notify/contract";
 import {
 	CARD_KIND_EVENT_NAMES,
-	CARD_PREVIEW_SCENES,
 	DEFAULT_POST_MAX_LINES,
 	POST_MAX_LINES_MAX,
 } from "@bilibili-notify/internal/card-skin";
-import { CHANGE_KEYS, type FeatureKey } from "@bilibili-notify/internal/features";
+import type { FeatureKey } from "@bilibili-notify/internal/features";
 /**
  * Cards page — image plugin card preview. Ports `GlassPreviewTab` from
  * `.bn-design/variation-ac.jsx`.
@@ -74,6 +73,7 @@ import { GalleryPicker } from "./cards/GalleryPicker";
 import type { CardSkinKnobsBySkin } from "./cards/knob-ops";
 import { previewErrorHint, previewErrorTitle } from "./cards/preview-error";
 import { enqueuePreview, PREVIEW_TIMEOUT_MS } from "./cards/preview-queue";
+import { supportsPreview } from "./cards/preview-source";
 import { displayName, profileAvatarUrl, subscriptionColor } from "./subscriptions/helpers";
 import {
 	GROUPS_PATH,
@@ -82,14 +82,9 @@ import {
 } from "./subscriptions/subscription-groups";
 import { subscriptionPlatformOf } from "./subscriptions/subscription-source";
 
-/** 本页能预览的卡片(卡种键与全仓同一套,没有页面自己的缩写)。 */
+/** 变更提醒、词云和锐评的单卡样式只在皮肤包中调整。 */
 type PreviewKind = (typeof PREVIEW_KINDS)[number];
-function supportsPreview(features: readonly FeatureKey[], kind: PreviewKind) {
-	return kind === "change"
-		? CHANGE_KEYS.some((key) => features.includes(key))
-		: features.includes(kind === "live" ? "liveStart" : kind);
-}
-const PREVIEW_KINDS = ["live", "post", "superchat", "membership", "change"] as const;
+const PREVIEW_KINDS = ["live", "post", "superchat", "membership"] as const;
 
 /** 预览与测试推送请求里的样式:直播封面 + 作品正文行数上限(字体与玻璃归皮肤的旋钮)。 */
 interface PreviewStyle {
@@ -111,7 +106,6 @@ interface PreviewContent {
 	/** `nth`:作品卡取最近的第几条(1 = 最新那条);挑了订阅才有用。 */
 	post: { nth: number };
 	/** 金额、配色档位、展示时长互相独立，只用于示例。 */
-	change: { scene: string };
 	superchat: { text: string; amount: number; rank: number; durationSec: number };
 	/** `program`:会员体系 id;`tierKey`:那一档在这个体系里的 key。两个一起随预览请求体发给服务端。 */
 	membership: { program: string; text: string; tierKey: string };
@@ -122,7 +116,6 @@ const DEFAULT_PREVIEW_CONTENT: PreviewContent = {
 	subscriptionId: "",
 	post: { nth: 1 },
 	// 留言默认空:服务端画示例留言(一句话只在服务端字典里存一份)。
-	change: { scene: CARD_PREVIEW_SCENES.change[0].id },
 	superchat: { text: "", amount: 30, rank: 1, durationSec: 60 },
 	// membership.text 默认空:挑了订阅时服务端取那个来源登录着的账号名,没挑或没登录才是示例名。
 	membership: { program: "", text: "", tierKey: "" },
@@ -147,7 +140,6 @@ function previewContentOf(
 const KIND_META: Record<PreviewKind, { tone: string; icon: IconName }> = {
 	live: { tone: PUSH_TONE.live, icon: "live" },
 	post: { tone: PUSH_TONE.post, icon: "dyn" },
-	change: { tone: PUSH_TONE.profile, icon: "user" },
 	superchat: { tone: PUSH_TONE.superchat, icon: "sc" },
 	membership: {
 		tone: PUSH_TONE.membership,
@@ -443,27 +435,26 @@ function TestPushCard({
 // 抽到 ./cards/useAssetObjectUrl 与之共享。
 
 /**
- * per-UP 直播封面:对该 UP 单独选封面图(替换 B 站房间封面/关键帧)。存进 `overrides.cards.liveCoverImageIds`。
- * 未覆盖时跟随全局封面;开关打开把全局那份抄过来当起点,关掉 = 去掉这条覆盖(保存时 `cards` 整个清成 null)。
- * 打开后把列表挑空是**另一回事**:空列表是「这位 UP 不用自定义封面(回 B 站封面)」,要显式存成 `[]`。
+ * 直播封面继承聚合或全局设置。开启时复制上层列表，关闭时移除覆盖。
+ * 显式空列表表示使用来源的直播间封面，仍然算单独设置。
  */
 export function PerUpCoverSection({
 	base,
+	fromGroup,
 	value,
 	onChange,
 	onAssetDeleted,
 }: {
-	/** 继承值来源:全局的封面列表。 */
 	base: string[];
-	/** 这位 UP 的封面覆盖;`undefined` = 没覆盖、跟随全局。 */
+	fromGroup?: boolean;
 	value: string[] | undefined;
-	/** 写回覆盖(`undefined` = 去掉覆盖、跟随全局)。 */
 	onChange: (next: string[] | undefined) => void;
 	/** 封面图删盘回调,透传给 GalleryPicker(Cards 页借它清扫其他草稿)。 */
 	onAssetDeleted?: (id: string) => void;
 }) {
 	const t = useT();
 	const active = value !== undefined;
+	const source = fromGroup ? t("cards.badgeGroup") : t("cards.cover.badgeInherit");
 	const toggleOverride = (on: boolean) => {
 		onChange(on ? [...base] : undefined);
 	};
@@ -473,7 +464,7 @@ export function PerUpCoverSection({
 			subtitle={t("cards.cover.perSubSubtitle")}
 			accent={KIND_META.live.tone}
 			icon={<Icon.live size={14} />}
-			badge={active ? t("cards.cover.badgeOwn") : t("cards.cover.badgeInherit")}
+			badge={active ? t("cards.cover.badgeOwn") : source}
 			right={<Toggle value={active} onChange={toggleOverride} />}
 		>
 			{active ? (
@@ -488,9 +479,11 @@ export function PerUpCoverSection({
 				</Field>
 			) : (
 				<InheritNote>
-					{base.length > 0
-						? t("cards.cover.inheritCount", { count: base.length })
-						: t("cards.cover.inheritNone")}
+					{base.length === 0
+						? t("cards.cover.inheritNone", { source })
+						: fromGroup
+							? t("cards.cover.inheritGroupCount", { count: base.length })
+							: t("cards.cover.inheritCount", { count: base.length })}
 				</InheritNote>
 			)}
 		</GlassBox>
@@ -575,15 +568,18 @@ function PostMaxLinesControl({
 
 function PerUpPostMaxLinesSection({
 	base,
+	fromGroup,
 	value,
 	onChange,
 }: {
 	base: number | undefined;
+	fromGroup: boolean;
 	value: number | undefined;
 	onChange: (next: number | undefined) => void;
 }) {
 	const t = useT();
 	const active = value !== undefined;
+	const source = fromGroup ? t("cards.badgeGroup") : t("cards.postMaxLines.badgeInherit");
 	const toggleOverride = (on: boolean) => {
 		onChange(on ? (base ?? 0) : undefined);
 	};
@@ -594,7 +590,7 @@ function PerUpPostMaxLinesSection({
 				subtitle={t("cards.postMaxLines.perSubSubtitle")}
 				accent={KIND_META.post.tone}
 				icon={<Icon.dyn size={14} />}
-				badge={active ? t("cards.postMaxLines.badgeOwn") : t("cards.postMaxLines.badgeInherit")}
+				badge={active ? t("cards.postMaxLines.badgeOwn") : source}
 				right={<Toggle value={active} onChange={toggleOverride} />}
 			>
 				{active ? (
@@ -608,8 +604,8 @@ function PerUpPostMaxLinesSection({
 						{base === undefined
 							? t("cards.postMaxLines.inheritDefault")
 							: base === 0
-								? t("cards.postMaxLines.inheritUnlimited")
-								: t("cards.postMaxLines.inheritCount", { count: base })}
+								? t("cards.postMaxLines.inheritUnlimited", { source })
+								: t("cards.postMaxLines.inheritCount", { count: base, source })}
 					</InheritNote>
 				)}
 			</GlassBox>
@@ -693,15 +689,7 @@ function PreviewContentFields({
 				</>
 			) : null}
 			{/* 卡片类型由左侧「卡片类型」导航选择;此处只显示当前类型的内容字段。 */}
-			{kind === "change" ? (
-				<Field code="scene">
-					<TSelect
-						value={content.change.scene}
-						onChange={(scene) => setContent((c) => ({ ...c, change: { scene } }))}
-						options={CARD_PREVIEW_SCENES.change.map(({ id, label }) => ({ value: id, label }))}
-					/>
-				</Field>
-			) : realData ? (
+			{realData ? (
 				kind === "post" ? (
 					// per-UP 作品:仍用这条订阅的真实作品,但可选渲染「第几条」。
 					<>
@@ -1347,29 +1335,9 @@ export default function Cards() {
 		[seededPuCover, seededPuPostMaxLines, seededPuSkin, seededPuKnobs],
 	);
 
-	// 聚合预览按卡种挑一个支持该能力的成员(优先头像成员)。
-	const groupPreviewMemberFor = (k: PreviewKind): Subscription | undefined => {
-		if (!focusedGroupEntry) return undefined;
-		const { group, members } = focusedGroupEntry;
-		const avatarSub = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
-		const supports = (sub: Subscription | undefined) => {
-			if (!sub) return false;
-			if (!sourceEntries) return true;
-			const src = sourceEntries.find((s) => s.key === sub.identity.sourceKey);
-			return !src || supportsPreview(src.descriptor.supportedFeatures, k);
-		};
-		if (supports(avatarSub)) return avatarSub;
-		return members.find((m) => supports(m)) ?? avatarSub;
-	};
-
-	// 预览内容:全局 = 挑的那条订阅(可不挑)+ 可编辑的示例消息;聚合 = 优先头像成员(不支持该卡种时选支持成员);
-	// per-UP = 正在改的这条订阅。真数据由服务端问那条订阅的来源要,取不到就画示例并说原因。
-	const previewSubscriptionId = isGlobalScope
-		? previewSubscriptions.find((sub) => sub.id === content.subscriptionId)?.id
-		: isGroupScope
-			? groupPreviewMemberFor(kind)?.id
-			: focusedSub?.id;
-	const previewSub = allSubs.find((sub) => sub.id === previewSubscriptionId);
+	const individualPreview = isGlobalScope
+		? previewSubscriptions.find((sub) => sub.id === content.subscriptionId)
+		: focusedSub;
 	const membershipSources = isGroupScope
 		? focusedGroupEntry && sourceEntries
 			? sourceEntries.filter((source) =>
@@ -1377,7 +1345,7 @@ export default function Cards() {
 				)
 			: sourceEntries
 		: (() => {
-				const membershipSourceKey = previewSub?.identity.sourceKey ?? selectedSource?.key;
+				const membershipSourceKey = individualPreview?.identity.sourceKey ?? selectedSource?.key;
 				return membershipSourceKey
 					? sourceEntries?.filter((source) => source.key === membershipSourceKey)
 					: sourceEntries;
@@ -1397,15 +1365,31 @@ export default function Cards() {
 		: [];
 	const selectedTier =
 		membershipTiers.find((tier) => tier.key === content.membership.tierKey) ?? membershipTiers[0];
-	const membershipAvailable = Boolean(
-		selectedProgram &&
-		selectedTier &&
-		membershipSources?.some(
-			(source) =>
-				source.status === "running" &&
-				source.descriptor.membershipPrograms?.some((program) => program.id === selectedProgram.id),
-		),
+	const membershipSource = membershipSources?.find(
+		(source) =>
+			source.status === "running" &&
+			source.descriptor.membershipPrograms?.some((program) => program.id === selectedProgram?.id),
 	);
+	const membershipAvailable = Boolean(selectedTier && membershipSource);
+
+	// 聚合预览优先头像成员；会员卡必须匹配所选体系的来源。
+	const groupPreviewMemberFor = (k: PreviewKind): Subscription | undefined => {
+		if (!focusedGroupEntry) return undefined;
+		const { group, members } = focusedGroupEntry;
+		const avatarSub = members.find((m) => m.id === group.avatarSubscriptionId) ?? members[0];
+		const supports = (sub: Subscription | undefined) => {
+			if (!sub) return false;
+			if (!sourceEntries) return true;
+			const src = sourceEntries.find((s) => s.key === sub.identity.sourceKey);
+			if (k === "membership" && selectedProgram) return src?.key === membershipSource?.key;
+			return !src || supportsPreview(src.descriptor.supportedFeatures, k);
+		};
+		if (supports(avatarSub)) return avatarSub;
+		return members.find((m) => supports(m)) ?? avatarSub;
+	};
+
+	const previewSub = isGroupScope ? groupPreviewMemberFor(kind) : individualPreview;
+	const previewSubscriptionId = previewSub?.id;
 	const resolvedContent = useMemo(
 		() => ({
 			...content,
@@ -1474,13 +1458,10 @@ export default function Cards() {
 	}
 
 	// 三层继承(全局 → 聚合 → 成员):聚合作用域继承全局,成员作用域优先继承所属聚合。
-	const coverBase = isGroupScope
-		? gCards.liveCoverImageIds
-		: (memberGroup?.overrides.cards?.liveCoverImageIds ?? gCards.liveCoverImageIds);
-	const postMaxLinesBase = isGroupScope
-		? gCards.postMaxLines
-		: (memberGroup?.overrides.cards?.postMaxLines ?? gCards.postMaxLines);
-	const inheritedSkinId = isGroupScope ? undefined : memberGroup?.overrides.cardSkin;
+	const groupCards = memberGroup?.overrides.cards;
+	const coverBase = groupCards?.liveCoverImageIds ?? gCards.liveCoverImageIds;
+	const postMaxLinesBase = groupCards?.postMaxLines ?? gCards.postMaxLines;
+	const inheritedSkinId = memberGroup?.overrides.cardSkin;
 
 	// 预览请求带的样式:全局 = 全局样式;聚合 = 聚合覆盖(无则全局);成员 = 成员覆盖(无则聚合再无则全局)。
 	const effPostMaxLines = isGlobalScope
@@ -1521,7 +1502,6 @@ export default function Cards() {
 		post: t("cards.kind.postDesc"),
 		superchat: t("cards.kind.superchatDesc"),
 		membership: t("cards.kind.membershipDesc"),
-		change: t("cards.kind.changeDesc"),
 	};
 	const scopeName = isGlobalScope
 		? t("cards.preview.scopeGlobal")
@@ -1658,10 +1638,20 @@ export default function Cards() {
 							<>
 								<GlassBox
 									title={t("cards.skin.perSubTitle")}
-									subtitle={t("cards.skin.perSubSubtitle")}
+									subtitle={
+										inheritedSkinId
+											? t("cards.skin.memberSubtitle")
+											: t("cards.skin.perSubSubtitle")
+									}
 									accent="var(--color-bn-purple)"
 									icon={<Icon.palette size={14} />}
-									badge={puSkin ? t("cards.skin.badgeOwn") : t("cards.skin.badgeInherit")}
+									badge={
+										puSkin
+											? t("cards.skin.badgeOwn")
+											: inheritedSkinId
+												? t("cards.badgeGroup")
+												: t("cards.skin.badgeInherit")
+									}
 								>
 									<CardSkinPicker
 										value={puSkin}
@@ -1675,6 +1665,7 @@ export default function Cards() {
 									onChange={setPuKnobs}
 									perUp={{
 										inherit: inheritedKnobs,
+										group: memberGroup?.overrides.cardSkinKnobs,
 										skinId: puSkin ?? inheritedSkinId,
 									}}
 								/>
@@ -1706,6 +1697,7 @@ export default function Cards() {
 						) : (
 							<PerUpCoverSection
 								base={coverBase}
+								fromGroup={groupCards?.liveCoverImageIds !== undefined}
 								value={puCover}
 								onChange={setPuCover}
 								onAssetDeleted={sweepDeletedAsset}
@@ -1735,6 +1727,7 @@ export default function Cards() {
 						) : (
 							<PerUpPostMaxLinesSection
 								base={postMaxLinesBase}
+								fromGroup={groupCards?.postMaxLines !== undefined}
 								value={puPostMaxLines}
 								onChange={setPuPostMaxLines}
 							/>
@@ -1898,7 +1891,11 @@ export default function Cards() {
 					title={t("cards.remove.title")}
 					message={
 						<EmphasizedName
-							text={t("cards.remove.message", { name: NAME_MARK })}
+							text={
+								pendingRemoval.subscriptionGroupId
+									? t("cards.remove.memberMessage", { name: NAME_MARK })
+									: t("cards.remove.message", { name: NAME_MARK })
+							}
 							name={displayName(
 								pendingRemoval,
 								subscriptionPlatformOf(pendingRemoval.identity, sourceEntries),

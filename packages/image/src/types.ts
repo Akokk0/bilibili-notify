@@ -1,6 +1,11 @@
-import type { CardSkinKnobOverrides } from "@bilibili-notify/internal";
+import type { CardSkinKnobOverrides, SourceDescriptor } from "@bilibili-notify/internal";
+
+/** 订阅来源提供给皮肤的公开外观。 */
+export type CardSource = Pick<SourceDescriptor, "label" | "icon">;
 
 export type CardColorOptions = {
+	/** 当前内容的来源，跨来源汇总留空。由宿主解析，不由皮肤或作品内容指定。 */
+	sourceKey?: string;
 	// 🪦 `backgroundImage` 2026-09-20 删掉:背景图 2026-09-14 退役成皮肤自己的 `image`
 	// 旋钮(`--bn-knob-wallpaper`),这一项从 2026-09-19 起已经喂不到任何 CSS。
 	/** 直播卡自定义封面资产 id(或已解析 URL);缺省时用 B 站房间封面/关键帧。仅 live 卡消费。 */
@@ -25,8 +30,8 @@ export type CardColorOptions = {
 	postMaxLines?: number;
 };
 
-/** 只管「用哪套皮肤、这位 UP 怎么拧它」的那两格 —— 词云这类不收别的样式的卡用它。 */
-export type CardSkinChoice = Pick<CardColorOptions, "cardSkin" | "cardSkinKnobs">;
+/** 所有卡种共用的皮肤选项及内容来源。 */
+export type CardSkinChoice = Pick<CardColorOptions, "cardSkin" | "cardSkinKnobs" | "sourceKey">;
 
 /** 图像由宿主从图库解析成 data URL，卡片和皮肤预览均不访问网络。 */
 export interface ChangeCardInput {

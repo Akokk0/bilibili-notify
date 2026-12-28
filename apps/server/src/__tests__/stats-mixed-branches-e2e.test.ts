@@ -213,8 +213,8 @@ describe("B 站 + 拓展同在一台 BN e2e:统计页、粉丝面板、锐评按
 			let content: string;
 			if (user.includes("鸽王")) {
 				const table = JSON.parse(user.split("\n")[1] ?? "[]") as Array<{ i: number; 平台: string }>;
-				const bili = table.find((r) => r.平台 === "B 站")?.i ?? -1;
-				const other = table.find((r) => r.平台 !== "B 站")?.i ?? -1;
+				const bili = table.find((r) => r.平台 === "哔哩哔哩")?.i ?? -1;
+				const other = table.find((r) => r.平台 !== "哔哩哔哩")?.i ?? -1;
 				content = JSON.stringify({
 					pigeon: { i: bili, reason: "整周只有老存货" },
 					diligent: { i: other, reason: "天天有动静" },
@@ -585,16 +585,17 @@ describe("B 站 + 拓展同在一台 BN e2e:统计页、粉丝面板、锐评按
 		const calls = aiCalls.filter((c) => c.user.includes("鸽王"));
 		expect(calls).toHaveLength(1);
 		const [call] = calls;
-		expect(call?.system).toContain("帮用户关注B 站、假源上的创作者");
+		expect(call?.system).toContain("帮用户关注哔哩哔哩、假源上的创作者");
 		expect(call?.user).toContain("以下是我订阅的 2 位创作者近 7 天的数据");
 		expect(call?.user).not.toContain("B 站 UP 主");
+		expect(call?.user).not.toContain("哔哩哔哩 UP 主");
 		const table = JSON.parse(call?.user.split("\n")[1] ?? "[]") as Array<Record<string, unknown>>;
 		const profileName = (await extSub())?.cachedProfile?.name;
 		expect(profileName).toMatch(/^假名字 · 第 2 版/);
 		const pick = (r: Record<string, unknown>) => [r.名称, r.平台, r.投稿, r.动态, r.直播场次];
 		expect(table.map(pick).sort()).toEqual(
 			[
-				["UID 101", "B 站", 1, 1, 1],
+				["UID 101", "哔哩哔哩", 1, 1, 1],
 				[profileName, "假源", 1, 0, 0],
 			].sort(),
 		);

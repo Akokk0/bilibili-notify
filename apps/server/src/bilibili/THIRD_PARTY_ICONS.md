@@ -1,3 +1,3 @@
 # 图标来源
 
-`source-icon.ts` 的 Bilibili 品牌图形来自 [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/bilibili.svg)，CC0-1.0。仅填充色改为来源的标识色。商标权归 Bilibili 所有；用于标识订阅来源。
+`source-icon.ts` 使用项目维护者提供的[哔哩哔哩 App](https://apps.apple.com/cn/app/id736536022) 常规图标，粉色底、白色字标，无活动标记。图标按统一的连续圆角轮廓导出为 96 × 96 像素的透明 PNG，仅用于标识订阅来源。图形和商标权利归各自权利人所有。

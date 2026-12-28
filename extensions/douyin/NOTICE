@@ -2,7 +2,9 @@
 
 ## 第三方图形
 
-抖音标识采用字节跳动 [IconPark 的 Tiktok（抖音）字形](https://github.com/bytedance/IconPark/blob/master/packages/react/src/icons/Tiktok.tsx)，以单色适配本面板的平台图标。原始路径保持不变，仅调整 SVG 容器与颜色。
+订阅来源使用抖音 App 图标（https://apps.apple.com/cn/app/id1142110895），按连续圆角轮廓导出为 96 × 96 像素的透明 PNG。图形和商标权利归各自权利人所有。
+
+拓展管理图标采用字节跳动 [IconPark 的 Tiktok（抖音）单色字形](https://github.com/bytedance/IconPark/blob/master/packages/react/src/icons/Tiktok.tsx)。
 
 
 Apache License

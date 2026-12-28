@@ -13,6 +13,7 @@ const WORDCLOUD_MIN_WORDS = 15;
 const WORDCLOUD_TOP_WORDS = 100;
 
 export interface WordcloudMeta {
+	sourceKey?: string;
 	liveTitle?: string;
 	duration?: string;
 	dateLabel?: string;
