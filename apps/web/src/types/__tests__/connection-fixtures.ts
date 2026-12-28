@@ -6,6 +6,7 @@ import {
 	OnebotConnectionSettingsSchema,
 	type OnebotTransport,
 } from "../../../../server/src/platforms/onebot-settings.js";
+import { QQ_BRAND } from "../../../../server/src/platforms/qq-brand.js";
 import { QQOfficialConnectionSettingsSchema } from "../../../../server/src/platforms/qq-official-settings.js";
 import { WebhookConnectionSettingsSchema } from "../../../../server/src/platforms/webhook-settings.js";
 import { connectionSettingsFields } from "../connection-fields";
@@ -72,9 +73,7 @@ export const builtinAdapters = [
 		key: "qq-official",
 		descriptor: {
 			auth: { description: "扫码在腾讯页面一键创建机器人", experimental: true },
-			label: "QQ 官方机器人",
-			shortLabel: "QQ官方",
-			color: "#14b8a6",
+			...QQ_BRAND,
 			settingsFields: descriptorsOf({ adapterKey: "qq-official" }),
 		},
 		has: { connectionAuth: true, listAddressCandidates: true },

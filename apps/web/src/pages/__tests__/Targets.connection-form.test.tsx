@@ -165,10 +165,10 @@ describe("OneBot 连接", () => {
 	});
 });
 
-describe("QQ 官方机器人连接", () => {
+describe("QQ 连接", () => {
 	it("五栏齐,外加扫码建号那一行", async () => {
 		const dialog = await openNewConnection();
-		click(dialog, "QQ 官方机器人");
+		click(dialog, "QQ");
 		await waitFor(() =>
 			expect(dialog.querySelector('[data-code="settings.appId"]')).not.toBeNull(),
 		);
@@ -184,7 +184,7 @@ describe("QQ 官方机器人连接", () => {
 
 	it("机器人域是公域 / 私域二选一", async () => {
 		const dialog = await openNewConnection();
-		click(dialog, "QQ 官方机器人");
+		click(dialog, "QQ");
 		await waitFor(() =>
 			expect(dialog.querySelector('[data-code="settings.appId"]')).not.toBeNull(),
 		);

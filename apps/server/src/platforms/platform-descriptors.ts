@@ -1,5 +1,6 @@
 import type { PlatformSnapshot } from "@bilibili-notify/internal";
 import { t } from "../i18n/index.js";
+import { QQ_BRAND } from "./qq-brand.js";
 
 export const PLATFORM_REGISTRY = {
 	get onebot(): PlatformSnapshot & { adapterKey: string } {
@@ -20,10 +21,7 @@ export const PLATFORM_REGISTRY = {
 	},
 	get "qq-official"(): PlatformSnapshot & { adapterKey: string } {
 		return {
-			label: t("platforms.candidates.qq.label"),
-			shortLabel: t("platforms.candidates.qq.shortLabel"),
-			color: "#14b8a6",
-			icon: "qq",
+			...QQ_BRAND,
 			adapterKey: "qq-official",
 			targetKind: "session",
 			scopes: ["group", "private", "channel"],

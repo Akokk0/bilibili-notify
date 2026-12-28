@@ -137,10 +137,10 @@ describe("GET /api/adapters", () => {
 						warning: expect.any(String),
 						experimental: true,
 					},
-					label: "QQ 官方机器人",
-					shortLabel: "QQ官方",
+					label: "QQ",
+					shortLabel: "QQ",
 					color: "#14b8a6",
-					icon: "qq",
+					icon: expect.stringMatching(/^data:image\/png;base64,iVBORw0KGgo/),
 					settingsFields: expect.arrayContaining([
 						expect.objectContaining({
 							key: "appSecret",

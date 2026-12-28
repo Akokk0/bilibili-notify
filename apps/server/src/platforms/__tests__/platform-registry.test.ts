@@ -11,7 +11,7 @@ import { PlatformSnapshotSchema } from "@bilibili-notify/internal";
  *
  * (`atAll` / `inbound` 两列已经从注册表搬走,改由适配器回答,见服务端的 adapter-capabilities 测试。)
  */
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
 import { builtinCandidatesFor } from "../builtin-candidates.js";
 import {
@@ -26,26 +26,21 @@ const platformsWhere = (pick: (p: (typeof templatePlatforms)[number]) => boolean
 
 it("列候选时读取当前语言，既有快照不随下一次读取改变", () => {
 	const state = i18n.state();
-	i18n.set({ locale: "zh-CN", voice: "plain" });
-	const before = builtinCandidatesFor("qq-official")[0];
-	expect(before?.platform.label).toBe("QQ 官方机器人");
-	i18n.set({ locale: "en" });
-	const translate = vi
-		.spyOn(i18n.state(), "t")
-		.mockImplementation((key) =>
-			key === "platforms.candidates.qq.label"
-				? "Official bot"
-				: key === "platforms.candidates.qq.group"
-					? "Group identifier"
-					: String(key),
-		);
 	try {
+		i18n.set({ locale: "zh-CN", voice: "plain" });
+		const before = builtinCandidatesFor("qq-official")[0];
+		expect(before?.platform).toMatchObject({
+			label: "QQ",
+			shortLabel: "QQ",
+			icon: expect.stringMatching(/^data:image\/png;base64,iVBORw0KGgo/),
+			addressNouns: { group: "群 openid" },
+		});
+		i18n.set({ locale: "en" });
 		const after = builtinCandidatesFor("qq-official")[0];
-		expect(after?.name).toBe("Official bot");
-		expect(after?.platform.addressNouns.group).toBe("Group identifier");
-		expect(before?.platform.label).toBe("QQ 官方机器人");
+		expect(after?.name).toBe("QQ");
+		expect(after?.platform.addressNouns.group).toBe("Group openid");
+		expect(before?.platform.addressNouns.group).toBe("群 openid");
 	} finally {
-		translate.mockRestore();
 		i18n.set({ locale: state.locale, voice: state.voice });
 	}
 });

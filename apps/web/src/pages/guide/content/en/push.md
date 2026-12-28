@@ -1,12 +1,12 @@
 This chapter covers the guide's connection, target, and test steps. If you have not chosen a route, start with the [overview comparison](/about/guide).
 
-## Route A: QQ official bot (qq-official)
+## Route A: QQ (qq-official)
 
 BN connects to Tencent's official Bot API without signing in to your personal QQ account or deploying an extra client. Capabilities depend on the bot tier. Lightweight bots created by QR code can currently message their creator and groups owned by that creator. Reviewed bots and enterprise accounts have broader access, subject to current official policy.
 
 ### A1 · Quick setup: connect or create by QR code
 
-1. Open [Push targets](/targets), add a connection, and choose QQ official bot.
+1. Open [Push targets](/targets), add a connection, and choose QQ.
 2. Select **Scan to connect / create** in the form (experimental), scan with mobile QQ, and create a bot on Tencent's page. If you previously created a bot this way, you can select it again to reconnect and refill its credentials. OpenClaw branding on this page is expected; it is Tencent's lightweight-bot channel.
 3. The form fills in `appId` and `appSecret`. **Save the form**; the connection does not take effect until saved.
 4. Select Test on the saved connection. A successful test completes the connection step.

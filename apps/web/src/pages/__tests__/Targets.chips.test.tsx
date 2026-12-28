@@ -66,8 +66,10 @@ async function openConnectionEditor() {
 describe("连接弹窗的适配器胶囊", () => {
 	it("先列适配器，默认选中第一项", async () => {
 		await openConnectionEditor();
-		for (const label of ["OneBot v11", "QQ 官方机器人", "Webhook"])
+		for (const label of ["OneBot v11", "QQ", "Webhook"])
 			expect(screen.getByRole("button", { name: label })).toBeTruthy();
+		const qq = screen.getByRole("button", { name: "QQ" });
+		expect(qq.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
 		expect(isActive(screen.getByRole("button", { name: "OneBot v11" }))).toBe(true);
 		expect(screen.queryByRole("button", { name: /飞书/ })).toBeNull();
 	});

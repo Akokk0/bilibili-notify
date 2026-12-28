@@ -193,6 +193,40 @@ describe("connections route — 写入的失败(真 store)", () => {
 		},
 	};
 
+	it("旧连接直接显示 QQ 的新名称和图标，保留自定义名称，不改写保存的快照", async () => {
+		const old = {
+			...snapshotFor("qq-official"),
+			label: "QQ 官方机器人",
+			shortLabel: "QQ官方",
+			icon: "qq",
+		};
+		await runtime.configStore.createConnection(
+			{
+				id: onebot.id,
+				name: "值班群",
+				platform: "qq-official",
+				adapterKey: "qq-official",
+				enabled: true,
+				settings: { appId: "102000000", appSecret: "" },
+			},
+			old,
+		);
+
+		const res = await app.request("/");
+		expect(await res.json()).toMatchObject([
+			{
+				name: "值班群",
+				platformSnapshot: {
+					label: "QQ",
+					shortLabel: "QQ",
+					icon: expect.stringMatching(/^data:image\/png;base64,/),
+					scopes: old.scopes,
+				},
+			},
+		]);
+		expect(runtime.configStore.getConnection(onebot.id)?.platformSnapshot).toEqual(old);
+	});
+
 	it("POST 体不是合法 JSON → 400 invalid", async () => {
 		const res = await app.request("/", jsonInit("POST", "{oops"));
 		expect(res.status).toBe(400);

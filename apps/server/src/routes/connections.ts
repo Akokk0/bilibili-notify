@@ -4,8 +4,15 @@ import type {
 	ConnectionTestResponse,
 	ConnectionView,
 } from "@bilibili-notify/contract";
-import { fail, NewConnectionSchema, PushTargetScopeSchema } from "@bilibili-notify/internal";
+import {
+	type Connection,
+	fail,
+	NewConnectionSchema,
+	type PlatformAdapterDescriptor,
+	PushTargetScopeSchema,
+} from "@bilibili-notify/internal";
 import { Hono } from "hono";
+import { BUILTIN_INTEGRATION_KEYS } from "../compose.js";
 import { ConfigValidationError } from "../config/store.js";
 import { logText, t as serverText } from "../i18n/index.js";
 import { maskedCellsFailure } from "./masked-cells.js";
@@ -37,9 +44,31 @@ export function createConnectionsRoute(deps: RouteDeps): Hono {
 	const app = new Hono();
 	const log = deps.runtime.serviceCtx.logger;
 
-	/** 下发前密钥格打码(`secret` 标记);盘上与推送链路里仍是明文。 */
-	const viewsOf = (): ConnectionView[] =>
-		deps.store.getConnections().map((c) => connectionView(c, deps.connectionSecrets));
+	/** 直连内置平台沿用适配器当前的标识，旧连接无需重新选择候选。只更新展示，不改快照里的寻址能力。 */
+	function viewsOf(
+		connections: readonly Connection[] = deps.store.getConnections(),
+	): ConnectionView[] {
+		const brands = new Map<string, PlatformAdapterDescriptor>();
+		return connections.map((connection) => {
+			const view = connectionView(connection, deps.connectionSecrets);
+			const { adapterKey, platform } = connection;
+			if (adapterKey !== platform || !BUILTIN_INTEGRATION_KEYS.includes(adapterKey)) return view;
+			let brand = brands.get(adapterKey);
+			if (!brand) {
+				const adapter = deps.runtime.adapterRegistry
+					.list()
+					.find((item) => item.adapterKey === adapterKey);
+				if (!adapter) return view;
+				brand = adapter.descriptor();
+				brands.set(adapterKey, brand);
+			}
+			const { label, shortLabel, icon, color } = brand;
+			return {
+				...view,
+				platformSnapshot: { ...view.platformSnapshot, label, shortLabel, icon, color },
+			};
+		});
+	}
 
 	app.get("/", (c) => c.json(viewsOf()));
 
@@ -158,7 +187,7 @@ export function createConnectionsRoute(deps: RouteDeps): Hono {
 		if (masked) return respondFailure(c, masked);
 		try {
 			const next = await deps.store.patchConnection(id, read.body);
-			return c.json(connectionView(next, deps.connectionSecrets));
+			return c.json(viewsOf([next])[0]);
 		} catch (err) {
 			if (err instanceof ConfigValidationError) return respondFailure(c, err.toFailure());
 			log.error(
