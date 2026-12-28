@@ -4,7 +4,7 @@ on:
   push:
     branches: [dev]
   pull_request:
-    branches: [main]
+    branches: [dev, main]
 
 jobs:
   # 门禁本体(check + build + typecheck + test)在 gate.yml —— 各发布路径共用同一份
