@@ -14,14 +14,15 @@ import type { SubscriptionState, SubscriptionStateStore } from "./subscription-s
 type Enabled = Map<ChangeKey, { ready: boolean }>;
 
 export type RecordChangeBaselines = (observed: Partial<Record<ChangeKey, boolean>>) => {
-	patch: SubscriptionState | undefined;
+	added: boolean;
+	save(snapshot: SubscriptionState): Promise<void>;
 	compare(key: ChangeKey): boolean;
 	/** 旧请求落后于新一轮的首次有效值时，不能覆盖新值。 */
 	superseded(key: ChangeKey): boolean;
 };
 
-function readyKeys(enabled: Enabled): ChangeKey[] {
-	return [...enabled.keys()].filter((key) => enabled.get(key)?.ready);
+function readyKeys(enabled: Enabled, added?: ReadonlySet<ChangeKey>): ChangeKey[] {
+	return [...enabled.keys()].filter((key) => enabled.get(key)?.ready || added?.has(key));
 }
 
 export function createChangeBaselines(opts: {
@@ -52,10 +53,13 @@ export function createChangeBaselines(opts: {
 		}
 		entries.set(id, enabled);
 		// 即使暂停期间没有任何上报、恢复后立刻重启，也不能沿用停用前的基线。
-		if (removed)
-			void store.patch(id, { [field]: readyKeys(enabled) }).catch((error: unknown) => {
-				opts.logger.warn(logText("log.profile.writeFailed"), { subscriptionId: id, error });
-			});
+		if (removed) syncReadyKeys(id, enabled);
+	}
+
+	function syncReadyKeys(id: string, enabled: Enabled) {
+		void store.patch(id, { [field]: readyKeys(enabled) }).catch((error: unknown) => {
+			opts.logger.warn(logText("log.profile.writeFailed"), { subscriptionId: id, error });
+		});
 	}
 
 	const subscriptions = opts.bus.on("subscription-changed", ({ ops }) => {
@@ -86,17 +90,25 @@ export function createChangeBaselines(opts: {
 			return (observed) => {
 				const enabled = entries.get(id);
 				const comparable = new Set<ChangeKey>();
-				let added = false;
+				const added = new Set<ChangeKey>();
 				for (const [key, current] of started ?? []) {
 					if (!observed[key] || enabled?.get(key) !== current) continue;
 					if (current.ready) comparable.add(key);
-					else {
-						current.ready = true;
-						added = true;
-					}
+					else added.add(key);
 				}
 				return {
-					patch: added && enabled ? { [field]: readyKeys(enabled) } : undefined,
+					added: added.size > 0,
+					async save(snapshot) {
+						if (!enabled || !added.size) return store.patch(id, snapshot);
+						// 同一订阅的同类上报串行提交。先随快照写入新增基线，成功后才允许下一次比较。
+						await store.patch(id, { ...snapshot, [field]: readyKeys(enabled, added) });
+						for (const [key, state] of enabled) {
+							if (added.has(key)) state.ready = true;
+						}
+						// 落盘期间可能切换了开关。只保留仍在原启用周期的基线。
+						const current = entries.get(id);
+						if (current && current !== enabled) syncReadyKeys(id, current);
+					},
 					superseded: (key) => {
 						const current = enabled?.get(key);
 						return !!current?.ready && current !== started?.get(key);

@@ -195,8 +195,7 @@ export function createProfileCacheWriter(opts: {
 			...(fanClubName === undefined ? {} : { fanClubName }),
 			refreshedAt: new Date().toISOString(),
 		};
-		await opts.subscriptionState.patch(id, {
-			...baseline.patch,
+		await baseline.save({
 			cachedProfile: next,
 			...((update.avatarRevision !== undefined ||
 				(update.avatar && state?.avatarRevision !== undefined)) && {

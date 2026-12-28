@@ -131,9 +131,11 @@ export function createSubscriptionStateStore(
 		return writes.run(WRITE_KEY, task);
 	}
 
-	async function persist(): Promise<void> {
+	// 变更提醒以 get() 的结果为比较依据。写失败时保留上次成功提交的值，供下次刷新重试。
+	async function persist(next: Record<string, SubscriptionState>): Promise<void> {
 		try {
-			await atomicWriteJson(file, records);
+			await atomicWriteJson(file, next);
+			records = next;
 		} catch (err) {
 			opts.logger.warn(logText("log.state.persistFailed"), { error: err });
 			throw err;
@@ -186,8 +188,7 @@ export function createSubscriptionStateStore(
 					if (value === undefined) delete next[key];
 					else next[key] = value;
 				}
-				records = { ...records, [id]: next as SubscriptionState };
-				await persist();
+				await persist({ ...records, [id]: next as SubscriptionState });
 			});
 		},
 
@@ -201,8 +202,7 @@ export function createSubscriptionStateStore(
 					else dropped++;
 				}
 				if (dropped === 0) return;
-				records = next;
-				await persist();
+				await persist(next);
 				opts.logger.debug(logText("log.state.pruned"), { dropped });
 			});
 		},

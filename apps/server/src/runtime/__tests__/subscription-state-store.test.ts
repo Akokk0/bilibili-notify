@@ -429,35 +429,21 @@ describe("SubscriptionStateStore — 并发串行(单 FIFO,无丢写)", () => {
 		expect(store.get("s1")).toEqual({ cachedProfile: PROFILE_A2 });
 	});
 
-	it("persist 失败不毒化队列:错误传给调用方,后续 patch 仍执行", async () => {
-		// dataDir 指向一个**已存在的文件**,使 atomicWriteJson 的 mkdir(dirname)
-		// 抛 ENOTDIR —— 确定性地走 persist 的 catch→rethrow 分支。
+	it("写入失败保留已提交的状态，同一实例恢复后可以继续写入", async () => {
 		const collisionFile = join(dir, "not-a-dir");
-		await writeFile(collisionFile, "x", "utf8");
+		await writeFile(collisionFile, "x");
 		const store = createSubscriptionStateStore({ dataRoot: collisionFile, logger });
-
 		await expect(store.patch("bad", { cachedProfile: PROFILE_A })).rejects.toBeDefined();
-		// 错误已抛给调用方且 logger.warn 记了一笔
 		expect(logger.warn).toHaveBeenCalled();
-		// 队列没被毒化:把 dataDir 换成正常目录的新实例可正常工作
-		// (同实例下 records 已就地改但盘写失败 —— get 反映内存态,验证不毒化即可)
-		const ok = createSubscriptionStateStore({ dataRoot: dir, logger });
-		await ok.patch("ok", { cachedProfile: PROFILE_A });
-		expect(ok.get("ok")).toEqual({ cachedProfile: PROFILE_A });
-	});
-
-	it("ENOTDIR 失败后,同实例后续正常 patch 仍执行(队列未毒化)", async () => {
-		// 先把 dataDir 故意设成已存在文件,首笔 persist 必 ENOTDIR;但 records
-		// 已就地改 → 内存态可见,且 catch→rethrow 不毒化 FIFO 队列。
-		const collisionFile = join(dir, "poison-probe");
-		await writeFile(collisionFile, "x", "utf8");
-		const store = createSubscriptionStateStore({ dataRoot: collisionFile, logger });
-		await expect(store.patch("a", { cachedProfile: PROFILE_A })).rejects.toBeDefined();
-		// 队列未毒化:下一笔 task 仍被调度执行(仍会 persist 失败,但 task 跑了 →
-		// 内存 records 反映该写入,证明 queue.then 链没被永久 reject 卡死)。
-		await expect(store.patch("b", { cachedProfile: PROFILE_A2 })).rejects.toBeDefined();
-		expect(store.get("a")).toEqual({ cachedProfile: PROFILE_A });
-		expect(store.get("b")).toEqual({ cachedProfile: PROFILE_A2 });
+		expect(store.get("bad")).toBeUndefined();
+		await rm(collisionFile);
+		await store.patch("ok", { cachedProfile: PROFILE_A2 });
+		expect(store.getAll()).toEqual({ ok: { cachedProfile: PROFILE_A2 } });
+		const restored = createSubscriptionStateStore({ dataRoot: collisionFile, logger });
+		await restored.load();
+		expect(restored.getAll()).toEqual(store.getAll());
+		await restored.close();
+		await store.close();
 	});
 });
 
@@ -470,6 +456,7 @@ describe("SubscriptionStateStore.close", () => {
 		storageWriteGate.hold();
 		const writing = store.patch("s1", { cachedProfile: PROFILE_A });
 		await storageWriteGate.arrived();
+		expect(store.get("s1")).toBeUndefined();
 
 		let closed = false;
 		const closing = store.close().then(() => {
