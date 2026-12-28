@@ -14,7 +14,8 @@ export async function updateRoomProfile(
 	keep: (ref: ImageRef) => Promise<boolean>,
 ): Promise<void> {
 	if (signal.aborted) return;
-	const prev = store.get(id)?.cachedLiveRoom;
+	const state = store.get(id);
+	const prev = state?.cachedLiveRoom;
 	const title = details.title?.trim() || prev?.title;
 	const category = details.category?.trim() || prev?.category;
 	const incoming = details.cover?.ref;
@@ -31,13 +32,13 @@ export async function updateRoomProfile(
 	const previousImage =
 		changed && incoming && prev?.cover && (await keep(prev.cover)) ? prev.cover : undefined;
 	if (signal.aborted) return;
-	const baseline = record({
+	const baseline = record(state, {
 		liveTitle: !!details.title?.trim(),
 		liveArea: !!details.category?.trim(),
 		liveCover: hasCover,
 	});
 	if (
-		!baseline.added &&
+		!baseline.needsSave &&
 		cover === prev?.cover &&
 		title === prev?.title &&
 		category === prev?.category &&

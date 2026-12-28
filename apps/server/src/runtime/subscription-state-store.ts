@@ -70,9 +70,15 @@ export interface SubscriptionStateStore {
 	 * Replace the given top-level keys of `records[id]` (creating the entry on
 	 * demand) and atomically persist. Callers always pass complete
 	 * `cachedProfile` objects, so this is a per-key replace, not a deep merge.
-	 * Serialized against other patch/prune calls.
+	 * A callback reads the last committed state inside the write queue.
+	 * Returning undefined skips the write. Serialized against other patch/prune calls.
 	 */
-	patch(id: string, partial: SubscriptionState): Promise<void>;
+	patch(
+		id: string,
+		partial:
+			| SubscriptionState
+			| ((current: Readonly<SubscriptionState>) => SubscriptionState | undefined),
+	): Promise<void>;
 	/** Drop any entry whose id is not in `keepIds` (orphan cleanup). */
 	prune(keepIds: readonly string[]): Promise<void>;
 	/** Load `<dataRoot>/runtime/subscription-state.json` (absent / malformed → empty). Idempotent. */
@@ -81,7 +87,7 @@ export interface SubscriptionStateStore {
 	 * 所有订阅资料里存进图库的头像(去重)—— 图库清扫要的「这一家引用着谁」,装配时登记成引用方交出去。
 	 * 资料头像和直播间固定封面都算;B 站头像的来源网址不在核心资料缓存里,不算。
 	 *
-	 * 读的是内存里最新的那一份(patch 在写盘之前就换了它)。还没载入就被问,先把盘上的载进来再答 ——
+	 * 读取最近一次成功落盘的状态。还没载入就被问,先把盘上的载进来再答 ——
 	 * 清扫要是赶在开机载入之前,拿一份空名单去删图,所有拓展订阅的头像过了宽限期就没了。
 	 */
 	listImageRefs(): Promise<ImageRef[]>;
@@ -173,8 +179,11 @@ export function createSubscriptionStateStore(
 			return out;
 		},
 
-		patch(id, partial) {
+		patch(id, update) {
 			return runSerial(async () => {
+				const partial =
+					typeof update === "function" ? update(cloneRuntime(records[id] ?? {})) : update;
+				if (!partial) return;
 				// Per-key replace: callers pass complete cachedProfile objects rather
 				// than deep-merge fragments.
 				//

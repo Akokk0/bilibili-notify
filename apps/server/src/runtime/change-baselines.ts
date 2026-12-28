@@ -13,16 +13,19 @@ import type { SubscriptionState, SubscriptionStateStore } from "./subscription-s
 /** 每个开关连续开启期间共用一个对象。关掉再打开时，排队中的旧上报不能替新一轮建立基线。 */
 type Enabled = Map<ChangeKey, { ready: boolean }>;
 
-export type RecordChangeBaselines = (observed: Partial<Record<ChangeKey, boolean>>) => {
-	added: boolean;
+export type RecordChangeBaselines = (
+	stored: SubscriptionState | undefined,
+	observed: Partial<Record<ChangeKey, boolean>>,
+) => {
+	needsSave: boolean;
 	save(snapshot: SubscriptionState): Promise<void>;
 	compare(key: ChangeKey): boolean;
 	/** 旧请求落后于新一轮的首次有效值时，不能覆盖新值。 */
 	superseded(key: ChangeKey): boolean;
 };
 
-function readyKeys(enabled: Enabled, added?: ReadonlySet<ChangeKey>): ChangeKey[] {
-	return [...enabled.keys()].filter((key) => enabled.get(key)?.ready || added?.has(key));
+function readyKeys(enabled: Enabled, added: ReadonlySet<ChangeKey>): ChangeKey[] {
+	return [...enabled.keys()].filter((key) => enabled.get(key)?.ready || added.has(key));
 }
 
 export function createChangeBaselines(opts: {
@@ -44,22 +47,27 @@ export function createChangeBaselines(opts: {
 		const previous = entries.get(id);
 		const saved = previous ? undefined : store.get(id)?.[field];
 		const enabled: Enabled = new Map();
-		let removed = false;
+		const invalidated = new Set<ChangeKey>();
 		for (const key of keys) {
 			const current = previous?.get(key) ?? { ready: Array.isArray(saved) && saved.includes(key) };
-			if (sub.enabled && (sub.overrides?.features?.[key] ?? defaults[key]))
-				enabled.set(key, current);
-			else if (current.ready) removed = true;
+			const active = sub.enabled && (sub.overrides?.features?.[key] ?? defaults[key]);
+			if (active) enabled.set(key, current);
+			// 关闭时立即撤销。重开时再检查一次，覆盖关闭写入失败且期间没有上报的情况。
+			if (previous ? previous.has(key) !== active : current.ready && !active) invalidated.add(key);
 		}
 		entries.set(id, enabled);
-		// 即使暂停期间没有任何上报、恢复后立刻重启，也不能沿用停用前的基线。
-		if (removed) syncReadyKeys(id, enabled);
-	}
-
-	function syncReadyKeys(id: string, enabled: Enabled) {
-		void store.patch(id, { [field]: readyKeys(enabled) }).catch((error: unknown) => {
-			opts.logger.warn(logText("log.profile.writeFailed"), { subscriptionId: id, error });
-		});
+		if (!invalidated.size) return;
+		// 排在在途快照之后，只撤销已结束周期的记录，保留快照刚建立的其他基线。
+		void store
+			.patch(id, (current) => {
+				const before = current[field];
+				if (!Array.isArray(before)) return;
+				const kept = before.filter((key) => !invalidated.has(key));
+				if (kept.length !== before.length) return { [field]: kept };
+			})
+			.catch((error: unknown) => {
+				opts.logger.warn(logText("log.profile.writeFailed"), { subscriptionId: id, error });
+			});
 	}
 
 	const subscriptions = opts.bus.on("subscription-changed", ({ ops }) => {
@@ -87,7 +95,7 @@ export function createChangeBaselines(opts: {
 				if (sub) refresh(sub, opts.defaults());
 			}
 			const started = entries.get(id);
-			return (observed) => {
+			return (stored, observed) => {
 				const enabled = entries.get(id);
 				const comparable = new Set<ChangeKey>();
 				const added = new Set<ChangeKey>();
@@ -96,18 +104,20 @@ export function createChangeBaselines(opts: {
 					if (current.ready) comparable.add(key);
 					else added.add(key);
 				}
+				// 关闭时清除基线可能写失败。下次刷新即使没有新值，也要把旧记录一起清掉。
+				const saved = stored?.[field];
+				const needsSave =
+					added.size > 0 ||
+					(Array.isArray(saved) && saved.some((key) => !enabled?.get(key)?.ready));
 				return {
-					added: added.size > 0,
+					needsSave,
 					async save(snapshot) {
-						if (!enabled || !added.size) return store.patch(id, snapshot);
+						if (!enabled || !needsSave) return store.patch(id, snapshot);
 						// 同一订阅的同类上报串行提交。先随快照写入新增基线，成功后才允许下一次比较。
 						await store.patch(id, { ...snapshot, [field]: readyKeys(enabled, added) });
 						for (const [key, state] of enabled) {
 							if (added.has(key)) state.ready = true;
 						}
-						// 落盘期间可能切换了开关。只保留仍在原启用周期的基线。
-						const current = entries.get(id);
-						if (current && current !== enabled) syncReadyKeys(id, current);
 					},
 					superseded: (key) => {
 						const current = enabled?.get(key);

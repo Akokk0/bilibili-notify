@@ -157,7 +157,7 @@ export function createProfileCacheWriter(opts: {
 				: undefined;
 		// 核订阅在不在、确认启用周期、排进资料缓存仓的写队在同一个同步段完成。
 		if (opts.subscription(id) === undefined) return false;
-		const baseline = record({
+		const baseline = record(state, {
 			profileName: !!report.name?.trim(),
 			profileAvatar: report.avatarRevision !== undefined || report.avatar !== undefined,
 			profileBio: report.bio !== undefined,
