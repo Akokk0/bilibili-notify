@@ -42,7 +42,7 @@ const REGISTRY = {
 
 function draftWith(aliases: Record<string, string[]>): GlobalSettings {
 	return {
-		commands: { enabled: true, ignoreUnknown: false, prefix: "/", aliases },
+		commands: { enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases },
 	} as unknown as GlobalSettings;
 }
 
@@ -95,7 +95,7 @@ it("忽略未知指令开关只修改对应设置", async () => {
 	const toggle = screen.getByRole("button", { name: "忽略未知指令" });
 	expect(toggle.getAttribute("aria-pressed")).toBe("false");
 	fireEvent.click(toggle);
-	expect(onPatch).toHaveBeenCalledWith({ commands: { ignoreUnknown: true } });
+	expect(onPatch).toHaveBeenCalledWith({ commands: { isIgnoringUnknownCommands: true } });
 });
 
 describe("CommandsSettings — 别名输入框与草稿的一致性", () => {

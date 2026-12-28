@@ -135,11 +135,13 @@ export function CommandsSettings({
 				/>
 			</Field>
 
-			<Field code="core.commands.ignoreUnknown">
+			<Field code="core.commands.isIgnoringUnknownCommands">
 				<Toggle
-					value={cfg.ignoreUnknown}
-					onChange={(ignoreUnknown) => onPatch({ commands: { ignoreUnknown } })}
-					ariaLabel={tx("commands.ignoreUnknown.label")}
+					value={cfg.isIgnoringUnknownCommands}
+					onChange={(isIgnoringUnknownCommands) =>
+						onPatch({ commands: { isIgnoringUnknownCommands } })
+					}
+					ariaLabel={tx("commands.isIgnoringUnknownCommands.label")}
 				/>
 			</Field>
 

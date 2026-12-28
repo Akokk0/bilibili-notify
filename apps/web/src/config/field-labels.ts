@@ -254,12 +254,12 @@ export const FIELD_LABELS = {
 		},
 		section: "commands",
 	},
-	"core.commands.ignoreUnknown": {
+	"core.commands.isIgnoringUnknownCommands": {
 		get label() {
-			return i18n.t("commands.ignoreUnknown.label");
+			return i18n.t("commands.isIgnoringUnknownCommands.label");
 		},
 		get hint() {
-			return i18n.t("commands.ignoreUnknown.hint");
+			return i18n.t("commands.isIgnoringUnknownCommands.hint");
 		},
 		section: "commands",
 	},

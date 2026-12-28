@@ -15,7 +15,7 @@ describe("CommandSettingsSchema", () => {
 	it("空对象补出一套能用的默认", () => {
 		expect(CommandSettingsSchema.parse({})).toEqual({
 			enabled: true,
-			ignoreUnknown: false,
+			isIgnoringUnknownCommands: false,
 			prefix: "/",
 			aliases: {},
 		});
@@ -91,7 +91,7 @@ it("validates the same command settings after a language switch and returns loca
 				CommandSettingsSchema.parse({ prefix: "bn ", aliases: { mute: ["靜音", "mute"] } }),
 			).toEqual({
 				enabled: true,
-				ignoreUnknown: false,
+				isIgnoringUnknownCommands: false,
 				prefix: "bn ",
 				aliases: { mute: ["靜音", "mute"] },
 			});

@@ -58,7 +58,7 @@ function makeDispatcher(
 	// 配置是**现读**的:主人在面板上改完前缀 / 别名,reconcile 之后就该生效。
 	const config = {
 		enabled: true,
-		ignoreUnknown: false,
+		isIgnoringUnknownCommands: false,
 		prefix,
 		aliases: {} as Record<string, string[]>,
 	};
@@ -223,7 +223,7 @@ describe("前缀闸", () => {
 			{ name: "mute", signature: "<时长:duration>", run },
 		]);
 		const send = (text: string) => dispatcher.handleMessage({ address: MASTER, text }, META);
-		config.ignoreUnknown = true;
+		config.isIgnoringUnknownCommands = true;
 		await send("/quality");
 		await send("/mut 3h");
 		expect(reply).not.toHaveBeenCalled();
@@ -231,7 +231,7 @@ describe("前缀闸", () => {
 		expect(reply).toHaveBeenCalledOnce();
 		await send("/mute 3h");
 		expect(run).toHaveBeenCalledOnce();
-		config.ignoreUnknown = false;
+		config.isIgnoringUnknownCommands = false;
 		await send("/mut 3h");
 		expect(reply.mock.calls.at(-1)?.[0]).toContain("/mute");
 	});
@@ -763,7 +763,7 @@ describe("run 的结果:失败由框架统一回话", () => {
 			logger: { ...logger, warn, error },
 			masterIdentity: () => ({ platform: PLATFORM, address: MASTER }),
 			sendToAddress: async () => fail("unavailable", "连接断了"),
-			config: () => ({ enabled: true, ignoreUnknown: false, prefix: "/", aliases: {} }),
+			config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 			commands: [{ name: "status", run: async () => fail("unavailable", "x") }],
 		});
 
@@ -788,7 +788,7 @@ describe("run 的结果:失败由框架统一回话", () => {
 			sendToAddress: async () => {
 				throw new Error("派发器炸了");
 			},
-			config: () => ({ enabled: true, ignoreUnknown: false, prefix: "/", aliases: {} }),
+			config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 			commands: [
 				{
 					name: "status",
@@ -908,7 +908,7 @@ describe("回话回到发指令的会话", () => {
 			logger: { ...logger, warn },
 			masterIdentity: () => ({ platform: PLATFORM, address: MASTER }),
 			sendToAddress: async () => failure,
-			config: () => ({ enabled: true, ignoreUnknown: false, prefix: "/", aliases: {} }),
+			config: () => ({ enabled: true, isIgnoringUnknownCommands: false, prefix: "/", aliases: {} }),
 			commands: [
 				{
 					name: "状态",
