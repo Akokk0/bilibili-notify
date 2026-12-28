@@ -13,6 +13,9 @@ import { fakeProfileImages } from "../../__tests__/support/profile-images.js";
 const cronMock = vi.hoisted(() => {
 	const instances: Array<{ cronTime: string; onTick: () => void }> = [];
 	class FakeCronJob {
+		nextDate() {
+			return { toMillis: () => Date.now() + 600_000 };
+		}
 		isActive = false;
 		constructor(
 			public cronTime: string,
@@ -81,7 +84,11 @@ function baseDeps(over: {
 				over.fetchUserCard ?? vi.fn(async () => ok({ data: { card: { ...CARD, fans: 1 } } })),
 		} as never,
 		serviceCtx: {
-			setTimeout: vi.fn(() => undefined),
+			setTimeout: (fn: () => void, ms: number) => {
+				if (ms === 3000) return { dispose() {} };
+				const timer = setTimeout(fn, ms);
+				return { dispose: () => clearTimeout(timer) };
+			},
 			setInterval: vi.fn(() => undefined),
 			track: vi.fn(),
 			signal: new AbortController().signal,
@@ -98,6 +105,7 @@ beforeEach(() => {
 afterEach(() => {
 	handle?.dispose();
 	handle = undefined;
+	vi.useRealTimers();
 });
 
 describe("① profileRefreshCron 解耦", () => {
@@ -114,6 +122,7 @@ describe("① profileRefreshCron 解耦", () => {
 
 describe("② 单条资料失败", () => {
 	it("一个订阅命中 -352 只跳过它,同来源下一条照刷;下一拍仍然照常问", async () => {
+		vi.useFakeTimers();
 		const fetchUserCard = vi.fn(async (uid: string) =>
 			uid === "1"
 				? fail("rate_limited", "blocked", { upstreamCode: -352 })
@@ -130,13 +139,34 @@ describe("② 单条资料失败", () => {
 		);
 
 		cronMock.instances[0]?.onTick();
-		await vi.waitFor(() => expect(fetchUserCard).toHaveBeenCalledTimes(2), {
-			timeout: 2000,
-			interval: 10,
-		});
+		await vi.advanceTimersByTimeAsync(299_999);
+		expect(fetchUserCard).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(fetchUserCard.mock.calls.map(([uid]) => uid)).toEqual(["1", "2"]);
 
 		cronMock.instances[0]?.onTick();
-		await vi.waitFor(() => expect(fetchUserCard).toHaveBeenCalledTimes(4));
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(fetchUserCard).toHaveBeenCalledTimes(4);
+	});
+
+	it("手动刷新后,这轮还没到点的订阅不再重复拉", async () => {
+		vi.useFakeTimers();
+		const fetchUserCard = vi.fn(async () => ok({ data: { card: { ...CARD, fans: 1 } } }));
+		const refresh = startMigratedProfileRefresh(
+			baseDeps({
+				subs: [
+					{ id: "s1", identity: { sourceKey: "bilibili", externalId: "1" }, enabled: true },
+					{ id: "s2", identity: { sourceKey: "bilibili", externalId: "2" }, enabled: true },
+				],
+				fetchUserCard,
+			}),
+		);
+		handle = refresh;
+		cronMock.instances[0]?.onTick();
+		await vi.advanceTimersByTimeAsync(1);
+		await refresh.refreshSubscription("s2");
+		expect(fetchUserCard).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(fetchUserCard).toHaveBeenCalledTimes(2);
 	});
 });
