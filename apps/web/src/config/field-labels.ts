@@ -254,6 +254,15 @@ export const FIELD_LABELS = {
 		},
 		section: "commands",
 	},
+	"core.commands.isIgnoringUnknownCommands": {
+		get label() {
+			return i18n.t("commands.isIgnoringUnknownCommands.label");
+		},
+		get hint() {
+			return i18n.t("commands.isIgnoringUnknownCommands.hint");
+		},
+		section: "commands",
+	},
 	// ── 链接解析 ──────────────────────────────────────────────────────────
 	"core.linkPreview.enabled": {
 		get label() {

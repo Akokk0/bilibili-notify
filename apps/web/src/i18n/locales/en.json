@@ -770,6 +770,8 @@
 	"sourceUi.config.field.labels.label.18": "Private-message commands",
 	"sourceUi.config.field.labels.hint.19": "When disabled, only y/n approvals remain available so pending weekly reports can still be approved.",
 	"sourceUi.config.field.labels.label.20": "Command prefix",
+	"commands.isIgnoringUnknownCommands.label": "Ignore unknown commands",
+	"commands.isIgnoringUnknownCommands.hint": "When bots share an account, enable this to silence replies and spelling suggestions for unrecognized commands.",
 	"sourceUi.config.field.labels.hint.21": "May be empty. With no prefix, unrecognized messages are ignored to avoid replying to ordinary conversation.",
 	"sourceUi.config.field.labels.label.22": "Link previews",
 	"sourceUi.config.field.labels.hint.23": "Replies with a card or text when anyone posts a link supported by an enabled source parser in a group. The default and per-group overrides control which groups respond and how. OneBot works directly. For QQ official bots, enable reception of all group messages in group settings, or mention the bot when posting the link.",

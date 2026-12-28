@@ -752,6 +752,8 @@
 	"sourceUi.config.field.labels.label.18": "個別メッセージのコマンド",
 	"sourceUi.config.field.labels.hint.19": "無効にしても承認用の y/n は使えます。承認待ちの週間レポートを処理できなくなるのを防ぎます。",
 	"sourceUi.config.field.labels.label.20": "コマンドの接頭辞",
+	"commands.isIgnoringUnknownCommands.label": "不明なコマンドを無視",
+	"commands.isIgnoringUnknownCommands.hint": "複数のボットでアカウントを共有する場合に有効にすると、不明なコマンドへの返信や候補の表示を行いません。",
 	"sourceUi.config.field.labels.hint.21": "空欄にできます。空欄の場合、認識できないメッセージには返信せず、通常の会話への誤応答を防ぎます。",
 	"sourceUi.config.field.labels.label.22": "リンクプレビュー",
 	"sourceUi.config.field.labels.hint.23": "グループ内で、誰かが有効な取得元の解析機能に対応したリンクを投稿すると、設定に応じてカードまたはテキストで返信します。対象グループと返信形式は既定設定とグループ別例外で決まります。OneBot はそのまま利用できます。QQ 公式ボットではグループ設定で全メッセージの受信を有効にするか、リンクと一緒にボットを @ メンションしてください。",
