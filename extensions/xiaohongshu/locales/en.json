@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "Complete Xiaohongshu verification in BN. After confirming on your phone, check your sign-in in the same window.",
+	"marketplace.notes": "Subscriptions and notification cards now use the Xiaohongshu app icon to help you identify the source.",
 	"auth.required": "Sign in to Xiaohongshu first.",
 	"auth.preparing": "Getting the Xiaohongshu login QR code.",
 	"auth.qr": "Could not get a valid QR code. Try again later.",

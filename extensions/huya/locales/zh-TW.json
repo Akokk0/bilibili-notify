@@ -1,5 +1,5 @@
 {
-	"marketplace.notes": "可過濾已識別的付費和加密直播。同一場直播調整觀看權限時，後續提醒會依最新確認的狀態處理。",
+	"marketplace.notes": "虎牙訂閱改用 App 圖示，方便在訂閱清單和推播卡片中辨認來源。",
 	"request.unavailable": "暫時無法取得虎牙資料，稍後會重試。",
 	"request.cancelled": "虎牙請求已取消。",
 	"request.limited": "虎牙限制了請求頻率，冷卻結束後會自動重試。",
