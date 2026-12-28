@@ -752,6 +752,8 @@
 	"sourceUi.config.field.labels.label.18": "私訊指令",
 	"sourceUi.config.field.labels.hint.19": "關閉後仍保留審核用的 y/n，讓待審核週報仍可完成核准。",
 	"sourceUi.config.field.labels.label.20": "指令前綴",
+	"commands.ignoreUnknown.label": "忽略未知指令",
+	"commands.ignoreUnknown.hint": "多個機器人共用帳號時，開啟後 BN 不會回覆無法辨識的指令，也不會提示相近指令。",
 	"sourceUi.config.field.labels.hint.21": "可以留空；留空時會忽略無法辨識的訊息，避免回覆一般聊天內容。",
 	"sourceUi.config.field.labels.label.22": "連結解析",
 	"sourceUi.config.field.labels.hint.23": "群組中任何人貼上已啟用來源的解析器支援的連結時，依設定回覆卡片或文字。回應哪些群組及回覆形式由預設設定與各群組例外決定。OneBot 可直接使用；QQ 官方機器人需在群組設定啟用「獲取群內全部訊息」，否則需 @ 機器人再貼連結。",

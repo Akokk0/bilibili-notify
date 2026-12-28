@@ -41,7 +41,9 @@ const REGISTRY = {
 };
 
 function draftWith(aliases: Record<string, string[]>): GlobalSettings {
-	return { commands: { enabled: true, prefix: "/", aliases } } as unknown as GlobalSettings;
+	return {
+		commands: { enabled: true, ignoreUnknown: false, prefix: "/", aliases },
+	} as unknown as GlobalSettings;
 }
 
 /** 学真实父层的样子:onPatch 同步落进草稿并重渲(System 页就是这么干的)。 */
@@ -80,6 +82,21 @@ beforeEach(() => {
 	i18n.set({ locale: "zh-CN", voice: "plain" });
 });
 afterEach(cleanup);
+
+it("忽略未知指令开关只修改对应设置", async () => {
+	vi.mocked(api.get).mockResolvedValue(REGISTRY);
+	const onPatch = vi.fn();
+	render(
+		<QueryClientProvider client={createTestQueryClient()}>
+			<CommandsSettings draft={draftWith({})} onPatch={onPatch} />
+		</QueryClientProvider>,
+	);
+	await aliasInput();
+	const toggle = screen.getByRole("button", { name: "忽略未知指令" });
+	expect(toggle.getAttribute("aria-pressed")).toBe("false");
+	fireEvent.click(toggle);
+	expect(onPatch).toHaveBeenCalledWith({ commands: { ignoreUnknown: true } });
+});
 
 describe("CommandsSettings — 别名输入框与草稿的一致性", () => {
 	it("编辑中保留原样文本(打到一半的空格不被吃掉)", async () => {

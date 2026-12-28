@@ -13,7 +13,12 @@ const reasonOf = (input: unknown): string | undefined =>
 
 describe("CommandSettingsSchema", () => {
 	it("空对象补出一套能用的默认", () => {
-		expect(CommandSettingsSchema.parse({})).toEqual({ enabled: true, prefix: "/", aliases: {} });
+		expect(CommandSettingsSchema.parse({})).toEqual({
+			enabled: true,
+			ignoreUnknown: false,
+			prefix: "/",
+			aliases: {},
+		});
 	});
 
 	// 前缀为空 = 退化成整句精确匹配(而且未知指令必须静默,见 dispatcher)。
@@ -84,7 +89,12 @@ it("validates the same command settings after a language switch and returns loca
 			expect(result.error?.issues[0]).toMatchObject({ code: "custom", path: ["prefix"], message });
 			expect(
 				CommandSettingsSchema.parse({ prefix: "bn ", aliases: { mute: ["靜音", "mute"] } }),
-			).toEqual({ enabled: true, prefix: "bn ", aliases: { mute: ["靜音", "mute"] } });
+			).toEqual({
+				enabled: true,
+				ignoreUnknown: false,
+				prefix: "bn ",
+				aliases: { mute: ["靜音", "mute"] },
+			});
 		}
 	} finally {
 		binding.dispose();

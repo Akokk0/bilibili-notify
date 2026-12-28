@@ -323,7 +323,7 @@ export function createCommandDispatcher(opts: CommandDispatcherOptions): Command
 		if (hit.kind === "unknown") {
 			// **强制联动**:前缀为空时必须静默。否则同一套逻辑会对主人的每一句话都回
 			// 这句 —— 用户配出一个会打扰自己的组合,是我们的设计错误,不是他的操作错误。
-			if (!config.prefix) return;
+			if (!config.prefix || config.ignoreUnknown) return;
 			// 他多半只是漏了个字母,指出最近的那条,这次手滑就地结束。建议敢在这儿
 			// 出声,是因为已经过了鉴权门 —— 它本质上是接口指纹,见 `./command-suggest`。
 			// 前缀现拼:写死 `/` 的话,主人改完前缀拿到的是一条敲了没反应的指令。
