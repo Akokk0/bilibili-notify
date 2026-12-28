@@ -28,7 +28,7 @@ docker compose up -d
 也可以直接运行容器。
 
 ```bash
-docker run -d --name bilibili-notify \
+docker run -d --restart unless-stopped --name bilibili-notify \
   -p 8787:8787 \
   -v "$(pwd)/data:/data" -v "$(pwd)/config:/config" \
   akokk0/bilibili-notify:latest
@@ -39,6 +39,12 @@ GHCR 使用相同的镜像标签。
 ```bash
 docker pull ghcr.io/akokk0/bilibili-notify:latest
 ```
+
+### 用 systemd 管理 Podman 容器
+
+BN 靠 `/run/.containerenv` 认出 Podman。把卷挂到整个 `/run` 上会遮住这个文件，面板就不显示重启按钮了。
+
+在面板点「重启」或应用更新时，BN 会正常退出（退出码 0）。在 systemd 服务或 Quadlet 文件的 `[Service]` 段加上 `Restart=always`，让 systemd 把容器拉起来。只配 `Restart=on-failure` 的话，正常退出后就停了。
 
 ### 镜像变体与更新
 
