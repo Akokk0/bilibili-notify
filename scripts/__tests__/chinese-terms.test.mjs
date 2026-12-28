@@ -186,7 +186,7 @@ export const JSON_TERM_PINS = {
 		"bilibili.search.failed": ["B站"],
 		"bilibili.search.failedWithReason": ["B站"],
 		"bilibili.source.dynamicCell": ["动态"],
-		"bilibili.source.label": ["B站"],
+		"bilibili.source.label": ["哔哩", "哔哩"],
 		"bilibili.source.creatorNoun": ["UP主"],
 		"bilibili.source.postNoun": ["动态"],
 		"bilibili.auth.login-state.text.7": ["B站"],

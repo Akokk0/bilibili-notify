@@ -140,7 +140,7 @@ describe("开播", () => {
 					currentViewers: 321,
 					followers: 1000,
 				},
-				options: { cardSkin: "default", cardSkinKnobs: undefined },
+				options: { sourceKey: "bilibili", cardSkin: "default", cardSkinKnobs: undefined },
 			},
 		]);
 		expect(w.fetchedImages).toEqual([
@@ -239,7 +239,7 @@ describe("下播", () => {
 					totalViewers: 4321,
 					followersDelta: -10,
 				},
-				options: { cardSkin: "default", cardSkinKnobs: undefined },
+				options: { sourceKey: "bilibili", cardSkin: "default", cardSkinKnobs: undefined },
 			},
 		]);
 		expect(w.sent).toEqual([
@@ -706,7 +706,7 @@ describe("周期「正在直播」", () => {
 				totalViewers: 28000,
 				followers: 1000,
 			},
-			options: { cardSkin: "default", cardSkinKnobs: undefined },
+			options: { sourceKey: "bilibili", cardSkin: "default", cardSkinKnobs: undefined },
 		});
 		expect(viewerChanges(w)).toEqual([
 			{ subscriptionId: BILI_LIVE_SUBSCRIPTION_ID, currentViewers: 321 },
@@ -823,7 +823,7 @@ describe("醒目留言", () => {
 					currency: "CNY",
 					tier: { rank: 1, durationSec: 60 },
 				},
-				options: { cardSkin: "default", cardSkinKnobs: undefined },
+				options: { sourceKey: "bilibili", cardSkin: "default", cardSkinKnobs: undefined },
 			},
 		]);
 		expect(w.sent).toEqual(["[图 醒目留言卡#1]"]);
@@ -895,7 +895,7 @@ describe("会员(上舰)", () => {
 						announcement: '"{viewer}号"加入\n"{name}"大航海舰队！',
 					},
 				},
-				options: { cardSkin: "default", cardSkinKnobs: undefined },
+				options: { sourceKey: "bilibili", cardSkin: "default", cardSkinKnobs: undefined },
 			},
 		]);
 		expect(w.sent).toEqual(["[图 上舰卡#1]"]);
