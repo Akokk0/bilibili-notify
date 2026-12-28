@@ -193,7 +193,7 @@ describe("GET /api/sources", () => {
 		expect(bili?.key).toBe("bilibili");
 		expect(bili?.status).toBe("running");
 		expect(bili?.descriptor).toMatchObject({
-			label: "B 站",
+			label: "哔哩哔哩",
 			shortLabel: "B",
 			color: "#fb7299",
 			creatorNoun: "UP主",

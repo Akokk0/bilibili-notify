@@ -1029,7 +1029,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			// 假来源实现了登录口、查直播状态与卡片页的真实预览。
 			has: { auth: true, liveStatus: true, preview: true },
 		});
-		expect(sources.find((one) => one.key === "bilibili")?.descriptor.label).toBe("B 站");
+		expect(sources.find((one) => one.key === "bilibili")?.descriptor.label).toBe("哔哩哔哩");
 		expect(sources.find((one) => one.key === "bilibili")?.descriptor.colorByExternalId).toBe(true);
 		expect(sources.find((one) => one.key === "bilibili")?.descriptor.supportsLiveAccessCheck).toBe(
 			true,
@@ -1666,6 +1666,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			expect(system).not.toContain("UP主");
 			expect(system).not.toContain("UP 主");
 			expect(system).not.toContain("B 站");
+			expect(system).not.toContain("哔哩哔哩");
 		} finally {
 			await patchCore({ ai: { enabled: false } });
 		}
@@ -1976,7 +1977,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		probe.auth.set({ status: "logged-in", loggedInAt: "2026-10-01T00:00:00.000Z" });
 		const lines = await statusLines();
 		expect(lines).toContain(`${IN_PROCESS_LABEL}登录：已登录`);
-		expect(lines.some((line) => line.startsWith("B 站登录："))).toBe(true);
+		expect(lines.some((line) => line.startsWith("哔哩哔哩登录："))).toBe(true);
 		// 登录行排在来源自己的行之前。
 		expect(lines.indexOf(`${IN_PROCESS_LABEL}登录：已登录`)).toBeLessThan(
 			lines.findIndex((line) => line.startsWith("推送通道：")),
@@ -1988,7 +1989,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		expect(rest).toEqual([]);
 		expect(list).toMatchObject({ private: true, kind: "text" });
 		expect(list?.text).toBe(
-			`有好几个来源可以登录：\n- B 站（bilibili）\n- ${IN_PROCESS_LABEL}（${IN_PROCESS_KEY}）\n想扫哪一个，就在 login 后面跟上它的名字或键，比如「login bilibili」～`,
+			`有好几个来源可以登录：\n- 哔哩哔哩（bilibili）\n- ${IN_PROCESS_LABEL}（${IN_PROCESS_KEY}）\n想扫哪一个，就在 login 后面跟上它的名字或键，比如「login bilibili」～`,
 		);
 		expect(probe.auth.state()).toEqual({ status: "logged-out" });
 
@@ -2016,7 +2017,7 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 		expect(byName[1]?.text).toContain(`登录「${IN_PROCESS_LABEL}」`);
 		const unknown = await sendCommand("/login douyin", 1);
 		expect(unknown[0]?.text).toBe(
-			`『login』没办成：没有叫「douyin」的来源～能登录的有：B 站（bilibili）、${IN_PROCESS_LABEL}（${IN_PROCESS_KEY}）`,
+			`『login』没办成：没有叫「douyin」的来源～能登录的有：哔哩哔哩（bilibili）、${IN_PROCESS_LABEL}（${IN_PROCESS_KEY}）`,
 		);
 		probe.auth.set({ status: "logged-out" });
 		drove("P21");
