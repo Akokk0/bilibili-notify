@@ -76,16 +76,18 @@ describe("醒目留言翻译", () => {
 });
 
 describe("上舰翻译", () => {
-	it("舰长:出卡输入的档来自档位表(档名、rank、档色、徽章、宣告语),观众与主播的名字来自事件与房间资料", async () => {
+	it("房管开通舰长也只上报观众身份和档位，直播间仍显示主播名", async () => {
 		const h = await listening();
-		await h.dispatch(CAPTAIN);
-		expect(h.interactions[0]?.report).toMatchObject({
+		await h.dispatch({ ...CAPTAIN, user: { ...CAPTAIN.user, isRoomAdmin: true } });
+		expect(h.interactions[0]?.report).toEqual({
 			kind: "membership",
+			program: "guard",
 			viewer: { id: "8", name: "舰长观众" },
 			tier: { key: "captain", name: "舰长", rank: 1 },
 			months: 1,
 			amount: 198,
 			currency: "CNY",
+			fallbackText: "【U1的直播间】舰长观众加入了大航海（舰长）",
 		});
 	});
 

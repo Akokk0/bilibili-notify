@@ -725,6 +725,7 @@ describe("会员", () => {
 		expect(membershipCard.mock.calls[0]?.[1]).toMatchObject({ sourceKey: EXT });
 		expect(membershipCard.mock.calls[0]?.[0]).toMatchObject({
 			viewer: { name: "船员" },
+			creator: { name: "主播A" },
 			tier: {
 				name: "金牌",
 				rank: 2,
