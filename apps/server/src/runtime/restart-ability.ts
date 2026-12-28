@@ -43,12 +43,12 @@ export function cannotRestart(
 }
 
 /**
- * 在容器里吗。`/.dockerenv` 是 Docker 自己放的标记文件,不需要读 cgroup 也不需要环境变量
- * (环境变量得改 Dockerfile,而老镜像上的用户永远不会有那一格)。
+ * 在容器里吗。Docker 放的是 `/.dockerenv`,Podman 放的是 `/run/.containerenv`。
+ * 只认前一个,用 Podman 跑的也会被当成裸 node,面板不给重启按钮。
  *
  * ⚠️ 它答的是「在不在容器里」,**不是「配没配 `restart:` 策略」** —— 那一格从进程里看不见,
  * 所以按钮旁边那句提醒不能省。
  */
-export function runningInContainer(): boolean {
-	return existsSync("/.dockerenv");
+export function runningInContainer(exists: (path: string) => boolean = existsSync): boolean {
+	return exists("/.dockerenv") || exists("/run/.containerenv");
 }
