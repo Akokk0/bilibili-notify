@@ -89,7 +89,7 @@ describe("内置适配器的 atAll / inbound 回答", () => {
 			registry: createQQSessionRegistry(),
 			locale: fixedLocale(),
 		});
-		expect(adapter.descriptor().icon).toBe("qq");
+		expect(adapter.descriptor().icon).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
 		const caps = capsOf(adapter, "qq-official");
 		expect(caps.atAll.state).toBe("supported");
 		if (caps.atAll.state === "supported") expectUtcIso(caps.atAll.checkedAt);
