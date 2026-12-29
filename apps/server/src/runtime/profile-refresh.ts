@@ -23,7 +23,7 @@ import { followersSampleGapMs } from "../stats/followers-sample-gap.js";
 import type { StatsRecorderCore } from "../stats/recorder.js";
 import type { SourceRegistry } from "../subscriptions/registry.js";
 import type { ProfileCacheWriter } from "./profile-cache.js";
-import { createProfileSchedule } from "./profile-schedule.js";
+import { createProfileSchedule, type ScheduledProfileRequest } from "./profile-schedule.js";
 import {
 	pruneOrphanSubscriptionState,
 	type SubscriptionStateStore,
@@ -50,7 +50,11 @@ export interface ProfileRefreshOptions {
 	/**
 	 * 与女仆回落共用同一个来源闸的 `fetchProfile`:超时、抛错收口、同一来源串行都在这里。
 	 */
-	fetchProfile(identity: Identity, signal: AbortSignal): Promise<Result<SourceProfileReport>>;
+	fetchProfile(
+		identity: Identity,
+		signal: AbortSignal,
+		onStart?: () => void,
+	): Promise<Result<SourceProfileReport>>;
 	serviceCtx: ServiceContext;
 	isStatsEnabled(): boolean;
 }
@@ -80,7 +84,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	const lastBySub = new Map<string, FollowersRefreshEntry>();
 	const schedule = createProfileSchedule(
 		opts.serviceCtx,
-		(key, id) => refreshAndPublish(key, id, generation, "entry"),
+		(key, id, request) => refreshAndPublish(key, id, generation, request),
 		(error) => {
 			logger.warn(logText("log.profile.tickFailed"), { error });
 		},
@@ -205,7 +209,12 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	}
 
 	/** 拉一条在册来源的订阅;失败只跳过这一条,资料缓存保持上一次的数。 */
-	async function refreshOne(key: string, id: string, startedGeneration: number): Promise<boolean> {
+	async function refreshOne(
+		key: string,
+		id: string,
+		startedGeneration: number,
+		request?: ScheduledProfileRequest,
+	): Promise<boolean> {
 		if (disposed || generation !== startedGeneration || opts.serviceCtx.signal.aborted)
 			return false;
 		const sub = subscriptionNow(id);
@@ -214,11 +223,13 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		if (identity.sourceKey !== key) return false;
 		const active = subscriptionStore.activeSignal(id);
 		if (!active) return false;
-		const signal = AbortSignal.any([active, opts.serviceCtx.signal]);
+		const signals = [active, opts.serviceCtx.signal];
+		if (request) signals.push(request.signal);
+		const signal = AbortSignal.any(signals);
 		const write = opts.profileCache.prepareWrite(sub.id);
 		let result: Result<SourceProfileReport>;
 		try {
-			result = await opts.fetchProfile(identity, signal);
+			result = await opts.fetchProfile(identity, signal, request?.onStart);
 		} catch (err) {
 			logger.debug(logText("log.profile.fetchThrew"), { identity, error: err });
 			return false;
@@ -303,7 +314,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		const startedGeneration = generation;
 		await schedule.run(key, async () => {
 			try {
-				await refreshAndPublish(key, id, startedGeneration, "snapshot");
+				await refreshAndPublish(key, id, startedGeneration);
 			} finally {
 				// 单条刷新期间可能又到了整点。在放开同来源队列前撤销重复安排。
 				schedule.cancel(key, id);
@@ -315,12 +326,12 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		key: string,
 		id: string,
 		startedGeneration: number,
-		mode: "snapshot" | "entry",
+		request?: ScheduledProfileRequest,
 	): Promise<void> {
-		if (!(await refreshOne(key, id, startedGeneration))) return;
+		if (!(await refreshOne(key, id, startedGeneration, request))) return;
 		const changed = await refreshEntries(startedGeneration, new Set([id]));
 		if (!changed || disposed || generation !== startedGeneration) return;
-		if (mode === "snapshot") return emitSnapshot();
+		if (!request) return emitSnapshot();
 		const entry = lastBySub.get(id);
 		if (entry) bus.emit("followers-entry-updated", { entry });
 	}

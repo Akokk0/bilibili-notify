@@ -12,6 +12,7 @@ import { expect, vi } from "vite-plus/test";
 import type { FollowersAt } from "../../followers/lookup.js";
 import type { FollowersStore } from "../../followers/store.js";
 import { createProblemTable, type ProblemTable } from "../../problems/problem-table.js";
+import { createSourceGates, fetchSourceProfile } from "../../subscriptions/call-source.js";
 import { createNodeMessageBus } from "../message-bus.js";
 import { createProfileCacheWriter } from "../profile-cache.js";
 import { type ProfileRefreshHandle, startProfileRefresh } from "../profile-refresh.js";
@@ -99,9 +100,17 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		logger: logger as never,
 		coalesceMs: 0,
 	});
+	const gates = createSourceGates();
 	const registry = {
-		get: (key: string) =>
-			opts.sources[key] ? ({ sourceKey: key, descriptor: { label: key } } as never) : undefined,
+		get: (key: string) => {
+			const source = opts.sources[key];
+			if (!source) return undefined;
+			const fetchProfile: FetchProfile = (identity, signal) => {
+				sourceCalls.push(identity);
+				return source(identity, signal);
+			};
+			return { sourceKey: key, descriptor: { label: key }, fetchProfile } as never;
+		},
 		list: () =>
 			Object.keys(opts.sources).map((sourceKey) => ({
 				sourceKey,
@@ -134,11 +143,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		profileCache: cache,
 		problems,
 		sources: registry,
-		fetchProfile: async (identity, signal) => {
-			sourceCalls.push(identity);
-			const source = opts.sources[identity.sourceKey];
-			return source ? source(identity, signal) : ok({ name: identity.externalId });
-		},
+		fetchProfile: (...args) => fetchSourceProfile({ sources: registry, gates, logger }, ...args),
 		serviceCtx: {
 			setTimeout,
 			track: vi.fn(),
@@ -151,6 +156,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 	await vi.waitFor(() => expect(setTimeout).toHaveBeenCalled());
 	return {
 		bus,
+		gates,
 		cache,
 		pushChange,
 		changed,
@@ -187,8 +193,10 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 	async function fetchProfile(
 		identity: Identity,
 		signal: AbortSignal,
+		onStart?: () => void,
 	): Promise<Result<CreatorProfileReport>> {
 		if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
+		onStart?.();
 		const raw = await opts.api.fetchUserCard?.(identity.externalId);
 		const result = raw as
 			| { ok: true; data?: { card?: Record<string, unknown> } }

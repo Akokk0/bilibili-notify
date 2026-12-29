@@ -15,6 +15,57 @@ afterEach(() => {
 });
 
 describe("资料刷新按在册来源拉取", () => {
+	it("改 Cron 时撤销已经排进共享队列、尚未交给来源的资料请求", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+		const options = {
+			runTimers: true,
+			cron: "*/10 * * * *",
+			subscriptions: [sub("a", "alpha", "a")],
+			sources: { alpha: async () => ok(report("alpha")) },
+		};
+		const p = await startProfileRefreshHarness(options);
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		const busy = deferred();
+		const task = p.gates.run("alpha", () => busy.promise);
+		await vi.advanceTimersByTimeAsync(4000);
+		options.cron = "*/5 * * * *";
+		p.bus.emit("config-changed", { scope: "globals" });
+		busy.resolve();
+		await task;
+		await vi.advanceTimersByTimeAsync(Date.parse("2026-01-01T12:04:59.999Z") - Date.now());
+		expect(p.sourceCalls).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(p.sourceCalls.map((identity) => identity.externalId)).toEqual(["a"]);
+	});
+
+	it("来源被其他操作占用时，错峰间隔从实际发出请求开始计算", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+		const p = await startProfileRefreshHarness({
+			runTimers: true,
+			subscriptions: Array.from({ length: 60 }, (_, i) => sub(String(i), "alpha", String(i))),
+			sources: { alpha: async () => ok(report("alpha")) },
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		const busy = deferred();
+		const task = p.gates.run("alpha", () => busy.promise);
+		await vi.advanceTimersByTimeAsync(14_000);
+		expect(p.sourceCalls).toHaveLength(0);
+		busy.resolve();
+		await task;
+		await vi.advanceTimersByTimeAsync(9_999);
+		expect(p.sourceCalls.map((identity) => identity.externalId)).toEqual(["0"]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(p.sourceCalls.map((identity) => identity.externalId)).toEqual(["0", "1"]);
+	});
+
 	it("长周期切回短周期时，按新的间隔重新安排下一条", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-01-01T12:08:57Z"));

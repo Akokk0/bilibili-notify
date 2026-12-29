@@ -9,12 +9,19 @@ interface SourcePlan {
 	nextAt: number;
 	timer?: Disposable;
 	running: boolean;
+	waiting?: { id: string; controller: AbortController };
+}
+
+export interface ScheduledProfileRequest {
+	signal: AbortSignal;
+	/** 共享队列放行，即将调用来源。 */
+	onStart(): void;
 }
 
 /** 按来源串行。只给下一次出发设闹钟，慢请求跨过几个时隙也不会积压几份任务。 */
 export function createProfileSchedule(
 	ctx: ServiceContext,
-	refresh: (key: string, id: string) => Promise<void>,
+	refresh: (key: string, id: string, request: ScheduledProfileRequest) => Promise<void>,
 	onError: (error: unknown) => void,
 ) {
 	const plans = new Map<string, SourcePlan>();
@@ -51,11 +58,23 @@ export function createProfileSchedule(
 		try {
 			await run(key, async () => {
 				// 同来源的单条刷新可能占着队列，出队时再认领这条任务。
-				if (plans.get(key) !== plan || ctx.signal.aborted || !plan.order.delete(id)) return;
-				plan.order.set(id, plan.round);
-				plan.lastStartedAt = Date.now();
-				plan.nextAt = plan.lastStartedAt + plan.stepMs;
-				await refresh(key, id);
+				if (plans.get(key) !== plan || ctx.signal.aborted || !plan.order.has(id)) return;
+				const controller = new AbortController();
+				plan.waiting = { id, controller };
+				const onStart = () => {
+					// 已交给来源的请求不受排期调整影响。
+					delete plan.waiting;
+					if (controller.signal.aborted || !plan.order.delete(id)) return;
+					plan.order.set(id, plan.round);
+					plan.lastStartedAt = Date.now();
+					plan.nextAt = plan.lastStartedAt + plan.stepMs;
+				};
+				try {
+					await refresh(key, id, { signal: controller.signal, onStart });
+				} finally {
+					// 来源已卸载或缺少读取能力时也要轮到下一条。
+					if (plan.waiting) onStart();
+				}
 			});
 		} finally {
 			plan.running = false;
@@ -96,12 +115,16 @@ export function createProfileSchedule(
 		cancel(key: string, id: string) {
 			const plan = plans.get(key);
 			if (!plan) return;
+			if (plan.waiting?.id === id) plan.waiting.controller.abort();
 			if (!plan.order.delete(id) || plan.order.size) return;
 			plan.timer?.dispose();
 			delete plan.timer;
 		},
 		clear() {
-			for (const plan of plans.values()) plan.timer?.dispose();
+			for (const plan of plans.values()) {
+				plan.timer?.dispose();
+				plan.waiting?.controller.abort();
+			}
 			plans.clear();
 		},
 	};
