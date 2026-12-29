@@ -255,6 +255,8 @@ export interface BusEvents {
 	 * 全量覆盖 ["stats", "followers"] 缓存。delta 字段为 null 表示窗口内没有可用基线/样本。
 	 */
 	"followers-refreshed": { entries: FollowersRefreshEntry[] };
+	/** 定时错峰完成一条，只更新这一行。停用、删除仍用完整快照撤行。 */
+	"followers-entry-updated": { entry: FollowersRefreshEntry };
 	/**
 	 * 一条作品进了作品装配入口(`PostQueue.enqueue`):**入口同步发的旁路通知**,不是装配的入口 ——
 	 * 事件总线不在推送链上,装配由来源直接调入口。每条订阅一份;只发一次(没有「失败后下一轮重发」);

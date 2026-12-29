@@ -400,6 +400,40 @@ describe("handlePushEnvelope — push-events 子事件分发", () => {
 	});
 
 	describe("followers-refreshed", () => {
+		it("单条刷新按订阅更新或追加，未加载整份快照时不建立残缺缓存", () => {
+			const key = ["stats", "followers"];
+			const send = (id: string, current: number) => {
+				const entry: FollowersRefreshEntry = {
+					subscriptionId: id,
+					identity: { sourceKey: "example", externalId: id },
+					current,
+					refreshedAt: "t",
+					deltaSubscribed: null,
+					delta24h: null,
+					delta7d: null,
+				};
+				handlePushEnvelope(
+					env({ type: "push-events", event: "followers-entry-updated", data: { entry } }),
+					h.qc,
+					h.toast,
+				);
+			};
+			send("a", 10);
+			expect(h.qc.getQueryData(key)).toBeUndefined();
+			h.qc.setQueryData<FollowersResponse>(key, { entries: [] });
+			send("a", 10);
+			send("b", 20);
+			send("a", 11);
+			expect(
+				h.qc
+					.getQueryData<FollowersResponse>(key)
+					?.entries.map((e) => [e.subscriptionId, e.current]),
+			).toEqual([
+				["a", 11],
+				["b", 20],
+			]);
+		});
+
 		it("data.entries 是数组:整体覆盖 ['stats', 'followers']", () => {
 			const entries: FollowersRefreshEntry[] = [
 				{

@@ -111,6 +111,14 @@ describe("attachChannelWiring — 总线载荷原样成帧", () => {
 		h.bus.emit("followers-refreshed", followers);
 		expect(h.last()).toMatchObject({ type: "push-events", event: "followers-refreshed" });
 		expect(h.last().data).toBe(followers);
+
+		const updated = { entry: FOLLOWERS_ENTRY };
+		h.bus.emit("followers-entry-updated", updated);
+		expect(h.last()).toMatchObject({
+			type: "push-events",
+			event: "followers-entry-updated",
+			data: updated,
+		});
 	});
 
 	// 验红:转帧时给条目加回 `uid`(或 `extensionId`),这条红 —— 粉丝帧的身份只有 `identity` 一处。
