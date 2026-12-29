@@ -400,24 +400,75 @@ describe("handlePushEnvelope — push-events 子事件分发", () => {
 	});
 
 	describe("followers-refreshed", () => {
+		const key = ["stats", "followers"];
+		const row = (id: string, current: number): FollowersRefreshEntry => ({
+			subscriptionId: id,
+			identity: { sourceKey: "example", externalId: id },
+			current,
+			refreshedAt: TS,
+			deltaSubscribed: null,
+			delta24h: null,
+			delta7d: null,
+		});
+		const send = (id: string, current: number) => {
+			handlePushEnvelope(
+				env({
+					type: "push-events",
+					event: "followers-entry-updated",
+					data: { entry: row(id, current) },
+				}),
+				h.qc,
+				h.toast,
+			);
+		};
+
+		it("首次加载期间到达的增量保留最新值，并保留快照中的其他订阅", async () => {
+			const snapshot = h.qc.fetchQuery({
+				queryKey: key,
+				queryFn: async () => ({ entries: [row("a", 1), row("b", 2)] }),
+			});
+			send("a", 3);
+			send("a", 4);
+			send("c", 5);
+			expect(h.qc.getQueryData(key)).toBeUndefined();
+			await snapshot;
+			expect(h.qc.getQueryData(key)).toEqual({ entries: [row("a", 4), row("b", 2), row("c", 5)] });
+		});
+
+		it("推送的完整快照已撤下订阅时，较早的 HTTP 响应和暂存增量都不能把它加回来", async () => {
+			const snapshot = h.qc.fetchQuery({
+				queryKey: key,
+				queryFn: async () => ({ entries: [row("a", 1), row("b", 2)] }),
+			});
+			send("a", 3);
+			handlePushEnvelope(
+				env({
+					type: "push-events",
+					event: "followers-refreshed",
+					data: { entries: [row("b", 4)] },
+				}),
+				h.qc,
+				h.toast,
+			);
+			send("b", 5);
+			await Promise.allSettled([snapshot]);
+			expect(h.qc.getQueryData(key)).toEqual({ entries: [row("b", 5)] });
+		});
+
+		it("后台重取快照期间先显示推送，响应里的更新数据不被旧推送覆盖", async () => {
+			h.qc.setQueryData(key, { entries: [row("a", 1)] });
+			const latest = { ...row("a", 3), refreshedAt: "2026-05-16T00:00:01.000Z" };
+			const snapshot = h.qc.fetchQuery({
+				queryKey: key,
+				queryFn: async () => ({ entries: [latest] }),
+			});
+			send("a", 2);
+			expect(h.qc.getQueryData(key)).toEqual({ entries: [row("a", 2)] });
+			await snapshot;
+			expect(h.qc.getQueryData(key)).toEqual({ entries: [latest] });
+		});
+
 		it("单条刷新按订阅更新或追加，未加载整份快照时不建立残缺缓存", () => {
-			const key = ["stats", "followers"];
-			const send = (id: string, current: number) => {
-				const entry: FollowersRefreshEntry = {
-					subscriptionId: id,
-					identity: { sourceKey: "example", externalId: id },
-					current,
-					refreshedAt: "t",
-					deltaSubscribed: null,
-					delta24h: null,
-					delta7d: null,
-				};
-				handlePushEnvelope(
-					env({ type: "push-events", event: "followers-entry-updated", data: { entry } }),
-					h.qc,
-					h.toast,
-				);
-			};
 			send("a", 10);
 			expect(h.qc.getQueryData(key)).toBeUndefined();
 			h.qc.setQueryData<FollowersResponse>(key, { entries: [] });

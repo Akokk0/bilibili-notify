@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import {
 	type DailyHistoryCountView,
 	FOLLOWERS_QUERY_KEY,
+	type FollowersRefreshEntry,
 	type FollowersResponse,
 	HISTORY_DAILY_QUERY_KEY,
 	HISTORY_QUERY_LIMITS,
@@ -39,6 +40,28 @@ import { countsAsDelivery, countsAsFailure } from "../types/domain";
  * `WsEvents` 为准。
  */
 export const HISTORY_CACHE_CAP = 200;
+
+function patchFollower(qc: QueryClient, entry: FollowersRefreshEntry) {
+	const query = qc.getQueryCache().find({ queryKey: FOLLOWERS_QUERY_KEY });
+	if (!query) return;
+	const apply = () => {
+		qc.setQueryData<FollowersResponse>(FOLLOWERS_QUERY_KEY, (old) => {
+			if (!old) return;
+			const index = old.entries.findIndex((row) => row.subscriptionId === entry.subscriptionId);
+			const previous = old.entries[index];
+			if (previous && Date.parse(previous.refreshedAt) > Date.parse(entry.refreshedAt)) return;
+			const entries = [...old.entries];
+			if (index === -1) entries.push(entry);
+			else entries[index] = entry;
+			return { entries };
+		});
+	};
+	if (query.state.data) apply();
+	// HTTP 返回的快照可能早于这条推送。等本次请求写入完整列表后再补这一行。
+	if (query.state.fetchStatus === "fetching") {
+		void query.promise?.then(apply, () => undefined);
+	}
+}
 
 /** toast 队列这边要用的两把:建行时弹卡,追加时换字。 */
 export interface PushToastSink {
@@ -160,15 +183,7 @@ export function handlePushEnvelope(env: WsEnvelope, qc: QueryClient, toast: Push
 			!Number.isFinite(entry.current)
 		)
 			return;
-		qc.setQueryData<FollowersResponse>(FOLLOWERS_QUERY_KEY, (old) => {
-			// 初次进入面板仍需从 HTTP 读取完整快照。
-			if (!old) return;
-			const entries = [...old.entries];
-			const index = entries.findIndex((row) => row.subscriptionId === entry.subscriptionId);
-			if (index === -1) entries.push(entry);
-			else entries[index] = entry;
-			return { entries };
-		});
+		patchFollower(qc, entry);
 		return;
 	}
 
@@ -176,6 +191,8 @@ export function handlePushEnvelope(env: WsEnvelope, qc: QueryClient, toast: Push
 	if (isWsEvent(env, "push-events", "followers-refreshed")) {
 		const incoming = env.data?.entries;
 		if (!Array.isArray(incoming)) return;
+		// 完整推送取代在途的 HTTP 快照，也让挂在旧请求上的增量失效。
+		void qc.cancelQueries({ queryKey: FOLLOWERS_QUERY_KEY, exact: true });
 		qc.setQueryData<FollowersResponse>(FOLLOWERS_QUERY_KEY, { entries: incoming });
 		return;
 	}
