@@ -470,7 +470,12 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	// 先从盘上恢复首页首屏,再等认证窗口过去;3 秒常量照旧轮询器搬来。
 	opts.serviceCtx.track(
 		(async () => {
-			await refreshEntries(generation, undefined, false, false);
+			// 统计目录暂时不可读时也要继续启动资料刷新，下一轮会重新计算快照。
+			try {
+				await refreshEntries(generation, undefined, false, false);
+			} catch (error) {
+				logger.warn(logText("log.profile.startFailed"), { error });
+			}
 			if (disposed) return;
 			if (lastBySub.size > 0) {
 				emitSnapshot();

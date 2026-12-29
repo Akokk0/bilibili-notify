@@ -15,6 +15,23 @@ afterEach(() => {
 });
 
 describe("资料刷新按在册来源拉取", () => {
+	it("启动时恢复粉丝快照失败，资料首刷和后续定时刷新仍会运行", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+		const p = await startProfileRefreshHarness({
+			runTimers: true,
+			subscriptions: [sub("a", "alpha", "a")],
+			sources: { alpha: async () => ok(report("a")) },
+			findEarliest: vi.fn(async () => undefined).mockRejectedValueOnce(new Error("EIO")),
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		await vi.advanceTimersByTimeAsync(605_000);
+		expect(p.sourceCalls.map((identity) => identity.externalId)).toEqual(["a", "a"]);
+	});
+
 	it("启动跨过 Cron 时，慢来源不拖住其他来源的面板或下一轮", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-01-01T12:09:56Z"));
