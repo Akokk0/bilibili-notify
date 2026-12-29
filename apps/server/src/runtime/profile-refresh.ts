@@ -19,14 +19,17 @@ import type { FollowersStore } from "../followers/store.js";
 import { logText, t } from "../i18n/index.js";
 import type { ProblemTable } from "../problems/problem-table.js";
 import { statsFileKey } from "../stats/file-key.js";
+import { followersSampleGapMs } from "../stats/followers-sample-gap.js";
 import type { StatsRecorderCore } from "../stats/recorder.js";
 import type { SourceRegistry } from "../subscriptions/registry.js";
 import type { ProfileCacheWriter } from "./profile-cache.js";
+import { createProfileSchedule } from "./profile-schedule.js";
 import {
 	pruneOrphanSubscriptionState,
 	type SubscriptionStateStore,
 } from "./subscription-state-store.js";
 
+type RefreshTrigger = "manual" | "startup" | "cron";
 const START_DELAY_MS = 3_000;
 const TWENTY_FOUR_HOURS_MS = 24 * HOUR_MS;
 const SEVEN_DAYS_MS = 7 * 24 * HOUR_MS;
@@ -69,18 +72,19 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	let currentCron = configStore.getGlobals().profileRefreshCron;
 	let currentTimezone = configStore.getGlobals().timezone;
 	let job: CronJob | undefined;
-	let running = false;
+	let manualRunning = false;
+	let ready = false;
 	let disposed = false;
 	let generation = 0;
 	/** 订阅 id → 首页粉丝面板的一行。启用中的两种来源都在这里,停用或删掉的立即撤下。 */
 	const lastBySub = new Map<string, FollowersRefreshEntry>();
-	const pulls = createSerialQueue();
-	const pending = new Map<string, Disposable>();
-
-	function cancelPending(): void {
-		for (const timer of pending.values()) timer.dispose();
-		pending.clear();
-	}
+	const schedule = createProfileSchedule(
+		opts.serviceCtx,
+		(key, id) => refreshAndPublish(key, id, generation, "entry"),
+		(error) => {
+			logger.warn(logText("log.profile.tickFailed"), { error });
+		},
+	);
 
 	/**
 	 * 重算面板快照只有一条队:整轮、只重算几行、以及 `reset()` 的整轮都排在这里,一次只让一轮算完并提交。
@@ -157,8 +161,9 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			const nowMs = Date.now();
 			/** 这一轮算出来的行;`undefined` = 这条订阅这一轮没有可显示的行。 */
 			const computed = new Map<string, FollowersRefreshEntry | undefined>();
-			for (const sub of enabledSubscriptions()) {
-				if (only && !only.has(sub.id)) continue;
+			const rows = only ? Array.from(only, subscriptionNow) : enabledSubscriptions();
+			for (const sub of rows) {
+				if (!sub?.enabled) continue;
 				const sourceKey = subscriptionIdentityOf(sub).sourceKey;
 				const includeWindows = includeRegisteredWindows || !opts.sources.get(sourceKey);
 				const entry = await entryOf(
@@ -200,18 +205,33 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	}
 
 	/** 拉一条在册来源的订阅;失败只跳过这一条,资料缓存保持上一次的数。 */
-	async function refreshOne(sub: Subscription): Promise<void> {
+	async function refreshOne(key: string, id: string, startedGeneration: number): Promise<boolean> {
+		if (disposed || generation !== startedGeneration || opts.serviceCtx.signal.aborted)
+			return false;
+		const sub = subscriptionNow(id);
+		if (!sub?.enabled || !opts.sources.get(key)) return false;
 		const identity = subscriptionIdentityOf(sub);
+		if (identity.sourceKey !== key) return false;
+		const active = subscriptionStore.activeSignal(id);
+		if (!active) return false;
+		const signal = AbortSignal.any([active, opts.serviceCtx.signal]);
 		const write = opts.profileCache.prepareWrite(sub.id);
 		let result: Result<SourceProfileReport>;
 		try {
-			result = await opts.fetchProfile(identity, opts.serviceCtx.signal);
+			result = await opts.fetchProfile(identity, signal);
 		} catch (err) {
 			logger.debug(logText("log.profile.fetchThrew"), { identity, error: err });
-			return;
+			return false;
 		}
+		if (
+			disposed ||
+			signal.aborted ||
+			generation !== startedGeneration ||
+			!subscriptionNow(id)?.enabled
+		)
+			return false;
 		if (!result.ok) {
-			if (result.code === "not_found" && subscriptionNow(sub.id)?.enabled) {
+			if (result.code === "not_found") {
 				opts.problems.report({
 					reporter: identity.sourceKey,
 					about: { subscriptionId: sub.id },
@@ -230,18 +250,17 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 				upstreamCode: result.upstreamCode,
 				message: result.message,
 			});
-			return;
+			return false;
 		}
-		if (disposed || subscriptionNow(sub.id) === undefined) return;
 		opts.problems.resolve({
 			reporter: identity.sourceKey,
 			about: { subscriptionId: sub.id },
 			code: "creator_not_found",
 		});
 		const profile = result;
-		const key = statsFileKey(sub);
-		if (profile.followers !== undefined && subscriptionNow(sub.id)?.enabled === true) {
-			opts.recorder.recordActive(key, "followers");
+		const statsKey = statsFileKey(sub);
+		if (profile.followers !== undefined) {
+			opts.recorder.recordActive(statsKey, "followers");
 		}
 		let changed = false;
 		try {
@@ -257,29 +276,53 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			});
 		} catch (err) {
 			logger.warn(logText("log.profile.writeFailed"), { identity, error: err });
-			return;
+			return false;
 		}
 		if (changed) opts.profileCache.announce([sub.id]);
 		// 写完再看一眼:拉取途中删掉的订阅不能因为资料晚到而多记一条样本。
 		const current = subscriptionNow(sub.id);
-		if (profile.followers !== undefined && !disposed && current?.enabled === true) {
-			await opts.recorder.recordFollowers(key, profile.followers);
+		if (
+			profile.followers !== undefined &&
+			!disposed &&
+			!signal.aborted &&
+			generation === startedGeneration &&
+			current?.enabled
+		) {
+			await opts.recorder.recordFollowers(statsKey, profile.followers);
 		}
+		return true;
 	}
 
-	/** 新建订阅后当场刷这一条:拉取与整轮共用,落定后只重算这一行并叫一次面板。 */
+	/** 新建时立刻刷一条；同一订阅在定时计划里尚未执行的那一次由它接管。 */
 	async function refreshSubscription(id: string): Promise<void> {
 		if (disposed) return;
-		pending.get(id)?.dispose();
-		pending.delete(id);
 		const sub = subscriptionNow(id);
-		if (!sub?.enabled || !opts.sources.get(subscriptionIdentityOf(sub).sourceKey)) return;
+		if (!sub?.enabled) return;
+		const key = subscriptionIdentityOf(sub).sourceKey;
+		schedule.cancel(key, id);
 		const startedGeneration = generation;
-		await pulls.run(subscriptionIdentityOf(sub).sourceKey, () => refreshOne(sub));
-		if (disposed || generation !== startedGeneration) return;
-		await refreshEntries(startedGeneration, new Set([sub.id]));
-		if (disposed || generation !== startedGeneration) return;
-		emitSnapshot();
+		await schedule.run(key, async () => {
+			try {
+				await refreshAndPublish(key, id, startedGeneration, "snapshot");
+			} finally {
+				// 单条刷新期间可能又到了整点。在放开同来源队列前撤销重复安排。
+				schedule.cancel(key, id);
+			}
+		});
+	}
+
+	async function refreshAndPublish(
+		key: string,
+		id: string,
+		startedGeneration: number,
+		mode: "snapshot" | "entry",
+	): Promise<void> {
+		if (!(await refreshOne(key, id, startedGeneration))) return;
+		const changed = await refreshEntries(startedGeneration, new Set([id]));
+		if (!changed || disposed || generation !== startedGeneration) return;
+		if (mode === "snapshot") return emitSnapshot();
+		const entry = lastBySub.get(id);
+		if (entry) bus.emit("followers-entry-updated", { entry });
 	}
 
 	/** 收口写完一份报来的资料后调:只重算这几行(仍启用着的),变了才叫面板。 */
@@ -291,52 +334,49 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		if (changed && !disposed && generation === startedGeneration) emitSnapshot();
 	}
 
-	function scheduleSubscription(sub: Subscription, delay: number): void {
-		const timer = opts.serviceCtx.setTimeout(() => {
-			if (pending.get(sub.id) !== timer) return;
-			opts.serviceCtx.track(
-				refreshSubscription(sub.id).catch((error) => {
-					logger.warn(logText("log.profile.tickFailed"), { error });
-				}),
-			);
-		}, delay);
-		pending.set(sub.id, timer);
+	/** 启动可能贴着整点，用后面两个触发点算完整周期，不能把整轮挤进剩余的几秒。 */
+	function periodMs(trigger: RefreshTrigger): number {
+		if (trigger === "manual") return 0;
+		if (!job) return followersSampleGapMs(currentCron);
+		if (trigger === "cron") return job.nextDate().toMillis() - Date.now();
+		const [first, second] = job.nextDates(2);
+		return first && second
+			? second.toMillis() - first.toMillis()
+			: followersSampleGapMs(currentCron);
 	}
 
-	/**
-	 * 一轮:同一来源按订阅列表顺序一条接一条,不同来源并行。来源不在登记表里的(今天的拓展订阅)
-	 * 不调,但它们的资料缓存与时序仍进同一份面板快照。
-	 */
-	async function runTick(scheduled: boolean): Promise<void> {
+	async function runTick(trigger: RefreshTrigger): Promise<void> {
 		const startedGeneration = generation;
-		const bySource = new Map<string, Subscription[]>();
-		for (const sub of enabledSubscriptions()) {
+		const bySource = new Map<string, string[]>();
+		const subs = enabledSubscriptions();
+		if (trigger === "startup") {
+			const times = new Map(
+				subs.map(({ id }) => {
+					const time = subscriptionStateStore.get(id)?.cachedProfile?.refreshedAt;
+					return [id, time ? Date.parse(time) || 0 : 0];
+				}),
+			);
+			subs.sort((a, b) => (times.get(a.id) ?? 0) - (times.get(b.id) ?? 0));
+		}
+		for (const sub of subs) {
 			const sourceKey = subscriptionIdentityOf(sub).sourceKey;
 			if (!opts.sources.get(sourceKey)) continue;
 			const group = bySource.get(sourceKey) ?? [];
-			group.push(sub);
+			group.push(sub.id);
 			bySource.set(sourceKey, group);
 		}
-		// 定时刷新把同一来源的请求摊到下一拍之前。首轮和手动刷新仍一次拉完。
-		const start = Date.now();
-		const end =
-			scheduled && job && Array.from(bySource.values()).some((group) => group.length > 1)
-				? job.nextDate().toMillis()
-				: start;
+		const period = periodMs(trigger);
 		await Promise.all(
-			Array.from(bySource, async ([key, group]) => {
-				// Node 定时器最多等约 24.8 天,超长周期沿用原来的整批刷新。
-				const step = end - start > 2_147_483_647 ? 0 : (end - start) / group.length;
-				if (step > 0) {
-					for (const [index, sub] of group.entries()) {
-						if (!index) continue;
-						scheduleSubscription(sub, Math.floor(step * index));
-					}
+			Array.from(bySource, async ([key, ids]) => {
+				if (trigger !== "manual") {
+					await schedule.spread(key, ids, period);
+					return;
 				}
-				for (const sub of group) {
+				for (const id of ids) {
 					if (disposed || generation !== startedGeneration) return;
-					await pulls.run(key, () => refreshOne(sub));
-					if (step > 0) break;
+					await schedule.run(key, async () => {
+						await refreshOne(key, id, startedGeneration);
+					});
 				}
 			}),
 		);
@@ -346,23 +386,25 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		emitSnapshot();
 	}
 
-	/** 上一轮没完就跳过这一拍;返回到这一轮真正结束时才落定。 */
-	function tickOnce(scheduled = false): Promise<boolean> {
+	/** 手动整轮可以接管尚在等候的定时计划，但不打断在途请求。 */
+	function tickOnce(trigger: RefreshTrigger = "manual"): Promise<boolean> {
 		if (disposed) return Promise.resolve(false);
-		if (running) {
+		if (manualRunning || (trigger === "manual" && schedule.busy)) {
 			logger.debug(logText("log.profile.busy"));
 			return Promise.resolve(false);
 		}
-		cancelPending();
-		running = true;
-		return runTick(scheduled)
+		if (trigger === "manual") {
+			schedule.clear();
+			manualRunning = true;
+		}
+		return runTick(trigger)
 			.then(() => true)
 			.catch((err) => {
 				logger.warn(logText("log.profile.tickFailed"), { error: err });
 				return true;
 			})
 			.finally(() => {
-				running = false;
+				if (trigger === "manual") manualRunning = false;
 			});
 	}
 
@@ -372,7 +414,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			job = new CronJob(
 				currentCron,
 				() => {
-					opts.serviceCtx.track(tickOnce(true));
+					opts.serviceCtx.track(tickOnce("cron"));
 				},
 				null,
 				false,
@@ -383,7 +425,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			job = undefined;
 			return;
 		}
-		job.start();
+		if (ready) job.start();
 		logger.info(logText("log.profile.scheduled"), { cron: currentCron });
 	}
 
@@ -395,7 +437,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			previous: { cron: currentCron, timezone: currentTimezone },
 			next: { cron: next, timezone: globals.timezone },
 		});
-		cancelPending();
+		schedule.clear();
 		job?.stop();
 		currentCron = next;
 		currentTimezone = globals.timezone;
@@ -436,7 +478,9 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			}
 			await sleepUnlessShutdown(START_DELAY_MS);
 			if (disposed || opts.serviceCtx.signal.aborted) return;
-			await tickOnce();
+			ready = true;
+			job?.start();
+			await tickOnce("startup");
 		})().catch((err) => {
 			logger.warn(logText("log.profile.startFailed"), { error: err });
 		}),
@@ -452,8 +496,8 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		let removed = false;
 		for (const op of ops) {
 			if (op.kind === "remove" || !op.sub.enabled) {
-				pending.get(op.sub.id)?.dispose();
-				pending.delete(op.sub.id);
+				schedule.cancel(subscriptionIdentityOf(op.sub).sourceKey, op.sub.id);
+				if (lastBySub.delete(op.sub.id)) removedAny = true;
 			}
 			if (op.kind === "update" && !op.sub.enabled) {
 				opts.problems.resolve(
@@ -466,7 +510,6 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 				);
 			}
 			if (op.kind !== "remove") continue;
-			if (lastBySub.delete(op.sub.id)) removedAny = true;
 			opts.recorder.drop(statsFileKey(op.sub));
 			removed = true;
 		}
@@ -487,14 +530,14 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		refreshReportedEntries,
 		async reset() {
 			if (disposed) return;
-			cancelPending();
+			schedule.clear();
 			generation += 1;
 			await refreshEntries(generation, undefined, true);
 			if (!disposed) emitSnapshot();
 		},
 		dispose() {
 			disposed = true;
-			cancelPending();
+			schedule.clear();
 			job?.stop();
 			offConfig.dispose();
 			offSubs.dispose();

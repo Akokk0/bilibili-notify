@@ -24,6 +24,9 @@ import { fakeProfileImages, PROFILE_IMAGE_REF } from "../../__tests__/support/pr
 const cronMock = vi.hoisted(() => {
 	const instances: Array<{ cronTime: string; onTick: () => void }> = [];
 	class FakeCronJob {
+		nextDate() {
+			return { toMillis: () => Date.now() + 600_000 };
+		}
 		isActive = false;
 		constructor(
 			public cronTime: string,

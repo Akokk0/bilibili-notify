@@ -1,5 +1,6 @@
 import { type CreatorProfileReport, fail, ok, type Subscription } from "@bilibili-notify/internal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { deferred } from "../../__tests__/support/track-context.js";
 import { startProfileRefreshHarness } from "./profile-refresh-support.js";
 
 const sub = (id: string, sourceKey: string, externalId: string, enabled = true): Subscription =>
@@ -10,9 +11,40 @@ let close: (() => void) | undefined;
 afterEach(() => {
 	close?.();
 	close = undefined;
+	vi.useRealTimers();
 });
 
 describe("资料刷新按在册来源拉取", () => {
+	it("启动跨过 Cron 时，慢来源不拖住其他来源的面板或下一轮", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T12:09:56Z"));
+		const slow = deferred();
+		const p = await startProfileRefreshHarness({
+			runTimers: true,
+			subscriptions: [sub("a", "alpha", "a"), sub("b", "beta", "b")],
+			sources: {
+				alpha: async () => {
+					await slow.promise;
+					return ok(report("alpha"));
+				},
+				beta: async () => ok(report("beta", 200)),
+			},
+			findNearestBefore: async () => ({ sampledAt: new Date(0).toISOString(), followers: 100 }),
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		const changes: string[] = [];
+		p.bus.on("followers-entry-updated", ({ entry }) => changes.push(entry.subscriptionId));
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(changes).toEqual(["b"]);
+		expect(p.handle.getLastEntries().find((e) => e.subscriptionId === "b")?.current).toBe(200);
+		slow.resolve();
+		await vi.advanceTimersByTimeAsync(598_000);
+		expect(changes).toEqual(["b", "a", "b"]);
+	});
+
 	it("只调在册来源的启用订阅;同一来源串行,不同来源并行", async () => {
 		let releaseFirst = (): void => {};
 		const firstGate = new Promise<void>((resolve) => {

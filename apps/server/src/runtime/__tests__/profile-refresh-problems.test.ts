@@ -144,8 +144,6 @@ describe("资料刷新的问题表", () => {
 		const disabled = { ...sub("sub-1", "alpha", "creator-1"), enabled: false };
 		p.setSubscriptions([disabled]);
 
-		p.bus.emit("subscription-changed", { ops: [{ kind: "update", sub: disabled }] });
-
 		expect(problems.list()).toEqual([]);
 		expect(changes.at(-1)).toEqual(expect.objectContaining({ kind: "closed", notify: false }));
 	});

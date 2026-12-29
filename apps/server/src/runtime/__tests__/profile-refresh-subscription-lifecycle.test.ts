@@ -1,5 +1,6 @@
 import { ok, type Subscription } from "@bilibili-notify/internal";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { deferred } from "../../__tests__/support/track-context.js";
 import { startProfileRefreshHarness } from "./profile-refresh-support.js";
 
 const SUB = {
@@ -27,6 +28,34 @@ const ALPHA_B = {
 const SAMPLE_AT = "2026-01-01T00:00:00.000Z";
 
 describe("资料刷新与订阅生命周期", () => {
+	it("停用后迅速重新启用也不能收下停用前的在途结果", async () => {
+		const started = deferred<AbortSignal>();
+		const release = deferred();
+		const p = await startProfileRefreshHarness({
+			subscriptions: [SUB],
+			sources: {
+				alpha: async (_, signal) => {
+					started.resolve(signal);
+					await release.promise;
+					return ok({ name: "旧资料", followers: 200 });
+				},
+			},
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		const polling = p.handle.pollNow();
+		const signal = await started.promise;
+		p.setSubscriptions([{ ...SUB, enabled: false }]);
+		p.setSubscriptions([SUB]);
+		release.resolve();
+		await polling;
+		expect(signal.aborted).toBe(true);
+		expect(p.recordFollowers).not.toHaveBeenCalled();
+		expect(p.runtime.get(SUB.id)).toBeUndefined();
+	});
+
 	it("整轮刷新途中删掉的订阅,不会因为整份写回又回到面板", async () => {
 		// 第一轮(开机恢复)先走完,让 lastBySub 里本来就有 A、B;闸只卡第二轮。
 		let armed = false;
@@ -57,7 +86,6 @@ describe("资料刷新与订阅生命周期", () => {
 		await vi.waitFor(() => expect(earliestStarted).toBe(true));
 		// A 已经算进这一轮的局部结果;B 还卡着,这时删 A。
 		p.setSubscriptions([ALPHA_B]);
-		p.bus.emit("subscription-changed", { ops: [{ kind: "remove", sub: ALPHA_A }] });
 		release();
 		await polling;
 
@@ -98,7 +126,6 @@ describe("资料刷新与订阅生命周期", () => {
 		await vi.waitFor(() => expect(earliestStarted).toBe(true));
 		// 这一路只算 A,却复制了整张旧表;B 在算的途中被删。
 		p.setSubscriptions([ALPHA_A]);
-		p.bus.emit("subscription-changed", { ops: [{ kind: "remove", sub: ALPHA_B }] });
 		release();
 		await recomputing;
 
