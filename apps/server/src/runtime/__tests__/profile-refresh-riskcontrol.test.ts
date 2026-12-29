@@ -48,7 +48,7 @@ const PROFILE = {
 const CARD = { name: "UP", face: "", sign: "s", fans: 100 };
 
 function baseDeps(over: {
-	subs: Array<{
+	subscriptions: Array<{
 		id: string;
 		identity: { sourceKey: string; externalId: string };
 		enabled: boolean;
@@ -64,7 +64,7 @@ function baseDeps(over: {
 		isStatsEnabled: () => true,
 		logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
 		configStore: { getGlobals: () => GLOBALS, patchSubscription: vi.fn() } as never,
-		subscriptionStore: { list: () => over.subs } as never,
+		subscriptionStore: { list: () => over.subscriptions } as never,
 		subscriptionStateStore: {
 			get: over.rtGet ?? vi.fn(() => ({ cachedProfile: { ...PROFILE } })),
 			getAll: () => ({}),
@@ -111,7 +111,9 @@ describe("profileRefreshCron 解耦", () => {
 	it("cron 用 profileRefreshCron(动态轮询那条在 B 站自己的设置里,粉丝轮询不碰)", () => {
 		handle = startMigratedProfileRefresh(
 			baseDeps({
-				subs: [{ id: "s1", identity: { sourceKey: "bilibili", externalId: "1" }, enabled: true }],
+				subscriptions: [
+					{ id: "s1", identity: { sourceKey: "bilibili", externalId: "1" }, enabled: true },
+				],
 			}),
 		);
 		expect(cronMock.instances).toHaveLength(1);
@@ -123,22 +125,24 @@ describe("资料错峰刷新", () => {
 	it("单条刷新占用来源队列时，跨轮仍会执行已到点的下一条", async () => {
 		vi.useFakeTimers();
 		const slow = deferred();
-		const subs = subscriptions(2);
+		const subscriptions = makeSubscriptions(2);
 		const fetchUserCard = vi.fn(async (uid: string) => {
 			if (uid === "3") await slow.promise;
 			return ok({ data: { card: CARD } });
 		});
-		const refresh = startMigratedProfileRefresh(baseDeps({ subs, fetchUserCard, startup: true }));
+		const refresh = startMigratedProfileRefresh(
+			baseDeps({ subscriptions, fetchUserCard, startup: true }),
+		);
 		handle = refresh;
 		await vi.advanceTimersByTimeAsync(4000);
 		cronMock.instances[0]?.onTick();
 		await vi.advanceTimersByTimeAsync(598_000);
-		subs.push(...subscriptions(3).slice(2));
-		const created = refresh.refreshSubscription("s3");
+		subscriptions.push(...makeSubscriptions(3).slice(2));
+		const singleRefresh = refresh.refreshSubscription("s3");
 		await vi.advanceTimersByTimeAsync(2_000);
 		cronMock.instances[0]?.onTick();
 		slow.resolve();
-		await created;
+		await singleRefresh;
 		await vi.advanceTimersByTimeAsync(1);
 		expect(fetchUserCard.mock.calls.flat()).toEqual(["1", "2", "3", "1"]);
 		await vi.advanceTimersByTimeAsync(599_000);
@@ -148,7 +152,7 @@ describe("资料错峰刷新", () => {
 	it("定时刷新只发一份完整快照，随后成功的订阅单独补行，失败不重发", async () => {
 		vi.useFakeTimers();
 		const deps = baseDeps({
-			subs: subscriptions(3),
+			subscriptions: makeSubscriptions(3),
 			fetchUserCard: vi.fn(async (uid: string) =>
 				uid === "2" ? fail("unavailable", "offline") : ok({ data: { card: CARD } }),
 			),
@@ -170,18 +174,18 @@ describe("资料错峰刷新", () => {
 		async (action) => {
 			vi.useFakeTimers();
 			const slow = deferred();
-			const subs = subscriptions(60);
+			const subscriptions = makeSubscriptions(60);
 			const fetchUserCard = vi.fn(async (uid: string) => {
 				if (uid === "1") await slow.promise;
 				return ok({ data: { card: CARD } });
 			});
-			const deps = baseDeps({ subs, fetchUserCard });
+			const deps = baseDeps({ subscriptions, fetchUserCard });
 			const globals = { ...GLOBALS };
 			const refresh = startMigratedProfileRefresh({
 				...deps,
 				configStore: {
 					getGlobals: () => globals,
-					getSubscriptionIds: () => subs.map((sub) => sub.id),
+					getSubscriptionIds: () => subscriptions.map((subscription) => subscription.id),
 				},
 			});
 			handle = refresh;
@@ -195,9 +199,9 @@ describe("资料错峰刷新", () => {
 			} else if (action === "停止服务") {
 				refresh.dispose();
 			} else {
-				const second = subs[1];
+				const second = subscriptions[1];
 				assert.isDefined(second);
-				if (action === "删除") subs.splice(1, 1);
+				if (action === "删除") subscriptions.splice(1, 1);
 				else second.enabled = false;
 				deps.bus.emit("subscription-changed", {
 					ops: [{ kind: action === "删除" ? "remove" : "update", sub: second as never }],
@@ -223,7 +227,7 @@ describe("资料错峰刷新", () => {
 					},
 		);
 		handle = startMigratedProfileRefresh(
-			baseDeps({ subs: subscriptions(3), fetchUserCard, rtGet, startup: true }),
+			baseDeps({ subscriptions: makeSubscriptions(3), fetchUserCard, rtGet, startup: true }),
 		);
 		await vi.advanceTimersByTimeAsync(2_999);
 		expect(fetchUserCard).not.toHaveBeenCalled();
@@ -251,7 +255,9 @@ describe("资料错峰刷新", () => {
 			if (uid === "1") await first.promise;
 			return ok({ data: { card: CARD } });
 		});
-		handle = startMigratedProfileRefresh(baseDeps({ subs: subscriptions(60), fetchUserCard }));
+		handle = startMigratedProfileRefresh(
+			baseDeps({ subscriptions: makeSubscriptions(60), fetchUserCard }),
+		);
 		cronMock.instances[0]?.onTick();
 		await vi.advanceTimersByTimeAsync(12_000);
 		first.resolve();
@@ -271,7 +277,7 @@ describe("资料错峰刷新", () => {
 			return ok({ data: { card: CARD } });
 		});
 		const refresh = startMigratedProfileRefresh(
-			baseDeps({ subs: subscriptions(2), fetchUserCard }),
+			baseDeps({ subscriptions: makeSubscriptions(2), fetchUserCard }),
 		);
 		handle = refresh;
 		cronMock.instances[0]?.onTick();
@@ -290,7 +296,9 @@ describe("资料错峰刷新", () => {
 				? fail("rate_limited", "blocked", { upstreamCode: -352 })
 				: ok({ data: { card: { ...CARD, name: "UP2", fans: 5 } } }),
 		);
-		handle = startMigratedProfileRefresh(baseDeps({ subs: subscriptions(2), fetchUserCard }));
+		handle = startMigratedProfileRefresh(
+			baseDeps({ subscriptions: makeSubscriptions(2), fetchUserCard }),
+		);
 
 		cronMock.instances[0]?.onTick();
 		await vi.advanceTimersByTimeAsync(299_999);
@@ -309,7 +317,7 @@ describe("资料错峰刷新", () => {
 		vi.useFakeTimers();
 		const fetchUserCard = vi.fn(async (_uid: string) => ok({ data: { card: CARD } }));
 		const refresh = startMigratedProfileRefresh(
-			baseDeps({ subs: subscriptions(2), fetchUserCard }),
+			baseDeps({ subscriptions: makeSubscriptions(2), fetchUserCard }),
 		);
 		handle = refresh;
 		cronMock.instances[0]?.onTick();
@@ -323,7 +331,7 @@ describe("资料错峰刷新", () => {
 	});
 });
 
-function subscriptions(count: number) {
+function makeSubscriptions(count: number) {
 	return Array.from({ length: count }, (_, i) => ({
 		id: "s" + (i + 1),
 		identity: { sourceKey: "bilibili", externalId: String(i + 1) },

@@ -81,7 +81,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	let disposed = false;
 	let generation = 0;
 	/** 订阅 id → 首页粉丝面板的一行。启用中的两种来源都在这里,停用或删掉的立即撤下。 */
-	const lastBySub = new Map<string, FollowersRefreshEntry>();
+	const lastBySubscription = new Map<string, FollowersRefreshEntry>();
 	const schedule = createProfileSchedule(
 		opts.serviceCtx,
 		(key, id, request) => refreshAndPublish(key, id, generation, request),
@@ -99,21 +99,21 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	const SNAPSHOT_KEY = "profile-snapshot";
 
 	const enabledSubscriptions = (): Subscription[] =>
-		subscriptionStore.list().filter((sub) => sub.enabled);
+		subscriptionStore.list().filter((subscription) => subscription.enabled);
 	const subscriptionNow = (id: string): Subscription | undefined => subscriptionStore.findById(id);
 
 	/**
 	 * 一条订阅在面板上的行:当前数与时刻取资料缓存,起点与窗口涨跌取粉丝时序。两种来源走同一份算法。
 	 **/
 	async function entryOf(
-		sub: Subscription,
+		subscription: Subscription,
 		nowMs: number,
 		allowReportedWithoutSample = false,
 		includeWindows = true,
 	): Promise<FollowersRefreshEntry | undefined> {
-		const key = statsFileKey(sub);
+		const key = statsFileKey(subscription);
 		const statsOn = opts.isStatsEnabled();
-		const reportedBefore = subscriptionStateStore.get(sub.id)?.cachedProfile?.followers;
+		const reportedBefore = subscriptionStateStore.get(subscription.id)?.cachedProfile?.followers;
 		const needsLatest = reportedBefore === undefined || statsOn;
 		const [latest, first, near24h, near7d] = await Promise.all([
 			needsLatest ? fansStore.findNearestBefore(key, FUTURE_ISO) : undefined,
@@ -125,15 +125,15 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 				? fansStore.findNearestBefore(key, new Date(nowMs - SEVEN_DAYS_MS).toISOString())
 				: undefined,
 		]);
-		const profile = subscriptionStateStore.get(sub.id)?.cachedProfile;
+		const profile = subscriptionStateStore.get(subscription.id)?.cachedProfile;
 		const reported = profile?.followers;
 		if (!latest && reported === undefined) return undefined;
 		if (!latest && statsOn && !allowReportedWithoutSample) return undefined;
 		const current = reported ?? latest?.followers;
 		if (current === undefined) return undefined;
 		return {
-			subscriptionId: sub.id,
-			identity: subscriptionIdentityOf(sub),
+			subscriptionId: subscription.id,
+			identity: subscriptionIdentityOf(subscription),
 			current,
 			refreshedAt:
 				reported !== undefined && profile
@@ -148,8 +148,8 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	/**
 	 * 重算整份快照,或只重算指定订阅。分两步:
 	 *
-	 * - **计算阶段**只把这次算出来的行攒进局部 Map,不碰 `lastBySub` —— 算的途中删订阅,监听器撤行不受影响。
-	 * - **提交阶段**从第一行起不跨 `await`:逐行现查订阅还在不在、还启不启用,在的才并进 `lastBySub`,
+	 * - **计算阶段**只把这次算出来的行攒进局部 Map,不碰 `lastBySubscription` —— 算的途中删订阅,监听器撤行不受影响。
+	 * - **提交阶段**从第一行起不跨 `await`:逐行现查订阅还在不在、还启不启用,在的才并进 `lastBySubscription`,
 	 *   不在的当场撤下;整轮再把此刻不在启用列表里的行扫掉(现查,不用开头那份列表)。
 	 *
 	 * 算到一半发现代数变了就不提交。整轮、只算几行与 `reset()` 都排在 {@link recompute} 上,一次只算一轮。
@@ -166,18 +166,18 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			/** 这一轮算出来的行;`undefined` = 这条订阅这一轮没有可显示的行。 */
 			const computed = new Map<string, FollowersRefreshEntry | undefined>();
 			const rows = only ? Array.from(only, subscriptionNow) : enabledSubscriptions();
-			for (const sub of rows) {
-				if (!sub?.enabled) continue;
-				const sourceKey = subscriptionIdentityOf(sub).sourceKey;
+			for (const subscription of rows) {
+				if (!subscription?.enabled) continue;
+				const sourceKey = subscriptionIdentityOf(subscription).sourceKey;
 				const includeWindows = includeRegisteredWindows || !opts.sources.get(sourceKey);
 				const entry = await entryOf(
-					sub,
+					subscription,
 					nowMs,
 					allowReportedWithoutSample && opts.sources.get(sourceKey) !== undefined,
 					includeWindows,
 				);
 				if (disposed || generation !== startedGeneration) return false;
-				computed.set(sub.id, entry);
+				computed.set(subscription.id, entry);
 			}
 
 			// 提交阶段:从这一行往下不跨 await,中途删掉的订阅不会在这里又长回来。
@@ -185,18 +185,18 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			for (const [id, entry] of computed) {
 				const keep = subscriptionNow(id)?.enabled === true;
 				if (keep && entry) {
-					lastBySub.set(id, entry);
+					lastBySubscription.set(id, entry);
 					changed = true;
-				} else if (lastBySub.delete(id)) {
+				} else if (lastBySubscription.delete(id)) {
 					changed = true;
 				}
 			}
 			if (only === undefined) {
 				// 整轮还要扫掉此刻不在启用列表里的行:算的途中停用 / 删掉的,以及别的路留下、现在已经不该在的。
-				const enabledNow = new Set(enabledSubscriptions().map((sub) => sub.id));
-				for (const id of [...lastBySub.keys()]) {
+				const enabledNow = new Set(enabledSubscriptions().map((subscription) => subscription.id));
+				for (const id of [...lastBySubscription.keys()]) {
 					if (enabledNow.has(id)) continue;
-					lastBySub.delete(id);
+					lastBySubscription.delete(id);
 					changed = true;
 				}
 			}
@@ -205,7 +205,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	}
 
 	function emitSnapshot(): void {
-		bus.emit("followers-refreshed", { entries: Array.from(lastBySub.values()) });
+		bus.emit("followers-refreshed", { entries: Array.from(lastBySubscription.values()) });
 	}
 
 	/** 拉一条在册来源的订阅;失败只跳过这一条,资料缓存保持上一次的数。 */
@@ -217,16 +217,16 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	): Promise<boolean> {
 		if (disposed || generation !== startedGeneration || opts.serviceCtx.signal.aborted)
 			return false;
-		const sub = subscriptionNow(id);
-		if (!sub?.enabled || !opts.sources.get(key)) return false;
-		const identity = subscriptionIdentityOf(sub);
+		const subscription = subscriptionNow(id);
+		if (!subscription?.enabled || !opts.sources.get(key)) return false;
+		const identity = subscriptionIdentityOf(subscription);
 		if (identity.sourceKey !== key) return false;
 		const active = subscriptionStore.activeSignal(id);
 		if (!active) return false;
 		const signals = [active, opts.serviceCtx.signal];
 		if (request) signals.push(request.signal);
 		const signal = AbortSignal.any(signals);
-		const write = opts.profileCache.prepareWrite(sub.id);
+		const write = opts.profileCache.prepareWrite(subscription.id);
 		let result: Result<SourceProfileReport>;
 		try {
 			result = await opts.fetchProfile(identity, signal, request?.onStart);
@@ -245,7 +245,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			if (result.code === "not_found") {
 				opts.problems.report({
 					reporter: identity.sourceKey,
-					about: { subscriptionId: sub.id },
+					about: { subscriptionId: subscription.id },
 					code: "creator_not_found",
 					message: () =>
 						t("problem.creatorNotFound", {
@@ -265,11 +265,11 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		}
 		opts.problems.resolve({
 			reporter: identity.sourceKey,
-			about: { subscriptionId: sub.id },
+			about: { subscriptionId: subscription.id },
 			code: "creator_not_found",
 		});
 		const profile = result;
-		const statsKey = statsFileKey(sub);
+		const statsKey = statsFileKey(subscription);
 		if (profile.followers !== undefined) {
 			opts.recorder.recordActive(statsKey, "followers");
 		}
@@ -289,9 +289,9 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			logger.warn(logText("log.profile.writeFailed"), { identity, error: err });
 			return false;
 		}
-		if (changed) opts.profileCache.announce([sub.id]);
+		if (changed) opts.profileCache.announce([subscription.id]);
 		// 写完再看一眼:拉取途中删掉的订阅不能因为资料晚到而多记一条样本。
-		const current = subscriptionNow(sub.id);
+		const current = subscriptionNow(subscription.id);
 		if (
 			profile.followers !== undefined &&
 			!disposed &&
@@ -304,12 +304,12 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		return true;
 	}
 
-	/** 新建时立刻刷一条；同一订阅在定时计划里尚未执行的那一次由它接管。 */
+	/** 显式刷新单条订阅时，接管定时计划中尚未执行的同一条。 */
 	async function refreshSubscription(id: string): Promise<void> {
 		if (disposed) return;
-		const sub = subscriptionNow(id);
-		if (!sub?.enabled) return;
-		const key = subscriptionIdentityOf(sub).sourceKey;
+		const subscription = subscriptionNow(id);
+		if (!subscription?.enabled) return;
+		const key = subscriptionIdentityOf(subscription).sourceKey;
 		schedule.cancel(key, id);
 		const startedGeneration = generation;
 		await schedule.run(key, async () => {
@@ -332,7 +332,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 		const changed = await refreshEntries(startedGeneration, new Set([id]));
 		if (!changed || disposed || generation !== startedGeneration) return;
 		if (!request) return emitSnapshot();
-		const entry = lastBySub.get(id);
+		const entry = lastBySubscription.get(id);
 		if (entry) bus.emit("followers-entry-updated", { entry });
 	}
 
@@ -359,21 +359,21 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	async function runTick(trigger: RefreshTrigger): Promise<void> {
 		const startedGeneration = generation;
 		const bySource = new Map<string, string[]>();
-		const subs = enabledSubscriptions();
+		const subscriptions = enabledSubscriptions();
 		if (trigger === "startup") {
 			const times = new Map(
-				subs.map(({ id }) => {
+				subscriptions.map(({ id }) => {
 					const time = subscriptionStateStore.get(id)?.cachedProfile?.refreshedAt;
 					return [id, time ? Date.parse(time) || 0 : 0];
 				}),
 			);
-			subs.sort((a, b) => (times.get(a.id) ?? 0) - (times.get(b.id) ?? 0));
+			subscriptions.sort((a, b) => (times.get(a.id) ?? 0) - (times.get(b.id) ?? 0));
 		}
-		for (const sub of subs) {
-			const sourceKey = subscriptionIdentityOf(sub).sourceKey;
+		for (const subscription of subscriptions) {
+			const sourceKey = subscriptionIdentityOf(subscription).sourceKey;
 			if (!opts.sources.get(sourceKey)) continue;
 			const group = bySource.get(sourceKey) ?? [];
-			group.push(sub.id);
+			group.push(subscription.id);
 			bySource.set(sourceKey, group);
 		}
 		const period = periodMs(trigger);
@@ -488,9 +488,9 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 				logger.warn(logText("log.profile.startFailed"), { error });
 			}
 			if (disposed) return;
-			if (lastBySub.size > 0) {
+			if (lastBySubscription.size > 0) {
 				emitSnapshot();
-				logger.info(logText("log.profile.restored"), { count: lastBySub.size });
+				logger.info(logText("log.profile.restored"), { count: lastBySubscription.size });
 			}
 			await sleepUnlessShutdown(START_DELAY_MS);
 			if (disposed || opts.serviceCtx.signal.aborted) return;
@@ -507,13 +507,13 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	});
 
 	/** 删订阅:立即撤行、清孤儿资料;粉丝文件由统计记录器排在写队后面删,不会再长回来。 */
-	const offSubs = bus.on("subscription-changed", ({ ops }) => {
+	const offSubscriptions = bus.on("subscription-changed", ({ ops }) => {
 		let removedAny = false;
 		let removed = false;
 		for (const op of ops) {
 			if (op.kind === "remove" || !op.sub.enabled) {
 				schedule.cancel(subscriptionIdentityOf(op.sub).sourceKey, op.sub.id);
-				if (lastBySub.delete(op.sub.id)) removedAny = true;
+				if (lastBySubscription.delete(op.sub.id)) removedAny = true;
 			}
 			if (op.kind === "update" && !op.sub.enabled) {
 				opts.problems.resolve(
@@ -540,7 +540,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 	});
 
 	return {
-		getLastEntries: () => Array.from(lastBySub.values()),
+		getLastEntries: () => Array.from(lastBySubscription.values()),
 		pollNow: tickOnce,
 		refreshSubscription,
 		refreshReportedEntries,
@@ -556,7 +556,7 @@ export function startProfileRefresh(opts: ProfileRefreshOptions): ProfileRefresh
 			schedule.clear();
 			job?.stop();
 			offConfig.dispose();
-			offSubs.dispose();
+			offSubscriptions.dispose();
 		},
 	};
 }

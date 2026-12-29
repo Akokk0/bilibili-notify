@@ -185,7 +185,8 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 		bus: opts.bus,
 		subscriptionState: opts.subscriptionStateStore,
 		images: { keep: async () => true },
-		subscription: (id) => opts.subscriptionStore.list().find((sub) => sub.id === id),
+		subscription: (id) =>
+			opts.subscriptionStore.list().find((subscription) => subscription.id === id),
 		listSubscriptions: () => opts.subscriptionStore.list(),
 		logger: opts.logger,
 	});
@@ -244,7 +245,7 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 		problems,
 		subscriptionStore: {
 			...opts.subscriptionStore,
-			findById: (id) => subscriptions().find((sub) => sub.id === id),
+			findById: (id) => subscriptions().find((subscription) => subscription.id === id),
 			activeSignal: () => opts.serviceCtx.signal,
 		},
 		fansStore: {
