@@ -713,7 +713,10 @@ it("从资源库进入卡片工坊，不发送或切换皮肤", async () => {
 	fireEvent.click(await screen.findByRole("button", { name: "AI 创作" }));
 	expect(screen.getByLabelText("当前位置").textContent).toBe("/chat");
 	expect(useAiChatStore.getState().activeId).toBeNull();
-	expect(useAiChatStore.getState().cardBrief).toContain("推送卡片");
+	expect(useAiChatStore.getState().workshopDraft).toEqual({
+		skinTarget: "card",
+		brief: expect.stringContaining("推送卡片"),
+	});
 	expect(api.put).not.toHaveBeenCalled();
 	expect(api.post).not.toHaveBeenCalled();
 });

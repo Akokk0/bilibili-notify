@@ -357,7 +357,7 @@
 	"skinUi.SkinEditor.8": "主人，用一句话让女仆改,如「整体换成赛博朋克风,卡片加霓虹流光」",
 	"skinUi.SkinEditor.56": "主人，逗号分隔,如 LXGW WenKai, sans-serif",
 	"skinUi.SkinEditor.97": "主人，壁纸、圆角、字体、玻璃模糊过去;配色、玻璃底色、阴影留在原地",
-	"skinUi.SkinSection.2": "主人，给面板换装 —— 上传皮肤包,或到女仆聊天侧栏点「新建皮肤工坊」让她做一套",
+	"skinUi.SkinSection.2": "主人，您可以上传皮肤包，也可以点「{action}」，告诉女仆您喜欢的配色和风格喔。",
 	"skinUi.CssAiSlot.13": "拜托啦",
 	"skinUi.card-skin-ai.2": "主人，正在读取模型配置，稍等一下哦。",
 	"skinUi.skin-draft-ops.2": "主人，先给这套皮肤起个名字吧。",

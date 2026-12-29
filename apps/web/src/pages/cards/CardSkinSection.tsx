@@ -6,7 +6,6 @@ import type {
 /** 卡片页只保留选用、旋钮与回落告警；资源库复用原有皮肤包管理与编辑器。 */
 import { CARD_KIND_SHORT_NAMES } from "@bilibili-notify/internal/card-skin";
 import {
-	AddFileButton,
 	Btn,
 	ConfirmDialog,
 	EmptyNote,
@@ -24,6 +23,7 @@ import { useNavigate } from "react-router-dom";
 import { Field, TSelect } from "../../components/forms";
 import { ManageResourcesButton } from "../../components/library/manage-resources-button";
 import { ResourceImportDialog } from "../../components/library/resource-import-dialog";
+import { SkinLibraryActions } from "../../components/library/skin-library-actions";
 import { useResourceImport } from "../../components/library/use-resource-import";
 import { SETTINGS_KEY } from "../../hooks/useSettings";
 import { i18n, useT } from "../../i18n";
@@ -31,7 +31,6 @@ import { api } from "../../services/api";
 import { errorTextOf } from "../../services/error-text";
 import { downloadResource } from "../../services/resource-download";
 import { CARD_SKINS_KEY, useActivateCardSkin, useCardSkinList } from "./card-skins-query";
-import { CardWorkshopButton } from "./CardWorkshopButton";
 
 /** 七种卡在回落告警里怎么称呼:短名(名字只住在 internal 的 card-skin.ts,见 `CARD_KIND_SHORT_NAMES`)。 */
 const KIND_LABEL = CARD_KIND_SHORT_NAMES;
@@ -173,21 +172,8 @@ function CardSkinManagement() {
 					? tx("skinUi.CardSkinSection.4")
 					: tx("skinUi.CardSkinSection.5")
 			}
-			right={
-				<div className="flex flex-wrap items-center gap-2">
-					<CardWorkshopButton />
-					<AddFileButton
-						accept=".zip,application/zip"
-						uploading={importer.busy}
-						onFile={(file) => {
-							if (file) importer.pick(file);
-						}}
-						className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-bn-sm"
-					>
-						{tx("skinUi.CardSkinSection.7")}
-					</AddFileButton>
-				</div>
-			}
+			responsiveHeader
+			right={<SkinLibraryActions skinTarget="card" importer={importer} />}
 		>
 			{importer.error && !importer.review ? <ErrorNote>{importer.error}</ErrorNote> : null}
 			{importer.imported ? <HintNote>{tx("resourceImport.saved")}</HintNote> : null}

@@ -491,7 +491,10 @@ it("从工坊打开作品卡，撤销未保存的微调后才能交给 AI 改副
 	fireEvent.click(screen.getByRole("button", { name: "撤销" }));
 	fireEvent.click(open());
 	await screen.findByText("工坊");
-	expect(useAiChatStore.getState().cardBrief).toMatch(/neon.*post.*副本/);
+	expect(useAiChatStore.getState().workshopDraft).toEqual({
+		skinTarget: "card",
+		brief: expect.stringMatching(/neon.*post.*副本/),
+	});
 	expect(api.put).not.toHaveBeenCalled();
 });
 
