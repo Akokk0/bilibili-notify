@@ -15,6 +15,52 @@ afterEach(() => {
 });
 
 describe("资料刷新按在册来源拉取", () => {
+	it("长周期切回短周期时，按新的间隔重新安排下一条", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T12:08:57Z"));
+		const calls: string[] = [];
+		const p = await startProfileRefreshHarness({
+			runTimers: true,
+			cron: "0,10 * * * *",
+			subscriptions: [sub("a", "alpha", "a"), sub("b", "alpha", "b")],
+			sources: {
+				alpha: async ({ externalId }) => {
+					calls.push(`${new Date().toISOString().slice(11, 16)} ${externalId}`);
+					return ok(report(externalId));
+				},
+			},
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		await vi.advanceTimersByTimeAsync(60 * 60_000 + 3_000);
+		expect(calls).toEqual(["12:09 a", "12:34 b", "12:59 a", "13:04 b", "13:09 a"]);
+	});
+
+	it("末条请求跨过整点，下一轮仍按相同次序刷到它", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T12:01:56Z"));
+		const ids = ["a", "b", "c", "d", "e"];
+		const p = await startProfileRefreshHarness({
+			runTimers: true,
+			subscriptions: ids.map((id) => sub(id, "alpha", id)),
+			sources: {
+				alpha: async (identity) => {
+					await new Promise((resolve) => setTimeout(resolve, 2000));
+					return ok(report(identity.externalId));
+				},
+			},
+		});
+		close = () => {
+			p.handle.dispose();
+			p.cache.dispose();
+		};
+		// 12:09:59 发出的 e 在 12:10:01 才完成。到 12:19:59 应再次轮到它。
+		await vi.advanceTimersByTimeAsync(18 * 60_000 + 3_000);
+		expect(p.sourceCalls.map((identity) => identity.externalId)).toEqual([...ids, ...ids]);
+	});
+
 	it("启动时恢复粉丝快照失败，资料首刷和后续定时刷新仍会运行", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
@@ -58,8 +104,11 @@ describe("资料刷新按在册来源拉取", () => {
 		expect(changes).toEqual(["b"]);
 		expect(p.handle.getLastEntries().find((e) => e.subscriptionId === "b")?.current).toBe(200);
 		slow.resolve();
-		await vi.advanceTimersByTimeAsync(598_000);
-		expect(changes).toEqual(["b", "a", "b"]);
+		await vi.advanceTimersByTimeAsync(Date.parse("2026-01-01T12:19:58.999Z") - Date.now());
+		expect(changes).toEqual(["b", "a"]);
+		await vi.advanceTimersByTimeAsync(1);
+		// 两个来源都应在首条出发 10 分钟后再刷，跨整点的 a 也不能漏掉。
+		expect(changes.slice(2).sort()).toEqual(["a", "b"]);
 	});
 
 	it("只调在册来源的启用订阅;同一来源串行,不同来源并行", async () => {

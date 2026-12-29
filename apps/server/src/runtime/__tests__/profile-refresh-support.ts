@@ -47,6 +47,7 @@ type FetchProfile = (
 ) => Promise<Result<CreatorProfileReport>>;
 
 export interface ProfileRefreshHarnessOptions {
+	cron?: string;
 	runTimers?: boolean;
 	subscriptions: Subscription[];
 	sources: Record<string, FetchProfile>;
@@ -115,7 +116,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		bus,
 		logger: logger as never,
 		configStore: {
-			getGlobals: () => ({ profileRefreshCron: "*/10 * * * *" }),
+			getGlobals: () => ({ profileRefreshCron: opts.cron ?? "*/10 * * * *", timezone: "UTC" }),
 			getSubscriptionIds: () => subscriptions.list().map((s) => s.id),
 		} as never,
 		subscriptionStore: subscriptions,
@@ -145,6 +146,8 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		} as never,
 		isStatsEnabled: () => true,
 	});
+	// 先排空启动微任务，避免 waitFor 自动推进假时钟，丢掉整点边界。
+	if (opts.runTimers) await vi.advanceTimersByTimeAsync(0);
 	await vi.waitFor(() => expect(setTimeout).toHaveBeenCalled());
 	return {
 		bus,
