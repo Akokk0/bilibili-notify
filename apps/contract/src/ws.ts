@@ -78,6 +78,7 @@ export interface WsEvents {
 		"live-session-changed": BusEvents["live-session-changed"];
 		"live-viewers-changed": BusEvents["live-viewers-changed"];
 		"followers-refreshed": BusEvents["followers-refreshed"];
+		"followers-entry-updated": BusEvents["followers-entry-updated"];
 	};
 	/** 日志行按级别当事件名发,字段是冻结格式。 */
 	log: { "pipeline-error": BusEvents["pipeline-error"] } & Record<

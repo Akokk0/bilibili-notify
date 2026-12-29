@@ -7,10 +7,12 @@ import {
 	type Result,
 	type Subscription,
 } from "@bilibili-notify/internal";
+import { createSubscriptionStore } from "@bilibili-notify/subscription";
 import { expect, vi } from "vite-plus/test";
 import type { FollowersAt } from "../../followers/lookup.js";
 import type { FollowersStore } from "../../followers/store.js";
 import { createProblemTable, type ProblemTable } from "../../problems/problem-table.js";
+import { createSourceGates, fetchSourceProfile } from "../../subscriptions/call-source.js";
 import { createNodeMessageBus } from "../message-bus.js";
 import { createProfileCacheWriter } from "../profile-cache.js";
 import { type ProfileRefreshHandle, startProfileRefresh } from "../profile-refresh.js";
@@ -46,6 +48,8 @@ type FetchProfile = (
 ) => Promise<Result<CreatorProfileReport>>;
 
 export interface ProfileRefreshHarnessOptions {
+	cron?: string;
+	runTimers?: boolean;
 	subscriptions: Subscription[];
 	sources: Record<string, FetchProfile>;
 	runtime?: Record<string, SubscriptionState>;
@@ -55,9 +59,10 @@ export interface ProfileRefreshHarnessOptions {
 }
 
 export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOptions) {
-	let subscriptions = [...opts.subscriptions];
 	const runtime = new Map(Object.entries(opts.runtime ?? {}));
 	const bus = createNodeMessageBus();
+	const subscriptions = createSubscriptionStore(bus);
+	subscriptions.replaceAll(opts.subscriptions);
 	const snapshots: FollowersRefreshEntry[][] = [];
 	const changed: string[][] = [];
 	const pushChange = vi.fn();
@@ -71,7 +76,11 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		error: vi.fn(),
 	};
 	const problems = opts.problems ?? createProblemTable({ logger: logger as never });
-	const setTimeout = vi.fn(() => ({ dispose() {} }));
+	const setTimeout = vi.fn((fn: () => void, ms: number) => {
+		if (!opts.runTimers) return { dispose() {} };
+		const timer = globalThis.setTimeout(fn, ms);
+		return { dispose: () => clearTimeout(timer) };
+	});
 	bus.on("followers-refreshed", ({ entries }) => snapshots.push(entries));
 	bus.on("subscription-profiles-changed", ({ subscriptionIds }) =>
 		changed.push([...subscriptionIds]),
@@ -86,14 +95,22 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 			},
 		} as never,
 		images: { keep: vi.fn(async () => true) },
-		subscription: (id: string) => subscriptions.find((sub) => sub.id === id),
-		listSubscriptions: () => subscriptions,
+		subscription: subscriptions.findById,
+		listSubscriptions: subscriptions.list,
 		logger: logger as never,
 		coalesceMs: 0,
 	});
+	const gates = createSourceGates();
 	const registry = {
-		get: (key: string) =>
-			opts.sources[key] ? ({ sourceKey: key, descriptor: { label: key } } as never) : undefined,
+		get: (key: string) => {
+			const source = opts.sources[key];
+			if (!source) return undefined;
+			const fetchProfile: FetchProfile = (identity, signal) => {
+				sourceCalls.push(identity);
+				return source(identity, signal);
+			};
+			return { sourceKey: key, descriptor: { label: key }, fetchProfile } as never;
+		},
 		list: () =>
 			Object.keys(opts.sources).map((sourceKey) => ({
 				sourceKey,
@@ -108,13 +125,10 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		bus,
 		logger: logger as never,
 		configStore: {
-			getGlobals: () => ({ profileRefreshCron: "*/10 * * * *" }),
-			getSubscriptionIds: () => subscriptions.map((s) => s.id),
+			getGlobals: () => ({ profileRefreshCron: opts.cron ?? "*/10 * * * *", timezone: "UTC" }),
+			getSubscriptionIds: () => subscriptions.list().map((s) => s.id),
 		} as never,
-		subscriptionStore: {
-			list: () => [...subscriptions],
-			findById: (id: string) => subscriptions.find((sub) => sub.id === id),
-		} as never,
+		subscriptionStore: subscriptions,
 		subscriptionStateStore: {
 			get: (id: string) => runtime.get(id),
 			getAll: () => Object.fromEntries(runtime),
@@ -129,11 +143,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		profileCache: cache,
 		problems,
 		sources: registry,
-		fetchProfile: async (identity, signal) => {
-			sourceCalls.push(identity);
-			const source = opts.sources[identity.sourceKey];
-			return source ? source(identity, signal) : ok({ name: identity.externalId });
-		},
+		fetchProfile: (...args) => fetchSourceProfile({ sources: registry, gates, logger }, ...args),
 		serviceCtx: {
 			setTimeout,
 			track: vi.fn(),
@@ -141,9 +151,12 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		} as never,
 		isStatsEnabled: () => true,
 	});
+	// 先排空启动微任务，避免 waitFor 自动推进假时钟，丢掉整点边界。
+	if (opts.runTimers) await vi.advanceTimersByTimeAsync(0);
 	await vi.waitFor(() => expect(setTimeout).toHaveBeenCalled());
 	return {
 		bus,
+		gates,
 		cache,
 		pushChange,
 		changed,
@@ -155,9 +168,7 @@ export async function startProfileRefreshHarness(opts: ProfileRefreshHarnessOpti
 		problems,
 		snapshots,
 		sourceCalls,
-		setSubscriptions(next: Subscription[]) {
-			subscriptions = [...next];
-		},
+		setSubscriptions: subscriptions.replaceAll,
 	};
 }
 
@@ -174,7 +185,8 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 		bus: opts.bus,
 		subscriptionState: opts.subscriptionStateStore,
 		images: { keep: async () => true },
-		subscription: (id) => opts.subscriptionStore.list().find((sub) => sub.id === id),
+		subscription: (id) =>
+			opts.subscriptionStore.list().find((subscription) => subscription.id === id),
 		listSubscriptions: () => opts.subscriptionStore.list(),
 		logger: opts.logger,
 	});
@@ -182,8 +194,10 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 	async function fetchProfile(
 		identity: Identity,
 		signal: AbortSignal,
+		onStart?: () => void,
 	): Promise<Result<CreatorProfileReport>> {
 		if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
+		onStart?.();
 		const raw = await opts.api.fetchUserCard?.(identity.externalId);
 		const result = raw as
 			| { ok: true; data?: { card?: Record<string, unknown> } }
@@ -231,7 +245,8 @@ export function startMigratedProfileRefresh(opts: MigratedOptions): ProfileRefre
 		problems,
 		subscriptionStore: {
 			...opts.subscriptionStore,
-			findById: (id) => subscriptions().find((sub) => sub.id === id),
+			findById: (id) => subscriptions().find((subscription) => subscription.id === id),
+			activeSignal: () => opts.serviceCtx.signal,
 		},
 		fansStore: {
 			async findEarliest(key) {

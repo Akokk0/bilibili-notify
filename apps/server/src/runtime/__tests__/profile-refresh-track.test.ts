@@ -19,6 +19,9 @@ import {
 const cronMock = vi.hoisted(() => {
 	const instances: Array<{ cronTime: string; onTick: () => void }> = [];
 	class FakeCronJob {
+		nextDate() {
+			return { toMillis: () => Date.now() + 600_000 };
+		}
 		constructor(
 			public cronTime: string,
 			public onTick: () => void,

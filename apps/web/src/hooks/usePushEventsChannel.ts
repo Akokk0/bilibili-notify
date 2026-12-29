@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import {
 	type DailyHistoryCountView,
 	FOLLOWERS_QUERY_KEY,
+	type FollowersRefreshEntry,
 	type FollowersResponse,
 	HISTORY_DAILY_QUERY_KEY,
 	HISTORY_QUERY_LIMITS,
@@ -39,6 +40,28 @@ import { countsAsDelivery, countsAsFailure } from "../types/domain";
  * `WsEvents` 为准。
  */
 export const HISTORY_CACHE_CAP = 200;
+
+function patchFollower(qc: QueryClient, entry: FollowersRefreshEntry) {
+	const query = qc.getQueryCache().find({ queryKey: FOLLOWERS_QUERY_KEY });
+	if (!query) return;
+	const apply = () => {
+		qc.setQueryData<FollowersResponse>(FOLLOWERS_QUERY_KEY, (old) => {
+			if (!old) return;
+			const index = old.entries.findIndex((row) => row.subscriptionId === entry.subscriptionId);
+			const previous = old.entries[index];
+			if (previous && Date.parse(previous.refreshedAt) > Date.parse(entry.refreshedAt)) return;
+			const entries = [...old.entries];
+			if (index === -1) entries.push(entry);
+			else entries[index] = entry;
+			return { entries };
+		});
+	};
+	if (query.state.data) apply();
+	// HTTP 返回的快照可能早于这条推送。等本次请求写入完整列表后再补这一行。
+	if (query.state.fetchStatus === "fetching") {
+		void query.promise?.then(apply, () => undefined);
+	}
+}
 
 /** toast 队列这边要用的两把:建行时弹卡,追加时换字。 */
 export interface PushToastSink {
@@ -88,6 +111,7 @@ function patchLiveRow(
  *   - `live-viewers-changed`      → setQueryData 按订阅 id 补那一行的 totalViewers(不存在则 silent);
  *                                    data 是 `{ subscriptionId, currentViewers?, totalViewers? }`
  *   - `followers-refreshed`            → setQueryData 整体覆盖 ["stats", "followers"];data 是 `{ entries }`
+ *   - `followers-entry-updated`        → 已有快照按订阅 id 更新或追加一行
  *   - `history-recorded`          → push 进 toast + prepend 到 ["history"] 并 dedup 截尾
  *                                    + ["history-daily"] 今日桶就地 +1(跨零点则 invalidate;
  *                                    无目标行不计)
@@ -151,12 +175,24 @@ export function handlePushEnvelope(env: WsEnvelope, qc: QueryClient, toast: Push
 		return;
 	}
 
-	// FansPoller 每轮 cron tick / 订阅删除时推「本轮 enabled subs 的完整快照」。
-	// 直接覆盖 ["stats", "followers"] 缓存 —— 被删除订阅的 uid 不在 payload 里,自然从面板撤掉。
-	// 后端已保证"本轮失败保留旧值"语义在快照里完成,前端不需要 upsert。
+	if (isWsEvent(env, "push-events", "followers-entry-updated")) {
+		const entry = env.data?.entry;
+		if (
+			typeof entry?.subscriptionId !== "string" ||
+			!entry.identity ||
+			!Number.isFinite(entry.current)
+		)
+			return;
+		patchFollower(qc, entry);
+		return;
+	}
+
+	// 每轮同步一次完整快照，订阅停用或删除时也靠它撤行。
 	if (isWsEvent(env, "push-events", "followers-refreshed")) {
 		const incoming = env.data?.entries;
 		if (!Array.isArray(incoming)) return;
+		// 完整推送取代在途的 HTTP 快照，也让挂在旧请求上的增量失效。
+		void qc.cancelQueries({ queryKey: FOLLOWERS_QUERY_KEY, exact: true });
 		qc.setQueryData<FollowersResponse>(FOLLOWERS_QUERY_KEY, { entries: incoming });
 		return;
 	}
