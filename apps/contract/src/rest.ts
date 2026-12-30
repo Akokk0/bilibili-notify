@@ -613,7 +613,10 @@ export interface MarketplaceInstallRequest {
 
 // ---- /api/subscriptions ------------------------------------------------------------
 
-type MemberDelivery = Pick<Subscription, "routing" | "extraTargets" | "pausedChanges"> & {
+type MemberDelivery = Pick<
+	Subscription,
+	"routing" | "extraTargets" | "pausedChanges" | "independentTargets"
+> & {
 	features?: Subscription["overrides"]["features"];
 	isRestrictedLiveFilterEnabled?: boolean;
 };

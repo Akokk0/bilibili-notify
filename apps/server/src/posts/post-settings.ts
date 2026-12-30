@@ -3,6 +3,7 @@ import type { CardSkinChoice } from "@bilibili-notify/image";
 import {
 	aiWritingNeeded,
 	type EffectiveSubscription,
+	featureTargets,
 	type GlobalSettings,
 	type MessageKindLayout,
 	type PostTemplates,
@@ -124,7 +125,11 @@ export function makePostSettingsReader(deps: {
 	function activeSubscription(id: string, defaultEnabled: boolean) {
 		const sub = deps.subscription(id);
 		if (!sub?.enabled) return;
-		if (!(sub.overrides.features?.post ?? defaultEnabled)) return;
+		if (
+			!(sub.overrides.features?.post ?? defaultEnabled) &&
+			!featureTargets(sub, "post", true).length
+		)
+			return;
 		if (!deps.sourceRunning(sub)) return;
 		return sub;
 	}

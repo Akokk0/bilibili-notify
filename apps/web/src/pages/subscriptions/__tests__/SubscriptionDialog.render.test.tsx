@@ -9,6 +9,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { i18n } from "../../../i18n";
 import {
+	DEFAULT_FEATURE_FLAGS,
+	FEATURE_KEYS,
 	type Connection,
 	makeEmptySubscription,
 	type PushTarget,
@@ -16,7 +18,7 @@ import {
 } from "../../../types/domain";
 import { makeSource } from "../../rules/__tests__/fixtures";
 import { subscriptionPlatformOf } from "../subscription-source";
-import { SubscriptionDialog } from "../SubscriptionDialog";
+import { SubscriptionDialog, inferCustomSet, setMemberMode } from "../SubscriptionDialog";
 
 const UNSUPPORTED_NOTE = /QQ 官方.*@全体.*发送时会自动跳过/;
 
@@ -84,8 +86,35 @@ function renderDialog(platform: string, scope?: "group" | "private", sub?: Subsc
 beforeEach(() => i18n.set({ locale: "zh-CN", voice: "plain" }));
 afterEach(cleanup);
 
+it("定制目标全选保存后仍是定制，切回跟随才清掉标记", () => {
+	const target = targetFor("onebot");
+	const sub = customSubFor(target.id);
+	const custom = setMemberMode(sub, target.id, true, DEFAULT_FEATURE_FLAGS);
+	for (const key of FEATURE_KEYS) custom.routing[key] = [target.id];
+	const saved = JSON.parse(JSON.stringify(custom));
+	expect(inferCustomSet(saved, [target]).has(target.id)).toBe(true);
+	const follow = setMemberMode(saved, target.id, false, DEFAULT_FEATURE_FLAGS);
+	expect(inferCustomSet(follow, [target]).size).toBe(0);
+});
+
+it("旧版保存的关停项目不会在编辑其他提醒时一起开启", async () => {
+	const sub = customSubFor("onebot-1");
+	sub.routing.liveCover = ["onebot-1"];
+	sub.overrides.features = { liveCover: false };
+	const { onSave } = renderDialog("onebot", "private", sub);
+	const toggle = (label: string) => screen.getByRole("button", { name: label + " · onebot 目标" });
+	fireEvent.click(toggle("资料变更提醒"));
+	fireEvent.click(toggle("个人资料"));
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
+	const saved = onSave.mock.calls[0]?.[0] as Subscription;
+	expect(saved.independentTargets).toEqual(["onebot-1"]);
+	expect(saved.routing.liveCover).toEqual([]);
+	expect(saved.routing.profileAvatar).toEqual(["onebot-1"]);
+});
+
 it("自定义目标仅收头像变更，暂停并重开后仍可单独恢复，不影响订阅默认选择", async () => {
 	const sub = makeEmptySubscription({ sourceKey: "bilibili", externalId: "100" });
+	sub.independentTargets = ["onebot-1"];
 	sub.routing.profileAvatar = ["onebot-1"];
 	sub.overrides.features = { profileName: true, profileAvatar: true };
 	const { onSave } = renderDialog("onebot", "group", sub);
@@ -108,6 +137,7 @@ it("自定义目标仅收头像变更，暂停并重开后仍可单独恢复，�
 
 it("逐项关闭自定义目标的最后一个提醒，重开仍保留目标，开启直播间资料会全选", async () => {
 	const sub = makeEmptySubscription({ sourceKey: "bilibili", externalId: "100" });
+	sub.independentTargets = ["onebot-1"];
 	sub.routing.liveArea = ["onebot-1"];
 	const { onSave } = renderDialog("onebot", "group", sub);
 	const toggle = (label: string) => screen.getByRole("button", { name: `${label} · onebot 目标` });
@@ -142,6 +172,7 @@ it("自定义目标的直播间资料独立选择，不修改订阅项或其他�
 	fireEvent.click(area);
 	await act(async () => fireEvent.click(screen.getByRole("button", { name: "保存配置" })));
 	const saved = onSave.mock.calls[0]?.[0];
+	expect(saved.independentTargets).toEqual(["onebot-1"]);
 	expect(saved.routing).toMatchObject({
 		post: ["onebot-1"],
 		liveTitle: ["onebot-1"],

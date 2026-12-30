@@ -47,6 +47,7 @@ type Drafts = Map<string, Draft>;
 function delivery(sub: Subscription) {
 	return {
 		routing: sub.routing,
+		...(sub.independentTargets ? { independentTargets: sub.independentTargets } : {}),
 		extraTargets: sub.extraTargets,
 		...(sub.pausedChanges ? { pausedChanges: sub.pausedChanges } : {}),
 		...(sub.overrides.features !== undefined ? { features: sub.overrides.features } : {}),

@@ -187,10 +187,17 @@ export const SubscriptionGroupSchema = z.strictObject({
 });
 export type SubscriptionGroup = z.infer<typeof SubscriptionGroupSchema>;
 
+/** 单独定制的目标按自己的路由收。旧配置没这一格，沿用原来的收件范围。 */
+const IndependentTargetsSchema = z
+	.array(z.uuid())
+	.transform((ids) => [...new Set(ids)])
+	.optional();
+
 /** 聚合编辑提交的成员推送设置与整条订阅共用路由校验。 */
 export const MemberDeliverySchema = z
 	.strictObject({
 		routing: SubscriptionRoutingSchema,
+		independentTargets: IndependentTargetsSchema,
 		extraTargets: SubscriptionExtraTargetsSchema,
 		pausedChanges: PausedChangesSchema.optional(),
 		features: SubscriptionOverridesSchema.shape.features,
@@ -324,6 +331,7 @@ export const SubscriptionSchema = z
 		tagIds: z.array(z.uuid()).default([]),
 		notes: z.string().optional(),
 		routing: SubscriptionRoutingSchema,
+		independentTargets: IndependentTargetsSchema,
 		extraTargets: SubscriptionExtraTargetsSchema.default(emptyExtraTargets),
 		pausedChanges: PausedChangesSchema.optional(),
 		overrides: SubscriptionOverridesSchema,

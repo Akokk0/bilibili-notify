@@ -1006,6 +1006,15 @@ function replaceTargetIdsInSubscriptions(
 		}
 		// 只剩暂停记录时，这个目标已不在任何路由里。
 		const updated = { ...sub, routing, extraTargets };
+		if (sub.independentTargets?.some((id) => aliases.has(id))) {
+			const ids = new Set<string>();
+			for (const id of sub.independentTargets) {
+				const mapped = aliases.get(id);
+				if (mapped !== null) ids.add(mapped ?? id);
+			}
+			updated.independentTargets = [...ids];
+			subChanged = true;
+		}
 		if (sub.pausedChanges?.targets) {
 			const targets = replaceTargetKeys(sub.pausedChanges.targets, aliases);
 			if (targets !== sub.pausedChanges.targets) {
@@ -1053,6 +1062,9 @@ function assertNewRoutesExist(
 			if (known.has(id) || current.routing[feature].includes(id)) continue;
 			throw missingTarget(id);
 		}
+	}
+	for (const id of next.independentTargets ?? []) {
+		if (!known.has(id) && !current.independentTargets?.includes(id)) throw missingTarget(id);
 	}
 	for (const id of Object.keys(next.pausedChanges?.targets ?? {})) {
 		if (!known.has(id) && !current.pausedChanges?.targets?.[id]) throw missingTarget(id);
@@ -1923,6 +1935,9 @@ class NodeConfigStore implements ConfigStore {
 				const change = changes.get(sub.id);
 				if (change) {
 					// 两侧都省略时保留旧客户端未编辑的选择，只有 before 时表示已恢复。
+					const editsIndependent =
+						change.before.independentTargets !== undefined ||
+						change.after.independentTargets !== undefined;
 					const editsPausedChanges =
 						change.before.pausedChanges !== undefined || change.after.pausedChanges !== undefined;
 					if (
@@ -1936,6 +1951,8 @@ class NodeConfigStore implements ConfigStore {
 								extraTargets: sub.extraTargets,
 							},
 						) ||
+						(editsIndependent &&
+							!isDeepStrictEqual(change.before.independentTargets, sub.independentTargets)) ||
 						(editsPausedChanges &&
 							!isDeepStrictEqual(change.before.pausedChanges, sub.pausedChanges))
 					)
@@ -1982,6 +1999,7 @@ class NodeConfigStore implements ConfigStore {
 						...sub,
 						subscriptionGroupId: id,
 						routing: change.after.routing,
+						...(editsIndependent && { independentTargets: change.after.independentTargets }),
 						extraTargets: change.after.extraTargets,
 						...(editsPausedChanges && { pausedChanges: change.after.pausedChanges }),
 						overrides: nextOverrides,

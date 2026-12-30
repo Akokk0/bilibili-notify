@@ -4,6 +4,7 @@ import {
 	presetsOf,
 	resolveActivePersona,
 } from "../ai";
+import { FEATURE_KEYS, type FeatureKey } from "../features";
 import type { Identity } from "../identity";
 import {
 	type BuiltinTemplates,
@@ -195,21 +196,39 @@ export function resolve(sub: Subscription, defaults: GlobalDefaults): EffectiveS
 	return structuredClone<EffectiveSubscription>({ id: sub.id, ...resolveCommon(sub, defaults) });
 }
 
+/** 默认关着的提醒只有单独勾选的目标能收。采集、投递和重试都按同一份选择算。 */
+export function featureTargets(
+	sub: Subscription,
+	key: FeatureKey,
+	independentOnly: boolean,
+): string[] {
+	const ids = sub.routing[key];
+	if (!independentOnly) return ids;
+	return ids.filter((id) => sub.independentTargets?.includes(id));
+}
+
 /** 除 `id` 以外的折叠。 */
 function resolveCommon(
 	sub: Subscription,
 	defaults: GlobalDefaults,
 ): Omit<EffectiveSubscription, "id"> {
 	const ov = sub.overrides;
+	const features = { ...mergeFeatures(defaults.features, ov.features) };
+	const routing = { ...sub.routing };
+	for (const key of FEATURE_KEYS) {
+		if (features[key]) continue;
+		routing[key] = featureTargets(sub, key, true);
+		features[key] = routing[key].length > 0;
+	}
 	return {
 		identity: { ...sub.identity },
 		enabled: sub.enabled,
 		notes: sub.notes,
-		routing: sub.routing,
+		routing,
 		extraTargets: sub.extraTargets,
 		specialViewers: sub.specialViewers,
 
-		features: mergeFeatures(defaults.features, ov.features),
+		features,
 		stats: resolveCreatorStats(sub, defaults),
 		filters: merge(defaults.filters, ov.filters),
 		schedule: merge(defaults.schedule, ov.schedule),

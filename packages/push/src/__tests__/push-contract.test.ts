@@ -638,6 +638,26 @@ describe("一次推送只判一次", () => {
 		router.stop();
 	});
 
+	it("只给单独开启的目标发，等待附加项时改回跟随就不再收", async () => {
+		const s = setupPush();
+		s.defaults.features.post = false;
+		s.sub.independentTargets = [T1];
+		const later = deferred<NotificationPayload[]>();
+		await s.router.push({
+			subscriptionId: "s1",
+			feature: "post",
+			allowAtAll: false,
+			anchors: [
+				{ role: "main", messages: [M1] },
+				{ role: "extra", messages: later.promise },
+			],
+		});
+		s.sub.independentTargets = [];
+		later.resolve([M2]);
+		await s.settled();
+		expect(s.sent()).toEqual([[T1, "m1"]]);
+	});
+
 	it("交进来之后目标被移出路由 → 后面的锚点不再发给它", async () => {
 		const s = setupPush();
 		const later = deferred<NotificationPayload[]>();

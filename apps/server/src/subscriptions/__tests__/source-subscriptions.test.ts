@@ -26,6 +26,19 @@ const sub = (
 const defaults = (): GlobalSettings["defaults"] => makeDefaultGlobalSettings().defaults;
 
 describe("sourceSubscriptionViews", () => {
+	it("订阅默认关闭，只有单独定制的目标需要直播间标题和封面", () => {
+		const item = sub("a", "1");
+		item.routing.liveTitle = ["group", "owner"];
+		item.routing.liveCover = ["owner"];
+		item.routing.liveArea = ["group"];
+		const base = defaults();
+		const features = () => sourceSubscriptionViews([item], KEY, base)[0]?.features;
+		expect(features()?.has("liveTitle")).toBe(false);
+		item.independentTargets = ["owner"];
+		expect(features()?.has("liveTitle")).toBe(true);
+		expect(features()?.has("liveCover")).toBe(true);
+		expect(features()?.has("liveArea")).toBe(false);
+	});
 	it.each([...PROFILE_CHANGE_KEYS, ...LIVE_CHANGE_KEYS])("单独开启 %s 时无需监听直播间", (key) => {
 		const base = defaults();
 		const [view] = sourceSubscriptionViews(

@@ -305,7 +305,7 @@ export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]):
 	if (!sub) return new Set();
 	const out = new Set<string>();
 	for (const t of targets) {
-		if (sub.pausedChanges?.targets?.[t.id]) {
+		if (sub.independentTargets?.includes(t.id) || sub.pausedChanges?.targets?.[t.id]) {
 			out.add(t.id);
 			continue;
 		}
@@ -316,6 +316,13 @@ export function inferCustomSet(sub: Subscription | null, targets: PushTarget[]):
 			out.add(t.id);
 	}
 	return out;
+}
+
+function targetMode(sub: Subscription, id: string, independent: boolean): Subscription {
+	const ids = new Set(sub.independentTargets);
+	if (independent) ids.add(id);
+	else if (!ids.delete(id)) return sub;
+	return { ...sub, independentTargets: [...ids] };
 }
 
 export function detachTargetFromDraft(d: Subscription, targetId: string): Subscription {
@@ -330,25 +337,40 @@ export function detachTargetFromDraft(d: Subscription, targetId: string): Subscr
 			extraTargets = { ...extraTargets, [k]: rest };
 		}
 	}
-	return withPausedChanges({ ...d, routing, extraTargets }, undefined, targetId);
+	return withPausedChanges(
+		targetMode({ ...d, routing, extraTargets }, targetId, false),
+		undefined,
+		targetId,
+	);
 }
 
+function targetSelected(sub: Subscription, id: string, key: FeatureKey, base: FeatureFlagValues) {
+	return (
+		sub.routing[key].includes(id) &&
+		(sub.independentTargets?.includes(id) || effFeature(sub, key, base))
+	);
+}
+
+// 旧版定制只能从默认里减项。第一次编辑时按实际收得到的内容起步，避免顺带打开别的提醒。
 function setMemberRoute(
-	d: Subscription,
+	previous: Subscription,
 	targetId: string,
 	k: FeatureSelection,
 	on: boolean,
+	globalFeatures: FeatureFlagValues,
 ): Subscription {
+	const d = targetMode(previous, targetId, true);
+	const selected = (key: FeatureKey) => targetSelected(previous, targetId, key, globalFeatures);
 	const paused = d.pausedChanges?.targets?.[targetId];
 	const { keys, remember } =
 		typeof k === "string"
 			? { keys: [k], remember: paused ?? [] }
-			: changeGroupSelection(k, on, paused, (key) => d.routing[key].includes(targetId));
+			: changeGroupSelection(k, on, paused, selected);
 	const routing = { ...d.routing };
 	let extraTargets = d.extraTargets;
-	for (const key of keys) {
+	for (const key of FEATURE_KEYS) {
 		const list = routing[key];
-		if (on) {
+		if (keys.some((item) => item === key) ? on : selected(key)) {
 			if (!list.includes(targetId)) routing[key] = [...list, targetId];
 			continue;
 		}
@@ -402,7 +424,11 @@ export function setMemberMode(
 		for (const k of FEATURE_KEYS) {
 			if (!routing[k].includes(targetId)) clearExtras(k);
 		}
-		return withPausedChanges({ ...d, routing, extraTargets }, [], targetId);
+		return withPausedChanges(
+			targetMode({ ...d, routing, extraTargets }, targetId, true),
+			[],
+			targetId,
+		);
 	}
 	let routing = d.routing;
 	for (const k of FEATURE_KEYS) {
@@ -412,7 +438,11 @@ export function setMemberMode(
 	}
 	// 切回 follow:per-target 的附加项显式覆写清掉,回归「跟订阅默认走」。
 	for (const k of FEATURE_KEYS) clearExtras(k);
-	return withPausedChanges({ ...d, routing, extraTargets }, undefined, targetId);
+	return withPausedChanges(
+		targetMode({ ...d, routing, extraTargets }, targetId, false),
+		undefined,
+		targetId,
+	);
 }
 
 export function setMemberFeature(
@@ -585,15 +615,7 @@ export function SubscriptionDialog({
 		setDraft((d) => (d ? { ...d, tagIds: next } : d));
 	}
 
-	/**
-	 * Toggle a master feature on the subscription. **只写 `overrides.features`**,
-	 * 不再级联 routing —— features 是 runtime 总开关,routing 是 per-target 细控,两条
-	 * 正交轴。关 features.X 时 routing 数据原样保留;backend `PushRouter` 头部 gate
-	 * `if (!eff.features[k]) return [];` 实际拦推送。重开 features.X 后,所有 routing
-	 * 里的 target 立刻恢复推送,不丢配置。
-	 *
-	 * value === global default 时删 override,保持 schema 干净。
-	 */
+	/** 只改订阅默认，单独定制的目标保留自己的选择。 */
 	function setFeatureEnabled(k: FeatureSelection, on: boolean): void {
 		setDraft((d) => (d ? setMemberFeature(d, k, on, globalFeatures) : d));
 	}
@@ -667,7 +689,7 @@ export function SubscriptionDialog({
 	 * ——schema 强制「附加项的 key ⊆ 主特性目标」,留着会 parse 失败。
 	 */
 	function toggleRouteForTarget(targetId: string, k: FeatureSelection, on: boolean): void {
-		setDraft((d) => (d ? setMemberRoute(d, targetId, k, on) : d));
+		setDraft((d) => (d ? setMemberRoute(d, targetId, k, on, globalFeatures) : d));
 	}
 
 	/**
@@ -1577,7 +1599,9 @@ export function GroupMemberTarget({
 				extrasUnder(feature).filter((key) => platform.supportedExtras.includes(key))
 			}
 			onToggleMode={(mode) => onChange(setMemberMode(sub, target.id, mode, globalFeatures), mode)}
-			onToggleRoute={(k, on) => onChange(setMemberRoute(sub, target.id, k, on), true)}
+			onToggleRoute={(k, on) =>
+				onChange(setMemberRoute(sub, target.id, k, on, globalFeatures), true)
+			}
 			onSetExtra={(key, value) => onChange(setMemberExtra(sub, target.id, key, value), true)}
 			onDetach={() => onChange(detachTargetFromDraft(sub, target.id), false)}
 		/>
@@ -1634,8 +1658,9 @@ function TargetRoutingCard({
 	onDetach: () => void;
 }) {
 	const tx = useT();
+	const selected = (key: FeatureKey) => targetSelected(sub, target.id, key, globalFeatures);
 	const enabledCount = isCustom
-		? features.filter((k) => sub.routing[k].includes(target.id)).length
+		? features.filter(selected).length
 		: features.filter((k) => effFeature(sub, k, globalFeatures)).length;
 
 	return (
@@ -1734,7 +1759,7 @@ function TargetRoutingCard({
 							<div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 sm:gap-y-1.5">
 								{g.keys.map(({ key, sub: featSub }) => {
 									// 这一行下面挂的附加项由注册表说了算:动态 / 开播是 @全体,下播是词云与 AI 总结。
-									const parentOn = sub.routing[key].includes(target.id);
+									const parentOn = selected(key);
 									return (
 										<div key={key}>
 											<FeatureToggleRow
@@ -1778,7 +1803,7 @@ function TargetRoutingCard({
 					<ChangeSettings
 						features={features}
 						scopeName={member?.name ?? target.name}
-						value={(key) => sub.routing[key].includes(target.id)}
+						value={selected}
 						onChange={onToggleRoute}
 					/>
 				</div>

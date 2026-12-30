@@ -580,6 +580,7 @@ describe("ConfigStore", () => {
 		await store.upsertTarget(keptTarget);
 		const sub = makeSampleSubscription("77777");
 		for (const k of FEATURE_KEYS) sub.routing[k] = [target.id, keptTarget.id];
+		sub.independentTargets = [target.id, keptTarget.id];
 		sub.extraTargets.atAllPost[target.id] = true;
 		sub.extraTargets.atAllPost[keptTarget.id] = false;
 		sub.extraTargets.atAllLiveStart[target.id] = false;
@@ -596,6 +597,7 @@ describe("ConfigStore", () => {
 			expect(nextSub?.routing[k]).not.toContain(target.id);
 			expect(nextSub?.routing[k]).toContain(keptTarget.id);
 		}
+		expect(nextSub?.independentTargets).toEqual([keptTarget.id]);
 		expect(nextSub?.extraTargets.atAllPost).toEqual({ [keptTarget.id]: false });
 		expect(nextSub?.extraTargets.atAllLiveStart).toEqual({ [keptTarget.id]: true });
 		expect(SubscriptionSchema.safeParse(nextSub).success).toBe(true);

@@ -67,6 +67,36 @@ function makeDispatcher(opts?: { available?: boolean; atAll?: (id: string) => bo
 }
 
 describe("PushRouter.push — routing decision", () => {
+	it.each(["post", "liveStart", "liveTitle", "liveCover", "superchat"] as const)(
+		"默认关闭 %s 时只发给单独开启的目标",
+		async (feature) => {
+			const sub = makeEmptySubscription({
+				id: "s1",
+				identity: { sourceKey: "bilibili", externalId: "u1" },
+			});
+			sub.overrides.features = { [feature]: false };
+			sub.routing[feature] = ["owner", "group"];
+			const { dispatcher, calls } = makeDispatcher();
+			const push = new PushRouter({
+				...pushBase(),
+				dispatcher,
+				store: makeStore([sub]),
+				logger: silentLogger,
+			});
+			push.start();
+			const send = () =>
+				pushMain(push, sub.id, feature, { kind: "text", text: "x" }, { allowAtAll: false });
+			await send();
+			expect(calls).toHaveLength(0);
+			sub.independentTargets = ["owner"];
+			await send();
+			expect(calls.map((c) => c.targetId)).toEqual(["owner"]);
+			sub.routing[feature] = ["group"];
+			sub.overrides.features = { [feature]: true };
+			await send();
+			expect(calls.map((c) => c.targetId)).toEqual(["owner", "group"]);
+		},
+	);
 	it("订阅 id 查不到 → 不调 dispatcher", async () => {
 		const { dispatcher, calls } = makeDispatcher();
 		const push = new PushRouter({

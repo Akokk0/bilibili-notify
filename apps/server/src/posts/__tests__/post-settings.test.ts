@@ -213,6 +213,16 @@ describe("makePostSettingsReader — 不该推就回 undefined", () => {
 	}
 	const ID = biliSub().id;
 
+	it("只有私聊单独开了作品时仍能入队和生成推送", () => {
+		const item = biliSub({ features: { post: false } });
+		item.independentTargets = ["owner"];
+		item.routing.post = ["owner", "group"];
+		const t = setup({ sub: item });
+		expect(t.isActive(ID)).toBe(true);
+		expect(t.read(ID)).toBeDefined();
+		item.routing.post = ["group"];
+		expect(t.isActive(ID)).toBe(false);
+	});
 	it("入队与异步回问跟随全局开关、订阅覆盖和来源状态，无需枚举 AI 目标", () => {
 		const t = setup();
 		expect(t.isActive(ID)).toBe(true);

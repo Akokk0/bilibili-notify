@@ -18,6 +18,7 @@ import type {
 } from "@bilibili-notify/internal";
 import {
 	aiWritingFor,
+	featureTargets,
 	fail,
 	isPausedGroupMember,
 	isPrivateTarget,
@@ -191,6 +192,7 @@ export interface Push {
 
 /** 一个锚点怎么发:哪把附加项键、许不许 @全体;整次推送被静音 / 免扰挡下时只记不发。 */
 interface SequenceMeta extends SendMeta {
+	independentOnly?: boolean;
 	signal?: AbortSignal;
 	atAll?: boolean;
 	speech?: { original: NotificationPayload[]; deliver: ReturnType<typeof createSpeechDelivery> };
@@ -451,6 +453,7 @@ export class PushRouter {
 					allowAtAll: isMain && push.allowAtAll !== false,
 					signal,
 					silenceReason: decision.silenceReason,
+					independentOnly: decision.independentOnly,
 					aiPayloads,
 					narration: anchor.narration,
 				},
@@ -536,6 +539,7 @@ export class PushRouter {
 		const meta: SequenceMeta = {
 			...ctx,
 			signal: round.signal,
+			independentOnly: round.independentOnly,
 			...(deliver && aiPayloads && { speech: { original: aiPayloads, deliver } }),
 		};
 		const { plainTargets, atAllTargets } = plan;
@@ -573,7 +577,11 @@ export class PushRouter {
 	): Promise<DeliveryResult[]> {
 		const lifetime = this.lifetime.signal;
 		const signal = ctx.signal ?? lifetime;
-		const routing = { subscriptionId: ctx.subscriptionId, feature: ctx.feature };
+		const routing = {
+			subscriptionId: ctx.subscriptionId,
+			feature: ctx.feature,
+			independentOnly: ctx.independentOnly,
+		};
 		const results: DeliveryResult[] = [];
 		for (const id of targetIds) {
 			if (lifetime.aborted || signal.aborted) break;
@@ -616,7 +624,11 @@ export class PushRouter {
 		ctx: SequenceMeta,
 		signal: AbortSignal,
 	): Promise<PushMessageResult[]> {
-		const routing = { subscriptionId: ctx.subscriptionId, feature: ctx.feature };
+		const routing = {
+			subscriptionId: ctx.subscriptionId,
+			feature: ctx.feature,
+			independentOnly: ctx.independentOnly,
+		};
 		// 取消也要让语音/分条发送器停止，不能把这个内部中止标记当成渠道失败。
 		const cancelled = fail("unavailable", "superseded");
 		const send = async (payload: NotificationPayload) =>
@@ -715,11 +727,19 @@ export class PushRouter {
 		targetId: string,
 		payload: NotificationPayload,
 		signal: AbortSignal,
-		routing?: Pick<SendMeta, "subscriptionId" | "feature">,
+		routing?: Pick<SendMeta, "subscriptionId" | "feature"> & { independentOnly?: boolean },
 	): Promise<DeliveryResult | undefined> {
 		let delay = INITIAL_RETRY_DELAY_MS;
 		while (!signal.aborted) {
-			if (routing && !this.isStillRouted(routing.subscriptionId, routing.feature, targetId)) {
+			if (
+				routing &&
+				!this.isStillRouted(
+					routing.subscriptionId,
+					routing.feature,
+					targetId,
+					routing.independentOnly,
+				)
+			) {
 				const who = this.labelOf(routing.subscriptionId);
 				const msg = packageText("push.router.routeRemoved", {
 					targetId,
@@ -772,9 +792,18 @@ export class PushRouter {
 	}
 
 	/** `targetId` 当前是否仍在这条订阅该 feature 的 routing 里。查不到订阅视为不再路由。 */
-	private isStillRouted(subscriptionId: string, feature: FeatureKey, targetId: string): boolean {
+	private isStillRouted(
+		subscriptionId: string,
+		feature: FeatureKey,
+		targetId: string,
+		independentOnly = false,
+	): boolean {
 		const sub = this.store.findById(subscriptionId);
-		return !isPausedGroupMember(sub) && (sub?.routing[feature] ?? []).includes(targetId);
+		return (
+			!!sub &&
+			!isPausedGroupMember(sub) &&
+			featureTargets(sub, feature, independentOnly).includes(targetId)
+		);
 	}
 
 	/** 日志用:订阅还在就出可读标签,不在了只剩 `sub=<id>`。 */

@@ -1,4 +1,5 @@
 import {
+	featureTargets,
 	inQuietHours,
 	resolve,
 	subscriptionIdentityOf,
@@ -16,12 +17,14 @@ type PolicyOptions = Pick<
 
 interface PushDecision {
 	signal: AbortSignal;
+	independentOnly: boolean;
 	silenceReason?: SilenceReason;
 }
 
 export interface AnchorOptions {
 	extra?: ExtraKey;
 	allowAtAll: boolean;
+	independentOnly: boolean;
 	silenceReason?: SilenceReason;
 }
 
@@ -51,7 +54,10 @@ export function createPushPolicy({
 			return;
 		}
 		const context = { subscriptionId, identity: subscriptionIdentityOf(sub), feature };
-		const eff = resolve(sub, defaults());
+		const base = defaults();
+		const eff = resolve(sub, base);
+		// 默认开关和免扰一样整次只判一次。后续锚点仍要现查目标有没有改回跟随。
+		const independentOnly = !(sub.overrides.features?.[feature] ?? base.features[feature]);
 		if (!eff.features[feature]) {
 			logger.debug(packageText("push.log.featureOff"), {
 				event: "push.feature_disabled",
@@ -63,7 +69,7 @@ export function createPushPolicy({
 		if (!signal) return;
 		if (muted()) {
 			logger.debug(packageText("push.log.muted"), { event: "push.globally_muted", ...context });
-			return { signal, silenceReason: "globalMute" };
+			return { signal, independentOnly, silenceReason: "globalMute" };
 		}
 		if (inQuietHours(eff.schedule.quietHours, quietHoursNow(), timezone())) {
 			// 订阅显式填写的时间表整份覆盖全局，即便时段恰好相同。
@@ -76,15 +82,15 @@ export function createPushPolicy({
 				...context,
 				silenceReason,
 			});
-			return { signal, silenceReason };
+			return { signal, independentOnly, silenceReason };
 		}
-		return { signal };
+		return { signal, independentOnly };
 	}
 
 	/** 每个锚点按当前路由算目标。没有任何可用目标时留一行，没人订阅的附加项则跳过。 */
 	function planAnchor(
 		{ subscriptionId, feature }: SendMeta,
-		{ extra, allowAtAll, silenceReason }: AnchorOptions,
+		{ extra, allowAtAll, silenceReason, independentOnly }: AnchorOptions,
 	): AnchorPlan | undefined {
 		const sub = store.findById(subscriptionId);
 		if (!sub?.enabled) {
@@ -96,7 +102,9 @@ export function createPushPolicy({
 			return;
 		}
 		const context = { subscriptionId, identity: subscriptionIdentityOf(sub), feature };
-		const routed = (sub.routing[feature] ?? []).filter((id) => dispatcher.isEnabled(id));
+		const routed = featureTargets(sub, feature, independentOnly).filter((id) =>
+			dispatcher.isEnabled(id),
+		);
 		if (routed.length === 0) {
 			logger.debug(packageText("push.log.noTargets"), {
 				event: "push.no_enabled_targets",
