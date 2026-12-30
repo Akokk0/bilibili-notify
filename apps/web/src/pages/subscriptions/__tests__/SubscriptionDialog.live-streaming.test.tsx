@@ -99,6 +99,7 @@ it("来源每组各支持一项时，直接切换单项，不显示重复的总�
 
 it("来源只支持一项，关闭自定义目标的唯一提醒后再编辑，目标仍可恢复", async () => {
 	const sub = biliSub();
+	sub.independentTargets = ["room"];
 	sub.routing.liveArea = ["room"];
 	const platform = subscriptionPlatformOf(sub.identity, [makeSource()]);
 	const options: Partial<SubscriptionDialogProps> = {
