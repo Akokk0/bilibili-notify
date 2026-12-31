@@ -305,10 +305,17 @@ describe("新版等着换上的那块提示", () => {
 		expect(screen.getByRole("button", { name: "重启 BN" })).toBeTruthy();
 		expect(screen.getByRole("button", { name: "只重载这个拓展" })).toBeTruthy();
 		const cost = document.body.textContent ?? "";
+		expect(cost).toContain("容器部署请先配置自动重启策略");
 		expect(cost).toMatch(/别的推送与直播监听都不断/);
 		expect(cost).toMatch(/旧代码占的内存要等下次重启 BN 才还回来/);
 		expect(cost).toMatch(/反复换会一直累加/);
 		expect(cost).toMatch(/没交给 BN 管的定时器或连接/);
+	});
+
+	it("桌面版由外壳拉起，保留重启按钮但不提示容器重启策略", () => {
+		show({ restart: { can: true, how: "desktop" } });
+		expect(screen.getByRole("button", { name: "重启 BN" })).toBeTruthy();
+		expect(screen.queryByText(/自动重启策略/)).toBeNull();
 	});
 
 	/** 版本号没变却换了代码(开发时最常见):别印出「盘上换成了 v1,跑的还是 v1」这种自相矛盾的话。 */
@@ -331,6 +338,7 @@ describe("新版等着换上的那块提示", () => {
 		expect(screen.queryByRole("button", { name: "重启 BN" })).toBeNull();
 		// 那句话是服务端按当前语言给的,面板原样显示、不另抄一份。
 		expect(screen.getByText("服务端给的那句为什么")).toBeTruthy();
+		expect(screen.queryByText(/自动重启策略/)).toBeNull();
 		expect(screen.getByRole("button", { name: "只重载这个拓展" })).toBeTruthy();
 	});
 

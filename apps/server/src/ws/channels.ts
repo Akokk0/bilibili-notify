@@ -98,6 +98,9 @@ export function attachChannelWiring(deps: ChannelWiringDeps): Disposable {
 		bus.on("followers-refreshed", (followers) =>
 			publish(envelope("push-events", "followers-refreshed", followers)),
 		),
+		bus.on("followers-entry-updated", (change) =>
+			publish(envelope("push-events", "followers-entry-updated", change)),
+		),
 	);
 
 	// log channel -----------------------------------------------------------

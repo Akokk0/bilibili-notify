@@ -198,13 +198,18 @@ export function fetchSourceProfile(
 	deps: FetchSourceProfileDeps,
 	identity: Identity,
 	signal?: AbortSignal,
+	onStart?: () => void,
 ): Promise<Result<SourceProfileReport>> {
 	const fetchProfile = deps.sources.get(identity.sourceKey)?.fetchProfile;
 	return fetchSourceMember(
 		deps,
 		identity,
 		"fetchProfile",
-		fetchProfile && ((sourceSignal) => fetchProfile(identity, sourceSignal)),
+		fetchProfile &&
+			((sourceSignal) => {
+				onStart?.();
+				return fetchProfile(identity, sourceSignal);
+			}),
 		{
 			missing: () => fail("unavailable", "the source is gone or does not implement fetchProfile"),
 			timeout: () => fail("timeout", "the source did not answer in time"),

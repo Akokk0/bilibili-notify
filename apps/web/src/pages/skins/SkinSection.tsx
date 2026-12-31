@@ -6,7 +6,6 @@ import type {
 	SkinsListResponse,
 } from "@bilibili-notify/contract";
 import {
-	AddFileButton,
 	Btn,
 	ConfirmDialog,
 	ErrorNote,
@@ -24,6 +23,7 @@ import { useState } from "react";
 import { Picker } from "../../components/forms";
 import { ManageResourcesButton } from "../../components/library/manage-resources-button";
 import { ResourceImportDialog } from "../../components/library/resource-import-dialog";
+import { SkinLibraryActions } from "../../components/library/skin-library-actions";
 import { useResourceImport } from "../../components/library/use-resource-import";
 import { useSkinMotion } from "../../components/skin-motion";
 import { useT } from "../../i18n";
@@ -168,24 +168,14 @@ function SkinManagement() {
 	return (
 		<GlassBox
 			title={tx("skinUi.SkinSection.1")}
-			subtitle={tx("skinUi.SkinSection.2")}
+			subtitle={tx("skinUi.SkinSection.2", { action: tx("studio.aiCreate") })}
 			accent="var(--color-bn-purple)"
 			icon={<Icon.palette size={14} />}
 			badge={
 				activeIds.light || activeIds.dark ? tx("skinUi.SkinSection.3") : tx("skinUi.SkinSection.4")
 			}
-			right={
-				<AddFileButton
-					accept=".zip,application/zip"
-					uploading={importer.busy}
-					onFile={(file) => {
-						if (file) importer.pick(file);
-					}}
-					className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-bn-sm"
-				>
-					{tx("skinUi.SkinSection.6")}
-				</AddFileButton>
-			}
+			responsiveHeader
+			right={<SkinLibraryActions skinTarget="dashboard" importer={importer} />}
 		>
 			{importer.error && !importer.review ? <ErrorNote>{importer.error}</ErrorNote> : null}
 			{importer.imported ? <HintNote>{tx("resourceImport.saved")}</HintNote> : null}

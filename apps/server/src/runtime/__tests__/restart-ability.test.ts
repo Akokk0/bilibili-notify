@@ -8,9 +8,22 @@
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { i18n } from "../../i18n/index.js";
-import { resolveRestartAbility } from "../restart-ability.js";
+import { resolveRestartAbility, runningInContainer } from "../restart-ability.js";
 
 afterEach(() => i18n.set({ locale: "zh-CN", voice: "maid" }));
+
+describe("在不在容器里", () => {
+	it.each([
+		["Docker", "/.dockerenv"],
+		["Podman", "/run/.containerenv"],
+	] as const)("只有 %s 的标记文件 → 在容器里", (_, marker) => {
+		expect(runningInContainer((path) => path === marker)).toBe(true);
+	});
+
+	it("两个标记文件都没有 → 当裸机跑", () => {
+		expect(runningInContainer(() => false)).toBe(false);
+	});
+});
 
 describe("能不能重启", () => {
 	it.each([

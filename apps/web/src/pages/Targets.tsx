@@ -190,7 +190,7 @@ interface TargetCardProps {
 	onEdit: () => void;
 	onDelete: () => void;
 	onTest: () => void;
-	testing: TestState | undefined;
+	testing?: TestState;
 	readOnly?: boolean;
 	canQueryStatus?: boolean;
 	canQueryAvatar?: boolean;
@@ -1561,6 +1561,44 @@ type TargetToastContent =
 	| { kind: "delivered" | "connected"; latencyMs: number }
 	| { kind: "failed" | "test-failed" | "raw"; message: string };
 
+/** 连接和它的托管目标共用一次测试结果。切换连接时各自计时，重试时撤销上一次的倒计时。 */
+function useConnectionTests() {
+	const [tests, setTests] = useState<Record<string, { state: TestState; targetId?: string }>>({});
+	const resetTimers = useRef<Map<string, number> | null>(null);
+	useEffect(() => {
+		const timers = new Map<string, number>();
+		resetTimers.current = timers;
+		return () => {
+			resetTimers.current = null;
+			for (const timer of timers.values()) window.clearTimeout(timer);
+		};
+	}, []);
+
+	function setTest(id: string, state: TestState | undefined, targetId?: string) {
+		const timers = resetTimers.current;
+		if (!timers) return;
+		const previous = timers.get(id);
+		if (previous !== undefined) {
+			window.clearTimeout(previous);
+			timers.delete(id);
+		}
+
+		const clear = () => {
+			timers.delete(id);
+			setTests((current) => {
+				const next = { ...current };
+				delete next[id];
+				return next;
+			});
+		};
+		if (!state) return clear();
+		setTests((current) => ({ ...current, [id]: { state, targetId } }));
+		if (state !== "pending") timers.set(id, window.setTimeout(clear, TOAST_DURATION_MS));
+	}
+
+	return { tests, setTest };
+}
+
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function Targets() {
@@ -1590,18 +1628,14 @@ export default function Targets() {
 	>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [deleteError, setDeleteError] = useState<string | null>(null);
-	const [testing, setTesting] = useState<Record<string, TestState>>({});
-	const [targetTesting, setTargetTesting] = useState<Record<string, TestState>>({});
+	const { tests, setTest } = useConnectionTests();
 	const [confirmTest, setConfirmTest] = useState<PushTarget | null>(null);
 	const [toast, setToast] = useState<{ content: TargetToastContent; ok: boolean } | null>(null);
-	// P2:toast 定时器句柄。此前裸 window.setTimeout 无 unmount 清理 →
-	// 组件卸载后仍 setToast(已卸载组件)+ 定时器泄漏。
-	const toastTimer = useRef<number | null>(null);
 	useEffect(() => {
-		return () => {
-			if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-		};
-	}, []);
+		if (!toast) return;
+		const timer = window.setTimeout(() => setToast(null), TOAST_DURATION_MS);
+		return () => window.clearTimeout(timer);
+	}, [toast]);
 	const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
 
 	// 凭据格下发时是遮挡:列表与表单用的是把遮挡换成那串字的 `Connection`(只用来显示,从不写回)。
@@ -1631,6 +1665,7 @@ export default function Targets() {
 	const selectedConnection = selectedConnectionId
 		? connections.find((a) => a.id === selectedConnectionId)
 		: undefined;
+	const selectedTest = selectedConnection ? tests[selectedConnection.id] : undefined;
 	const selectedTargets = selectedConnection
 		? targets.filter((t) => t.connectionId === selectedConnection.id)
 		: [];
@@ -1640,8 +1675,6 @@ export default function Targets() {
 
 	const showToast = (content: TargetToastContent, ok = true): void => {
 		setToast({ content, ok });
-		if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-		toastTimer.current = window.setTimeout(() => setToast(null), TOAST_DURATION_MS);
 	};
 
 	/**
@@ -1756,14 +1789,12 @@ export default function Targets() {
 				showToast({ kind: "endpoint-missing" }, false);
 				return;
 			}
-			setTesting((p) => ({ ...p, [a.id]: "pending" }));
-			setTargetTesting((p) => ({ ...p, [target.id]: "pending" }));
+			setTest(a.id, "pending", target.id);
 			try {
 				const res = await api.post<TestResponse>(`/api/targets/${target.id}/test`, {
 					kind: "text",
 				});
-				setTesting((p) => ({ ...p, [a.id]: res.ok ? "ok" : "fail" }));
-				setTargetTesting((p) => ({ ...p, [target.id]: res.ok ? "ok" : "fail" }));
+				setTest(a.id, res.ok ? "ok" : "fail", target.id);
 				showToast(
 					res.ok
 						? { kind: "delivered", latencyMs: res.latencyMs }
@@ -1772,41 +1803,24 @@ export default function Targets() {
 				);
 				qc.invalidateQueries({ queryKey: ["targets"] });
 			} catch (err) {
-				setTesting((p) => ({ ...p, [a.id]: "fail" }));
-				setTargetTesting((p) => ({ ...p, [target.id]: "fail" }));
+				setTest(a.id, "fail", target.id);
 				const msg = err instanceof ApiError ? err.message : String(err);
 				showToast({ kind: "test-failed", message: msg }, false);
 			}
-			window.setTimeout(() => {
-				setTesting((p) => {
-					const next = { ...p };
-					delete next[a.id];
-					return next;
-				});
-				setTargetTesting((p) => {
-					const next = { ...p };
-					delete next[target.id];
-					return next;
-				});
-			}, 2000);
 			return;
 		}
 
 		// Connection-only probe — calls platformAdapter.probe(), no real message sent.
-		setTesting((p) => ({ ...p, [a.id]: "pending" }));
+		setTest(a.id, "pending");
 		try {
 			const res = await api.post<ConnectionTestResponse>(`/api/connections/${a.id}/probe`, {});
 			// 这个平台没有探测协议(如 webhook):既不是通、也不是不通 —— 清掉进行中的状态,只提示一句。
 			if (!res.ok && res.code === "unsupported") {
-				setTesting((p) => {
-					const next = { ...p };
-					delete next[a.id];
-					return next;
-				});
+				setTest(a.id, undefined);
 				showToast({ kind: "raw", message: res.message }, false);
 				return;
 			}
-			setTesting((p) => ({ ...p, [a.id]: res.ok ? "ok" : "fail" }));
+			setTest(a.id, res.ok ? "ok" : "fail");
 			showToast(
 				res.ok
 					? { kind: "connected", latencyMs: res.latencyMs }
@@ -1815,7 +1829,7 @@ export default function Targets() {
 			);
 			qc.invalidateQueries({ queryKey: ["connections"] });
 		} catch (err) {
-			setTesting((p) => ({ ...p, [a.id]: "fail" }));
+			setTest(a.id, "fail");
 			const msg = err instanceof ApiError ? err.message : String(err);
 			showToast({ kind: "test-failed", message: msg }, false);
 		} finally {
@@ -1823,13 +1837,6 @@ export default function Targets() {
 			qc.invalidateQueries({ queryKey: ["target-status"] });
 			qc.invalidateQueries({ queryKey: ["target-avatar"] });
 		}
-		window.setTimeout(() => {
-			setTesting((p) => {
-				const next = { ...p };
-				delete next[a.id];
-				return next;
-			});
-		}, 2000);
 	}
 
 	function testTarget(t: PushTarget): void {
@@ -2074,17 +2081,17 @@ export default function Targets() {
 											size="sm"
 											variant="ghost"
 											onClick={() => testConnection(selectedConnection)}
-											disabled={testing[selectedConnection.id] === "pending"}
+											disabled={selectedTest?.state === "pending"}
 										>
-											{testing[selectedConnection.id] === "pending"
+											{selectedTest?.state === "pending"
 												? isEndpointConnection(selectedConnection)
 													? tx("targets.targetCard.text8")
 													: tx("targets.targets.text23")
-												: testing[selectedConnection.id] === "ok"
+												: selectedTest?.state === "ok"
 													? isEndpointConnection(selectedConnection)
 														? tx("targets.targetCard.text9")
 														: tx("targets.targets.text24")
-													: testing[selectedConnection.id] === "fail"
+													: selectedTest?.state === "fail"
 														? tx("targets.targetCard.text10")
 														: isEndpointConnection(selectedConnection)
 															? tx("targets.targets.text25")
@@ -2138,7 +2145,11 @@ export default function Targets() {
 													onEdit={() => {}}
 													onDelete={() => {}}
 													onTest={() => testTarget(selectedManagedEndpointTarget)}
-													testing={targetTesting[selectedManagedEndpointTarget.id]}
+													testing={
+														selectedTest?.targetId === selectedManagedEndpointTarget.id
+															? selectedTest.state
+															: undefined
+													}
 													readOnly
 												/>
 											</div>
@@ -2167,7 +2178,6 @@ export default function Targets() {
 													setConfirmDelete({ kind: "target", value: t });
 												}}
 												onTest={() => testTarget(t)}
-												testing={targetTesting[t.id]}
 												readOnly={t.managedBy === "connection"}
 											/>
 										))}

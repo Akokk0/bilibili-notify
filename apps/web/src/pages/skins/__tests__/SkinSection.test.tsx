@@ -351,7 +351,8 @@ describe("SkinSection", () => {
 				{
 					title: "Dashboard skins · skins",
 					subtitle:
-						"Upload a skin package, or create one in the skin workshop in the maid chat sidebar.",
+						"Upload a skin package or choose “Create with AI” to describe the colors and style you want.",
+					create: "Create with AI",
 					applied: "Skin applied",
 					usage: "Light · In use",
 					wallpaper: "Wallpaper",
@@ -370,7 +371,8 @@ describe("SkinSection", () => {
 				{
 					title: "画面スキン · skins",
 					subtitle:
-						"スキンパッケージをアップロードするか、メイドチャットのサイドバーでスキン工房を作成します。",
+						"スキンパッケージをアップロードするか、「AI で作成」で好みの配色や雰囲気を伝えましょう。",
+					create: "AI で作成",
 					applied: "スキン適用中",
 					usage: "ライト · 使用中",
 					wallpaper: "壁紙",
@@ -388,7 +390,8 @@ describe("SkinSection", () => {
 				"zh-TW",
 				{
 					title: "介面外觀 · skins",
-					subtitle: "上傳外觀套件，或到女僕聊天側欄建立外觀工坊來製作。",
+					subtitle: "上傳外觀套件，或點選「AI 創作」描述喜歡的配色和風格。",
+					create: "AI 創作",
 					applied: "已套用外觀",
 					usage: "淺色 · 使用中",
 					wallpaper: "桌布",
@@ -413,6 +416,7 @@ describe("SkinSection", () => {
 			expect(screen.getByText(w.usage)).toBeTruthy();
 			expect(screen.getByText(w.wallpaper)).toBeTruthy();
 			expect(screen.getByLabelText(w.upload)).toBeTruthy();
+			expect(screen.getByRole("button", { name: w.create })).toBeTruthy();
 			expect(screen.getByRole("button", { name: w.edit })).toBeTruthy();
 			expect(screen.getByRole("button", { name: w.export })).toBeTruthy();
 			expect(screen.getByRole("button", { name: w.remove })).toBeTruthy();
@@ -445,6 +449,7 @@ describe("SkinSection", () => {
 			expect(open).not.toHaveBeenCalled();
 			expect(H.putCalls).toEqual([]);
 			expect(screen.queryByRole("button", { name: "调整" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "AI 创作" })).toBeNull();
 			expect(screen.queryByRole("button", { name: "上传皮肤包" })).toBeNull();
 			expect(pickerGroup("浅色模式皮肤")).toBeTruthy();
 		} finally {
@@ -452,12 +457,15 @@ describe("SkinSection", () => {
 		}
 	});
 
-	it("做皮肤只指路到聊天里的皮肤工坊 —— 复制提示词给外部 AI 那条路已经没了", async () => {
+	it("资源库可直接进入界面皮肤工坊，不试穿也不修改已选皮肤", async () => {
+		H.list.active = { light: "s1", dark: null };
 		renderSection();
-		await waitFor(() => expect(screen.getAllByText("樱花夜").length).toBeGreaterThan(0));
-		expect(screen.getByText(/新建皮肤工坊/)).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "制作皮肤" })).toBeNull();
-		expect(screen.queryByText(/任意 AI/)).toBeNull();
+		await screen.findByText("樱花夜");
+		expect(screen.getByText(/点「AI 创作」/)).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "AI 创作" }));
+		expect(screen.getByLabelText("当前位置").textContent).toBe("/chat");
+		expect(useSkinStore.getState().preview).toBeNull();
+		expect(H.putCalls).toEqual([]);
 	});
 
 	it("导入 zip 只入库并展示清洗提示，不自动试穿或启用", async () => {
@@ -630,7 +638,7 @@ describe("删除 —— 双色皮肤可以只删一色", () => {
 it.each([
 	[
 		"ja",
-		"ご主人様、スキンパッケージをアップロードしてダッシュボードを着替えましょう。メイドとのチャットのサイドバーで「新しいスキン工房」を開いて、作ってもらうこともできますよ。",
+		"ご主人様、スキンパッケージをアップロードできますよ。「AI で作成」でお好みの配色や雰囲気を教えてくださいね。",
 		"ご主人様、スキンで画面が読みにくくなったら、アドレスに ",
 		"ご主人様、「樱花夜」にはライトとダークの2種類があります。どの部分を削除しますか？削除すると元に戻せませんよ。",
 		"ご主人様、「樱花夜」を削除しますか？削除すると元に戻せませんよ。",
@@ -639,7 +647,7 @@ it.each([
 	],
 	[
 		"zh-TW",
-		"主人，上傳外觀套件就能替面板換裝喔，也可以到女僕聊天側欄開啟「新增外觀工坊」，請她製作一套。",
+		"主人，您可以上傳外觀套件，也可以點選「AI 創作」，告訴女僕您喜歡的配色和風格喔。",
 		"主人，如果外觀讓畫面難以辨識，請在網址列加上 ",
 		"主人，「樱花夜」有淺色和深色兩個版本，要刪除哪個部分呢？刪除後就無法還原了喔。",
 		"主人，確定刪除「樱花夜」嗎？刪除後就無法還原了喔。",

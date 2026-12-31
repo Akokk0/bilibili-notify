@@ -106,13 +106,6 @@ function renderPage(
 	);
 }
 
-/** 画成拓展那张脸的方章:首字 + 标识色的底(停着的桥这里没给图标,退首字方章)。 */
-function tintedBadges(): HTMLElement[] {
-	return [...document.querySelectorAll<HTMLElement>("span")].filter(
-		(el) => el.style.background === BRIDGE_TINT && el.textContent === "桥",
-	);
-}
-
 afterEach(() => {
 	cleanup();
 	vi.clearAllMocks();
@@ -121,10 +114,11 @@ afterEach(() => {
 describe("停着的 v2 拓展借来的连接", () => {
 	it("连接卡照清单画脸:短名与标识色,不退灰方章", async () => {
 		renderPage();
-		// 左栏那一格的副标题写短名(选中那格的方章吃 currentColor,颜色看右边详情头)
 		expect(await screen.findByText(/桥接 · 0 个目标/)).toBeTruthy();
-		expect(tintedBadges().length).toBeGreaterThanOrEqual(1);
-		expect(screen.getByText(/经 桥接/)).toBeTruthy();
+		// 左栏能先显示连接快照，等详情加载出适配器短名后再检查详情里的方章。
+		const card = within(await screen.findByRole("region", { name: "小电视" }));
+		expect(await card.findByText(/经 桥接/)).toBeTruthy();
+		expect(card.getByText("桥").style.background).toBe(BRIDGE_TINT);
 	});
 
 	/**

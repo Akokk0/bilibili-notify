@@ -623,7 +623,7 @@
 	"skinUi.SkinEditor.syncExplanation": "主人，這樣會連同配色一起複製，讓{to}變成{from}的樣子喔。",
 	"skinUi.SkinEditor.97": "主人，會複製桌布、圓角、字型和玻璃模糊喔；配色、玻璃底色和陰影會留在原處。",
 	"skinUi.SkinEditor.3": "主人，已將目前調整套用至{value0}預覽囉，滿意後記得儲存喔。",
-	"skinUi.SkinSection.2": "主人，上傳外觀套件就能替面板換裝喔，也可以到女僕聊天側欄開啟「新增外觀工坊」，請她製作一套。",
+	"skinUi.SkinSection.2": "主人，您可以上傳外觀套件，也可以點選「{action}」，告訴女僕您喜歡的配色和風格喔。",
 	"skinUi.SkinSection.13": "主人，如果外觀讓畫面難以辨識，請在網址列加上 ",
 	"skinUi.SkinSection.16": "主人，確定刪除「{value0}」嗎？刪除後就無法還原了喔。",
 	"skinUi.SkinSection.19": "主人，「{value0}」有淺色和深色兩個版本，要刪除哪個部分呢？刪除後就無法還原了喔。",

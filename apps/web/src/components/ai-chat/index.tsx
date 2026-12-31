@@ -308,11 +308,11 @@ export function ChatPage() {
 	const activeId = useAiChatStore((s) => s.activeId);
 	const setActiveId = useAiChatStore((s) => s.setActiveId);
 
-	const [brief] = useState(() => useAiChatStore.getState().cardBrief);
-	const [input, setInput] = useState(brief ?? "");
+	const [workshopDraft] = useState(() => useAiChatStore.getState().workshopDraft);
+	const [input, setInput] = useState(workshopDraft?.brief ?? "");
 	useEffect(() => {
-		if (brief !== undefined) useAiChatStore.setState({ cardBrief: undefined });
-	}, [brief]);
+		if (workshopDraft) useAiChatStore.setState({ workshopDraft: undefined });
+	}, [workshopDraft]);
 	const [error, setError] = useState<string | null>(null);
 	const qc = useQueryClient();
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -443,7 +443,7 @@ export function ChatPage() {
 	 * 服务端那份记录所有,这里说了不算。
 	 */
 	const [pendingFace, setPendingFace] = useState<ChatFace>(
-		brief === undefined ? DEFAULT_FACE : { ...SKIN_FACE, skinTarget: "card" },
+		workshopDraft ? { ...SKIN_FACE, skinTarget: workshopDraft.skinTarget } : DEFAULT_FACE,
 	);
 	/**
 	 * 当下这场对话的面孔:有会话就读会话的,没有就是待建的那份。
@@ -757,7 +757,7 @@ export function ChatPage() {
 		// 刚发出的这句和它的回复,主人一定要看 —— 翻到哪儿都先回到底部。
 		stickRef.current = true;
 		// 技能不再点名面孔(它声明不了模式,见 ADR-0001 决策 11),所以这一问永远
-		// 发去当下这场;皮肤工坊由侧栏或卡片皮肤入口选定。
+		// 发去当下这场。皮肤工坊由侧栏、资源库或卡片编辑器选定。
 		const reuse = activeId !== null;
 		const outgoingFace: ChatFace =
 			activeFace.mode === "skin"

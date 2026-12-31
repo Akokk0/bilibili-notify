@@ -40,8 +40,8 @@ export function createSourceAccess(
 	const call = { sources: opts.sources, logger: opts.serviceCtx.logger, gates: sourceGates };
 	const fetchVideoViews = (identity: Identity, signal?: AbortSignal) =>
 		fetchSourceVideoViews(call, identity, signal);
-	const fetchProfile = (identity: Identity, signal?: AbortSignal) =>
-		fetchSourceProfile(call, identity, signal);
+	const fetchProfile: PipelineRuntime["fetchProfile"] = (...args) =>
+		fetchSourceProfile(call, ...args);
 	const searchCreators = (sourceKey: string, query: string) =>
 		searchSourceCreators(call, sourceKey, query);
 	/**

@@ -77,6 +77,7 @@ function renderPage(connections: Connection[], targets: PushTarget[]) {
 
 afterEach(() => {
 	cleanup();
+	vi.useRealTimers();
 	vi.clearAllMocks();
 });
 
@@ -224,6 +225,71 @@ it("关闭时仍在发送的接收测试，稍后返回也会被取消", async (
 	);
 	expect(api.delete).toHaveBeenCalledWith(`/api/targets/${target.id}/test/late-session`);
 	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([
+	["测试", ONEBOT_CONNECTION, [], "连通 · 12ms"],
+	["发送测试", WEBHOOK_CONNECTION, [MANAGED_TARGET], "已送达 · 12ms"],
+] as const)(
+	"离开推送目标页时取消「%s」的结果倒计时",
+	async (label, connection, targets, result) => {
+		const { unmount } = renderPage([connection], [...targets]);
+		const button = await screen.findByRole("button", { name: label });
+		vi.mocked(api.post).mockResolvedValueOnce({ ok: true, latencyMs: 12 });
+		vi.useFakeTimers();
+		await act(async () => {
+			fireEvent.click(button);
+			await vi.advanceTimersByTimeAsync(0);
+		});
+		expect(screen.getByText(result)).toBeTruthy();
+		unmount();
+		expect(vi.getTimerCount()).toBe(0);
+	},
+);
+
+it("重试连接时保留进行中状态，离开页面后才返回的结果不再启动倒计时", async () => {
+	const { unmount } = renderPage([ONEBOT_CONNECTION], []);
+	const button = await screen.findByRole("button", { name: "测试" });
+	let finish!: (value: unknown) => void;
+	const retry = new Promise((resolve) => {
+		finish = resolve;
+	});
+	vi.mocked(api.post).mockResolvedValueOnce({ ok: true, latencyMs: 12 }).mockReturnValueOnce(retry);
+	vi.useFakeTimers();
+	await act(async () => fireEvent.click(button));
+	expect(screen.getByRole("button", { name: "已连通" })).toBeTruthy();
+	fireEvent.click(button);
+	await act(async () => vi.advanceTimersByTimeAsync(2000));
+	expect(screen.getByRole("button", { name: "测试中…" }).hasAttribute("disabled")).toBe(true);
+	unmount();
+	await act(async () => {
+		finish({ ok: true, latencyMs: 24 });
+		await vi.advanceTimersByTimeAsync(0);
+	});
+	expect(vi.getTimerCount()).toBe(0);
+});
+
+it("切换连接后各自保留两秒结果，托管目标与所属连接同时恢复", async () => {
+	renderPage([ONEBOT_CONNECTION, WEBHOOK_CONNECTION], [MANAGED_TARGET]);
+	const probe = await screen.findByRole("button", { name: "测试" });
+	const rail = within(screen.getByRole("complementary"));
+	vi.mocked(api.post)
+		.mockResolvedValueOnce({ ok: true, latencyMs: 12 })
+		.mockResolvedValueOnce({ ok: true, latencyMs: 34 });
+	vi.useFakeTimers();
+	await act(async () => fireEvent.click(probe));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
+	fireEvent.click(rail.getByRole("button", { name: /飞书群机器人/ }));
+	await act(async () => fireEvent.click(screen.getByRole("button", { name: "发送测试" })));
+	fireEvent.click(rail.getByRole("button", { name: /家里那台 OneBot/ }));
+	expect(screen.getByRole("button", { name: "已连通" })).toBeTruthy();
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
+	expect(screen.getByRole("button", { name: "测试" })).toBeTruthy();
+	fireEvent.click(rail.getByRole("button", { name: /飞书群机器人/ }));
+	expect(screen.getAllByRole("button", { name: "已送达" })).toHaveLength(2);
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
+	expect(screen.queryByRole("button", { name: "已送达" })).toBeNull();
+	expect(screen.getByRole("button", { name: "发送测试" })).toBeTruthy();
 });
 
 describe("测试连通(连接自己的探测)", () => {

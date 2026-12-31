@@ -3,7 +3,7 @@
  * 聊天页的**面孔**:模式(日常聊天 / 皮肤工坊)与人格开关。
  *
  * 主人拍板改成**开局锁定**:面孔在会话诞生那一刻定死,整场不再改。落到界面上是
- * 三件事 —— 聊天框里不再有模式 picker、模式改由侧栏那两个入口决定、人格那一档
+ * 三件事 —— 聊天框里不再有模式 picker、模式由侧栏或皮肤创作入口决定、人格那一档
  * 只在还没开口的空态里选一次。
  *
  * 为什么锁死而不是随手切:做皮肤那把**写工具**只在皮肤工坊里存在,日常聊天那个
@@ -16,10 +16,11 @@ import type { AccountView } from "@bilibili-notify/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createTestQueryClient } from "../../../__tests__/test-query";
 import { i18n } from "../../../i18n";
+import Library from "../../../pages/Library";
 
 const H = vi.hoisted(() => ({
 	/** 最后一次发送带的 flags。 */
@@ -95,8 +96,10 @@ vi.mock("../../../services/aiChat", async (orig) => {
 
 vi.mock("../../../services/api", () => ({
 	api: {
-		get: vi.fn(async (path: string) =>
-			path === "/api/accounts"
+		get: vi.fn(async (path: string) => {
+			if (path === "/api/dashboard/skins") return { list: [], active: { light: null, dark: null } };
+			if (path === "/api/cards/skins") return { skins: [], active: "default", fallbacks: [] };
+			return path === "/api/accounts"
 				? { accounts: H.accounts }
 				: {
 						core: {
@@ -109,8 +112,8 @@ vi.mock("../../../services/api", () => ({
 								search: { backend: "bocha", keys: { bocha: "sk-x" } },
 							},
 						},
-					},
-		),
+					};
+		}),
 	},
 }));
 
@@ -118,11 +121,11 @@ import { createConversation, sendChatMessage } from "../../../services/aiChat";
 import { useAiChatStore } from "../../../store/aiChat";
 import { ChatPage } from "../index";
 
-function wrap(node: ReactNode) {
+function wrap(node: ReactNode, path = "/chat") {
 	const qc = createTestQueryClient();
 	return (
 		<QueryClientProvider client={qc}>
-			<MemoryRouter initialEntries={["/chat"]}>{node}</MemoryRouter>
+			<MemoryRouter initialEntries={[path]}>{node}</MemoryRouter>
 		</QueryClientProvider>
 	);
 }
@@ -366,14 +369,47 @@ it.each([
 	expect(vi.mocked(sendChatMessage).mock.calls[0]?.[1]).toBe("Original draft 原文");
 });
 
+it.each([
+	["dashboard-skins", "界面皮肤", "dashboard"],
+	["card-skins", "推送卡片", "card"],
+] as const)(
+	"从资源库创作 %s，打开新工坊，修改并发送草稿后才创建会话",
+	async (category, label, skinTarget) => {
+		vi.mocked(createConversation).mockClear();
+		vi.mocked(sendChatMessage).mockClear();
+		useAiChatStore.setState({ activeId: "older" });
+		render(
+			wrap(
+				<Routes>
+					<Route path="/library" element={<Library />} />
+					<Route path="/chat" element={<ChatPage />} />
+				</Routes>,
+				`/library?category=${category}`,
+			),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "AI 创作" }));
+		const input = (await screen.findByLabelText("聊天输入")) as HTMLTextAreaElement;
+		expect(tab(label)?.getAttribute("aria-selected")).toBe("true");
+		expect(input.value).toContain(label);
+		expect(createConversation).not.toHaveBeenCalled();
+		expect(sendChatMessage).not.toHaveBeenCalled();
+
+		const request = `${input.value}浅色背景，蓝色按钮`;
+		await send(request);
+		await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+		expect(H.lastInit).toMatchObject({ mode: "skin", skinTarget, persona: false });
+		expect(vi.mocked(sendChatMessage).mock.calls[0]?.[1]).toBe(request);
+	},
+);
+
 it("卡片工坊接收一次可编辑的需求，只在主人发送时创建卡片会话", async () => {
 	const brief = "为 neon 的 post 卡设计一套副本";
-	useAiChatStore.getState().startCardWorkshop(brief);
+	useAiChatStore.getState().startSkinWorkshop("card", brief);
 	mountFresh();
 	const input = (await screen.findByLabelText("聊天输入")) as HTMLTextAreaElement;
 	expect(input.value).toBe(brief);
 	expect(tab("推送卡片")?.getAttribute("aria-selected")).toBe("true");
-	expect(useAiChatStore.getState().cardBrief).toBeUndefined();
+	expect(useAiChatStore.getState().workshopDraft).toBeUndefined();
 	expect(H.lastInit).toBeUndefined();
 	await send(`${brief}，请保留封面`);
 	await waitFor(() => expect(H.lastInit).toMatchObject({ mode: "skin", skinTarget: "card" }));

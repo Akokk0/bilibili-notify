@@ -1,3 +1,4 @@
+import type { AiSkinTarget } from "@bilibili-notify/contract";
 import { create } from "zustand";
 
 /**
@@ -18,9 +19,9 @@ export interface AiChatState {
 	rail: boolean;
 	/** 当前打开的会话 id;null = 还没选(显示空态问候页)。 */
 	activeId: string | null;
-	/** 由资源库或微调页交给新会话的首句草稿。只消费一次，不落盘。 */
-	cardBrief?: string;
-	startCardWorkshop: (brief: string) => void;
+	/** 资源库或微调页交给工坊的首句草稿和创作目标。只消费一次，不落盘。 */
+	workshopDraft?: { skinTarget: AiSkinTarget; brief: string };
+	startSkinWorkshop: (skinTarget: AiSkinTarget, brief: string) => void;
 	setRail: (next: boolean | ((prev: boolean) => boolean)) => void;
 	setActiveId: (next: string | null) => void;
 }
@@ -28,7 +29,8 @@ export interface AiChatState {
 export const useAiChatStore = create<AiChatState>((set) => ({
 	rail: true,
 	activeId: null,
-	startCardWorkshop: (cardBrief) => set({ activeId: null, cardBrief }),
+	startSkinWorkshop: (skinTarget, brief) =>
+		set({ activeId: null, workshopDraft: { skinTarget, brief } }),
 	setRail: (next) => set((s) => ({ rail: typeof next === "function" ? next(s.rail) : next })),
 	setActiveId: (next) => set({ activeId: next }),
 }));

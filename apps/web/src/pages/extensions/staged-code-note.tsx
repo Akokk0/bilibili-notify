@@ -185,6 +185,11 @@ export function StagedCodeNote({
 				>
 					{/* 拉不起来时那句话服务端按当前语言给(两种的出路不一样),原样显示。 */}
 					{restart.can ? tx("panelUi.pages.extensions.staged-code-note.8") : restart.message}
+					{restart.can && restart.how === "container" ? (
+						<span className="mt-1 block text-bn-warning-text">
+							{tx("lifecycle.containerRestart")}
+						</span>
+					) : null}
 				</Way>
 				<Way
 					action={
