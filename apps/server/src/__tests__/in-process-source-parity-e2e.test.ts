@@ -3001,6 +3001,23 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 			expect(streaming).toMatch(/^P35LIVE [^|]+\|314$/);
 			expect(end).toMatch(/^P35END [^|]+\|0$/);
 			expect(summary).toContain(`P35SUMMARY ${ALICE_FAN_CLUB_NAME}|5|5|`);
+
+			// 截流先于历史落盘。群和主人各有一行，等两边的总结都追加完再把现场交给下一条用例。
+			await vi.waitFor(
+				async () => {
+					const rows = (await history()).filter(
+						(row) =>
+							row.subscriptionId === who &&
+							row.feature === "liveEnd" &&
+							row.messages.some((message) => message.text === end),
+					);
+					expect(rows.map((row) => row.targetId).sort()).toEqual([ID.group, ID.master].sort());
+					expect(new Set(rows.map((row) => row.pushId)).size).toBe(1);
+					for (const row of rows)
+						expect(row.messages.map((message) => message.text)).toContain(summary);
+				},
+				{ timeout: 10_000 },
+			);
 			expect(streaming).toContain("2小时");
 			expect(end).toContain("2小时");
 		} finally {
@@ -3151,7 +3168,46 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 							?.filter((segment) => segment.type === "text")
 							.map((segment) => segment.text)
 							.join("\n");
-			let protectedRows = await history();
+			// 只核对这条订阅和本用例的 webhook。保留发往其他目标的同订阅记录，误投也要报错。
+			const auditHistory = async () =>
+				(await history()).filter(
+					(row) => row.subscriptionId === SUB.alice || row.targetId === targetId,
+				);
+			let protectedRows = await auditHistory();
+			const checkHistory = async (
+				features: HistoryEntryView["feature"][],
+				texts: ReturnType<typeof textOf>[],
+			) => {
+				const originalIds = new Set(protectedRows.map((row) => row.id));
+				protectedRows = await vi.waitFor(
+					async () => {
+						const rows = await auditHistory();
+						const fresh = rows.filter((row) => !originalIds.has(row.id));
+						const details = fresh.map(({ feature, pushId, targetId, messages }) => ({
+							feature,
+							pushId,
+							targetId,
+							messages: messages.length,
+						}));
+						expect(fresh, JSON.stringify(details)).toHaveLength(features.length);
+						expect(fresh.map((row) => row.feature).sort()).toEqual([...features].sort());
+						expect(
+							fresh.flatMap((row) => row.messages.map((message) => message.text)).sort(),
+						).toEqual([...texts].sort());
+						for (const row of fresh)
+							expect(row).toMatchObject({
+								status: "delivered",
+								targetId,
+								subscriptionId: SUB.alice,
+								identity: { sourceKey: IN_PROCESS_KEY, externalId: EXT.alice },
+							});
+						for (const row of protectedRows)
+							expect(rows.find((current) => current.id === row.id)).toEqual(row);
+						return rows;
+					},
+					{ timeout: 10_000 },
+				);
+			};
 			for (const [locale, chat, enter, membership, superchat, fallback] of [
 				[
 					"en",
@@ -3309,40 +3365,19 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				];
 				expect(received.slice(start).map(textOf).sort()).toEqual([...expected].sort());
 				expect(received.slice(start).every((entry) => entry.targetId === targetId)).toBe(true);
-				await vi.waitFor(
-					async () => {
-						const rows = await history();
-						const originalIds = new Set(protectedRows.map((row) => row.id));
-						const fresh = rows.filter((row) => !originalIds.has(row.id));
-						expect(fresh).toHaveLength(8);
-						expect(fresh.map((row) => row.feature).sort()).toEqual(
-							[
-								"viewerChat",
-								"viewerEnter",
-								"superchat",
-								"liveStreaming",
-								"liveEnd",
-								"membership",
-								"membership",
-								"superchat",
-							].sort(),
-						);
-						expect(
-							fresh.flatMap((row) => row.messages.map((message) => message.text)).sort(),
-						).toEqual([...expected].sort());
-						for (const row of fresh)
-							expect(row).toMatchObject({
-								status: "delivered",
-								targetId,
-								subscriptionId: SUB.alice,
-								identity: { sourceKey: IN_PROCESS_KEY, externalId: EXT.alice },
-							});
-						for (const row of protectedRows)
-							expect(rows.find((current) => current.id === row.id)).toEqual(row);
-					},
-					{ timeout: 10_000 },
+				await checkHistory(
+					[
+						"viewerChat",
+						"viewerEnter",
+						"superchat",
+						"liveStreaming",
+						"liveEnd",
+						"membership",
+						"membership",
+						"superchat",
+					],
+					expected,
 				);
-				protectedRows = await history();
 				await vi.waitFor(async () => expect((await storedCore()).locale).toBe(locale));
 				expect(await storedTemplates()).not.toHaveProperty("viewerChat");
 				expect(await storedTemplates()).not.toHaveProperty("viewerEnter");
@@ -3470,30 +3505,10 @@ describe("进程内对拍:假来源与 B 站并排在册,走同一条登记路",
 				await vi.waitFor(() => expect(received).toHaveLength(start + 6), { timeout: 10_000 });
 				const texts = received.slice(start).map(textOf);
 				expect([...texts].sort()).toEqual([...expected].sort());
-				await vi.waitFor(
-					async () => {
-						const rows = await history();
-						const originalIds = new Set(protectedRows.map((row) => row.id));
-						const fresh = rows.filter((row) => !originalIds.has(row.id));
-						expect(fresh).toHaveLength(5);
-						expect(fresh.map((row) => row.feature).sort()).toEqual(
-							["viewerChat", "viewerEnter", "membership", "liveStreaming", "liveEnd"].sort(),
-						);
-						expect(
-							fresh.flatMap((row) => row.messages.map((message) => message.text)).sort(),
-						).toEqual([...texts].sort());
-						for (const row of fresh)
-							expect(row).toMatchObject({
-								targetId,
-								status: "delivered",
-								subscriptionId: SUB.alice,
-							});
-						for (const row of protectedRows)
-							expect(rows.find((current) => current.id === row.id)).toEqual(row);
-					},
-					{ timeout: 10_000 },
+				await checkHistory(
+					["viewerChat", "viewerEnter", "membership", "liveStreaming", "liveEnd"],
+					texts,
 				);
-				protectedRows = await history();
 				await vi.waitFor(async () => expect((await storedCore()).locale).toBe(locale));
 				expect(await storedTemplates()).toMatchObject({
 					viewerChat: "Global chat 原文 {viewer}|{msg}",
