@@ -232,6 +232,18 @@ const NATIVE_SHARE_PRESETS: ReadonlyMap<string, { type: string }> = new Map([
 	["1109937557", { type: "bili" }],
 ]);
 
+// 旧版协议端可能忽略 webUrl，仍签出能发送却打不开的卡。只校验跳转信息，发送时保留原卡。
+const MiniAppArkSchema = z.object({
+	meta: z.object({
+		detail_1: z.object({
+			appid: z.union([z.string(), z.number()]),
+			// QQ 返回的入口可以是 m.q.qq.com/a/s/...，只有网页链接必须带协议头。
+			url: z.string().trim().min(1),
+			qqdocurl: z.httpUrl(),
+		}),
+	}),
+});
+
 function segmentToOnebot(seg: PayloadSegment): OneBotMessageSegment {
 	switch (seg.kind) {
 		case "text":
@@ -1175,8 +1187,14 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 			// 签卡可以重来,真正的消息还没发:超时就是超时,不是「结果未知」。
 			return signFailure(thrownFailure(e, "idempotent"));
 		}
-		const data = arkToSegmentData(ark);
-		if (data === null) return fail("invalid", t("onebot.nativeShare.signNotArk"));
+		const card = unwrapArk(ark);
+		if (card === null) return fail("invalid", t("onebot.nativeShare.signNotArk"));
+		const checked = MiniAppArkSchema.safeParse(card);
+		if (!checked.success) return invalidArkField(checked.error.issues[0]?.path.join(".") ?? "meta");
+		if (String(checked.data.meta.detail_1.appid) !== share.appId) {
+			return invalidArkField("meta.detail_1.appid");
+		}
+		const data = JSON.stringify(card);
 		nativeShareSupport.set(connection.id, {
 			state: "supported",
 			checkedAt: new Date().toISOString(),
@@ -1184,6 +1202,10 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 		const built = buildSendActionFromSegments(destination, [{ type: "json", data: { data } }]);
 		if (!built.ok) return built;
 		return dispatch(connection, destination, built, t0);
+	}
+
+	function invalidArkField(field: string): Failure {
+		return fail("invalid", t("onebot.nativeShare.invalidArkField", { field }));
 	}
 
 	/** 签卡那一步的失败:码与 `upstreamCode` 照留,原话前面说明是哪一步。 */
@@ -1195,7 +1217,7 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 	}
 
 	/**
-	 * 把 `get_mini_app_ark` 交出来的东西整理成 `json` 段的 `data`(一个 ark 的 JSON 字符串)。
+	 * 从 `get_mini_app_ark` 的不同响应格式中取出原卡，交给发送端检查跳转字段。
 	 *
 	 * NapCat 的 handler 返回 `{ data: ark }`,OneBot 帧再包一层 `data`,于是响应里是
 	 * `data.data` 才是 ark —— 真机踩到过:把外面那层整个发出去,腾讯认不出、直接吞掉,NapCat
@@ -1203,7 +1225,7 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 	 * 也可能交字符串:看到 `app` 字段就是 ark 本体,只有 `data` 就剥一层,怎么看都不像的
 	 * 不发(发出去也是被吞)。
 	 */
-	function arkToSegmentData(raw: unknown): string | null {
+	function unwrapArk(raw: unknown): Record<string, unknown> | null {
 		let value: unknown = raw;
 		if (typeof value === "string") {
 			try {
@@ -1215,7 +1237,7 @@ export function createOnebotAdapter(opts: OnebotPlatformAdapterOptions): Platfor
 		for (let depth = 0; depth < 2; depth++) {
 			if (typeof value !== "object" || value === null) return null;
 			const obj = value as Record<string, unknown>;
-			if (typeof obj.app === "string") return JSON.stringify(obj);
+			if (typeof obj.app === "string") return obj;
 			if (!("data" in obj)) return null;
 			value = obj.data;
 		}

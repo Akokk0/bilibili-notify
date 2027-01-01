@@ -633,6 +633,7 @@
 	"onebot.nativeShare.noPreset": "このOneBot接続はアプリ{appId}に対応していないため、そのネイティブ共有を送信できません。",
 	"onebot.nativeShare.signFailed": "ミニアプリカードの署名に失敗しました：{message}",
 	"onebot.nativeShare.signNotArk": "ミニアプリカードの署名に失敗しました：応答がarkではありません。",
+	"onebot.nativeShare.invalidArkField": "ミニアプリカードの {field} が見つからないか無効です。OneBot 実装のバージョンを確認してください。",
 	"onebot.reverse.bindFailed": "ポート{port}のバインドに失敗しました：{error}",
 	"onebot.reverse.botClosed": "ボットとの接続が切断されました。",
 	"onebot.reverse.noBot": "ボットが接続していません（逆方向WS）。",

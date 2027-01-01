@@ -635,6 +635,7 @@
 	"onebot.nativeShare.noPreset": "This OneBot connection does not recognize app {appId} and cannot send its native share.",
 	"onebot.nativeShare.signFailed": "Failed to sign the mini-app card: {message}",
 	"onebot.nativeShare.signNotArk": "Failed to sign the mini-app card: the response is not ark.",
+	"onebot.nativeShare.invalidArkField": "The mini-app card has a missing or invalid {field} field. Check the version of your OneBot implementation.",
 	"onebot.reverse.bindFailed": "Failed to bind port {port}: {error}",
 	"onebot.reverse.botClosed": "The bot connection has closed.",
 	"onebot.reverse.noBot": "No bot is connected (reverse WS).",

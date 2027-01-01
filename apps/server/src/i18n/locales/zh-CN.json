@@ -215,6 +215,7 @@
 	"onebot.nativeShare.noPreset": "这个 OneBot 连接不认识应用 {appId}，发不了它的原生分享",
 	"onebot.nativeShare.signFailed": "签小程序卡失败: {message}",
 	"onebot.nativeShare.signNotArk": "签小程序卡失败: 返回的不是 ark",
+	"onebot.nativeShare.invalidArkField": "小程序卡的 {field} 缺失或无效，请检查 OneBot 协议端版本。",
 	"onebot.reverse.bindFailed": "端口 {port} 绑定失败: {error}",
 	"onebot.reverse.botClosed": "bot 连接已断开",
 	"onebot.reverse.noBot": "无 bot 连入(反向 WS)",

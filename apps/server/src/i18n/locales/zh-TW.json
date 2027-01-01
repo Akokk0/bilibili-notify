@@ -633,6 +633,7 @@
 	"onebot.nativeShare.noPreset": "此 OneBot 連線不認得應用程式 {appId}，無法傳送其原生分享。",
 	"onebot.nativeShare.signFailed": "小程式卡片簽章失敗：{message}",
 	"onebot.nativeShare.signNotArk": "小程式卡片簽章失敗：傳回的不是 ark。",
+	"onebot.nativeShare.invalidArkField": "小程式卡片的 {field} 缺少或無效，請檢查 OneBot 協定端版本。",
 	"onebot.reverse.bindFailed": "無法繫結連接埠 {port}：{error}",
 	"onebot.reverse.botClosed": "bot 連線已中斷。",
 	"onebot.reverse.noBot": "沒有 bot 連入（反向 WS）。",
