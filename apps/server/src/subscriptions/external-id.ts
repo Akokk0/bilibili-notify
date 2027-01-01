@@ -1,3 +1,4 @@
+import { viewerIdFormat } from "@bilibili-notify/contract";
 import {
 	EXTERNAL_ID_MAX,
 	type Failure,
@@ -6,8 +7,8 @@ import {
 } from "@bilibili-notify/internal";
 import { t } from "../i18n/index.js";
 
-/** 核外部 id 要用到的描述符那两格:拓展来源没有描述符对象,拿清单里的外观(同样有这两格)也行。 */
-export type ExternalIdSpec = Pick<SourceDescriptor, "label" | "externalIdRegex">;
+/** 来源描述符和拓展清单共用的 ID 校验与提示字段。 */
+export type ExternalIdSpec = Pick<SourceDescriptor, "label" | "externalIdRegex" | "externalIdNoun">;
 
 /**
  * 外部 id 合不合来源声明的格式(ADR-0021 决策 14 下 10-15 的 🔗)。**核心不认平台**:格式只来自来源
@@ -58,13 +59,12 @@ export function specialViewerIdRefusal(
 		const id: unknown = entry.id;
 		if (typeof id === "string" && known.includes(id)) continue;
 		if (externalIdRefusal(spec, id) === undefined) continue;
-		return fail("invalid", t("externalId.viewerMismatch", { label: spec.label }), {
-			issues: [
-				{
-					path: ["specialViewers", index, "id"],
-					message: t("externalId.viewerMismatchIssue", { label: spec.label }),
-				},
-			],
+		const { noun, digitsOnly } = viewerIdFormat(spec, t("externalId.viewerId"));
+		const hint = digitsOnly
+			? t("externalId.viewerDigits", { label: spec.label, noun })
+			: t("externalId.viewerMismatchIssue", { label: spec.label, noun });
+		return fail("invalid", t("externalId.viewerMismatch", { hint }), {
+			issues: [{ path: ["specialViewers", index, "id"], message: hint }],
 		});
 	}
 	return undefined;

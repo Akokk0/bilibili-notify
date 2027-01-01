@@ -18,6 +18,7 @@ export interface SubscriptionPlatform {
 	postNoun?: string;
 	creatorNoun?: string;
 	externalIdNoun?: string;
+	externalIdRegex?: string;
 	displayIdNoun?: string;
 	features: readonly FeatureKey[];
 	supportsLiveAccessCheck?: boolean;
@@ -44,6 +45,7 @@ export function subscriptionPlatformOf(
 		postNoun: descriptor?.postNoun,
 		creatorNoun: descriptor?.creatorNoun,
 		externalIdNoun: descriptor?.externalIdNoun,
+		externalIdRegex: descriptor?.externalIdRegex,
 		displayIdNoun: descriptor?.displayIdNoun,
 		features: FEATURE_KEYS.filter((key) => descriptor?.supportedFeatures.includes(key)),
 		supportsLiveAccessCheck: descriptor?.supportsLiveAccessCheck,

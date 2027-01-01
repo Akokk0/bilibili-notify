@@ -4,10 +4,10 @@
  * 守五件事:
  *   - 探测:拿**空参数**调 `get_mini_app_ark`,按 OneBot 11 的 retcode 判 —— 1404(不支持的
  *     动作)= 不支持;1400(参数错)= 支持,接口在;别的 = 未探测出来,带原因。零副作用,
- *     不真向腾讯要卡。认接口不认实现名:NapCat 只是今天唯一已知能签的,逻辑里不出现它。
+ *     不真向腾讯要卡。认接口不认实现名。
  *   - 缓存:结果按连接记住;配置变了或连接没了才丢。适配器不自己发起探测,也不管重探节奏与
  *     「探不出来沿用上次」—— 那两件归宿主(`push/__tests__/target-dispatcher.test.ts`)。
- *   - 真发:按分享描述里的 appId 查对照表,先签 ark(预设 + 四个字段),再把返回值当 `json` 段发进群。
+ *   - 真发:按分享描述里的 appId 查对照表，签出的卡跳转信息完整才当 `json` 段发进群。
  *   - 查不到预设:这个 appId 没有对应的签法 → `unsupported`,不调接口、不发,能力缓存不动。
  *   - 发不了:签卡收到 1404 → 翻成不支持、不发;别的失败只报这一条,缓存不动。
  *
@@ -82,12 +82,19 @@ const CARD: NotificationPayload = {
 	webUrl: "https://www.bilibili.com/video/BV1zMtU6uEEb",
 };
 
-/** 腾讯签回来的 ark(NapCat 原样交出 data);结构只要能 JSON 序列化就行。 */
+/** QQ 小程序分享卡。url 可以没有协议头，scene 为 0 的有效卡也能直达视频。 */
 const ARK = {
 	app: "com.tencent.miniapp_01",
 	prompt: "[QQ小程序]哔哩哔哩",
 	config: { token: "signed" },
-	meta: { detail_1: { qqdocurl: "https://b23.tv/abc" } },
+	meta: {
+		detail_1: {
+			appid: "1109937557",
+			url: "m.q.qq.com/a/s/abcdef",
+			qqdocurl: "https://b23.tv/abc",
+			scene: 0,
+		},
+	},
 };
 
 /** 真的 `Response`:请求客户端要读头和字节。 */
@@ -335,6 +342,29 @@ describe("onebot — 发原生分享", () => {
 		expect(r.ok).toBe(true);
 		expect(calledBody(1).message).toEqual([{ type: "json", data: { data: JSON.stringify(ARK) } }]);
 	});
+
+	it.each([
+		["qqdocurl", { qqdocurl: undefined }],
+		["qqdocurl", { qqdocurl: "not-a-link" }],
+		["url", { url: " " }],
+		["appid", { appid: "1109224783" }],
+		["appid", { appid: undefined }],
+	] as const)(
+		"协议端签卡成功但 %s 缺失或无效 → 不发残缺卡，保留连接能力（%j）",
+		async (field, patch) => {
+			const ark = { ...ARK, meta: { detail_1: { ...ARK.meta.detail_1, ...patch } } };
+			fetchMock.mockResolvedValueOnce(okFrame({ data: ark })).mockResolvedValueOnce(okFrame());
+			const ad = startedOnebot({ logger: makeLogger(), serviceCtx: makeServiceCtx() });
+			const r = await ad.send(obConnection(), obTarget(), CARD);
+			expect(r).toMatchObject({
+				ok: false,
+				code: "invalid",
+				message: expect.stringContaining(`meta.detail_1.${field}`),
+			});
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			expect(capsOf(ad).nativeShare.state).toBe("unknown");
+		},
+	);
 
 	it("回来的东西怎么看都不像 ark(没有 app 字段)→ 不发,报失败", async () => {
 		fetchMock.mockResolvedValueOnce(okFrame({ data: { foo: 1 } }));

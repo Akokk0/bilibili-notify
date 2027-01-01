@@ -22,6 +22,7 @@ export function makeSource(over: Partial<SourceEntry> = {}): SourceEntry {
 			label: "B 站",
 			colorByExternalId: true,
 			externalIdNoun: "UID",
+			externalIdRegex: "^\\d+$",
 			postNoun: "动态",
 			creatorNoun: "UP 主",
 			supportedFeatures: [...FEATURE_KEYS],

@@ -52,10 +52,18 @@ describe("specialViewerIdRefusal", () => {
 });
 
 describe("specialViewerIdRefusal:回给面板的整句话", () => {
-	it("观众 id 格式不对:整条失败的话与 issues 里的话,点名来源的 label", () => {
+	it("纯数字来源没提供 ID 叫法时，提示平台名和数字要求", () => {
 		expect(specialViewerIdRefusal(DIGITS, [{ id: "abc" }], [])).toMatchObject({
-			message: "特别关注的观众 id 格式不对，要某站认的写法",
-			issues: [{ message: "这个观众 id 不是某站认的写法" }],
+			message: "特别关注的用户 ID 格式不正确，请填写某站的纯数字 ID。",
+			issues: [{ message: "请填写某站的纯数字 ID。" }],
+		});
+	});
+
+	it("其他格式沿用来源的叫法，不把含数字的 ID 误报为纯数字", () => {
+		const source = { label: "某站", externalIdRegex: "user-\\d+", externalIdNoun: "User ID" };
+		expect(specialViewerIdRefusal(source, [{ id: "123" }], [])).toMatchObject({
+			message: "特别关注的用户 ID 格式不正确，请核对这位观众在某站的 User ID。",
+			issues: [{ message: "请核对这位观众在某站的 User ID。" }],
 		});
 	});
 });
