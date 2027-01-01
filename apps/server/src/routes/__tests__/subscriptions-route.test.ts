@@ -578,7 +578,8 @@ describe("/api/subscriptions × 特别关注名单的观众 id(按来源描述�
 		expect(res.status).toBe(400);
 		expect(await res.json()).toMatchObject({
 			code: "invalid",
-			issues: [{ path: ["specialViewers", 1, "id"] }],
+			message: "特别关注的用户 ID 格式不正确，请填写哔哩哔哩的纯数字 UID。",
+			issues: [{ path: ["specialViewers", 1, "id"], message: "请填写哔哩哔哩的纯数字 UID。" }],
 		});
 		expect(h.patchSubscription).not.toHaveBeenCalled();
 	});

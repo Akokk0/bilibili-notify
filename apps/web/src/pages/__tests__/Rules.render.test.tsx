@@ -104,7 +104,9 @@ async function openViewerRules(section: string) {
 it("特别关注进入直播间能新增与已有用户 ID 前缀相同的用户并保存", async () => {
 	const user = userEvent.setup();
 	const container = await openViewerRules("特别关注进入直播间");
-	fireEvent.click(screen.getByRole("button", { name: /添加一行.*用户 ID/ }));
+	expect(screen.getByText("特别关注名单")).toBeTruthy();
+	expect(screen.getByText("每行填写一个纯数字 UID，例如 12345678。")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: /添加一行.*UID/ }));
 	const rows = container.querySelectorAll<HTMLInputElement>('[data-code="specialViewers"] input');
 	expect(rows).toHaveLength(2);
 	await user.type(rows[1], "78");
@@ -121,6 +123,7 @@ it("特别关注弹幕添加直播间提醒名单中的用户，保存时合并�
 	const container = await openViewerRules("特别关注弹幕");
 	fireEvent.click(container.querySelector('[data-bn~="switch"]') as HTMLButtonElement);
 	const list = within(container.querySelector('[data-code="specialViewers"]') as HTMLElement);
+	expect(list.getByText("每行填写一个纯数字 UID，例如 12345678。")).toBeTruthy();
 	const add = list.getByRole("button", { name: /添加一行/ });
 	for (const id of ["7", "7", "   "]) {
 		fireEvent.click(add);

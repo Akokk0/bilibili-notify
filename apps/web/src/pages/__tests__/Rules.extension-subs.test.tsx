@@ -478,6 +478,7 @@ it("只支持特别关注弹幕时，关闭弹幕仍保留同一观众的进房�
 	await screen.findByText("抖音乙 · 覆盖项");
 	expect(railLabels(container)).not.toContain("特别关注进入直播间");
 	pickSection(container, "特别关注弹幕");
+	expect(screen.getByText("每行填写一个用户 ID。")).toBeTruthy();
 	expect(screen.getByDisplayValue("发言")).toBeTruthy();
 	fireEvent.click(container.querySelector('[data-bn~="switch-on"]') as HTMLButtonElement);
 	await saveIsland();

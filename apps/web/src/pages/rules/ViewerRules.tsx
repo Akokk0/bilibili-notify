@@ -1,3 +1,4 @@
+import { viewerIdFormat } from "@bilibili-notify/contract";
 import { GlassBox, Toggle, Icon } from "@bilibili-notify/ui";
 import { useState } from "react";
 import { ArrayEditor, Field, TArea } from "../../components/forms";
@@ -5,10 +6,12 @@ import { InheritNote } from "../../components/inherit-note";
 import { SECTION_ACCENT } from "../../config/section-accents";
 import { useT } from "../../i18n";
 import type { SpecialViewer, TemplateOverride } from "../../types/domain";
+import type { SubscriptionPlatform } from "../subscriptions/subscription-source";
 import { SpecialDanmakuVariableHints, SpecialEnterVariableHints } from "./TemplateHints";
 
 export function SpecialViewerBox({
 	feature,
+	platform,
 	viewers,
 	onViewersChange,
 	template,
@@ -17,6 +20,7 @@ export function SpecialViewerBox({
 }: {
 	/** 这一节管的特性键;同名的也是文案键。 */
 	feature: SpecialViewer["features"][number];
+	platform: SubscriptionPlatform;
 	viewers: SpecialViewer[];
 	onViewersChange: (next: SpecialViewer[]) => void;
 	template: TemplateOverride | undefined;
@@ -25,6 +29,10 @@ export function SpecialViewerBox({
 }) {
 	const tx = useT();
 	const chat = feature === "viewerChat";
+	const { noun, digitsOnly } = viewerIdFormat(
+		platform,
+		tx("sourceUi.pages.rules.PerUpEditor.placeholder.46"),
+	);
 	// 编辑时允许空行和暂时重复的 ID。丢弃草稿或换入新名单后，重新从名单取行。
 	const [edit, setEdit] = useState<{
 		rows: string[];
@@ -115,17 +123,13 @@ export function SpecialViewerBox({
 					<Field
 						code="specialViewers"
 						hint={
-							chat
-								? tx("sourceUi.pages.rules.PerUpEditor.hint.44")
-								: tx("sourceUi.pages.rules.PerUpEditor.hint.45")
+							digitsOnly
+								? tx("rules.viewers.digitsHint", { noun })
+								: tx("rules.viewers.idHint", { noun })
 						}
 						full
 					>
-						<ArrayEditor
-							value={uids}
-							onChange={setUids}
-							placeholder={tx("sourceUi.pages.rules.PerUpEditor.placeholder.46")}
-						/>
+						<ArrayEditor value={uids} onChange={setUids} placeholder={noun} />
 					</Field>
 					{chat ? <SpecialDanmakuVariableHints /> : <SpecialEnterVariableHints />}
 					<Field

@@ -151,7 +151,11 @@ export function SubscriptionRulesEditor({
 				scope={scope}
 				overrides={draft.overrides}
 				onChange={(change) => drafts.update(sub, (d) => ({ ...d, overrides: change(d.overrides) }))}
-				viewers={{ value: draft.specialViewers, onChange: setSpecialViewers }}
+				viewers={{
+					platform: displayPlatform,
+					value: draft.specialViewers,
+					onChange: setSpecialViewers,
+				}}
 			/>
 		</div>
 	);
@@ -161,7 +165,11 @@ type RuleFieldsProps = Omit<SubscriptionRulesEditorProps, "sub" | "drafts" | "pl
 	scope: ReturnType<typeof subscriptionRuleScope>;
 	overrides: Subscription["overrides"];
 	onChange: (change: (prev: Subscription["overrides"]) => Subscription["overrides"]) => void;
-	viewers?: { value: SpecialViewer[]; onChange: (next: SpecialViewer[]) => void };
+	viewers?: {
+		platform: SubscriptionPlatform;
+		value: SpecialViewer[];
+		onChange: (next: SpecialViewer[]) => void;
+	};
 };
 
 export function SubscriptionRuleFields({
@@ -256,6 +264,7 @@ export function SubscriptionRuleFields({
 				<SpecialViewerBox
 					key={viewerFeature}
 					feature={viewerFeature}
+					platform={viewers.platform}
 					viewers={viewers.value}
 					onViewersChange={viewers.onChange}
 					template={templateProps.value}

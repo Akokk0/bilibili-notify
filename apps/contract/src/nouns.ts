@@ -1,4 +1,4 @@
-import type { CreatorSearchKind, Identity } from "@bilibili-notify/internal";
+import type { CreatorSearchKind, Identity, SourceDescriptor } from "@bilibili-notify/internal";
 
 /** 一个来源报给叫法函数的几格(都来自来源描述符或拓展清单)。 */
 export interface SourceNounsView {
@@ -43,6 +43,18 @@ export function sourceNounsOf(
 		creatorNoun: neutral.creatorNoun,
 		postNoun: neutral.postNoun,
 		sources: labels.size > 0 ? [...labels].join("、") : neutral.sources,
+	};
+}
+
+/** 名单与保存提示共用来源的稳定 ID 叫法。只识别明确的纯数字格式，其他正则不猜。 */
+export function viewerIdFormat(
+	source: Pick<SourceDescriptor, "externalIdNoun" | "externalIdRegex">,
+	neutral: string,
+) {
+	const pattern = source.externalIdRegex?.replace(/^\^|\$$/g, "");
+	return {
+		noun: filled(source.externalIdNoun) ?? neutral,
+		digitsOnly: pattern === "\\d+" || pattern === "[0-9]+",
 	};
 }
 
