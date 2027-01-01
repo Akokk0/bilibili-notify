@@ -101,9 +101,9 @@ async function openViewerRules(section: string) {
 	return container;
 }
 
-it("特别关注进房能新增与已有用户 ID 前缀相同的用户并保存", async () => {
+it("特别关注进入直播间能新增与已有用户 ID 前缀相同的用户并保存", async () => {
 	const user = userEvent.setup();
-	const container = await openViewerRules("特别关注进房");
+	const container = await openViewerRules("特别关注进入直播间");
 	fireEvent.click(screen.getByRole("button", { name: /添加一行.*用户 ID/ }));
 	const rows = container.querySelectorAll<HTMLInputElement>('[data-code="specialViewers"] input');
 	expect(rows).toHaveLength(2);
@@ -117,7 +117,7 @@ it("特别关注进房能新增与已有用户 ID 前缀相同的用户并保存
 	});
 });
 
-it("特别关注弹幕从空名单添加已有的进房用户，保存时合并提醒并忽略重复 ID 和空行", async () => {
+it("特别关注弹幕添加直播间提醒名单中的用户，保存时合并提醒并忽略重复 ID 和空行", async () => {
 	const container = await openViewerRules("特别关注弹幕");
 	fireEvent.click(container.querySelector('[data-bn~="switch"]') as HTMLButtonElement);
 	const list = within(container.querySelector('[data-code="specialViewers"]') as HTMLElement);
@@ -135,7 +135,7 @@ it("特别关注弹幕从空名单添加已有的进房用户，保存时合并�
 
 it("清空唯一的用户 ID 后可以继续输入，丢弃草稿会恢复原名单", async () => {
 	const user = userEvent.setup();
-	await openViewerRules("特别关注进房");
+	await openViewerRules("特别关注进入直播间");
 	const input = screen.getByDisplayValue("7");
 	await user.clear(input);
 	expect(document.activeElement).toBe(input);
@@ -147,12 +147,19 @@ it("清空唯一的用户 ID 后可以继续输入，丢弃草稿会恢复原名
 });
 
 it("删除再重填原 ID 不应把已有备注改没", async () => {
-	await openViewerRules("特别关注进房");
+	await openViewerRules("特别关注进入直播间");
 	const input = screen.getByDisplayValue("7");
 	fireEvent.change(input, { target: { value: "" } });
 	fireEvent.change(input, { target: { value: "7" } });
 	await useDraftStore.getState().current?.onSave();
 	expect(api.patch).not.toHaveBeenCalled();
+});
+
+it("特别关注进入直播间的模板和关闭后的继承提示使用同一称呼", async () => {
+	const container = await openViewerRules("特别关注进入直播间");
+	expect(screen.getByText("进入直播间模板")).toBeTruthy();
+	fireEvent.click(container.querySelector('[data-bn~="switch-on"]') as HTMLButtonElement);
+	expect(screen.getByText(/特别关注进入直播间规则/)).toBeTruthy();
 });
 
 describe("高级规则 tab 关闭确认", () => {
