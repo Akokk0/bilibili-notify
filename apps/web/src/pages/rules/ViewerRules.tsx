@@ -9,9 +9,11 @@ import type { SpecialViewer, TemplateOverride } from "../../types/domain";
 import type { SubscriptionPlatform } from "../subscriptions/subscription-source";
 import { SpecialDanmakuVariableHints, SpecialEnterVariableHints } from "./TemplateHints";
 
+export type ViewerIdSpec = Pick<SubscriptionPlatform, "externalIdNoun" | "externalIdRegex">;
+
 export function SpecialViewerBox({
 	feature,
-	platform,
+	idSpec,
 	viewers,
 	onViewersChange,
 	template,
@@ -20,7 +22,7 @@ export function SpecialViewerBox({
 }: {
 	/** 这一节管的特性键;同名的也是文案键。 */
 	feature: SpecialViewer["features"][number];
-	platform: SubscriptionPlatform;
+	idSpec: ViewerIdSpec;
 	viewers: SpecialViewer[];
 	onViewersChange: (next: SpecialViewer[]) => void;
 	template: TemplateOverride | undefined;
@@ -30,7 +32,7 @@ export function SpecialViewerBox({
 	const tx = useT();
 	const chat = feature === "viewerChat";
 	const { noun, digitsOnly } = viewerIdFormat(
-		platform,
+		idSpec,
 		tx("sourceUi.pages.rules.PerUpEditor.placeholder.46"),
 	);
 	// 编辑时允许空行和暂时重复的 ID。丢弃草稿或换入新名单后，重新从名单取行。

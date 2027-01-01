@@ -39,7 +39,7 @@ import {
 	useSubscriptionRuleDrafts,
 	type SubscriptionRuleDrafts,
 } from "./useSubscriptionRuleDrafts";
-import { SpecialViewerBox } from "./ViewerRules";
+import { SpecialViewerBox, type ViewerIdSpec } from "./ViewerRules";
 
 export interface SubscriptionRulesEditorProps {
 	/**
@@ -152,7 +152,10 @@ export function SubscriptionRulesEditor({
 				overrides={draft.overrides}
 				onChange={(change) => drafts.update(sub, (d) => ({ ...d, overrides: change(d.overrides) }))}
 				viewers={{
-					platform: displayPlatform,
+					idSpec: {
+						externalIdNoun: displayPlatform.externalIdNoun,
+						externalIdRegex: displayPlatform.externalIdRegex,
+					},
 					value: draft.specialViewers,
 					onChange: setSpecialViewers,
 				}}
@@ -166,7 +169,7 @@ type RuleFieldsProps = Omit<SubscriptionRulesEditorProps, "sub" | "drafts" | "pl
 	overrides: Subscription["overrides"];
 	onChange: (change: (prev: Subscription["overrides"]) => Subscription["overrides"]) => void;
 	viewers?: {
-		platform: SubscriptionPlatform;
+		idSpec: ViewerIdSpec;
 		value: SpecialViewer[];
 		onChange: (next: SpecialViewer[]) => void;
 	};
@@ -264,7 +267,7 @@ export function SubscriptionRuleFields({
 				<SpecialViewerBox
 					key={viewerFeature}
 					feature={viewerFeature}
-					platform={viewers.platform}
+					idSpec={viewers.idSpec}
 					viewers={viewers.value}
 					onViewersChange={viewers.onChange}
 					template={templateProps.value}
