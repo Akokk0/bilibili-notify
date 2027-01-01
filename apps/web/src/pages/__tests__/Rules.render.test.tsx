@@ -6,7 +6,8 @@
  * 全局;现在必须先弹 ConfirmDialog,取消则不动 backend,确认才真正清空。
  */
 
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resetDraftStore } from "../../__tests__/draft-store";
@@ -35,7 +36,7 @@ const CUSTOMIZED: Subscription = {
 		cardSkin: "aurora",
 		cardSkinKnobs: { aurora: { neon: "#123456" } },
 	},
-	specialViewers: [{ id: "7", features: ["viewerEnter"] }],
+	specialViewers: [{ id: "7", features: ["viewerEnter"], note: "老观众" }],
 };
 
 const GLOBALS = {
@@ -91,6 +92,67 @@ it("保存一个图集开关只提交变化的字段，特别关注和其他订�
 	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${CUSTOMIZED.id}`, {
 		overrides: { imageGroup: { enabled: false } },
 	});
+});
+
+async function openViewerRules(section: string) {
+	const { container } = renderRules();
+	fireEvent.click(await screen.findByText("UID 123456"));
+	fireEvent.click(screen.getByText(section, { selector: '[data-section-nav="rail"] .truncate' }));
+	return container;
+}
+
+it("特别关注进房能新增与已有用户 ID 前缀相同的用户并保存", async () => {
+	const user = userEvent.setup();
+	const container = await openViewerRules("特别关注进房");
+	fireEvent.click(screen.getByRole("button", { name: /添加一行.*用户 ID/ }));
+	const rows = container.querySelectorAll<HTMLInputElement>('[data-code="specialViewers"] input');
+	expect(rows).toHaveLength(2);
+	await user.type(rows[1], "78");
+	await useDraftStore.getState().current?.onSave();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${CUSTOMIZED.id}`, {
+		specialViewers: [
+			{ id: "7", features: ["viewerEnter"], note: "老观众" },
+			{ id: "78", features: ["viewerEnter"] },
+		],
+	});
+});
+
+it("特别关注弹幕从空名单添加已有的进房用户，保存时合并提醒并忽略重复 ID 和空行", async () => {
+	const container = await openViewerRules("特别关注弹幕");
+	fireEvent.click(container.querySelector('[data-bn~="switch"]') as HTMLButtonElement);
+	const list = within(container.querySelector('[data-code="specialViewers"]') as HTMLElement);
+	const add = list.getByRole("button", { name: /添加一行/ });
+	for (const id of ["7", "7", "   "]) {
+		fireEvent.click(add);
+		fireEvent.change(list.getByDisplayValue(""), { target: { value: id } });
+	}
+	await useDraftStore.getState().current?.onSave();
+	expect(api.patch).toHaveBeenCalledWith(`/api/subscriptions/${CUSTOMIZED.id}`, {
+		overrides: { templates: { viewerChat: "" } },
+		specialViewers: [{ id: "7", features: ["viewerEnter", "viewerChat"], note: "老观众" }],
+	});
+});
+
+it("清空唯一的用户 ID 后可以继续输入，丢弃草稿会恢复原名单", async () => {
+	const user = userEvent.setup();
+	await openViewerRules("特别关注进房");
+	const input = screen.getByDisplayValue("7");
+	await user.clear(input);
+	expect(document.activeElement).toBe(input);
+	await user.keyboard("86");
+	expect(screen.getByDisplayValue("86")).toBeTruthy();
+	act(() => useDraftStore.getState().current?.onDiscard());
+	expect(screen.getByDisplayValue("7")).toBeTruthy();
+	expect(api.patch).not.toHaveBeenCalled();
+});
+
+it("删除再重填原 ID 不应把已有备注改没", async () => {
+	await openViewerRules("特别关注进房");
+	const input = screen.getByDisplayValue("7");
+	fireEvent.change(input, { target: { value: "" } });
+	fireEvent.change(input, { target: { value: "7" } });
+	await useDraftStore.getState().current?.onSave();
+	expect(api.patch).not.toHaveBeenCalled();
 });
 
 describe("高级规则 tab 关闭确认", () => {

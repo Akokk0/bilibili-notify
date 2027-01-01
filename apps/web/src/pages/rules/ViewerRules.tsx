@@ -1,11 +1,10 @@
 import { GlassBox, Toggle, Icon } from "@bilibili-notify/ui";
-import { useMemo } from "react";
+import { useState } from "react";
 import { ArrayEditor, Field, TArea } from "../../components/forms";
 import { InheritNote } from "../../components/inherit-note";
 import { SECTION_ACCENT } from "../../config/section-accents";
 import { useT } from "../../i18n";
 import type { SpecialViewer, TemplateOverride } from "../../types/domain";
-import { hasViewerRule } from "./section-scope";
 import { SpecialDanmakuVariableHints, SpecialEnterVariableHints } from "./TemplateHints";
 
 export function SpecialViewerBox({
@@ -26,18 +25,23 @@ export function SpecialViewerBox({
 }) {
 	const tx = useT();
 	const chat = feature === "viewerChat";
-	// 把 specialViewers 投影成"带这一把特性键的 UID 列表",编辑时再写回完整 specialViewers。
-	const uids = useMemo(
-		() => viewers.filter((v) => v.features.includes(feature)).map((v) => v.id),
-		[viewers, feature],
-	);
+	// 编辑时允许空行和暂时重复的 ID。丢弃草稿或换入新名单后，重新从名单取行。
+	const [edit, setEdit] = useState<{
+		rows: string[];
+		base: SpecialViewer[];
+		result: SpecialViewer[];
+	}>();
+	const editing = edit?.result === viewers ? edit : undefined;
+	const uids =
+		editing?.rows ?? viewers.filter((v) => v.features.includes(feature)).map((v) => v.id);
 
 	function setUids(nextUids: string[]): void {
-		// 同步:删去本特性不在 nextUids 里的;加上 nextUids 里没出现过的。
+		// 每次都和本轮编辑前的名单合并，避免重输相同 ID 时丢掉备注或改变顺序。
+		const base = editing?.base ?? viewers;
 		const set = new Set(nextUids.filter((u) => u.trim() !== ""));
 		const next: SpecialViewer[] = [];
 		const seen = new Set<string>();
-		for (const v of viewers) {
+		for (const v of base) {
 			if (set.has(v.id)) {
 				const features = v.features.includes(feature) ? v.features : [...v.features, feature];
 				next.push({ ...v, features });
@@ -53,6 +57,7 @@ export function SpecialViewerBox({
 		for (const id of set) {
 			if (!seen.has(id)) next.push({ id, features: [feature] });
 		}
+		setEdit(nextUids.length ? { rows: nextUids, base, result: next } : undefined);
 		onViewersChange(next);
 	}
 
@@ -67,7 +72,8 @@ export function SpecialViewerBox({
 		onTemplateChange(Object.keys(next).length > 0 ? next : undefined);
 	}
 
-	const enabled = hasViewerRule(viewers, template, feature);
+	// 清空最后一个 ID 时保留输入框，直到用户移除该行或关闭规则。
+	const enabled = tplOverridden || uids.length > 0;
 
 	function toggle(on: boolean): void {
 		if (on) {
