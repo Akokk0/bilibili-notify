@@ -144,6 +144,7 @@ function makeWorld(
 		auth: auth.auth,
 		liveContext: liveContext as ServiceContext,
 		roomIds: {
+			async remember() {},
 			get: (externalId) => (externalId === EXTERNAL_ID ? ROOM_ID : undefined),
 			resolve: options.resolveRoomId ?? (async () => ok({ roomId: ROOM_ID })),
 			syncSubscriptions() {},

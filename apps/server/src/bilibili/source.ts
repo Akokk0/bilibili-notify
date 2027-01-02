@@ -643,6 +643,7 @@ export function createBiliSource(deps: BiliSourceDeps): BiliSource {
 
 				const liveRooms = rooms;
 				profileFetcher = createProfileFetcher({
+					rememberRoomId: roomIds.remember,
 					signal: sourceSignal,
 					refreshRoomProfile: (externalId, signal, caller) =>
 						liveRooms.refreshRoomProfile(externalId, signal, caller),

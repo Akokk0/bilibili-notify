@@ -48,9 +48,6 @@ export interface ApiHandlers {
 	onAuthLost?: () => void;
 }
 
-// Special UID: Bangumi Trip account has no live room; return a static room id
-const BANGUMI_TRIP_UID = "11783021";
-const BANGUMI_TRIP_ROOM_ID = 931774;
 const AUTH_LOST_DEBOUNCE_MS = 60_000;
 
 /**
@@ -985,20 +982,21 @@ export class Api {
 	): Promise<Result<{ data: UserInfoResponse["data"] }>> {
 		return this.retryResult<UserInfoResponse["data"]>(
 			async () => {
-				if (uid === BANGUMI_TRIP_UID) {
-					return {
-						code: 0,
-						data: { live_room: { roomid: BANGUMI_TRIP_ROOM_ID } },
-					};
-				}
 				const params: Record<string, string> = { mid: uid };
 				if (griskId) params.grisk_id = griskId;
 				return this.wbiGet(EP.USER_INFO_URL, params, signal);
 			},
 			"fetchUserInfo",
-			undefined,
+			{ [-404]: "not_found" },
 			undefined,
 			signal,
+		);
+	}
+
+	async fetchRelationStat(uid: string, signal: AbortSignal) {
+		return this.requestResult<{ mid: number; follower: number } | null>(
+			this.client.get(`${EP.RELATION_STAT_URL}?vmid=${encodeURIComponent(uid)}`, { signal }),
+			"fetchRelationStat",
 		);
 	}
 

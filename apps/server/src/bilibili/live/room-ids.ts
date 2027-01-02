@@ -20,6 +20,8 @@ const REQUEST_INTERVAL_MS = 300;
 export interface RoomIds {
 	/** 同步读这个人的房号缓存;只认正整数串。 */
 	get(externalId: string): string | undefined;
+	/** 复用空间资料里的房号。只给仍在订阅且缓存为空的账号补写。 */
+	remember(externalId: string, roomId: number, signal: AbortSignal): Promise<void>;
 	/** 读缓存或请求用户信息解析房号;同一个人的在途请求合并成一发。 */
 	resolve(externalId: string, signal?: AbortSignal): Promise<Result<{ roomId: string }>>;
 	/** 名单变了:删掉不在名单里的人留下的 `room:<uid>`。 */
@@ -101,7 +103,30 @@ export function createRoomIds(opts: {
 	}
 
 	function get(externalId: string): string | undefined {
+		// 番剧出行账号没有自己的直播间。固定房号只用于直播解析，资料仍查本人。
+		if (externalId === "11783021") return "931774";
 		return positiveIntegerString(opts.state.get(`room:${externalId}`));
+	}
+
+	async function remember(externalId: string, roomId: number, signal: AbortSignal): Promise<void> {
+		if (!Number.isSafeInteger(roomId) || roomId <= 0 || get(externalId)) return;
+		const written = await stateTask(() => {
+			if (
+				signal.aborted ||
+				opts.signal?.aborted ||
+				get(externalId) ||
+				!subscribedIds().has(externalId)
+			)
+				return Promise.resolve(ok());
+			return opts.state.set(`room:${externalId}`, String(roomId));
+		});
+		if (!written.ok) {
+			opts.logger.warn(logText("log.bilibili.live.roomIdWriteFailed"), {
+				externalId,
+				code: written.code,
+				message: written.message,
+			});
+		}
 	}
 
 	async function request(
@@ -119,27 +144,16 @@ export function createRoomIds(opts: {
 		if (!result.ok) return result;
 
 		const roomId = result.data?.live_room?.roomid;
-		if (typeof roomId !== "number" || !Number.isInteger(roomId) || roomId <= 0) {
+		if (typeof roomId !== "number" || !Number.isSafeInteger(roomId) || roomId <= 0) {
 			return fail("not_found", "live room is not available");
 		}
-		const resolved = String(roomId);
-		if (subscribedIds().has(externalId)) {
-			const written = await stateTask(() =>
-				signal.aborted ? Promise.resolve(ok()) : opts.state.set(`room:${externalId}`, resolved),
-			);
-			if (!written.ok) {
-				opts.logger.warn(logText("log.bilibili.live.roomIdWriteFailed"), {
-					externalId,
-					code: written.code,
-					message: written.message,
-				});
-			}
-		}
-		return ok({ roomId: resolved });
+		await remember(externalId, roomId, signal);
+		return ok({ roomId: String(roomId) });
 	}
 
 	return {
 		get,
+		remember,
 		async resolve(externalId, caller) {
 			const signal =
 				caller && opts.signal ? AbortSignal.any([caller, opts.signal]) : (caller ?? opts.signal);

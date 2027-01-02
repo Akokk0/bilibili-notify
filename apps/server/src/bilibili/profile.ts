@@ -21,11 +21,12 @@ import { waitForResponse } from "./api/wait-for-response.js";
 import { liveResponseFailure } from "./error-codes.js";
 import { logText, t } from "./i18n.js";
 import { imageRevisionOf, type ProfileAvatarFields, syncProfileAvatar } from "./images.js";
+import type { RoomIds } from "./live/room-ids.js";
 import { PROBLEM_TEXTS } from "./problem-texts.js";
 
 /**
  * B 站来源的 `fetchProfile`(`docs/1.0/subscription-sources.md`):核心按资料刷新 cron 一条一条地问,按 id 取人
- * (女仆查没订阅的人)也是它。主人 10-21 定**每轮拉整张用户卡** —— 名字、头像地址、签名、粉丝数一次拿齐,
+ * (女仆查没订阅的人)也是它。WBI 空间资料提供名字、头像地址和签名，粉丝数另查关系统计,
  * 粉丝牌按 UID 查主播资料，标题、分区和封面共用一次房间查询。两者都按需请求，未开播时也能取到。
  *
  * - **整轮刹车归来源**:撞上 `rate_limited` 就进 B 站风控层(路名 `profile`,只进表不私聊,3b-18 的口径),
@@ -47,12 +48,13 @@ const REPORT_RESERVE_MS = 500;
 
 export interface ProfileFetcherDeps {
 	signal: AbortSignal;
+	rememberRoomId: RoomIds["remember"];
 	refreshRoomProfile: (
 		externalId: string,
 		signal: AbortSignal,
 		caller: AbortSignal,
 	) => Promise<Result>;
-	api: Pick<Api, "fetchUserCard" | "fetchUpDetails">;
+	api: Pick<Api, "fetchUserInfo" | "fetchRelationStat" | "fetchUpDetails">;
 	problems: {
 		reportRisk(path: string, options: { notify: boolean }): void;
 		resolveRisk(path: string): void;
@@ -142,7 +144,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 		});
 	}
 
-	/** 附加接口与用户卡共用宿主预算。房号可能还在共用的解析队列里，不能只依赖底层响应中止。 */
+	/** 附加接口与空间资料共用宿主预算。房号可能还在共用的解析队列里，不能只依赖底层响应中止。 */
 	async function withDeadline<T>(
 		signal: AbortSignal,
 		deadline: number,
@@ -171,7 +173,7 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 		return withDeadline(signal, Math.min(deadline, lastNetworkAt + OPTIONAL_TIMEOUT_MS), request);
 	}
 
-	// 房间资料不依赖用户卡的内容。接口暂时不可用时仍查房间，风控退避期间不追加请求。
+	// 房间资料不依赖空间资料的内容。接口暂时不可用时仍查房间，风控退避期间不追加请求。
 	async function refreshRoom(
 		externalId: string,
 		signal: AbortSignal,
@@ -187,6 +189,31 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 		} catch (error) {
 			if (error instanceof RiskControlError) reportRisk(error.toFailure());
 			else deps.logger.warn(logText("log.bilibili.live.roomInfoThrew"), { externalId, error });
+		}
+	}
+
+	// 粉丝数缺失时不写样本，保留上次计数。超时或风控都不能丢掉已取得的空间资料。
+	async function fetchFollowers(externalId: string, signal: AbortSignal, deadline: number) {
+		try {
+			const result = await optionalLookup(signal, deadline, (child) =>
+				deps.api.fetchRelationStat(externalId, child),
+			);
+			if (!result) return;
+			if (!result.ok) {
+				if (result.code === "rate_limited") reportRisk(result);
+				return;
+			}
+			const stat = result.data;
+			if (
+				stat &&
+				String(stat.mid) === externalId &&
+				Number.isSafeInteger(stat.follower) &&
+				stat.follower >= 0
+			)
+				return stat.follower;
+		} catch (error) {
+			if (error instanceof RiskControlError) reportRisk(error.toFailure());
+			else deps.logger.warn(logText("log.bilibili.profile.fetchFailed"), { externalId, error });
 		}
 	}
 
@@ -227,14 +254,14 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 				return fail("unavailable", "the call was cancelled by the host");
 			}
 			lastNetworkAt = deps.now();
-			let result: Awaited<ReturnType<ProfileFetcherDeps["api"]["fetchUserCard"]>>;
+			let result: Awaited<ReturnType<ProfileFetcherDeps["api"]["fetchUserInfo"]>>;
 			try {
-				const card = await waitForResponse(
-					deps.api.fetchUserCard(identity.externalId, signal),
+				const response = await waitForResponse(
+					deps.api.fetchUserInfo(identity.externalId, undefined, signal),
 					signal,
 				);
-				if (!card) return fail("unavailable", "the call was cancelled by the host");
-				result = card;
+				if (!response) return fail("unavailable", "the call was cancelled by the host");
+				result = response;
 			} catch (error) {
 				if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
 				// 连不上、超时、非 2xx:请求层抛的。收成一时失败交给核心(下一轮照问),原话进日志。
@@ -251,29 +278,44 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 				if (result.code === "unavailable") await refreshRoom(identity.externalId, signal, deadline);
 				return result;
 			}
-			const card = result.data?.card;
-			const room = refreshRoom(identity.externalId, signal, deadline);
-			if (!card || typeof card.name !== "string" || card.name.trim() === "") {
-				await room;
+			const info = result.data;
+			if (
+				!info ||
+				String(info.mid) !== identity.externalId ||
+				typeof info.name !== "string" ||
+				info.name.trim() === "" ||
+				typeof info.face !== "string"
+			) {
+				await refreshRoom(identity.externalId, signal, deadline);
 				return fail("unavailable", t("bilibili.response.malformed"));
 			}
 
-			// 抓头像与平台接口并行，房间与粉丝牌仍按间隔串行，以便遇到风控立即刹车。
+			const roomId = info.live_room?.roomid;
+			if (roomId !== undefined) await deps.rememberRoomId(identity.externalId, roomId, signal);
+			const room = refreshRoom(identity.externalId, signal, deadline);
+			// 抓头像与平台接口并行，房间、粉丝牌和粉丝数按间隔串行，以便遇到风控立即刹车。
 			const view = () =>
 				deps.subscriptions().find((entry) => entry.externalId === identity.externalId);
-			const [avatarFields, fanClubName] = await Promise.all([
+			const { face } = info;
+			const [avatarFields, { fanClubName, followers }] = await Promise.all([
 				view() &&
 					withDeadline(signal, deadline, (child) =>
-						syncProfileAvatar(stateOf(identity.externalId), card.face, {
+						syncProfileAvatar(stateOf(identity.externalId), face, {
 							images: {
 								fetchImage: (url, opts) => deps.images.fetchImage(url, { ...opts, signal: child }),
 							},
 							logger: deps.logger,
 						}),
 					),
-				room.then(() =>
-					backoff ? undefined : fetchFanClubName(identity.externalId, signal, deadline),
-				),
+				room.then(async () => {
+					const fanClubName = backoff
+						? undefined
+						: await fetchFanClubName(identity.externalId, signal, deadline);
+					const followers = backoff
+						? undefined
+						: await fetchFollowers(identity.externalId, signal, deadline);
+					return { fanClubName, followers };
+				}),
 			]);
 			if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
 			if (!backoff) deps.problems.resolveRisk("profile");
@@ -294,15 +336,15 @@ export function createProfileFetcher(deps: ProfileFetcherDeps): {
 			if (signal.aborted) return fail("unavailable", "the call was cancelled by the host");
 			const features = view()?.features;
 			const watchAvatar = features?.has("profileAvatar");
-			const avatarRevision = watchAvatar ? imageRevisionOf(card.face) : undefined;
+			const avatarRevision = watchAvatar ? imageRevisionOf(face) : undefined;
 			// 下载失败时缓存里仍是旧图，不能把它当成本次新版本的配图。
-			const avatar = watchAvatar && next.avatarUrl !== card.face ? undefined : next.avatar;
+			const avatar = watchAvatar && next.avatarUrl !== face ? undefined : next.avatar;
 			return ok({
-				name: card.name,
+				name: info.name,
 				...(avatar === undefined ? {} : { avatar }),
 				...(avatarRevision === undefined ? {} : { avatarRevision }),
-				...(typeof card.sign === "string" ? { bio: card.sign } : {}),
-				...(Number.isInteger(card.fans) && card.fans >= 0 ? { followers: card.fans } : {}),
+				...(typeof info.sign === "string" ? { bio: info.sign } : {}),
+				...(followers === undefined ? {} : { followers }),
 				...(next.fanClubName === undefined ? {} : { fanClubName: next.fanClubName }),
 				...(features?.has("fanClubName") &&
 					!fanClubName &&
