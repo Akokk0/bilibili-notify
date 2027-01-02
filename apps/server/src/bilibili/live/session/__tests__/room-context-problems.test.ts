@@ -21,6 +21,7 @@ function makeCtx(api: Record<string, unknown> = {}) {
 		source: { subscriptions: () => [] } as never,
 		problems,
 		roomIds: {
+			async remember() {},
 			get: () => undefined,
 			resolve: async () => ({ ok: false, code: "not_found", message: "not used" }),
 			syncSubscriptions() {},

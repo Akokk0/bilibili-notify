@@ -60,6 +60,12 @@ afterEach(() => {
 });
 
 describe("RoomIds", () => {
+	it("番剧出行使用固定房号，不查询用户资料", async () => {
+		const h = harness();
+		expect(await h.ids.resolve("11783021")).toEqual(ok({ roomId: "931774" }));
+		expect(h.fetchUserInfo).not.toHaveBeenCalled();
+	});
+
 	it("state 里的正整数房号直接复用,不出网", async () => {
 		const h = harness();
 		await h.state.set("room:42", "5050");
@@ -67,6 +73,26 @@ describe("RoomIds", () => {
 		await expect(h.ids.resolve("42")).resolves.toEqual(ok({ roomId: "5050" }));
 
 		expect(h.fetchUserInfo).not.toHaveBeenCalled();
+	});
+
+	it("空间资料补齐房号后解析不再出网，已有房号不覆盖", async () => {
+		const h = harness();
+		const signal = new AbortController().signal;
+		await h.ids.remember("42", 5050, signal);
+		await h.ids.remember("42", 6060, signal);
+		expect(await h.ids.resolve("42")).toEqual(ok({ roomId: "5050" }));
+		expect(h.fetchUserInfo).not.toHaveBeenCalled();
+	});
+
+	it("无效房号、名单外账号和已取消的刷新都不写入", async () => {
+		const h = harness();
+		const controller = new AbortController();
+		await h.ids.remember("42", 0, controller.signal);
+		await h.ids.remember("43", 5050, controller.signal);
+		controller.abort();
+		await h.ids.remember("42", 5050, controller.signal);
+		expect(h.ids.get("42")).toBeUndefined();
+		expect(h.ids.get("43")).toBeUndefined();
 	});
 
 	it("解出的房号写进这个人的 room 键,下次直接用", async () => {

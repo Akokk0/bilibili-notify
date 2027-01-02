@@ -55,6 +55,7 @@ function makeCtx(streamKeyImpl: () => Promise<unknown>) {
 			resolveFailure() {},
 		},
 		roomIds: {
+			async remember() {},
 			get: () => undefined,
 			resolve: async () => ({ ok: false, code: "not_found", message: "not used" }),
 			syncSubscriptions() {},

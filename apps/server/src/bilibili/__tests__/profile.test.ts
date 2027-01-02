@@ -19,33 +19,13 @@ const UID = "42";
 const IDENTITY: Identity = { sourceKey: "bilibili", externalId: UID };
 const AVATAR_REF = `${"a".repeat(64)}.webp` as ImageRef;
 const AVATAR_URL = "https://i0.hdslb.com/bfs/face/a.jpg";
-const CARD = {
-	mid: UID,
-	name: "阿甲",
-	face: AVATAR_URL,
-	sign: "简介",
-	fans: 123,
-	attention: 0,
-	level_info: { current_level: 1 },
-	official: { role: 0, title: "", type: -1 },
-	vip: {
-		type: 0,
-		status: 0,
-		vipStatus: 0,
-		label: { text: "", img_label_uri_hans_static: "" },
-	},
-};
+const INFO = { mid: 42, name: "阿甲", face: AVATAR_URL, sign: "简介" };
 
 function setup() {
 	let now = 1_000;
-	const fetchUserCard = vi.fn<Api["fetchUserCard"]>(async () =>
-		ok({
-			data: {
-				card: CARD,
-				space: { s_img: "", l_img: "" },
-				like_num: 0,
-			},
-		}),
+	const fetchUserInfo = vi.fn<Api["fetchUserInfo"]>(async () => ok({ data: INFO }));
+	const fetchRelationStat = vi.fn<Api["fetchRelationStat"]>(async () =>
+		ok({ data: { mid: 42, follower: 123 } }),
 	);
 	const values = new Map<string, Json>();
 	const state: Pick<KeyValueStore, "get" | "set" | "delete"> = {
@@ -69,11 +49,13 @@ function setup() {
 	const roster = new Set([UID]);
 	const features = new Set<FeatureKey>();
 	const fetchUpDetails = vi.fn<Api["fetchUpDetails"]>();
+	const rememberRoomId = vi.fn<ProfileFetcherDeps["rememberRoomId"]>(async () => {});
 	const refreshRoomProfile = vi.fn<ProfileFetcherDeps["refreshRoomProfile"]>(async () => ok());
 	const fetcher = createProfileFetcher({
 		signal: new AbortController().signal,
+		rememberRoomId,
 		refreshRoomProfile,
-		api: { fetchUserCard, fetchUpDetails },
+		api: { fetchRelationStat, fetchUserInfo, fetchUpDetails },
 		problems,
 		state,
 		images: { fetchImage },
@@ -91,9 +73,11 @@ function setup() {
 	return {
 		features,
 		fetchUpDetails,
+		rememberRoomId,
 		refreshRoomProfile,
 		fetcher,
-		fetchUserCard,
+		fetchUserInfo,
+		fetchRelationStat,
 		fetchImage,
 		problems,
 		logger,
@@ -110,53 +94,94 @@ afterEach(() => {
 });
 
 describe("createProfileFetcher", () => {
-	it("从用户卡拉出名字、头像引用、简介和粉丝数", async () => {
+	it("从空间资料拉出名字、头像引用、简介和粉丝数", async () => {
 		const h = setup();
 
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 
 		expect(result).toEqual(ok({ name: "阿甲", avatar: AVATAR_REF, bio: "简介", followers: 123 }));
-		expect(h.fetchUserCard).toHaveBeenCalledWith(UID, expect.any(AbortSignal));
+		expect(h.fetchUserInfo).toHaveBeenCalledWith(UID, undefined, expect.any(AbortSignal));
+		expect(h.fetchRelationStat).toHaveBeenCalledWith(UID, expect.any(AbortSignal));
 	});
 
 	it("显式空签名用于清除旧值，无效粉丝数仍省略", async () => {
 		const h = setup();
-		h.fetchUserCard.mockResolvedValueOnce(
-			ok({
-				data: {
-					card: { ...CARD, sign: "", fans: -1 },
-					space: { s_img: "", l_img: "" },
-					like_num: 0,
-				},
-			}),
-		);
+		h.fetchUserInfo.mockResolvedValueOnce(ok({ data: { ...INFO, sign: "" } }));
+		h.fetchRelationStat.mockResolvedValueOnce(ok({ data: { mid: 42, follower: -1 } }));
 
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 
 		expect(result).toEqual(ok({ name: "阿甲", avatar: AVATAR_REF, bio: "" }));
 	});
 
-	it("卡片名字为空时回 unavailable", async () => {
+	it("空间名字为空时回 unavailable", async () => {
 		const h = setup();
-		h.fetchUserCard.mockResolvedValueOnce(
-			ok({
-				data: {
-					card: { ...CARD, name: "", face: AVATAR_URL, sign: "", fans: 1 },
-					space: { s_img: "", l_img: "" },
-					like_num: 0,
-				},
-			}),
-		);
+		h.fetchUserInfo.mockResolvedValueOnce(ok({ data: { ...INFO, name: "" } }));
 
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 
 		expect(result).toMatchObject({ ok: false, code: "unavailable" });
 	});
 
+	it("空间资料 UID 不符时不写头像、不查粉丝数", async () => {
+		const h = setup();
+		h.fetchUserInfo.mockResolvedValueOnce(
+			ok({ data: { ...INFO, mid: 43, live_room: { roomid: 5050 } } }),
+		);
+		expect(await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal)).toMatchObject({
+			ok: false,
+			code: "unavailable",
+		});
+		expect(h.fetchImage).not.toHaveBeenCalled();
+		expect(h.fetchRelationStat).not.toHaveBeenCalled();
+		expect(h.rememberRoomId).not.toHaveBeenCalled();
+	});
+
+	it("关系统计区分真实零值和其他账号的计数", async () => {
+		const h = setup();
+		const signal = new AbortController().signal;
+		h.fetchRelationStat
+			.mockResolvedValueOnce(ok({ data: { mid: 42, follower: 0 } }))
+			.mockResolvedValueOnce(ok({ data: { mid: 43, follower: 100 } }));
+		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toMatchObject({
+			ok: true,
+			followers: 0,
+		});
+		h.advance(200);
+		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toEqual(
+			ok({ name: INFO.name, bio: INFO.sign, avatar: AVATAR_REF }),
+		);
+	});
+
+	it("粉丝数查询超时取消请求，仍交基础资料", async () => {
+		vi.useFakeTimers();
+		const h = setup();
+		h.fetchRelationStat.mockReturnValueOnce(
+			deferred<Awaited<ReturnType<Api["fetchRelationStat"]>>>().promise,
+		);
+		const result = h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
+		await vi.advanceTimersByTimeAsync(1700);
+		expect(await result).toEqual(ok({ name: INFO.name, bio: INFO.sign, avatar: AVATAR_REF }));
+		expect(h.fetchRelationStat.mock.calls[0]?.[1].aborted).toBe(true);
+	});
+
+	it("粉丝数风控仍交资料，随后的查询共用退避", async () => {
+		const h = setup();
+		const limited = fail("rate_limited", "风控", { upstreamCode: -352 });
+		h.fetchRelationStat.mockResolvedValueOnce(limited);
+		const signal = new AbortController().signal;
+		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toEqual(
+			ok({ name: INFO.name, bio: INFO.sign, avatar: AVATAR_REF }),
+		);
+		expect(h.problems.resolveRisk).not.toHaveBeenCalled();
+		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toEqual(limited);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
+	});
+
 	it("查无此人原样交回 not_found", async () => {
 		const h = setup();
 		const missing = fail("not_found", "查无此人", { upstreamCode: -404 });
-		h.fetchUserCard.mockResolvedValueOnce(missing);
+		h.fetchUserInfo.mockResolvedValueOnce(missing);
 
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 
@@ -165,7 +190,7 @@ describe("createProfileFetcher", () => {
 
 	it("撞风控后 5 分钟内不出网;窗口过了再试,成功后清风控", async () => {
 		const h = setup();
-		h.fetchUserCard.mockResolvedValueOnce(fail("rate_limited", "风控", { upstreamCode: -352 }));
+		h.fetchUserInfo.mockResolvedValueOnce(fail("rate_limited", "风控", { upstreamCode: -352 }));
 		const signal = new AbortController().signal;
 
 		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toMatchObject({
@@ -179,11 +204,11 @@ describe("createProfileFetcher", () => {
 			ok: false,
 			code: "rate_limited",
 		});
-		expect(h.fetchUserCard).toHaveBeenCalledTimes(1);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
 
 		h.advance(1);
 		expect(await h.fetcher.fetchProfile(IDENTITY, signal)).toMatchObject({ ok: true });
-		expect(h.fetchUserCard).toHaveBeenCalledTimes(2);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(2);
 		expect(h.problems.resolveRisk).toHaveBeenCalledWith("profile");
 	});
 
@@ -197,7 +222,7 @@ describe("createProfileFetcher", () => {
 		expect(h.fetchImage).not.toHaveBeenCalled();
 	});
 
-	it("粉丝牌查询撞 HTTP 412 时仍交用户卡和旧牌名，随后整轮退避且不清掉风控", async () => {
+	it("粉丝牌查询撞 HTTP 412 时仍交空间资料和旧牌名，随后整轮退避且不清掉风控", async () => {
 		vi.useFakeTimers();
 		const h = setup();
 		h.features.add("fanClubName");
@@ -218,7 +243,7 @@ describe("createProfileFetcher", () => {
 		expect(await h.fetcher.fetchProfile({ ...IDENTITY, externalId: "43" }, signal)).toEqual(
 			fail("rate_limited", "HTTP 412"),
 		);
-		expect(h.fetchUserCard).toHaveBeenCalledTimes(1);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
 	});
 
 	it("粉丝牌业务风控码和原话用于后续退避", async () => {
@@ -284,11 +309,7 @@ describe("createProfileFetcher", () => {
 
 		h.advance(200);
 		const face = "https://i2.hdslb.com/bfs/face/a.jpg?token=secret#hash";
-		h.fetchUserCard.mockResolvedValueOnce(
-			ok({
-				data: { card: { ...CARD, face }, space: { s_img: "", l_img: "" }, like_num: 0 },
-			}),
-		);
+		h.fetchUserInfo.mockResolvedValueOnce(ok({ data: { ...INFO, face } }));
 		const nextRef = `${"c".repeat(64)}.webp` as ImageRef;
 		h.fetchImage.mockResolvedValueOnce(ok({ ref: nextRef }));
 		const recovered = await h.fetcher.fetchProfile(IDENTITY, signal);
@@ -300,19 +321,19 @@ describe("createProfileFetcher", () => {
 		expect(h.values.get("profile:42")).toEqual({ avatar: nextRef, avatarUrl: face });
 	});
 
-	it("用户卡耗去大部分时限时跳过附加查询，头像也在宿主超时前收手", async () => {
+	it("空间资料耗去大部分时限时跳过附加查询，头像也在宿主超时前收手", async () => {
 		vi.useFakeTimers();
 		const h = setup();
 		h.features.add("liveTitle").add("fanClubName").add("profileAvatar");
 		const pending = deferred<Result<{ ref: ImageRef }>>();
 		h.fetchImage.mockReturnValueOnce(pending.promise);
-		const card = deferred<Awaited<ReturnType<Api["fetchUserCard"]>>>();
-		h.fetchUserCard.mockReturnValueOnce(card.promise);
+		const card = deferred<Awaited<ReturnType<Api["fetchUserInfo"]>>>();
+		h.fetchUserInfo.mockReturnValueOnce(card.promise);
 		const received = vi.fn();
 		void h.fetcher.fetchProfile(IDENTITY, new AbortController().signal).then(received);
 		await vi.advanceTimersByTimeAsync(13_500);
 		h.advance(13_500);
-		card.resolve(ok({ data: { card: CARD, space: { s_img: "", l_img: "" }, like_num: 0 } }));
+		card.resolve(ok({ data: INFO }));
 		await vi.advanceTimersByTimeAsync(1_499);
 		expect(received).toHaveBeenCalledWith(
 			expect.objectContaining({ ok: true, name: "阿甲", avatarRevision: expect.any(String) }),
@@ -346,14 +367,23 @@ describe("createProfileFetcher", () => {
 		expect(h.fetchUpDetails).not.toHaveBeenCalled();
 	});
 
-	it("三项房间资料共用一次刷新，失败不影响用户卡，关闭后不再请求", async () => {
+	it("先交出空间资料的房号，再刷新直播间", async () => {
+		const h = setup();
+		h.features.add("liveTitle");
+		h.fetchUserInfo.mockResolvedValueOnce(ok({ data: { ...INFO, live_room: { roomid: 5050 } } }));
+		await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
+		expect(h.rememberRoomId).toHaveBeenCalledWith(UID, 5050, expect.any(AbortSignal));
+		expect(h.rememberRoomId).toHaveBeenCalledBefore(h.refreshRoomProfile);
+	});
+
+	it("三项房间资料共用一次刷新，失败不影响空间资料，关闭后不再请求", async () => {
 		vi.useFakeTimers();
 		const h = setup();
 		h.features.add("liveTitle").add("liveArea").add("liveCover");
 		h.refreshRoomProfile.mockRejectedValueOnce(new Error("timeout"));
 		const signal = new AbortController().signal;
 		const request = h.fetcher.fetchProfile(IDENTITY, signal);
-		await vi.advanceTimersByTimeAsync(200);
+		await vi.advanceTimersByTimeAsync(400);
 		expect(await request).toMatchObject({ ok: true, name: "阿甲" });
 		expect(h.refreshRoomProfile).toHaveBeenCalledWith(
 			UID,
@@ -362,15 +392,17 @@ describe("createProfileFetcher", () => {
 		);
 		h.features.clear();
 		h.advance(200);
-		await h.fetcher.fetchProfile(IDENTITY, signal);
+		const again = h.fetcher.fetchProfile(IDENTITY, signal);
+		await vi.advanceTimersByTimeAsync(200);
+		await again;
 		expect(h.refreshRoomProfile).toHaveBeenCalledTimes(1);
 		expect(h.fetchUpDetails).not.toHaveBeenCalled();
 	});
-	it("用户卡临时失败仍查房间，触发风控后停止请求", async () => {
+	it("空间资料临时失败仍查房间，触发风控后停止请求", async () => {
 		vi.useFakeTimers();
 		const h = setup();
 		h.features.add("liveTitle");
-		h.fetchUserCard
+		h.fetchUserInfo
 			.mockRejectedValueOnce(new Error("timeout"))
 			.mockResolvedValueOnce(fail("rate_limited", "stop"));
 		const signal = new AbortController().signal;
@@ -385,7 +417,7 @@ describe("createProfileFetcher", () => {
 		});
 		expect(h.refreshRoomProfile).toHaveBeenCalledTimes(1);
 	});
-	it("房间资料风控时跳过粉丝牌、保留有效用户卡，后续用户共用退避", async () => {
+	it("房间资料风控时跳过粉丝牌、保留有效空间资料，后续用户共用退避", async () => {
 		vi.useFakeTimers();
 		const h = setup();
 		h.features.add("liveTitle").add("fanClubName");
@@ -396,13 +428,14 @@ describe("createProfileFetcher", () => {
 		await vi.advanceTimersByTimeAsync(400);
 		expect(await first).toMatchObject({ ok: true, name: "阿甲" });
 		expect(h.fetchUpDetails).not.toHaveBeenCalled();
+		expect(h.fetchRelationStat).not.toHaveBeenCalled();
 		expect(h.problems.reportRisk).toHaveBeenCalledWith("profile", { notify: false });
 		expect(h.problems.resolveRisk).not.toHaveBeenCalled();
 		expect(await h.fetcher.fetchProfile({ ...IDENTITY, externalId: "43" }, signal)).toEqual(
 			limited,
 		);
 	});
-	it("房间和粉丝牌都无响应时中止两次查询，在宿主超时前交用户卡和旧牌名", async () => {
+	it("房间和粉丝牌都无响应时中止两次查询，在宿主超时前交空间资料和旧牌名", async () => {
 		vi.useFakeTimers();
 		const h = setup();
 		h.features.add("liveTitle").add("fanClubName");
@@ -442,7 +475,7 @@ describe("createProfileFetcher", () => {
 		for (const name of ["甲牌", "乙牌", "乙牌", "乙牌"]) {
 			h.advance(200);
 			const result = h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
-			await vi.advanceTimersByTimeAsync(200);
+			await vi.advanceTimersByTimeAsync(400);
 			expect(await result).toMatchObject({ ok: true, name: "阿甲", fanClubName: name });
 		}
 		expect(h.fetchUpDetails).toHaveBeenCalledTimes(4);
@@ -452,27 +485,29 @@ describe("createProfileFetcher", () => {
 	it("两次出网不足 200ms 时先等;等待期间 signal 中止就不出网", async () => {
 		vi.useFakeTimers();
 		const h = setup();
-		await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
+		const first = h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
+		await vi.advanceTimersByTimeAsync(200);
+		await first;
 
 		const controller = new AbortController();
 		const second = h.fetcher.fetchProfile(IDENTITY, controller.signal);
 		await Promise.resolve();
-		expect(h.fetchUserCard).toHaveBeenCalledTimes(1);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
 
 		controller.abort();
 		await expect(second).resolves.toMatchObject({ ok: false, code: "unavailable" });
 		await vi.advanceTimersByTimeAsync(200);
-		expect(h.fetchUserCard).toHaveBeenCalledTimes(1);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(1);
 
 		const third = h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
-		await vi.advanceTimersByTimeAsync(200);
+		await vi.advanceTimersByTimeAsync(400);
 		await expect(third).resolves.toMatchObject({ ok: true });
-		expect(h.fetchUserCard).toHaveBeenCalledTimes(2);
+		expect(h.fetchUserInfo).toHaveBeenCalledTimes(2);
 	});
 
-	it("取卡拉请求抛错时回 unavailable、原话进 message,并记 warn", async () => {
+	it("资料请求抛错时回 unavailable、原话进 message,并记 warn", async () => {
 		const h = setup();
-		h.fetchUserCard.mockRejectedValueOnce(new Error("connect refused"));
+		h.fetchUserInfo.mockRejectedValueOnce(new Error("connect refused"));
 
 		const result = await h.fetcher.fetchProfile(IDENTITY, new AbortController().signal);
 

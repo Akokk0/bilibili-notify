@@ -146,6 +146,16 @@ describe("请求层的数字码翻译(fetchUserInfo)", () => {
 		return world;
 	}
 
+	it("空间不存在时保留 not_found", async () => {
+		const w = await setupUserInfo();
+		w.answer({ code: -404, message: "不存在" });
+		expect(await w.api.fetchUserInfo("42")).toMatchObject({
+			ok: false,
+			code: "not_found",
+			upstreamCode: -404,
+		});
+	});
+
 	it("code 0 → ok,data 原样铺在 ok 旁", async () => {
 		const w = await setupUserInfo();
 		const data = { live_room: { roomid: 778899 } };
@@ -177,6 +187,16 @@ describe("请求层的数字码翻译(fetchUserInfo)", () => {
 			message: "访问权限不足",
 			upstreamCode: -403,
 		});
+	});
+});
+
+it("关系统计保留风控码供资料刷新退避", async () => {
+	const w = await setup();
+	w.answer({ code: -352, message: "请求被拦截" });
+	expect(await w.api.fetchRelationStat("42", new AbortController().signal)).toMatchObject({
+		ok: false,
+		code: "rate_limited",
+		upstreamCode: -352,
 	});
 });
 

@@ -598,11 +598,17 @@ describe("createBiliSource", () => {
 	});
 
 	it("start 之后 B 站来源的 fetchProfile 接在同一个 API 与资料状态上", async () => {
-		const { deps, login } = makeDeps();
-		const fetchUserCard = vi.fn(async () =>
-			ok({ data: { card: { name: "阿甲", face: "", sign: "", fans: 7 } } }),
+		const { deps, login } = makeDeps({
+			setTimeout: (fn, ms) => {
+				const timer = setTimeout(fn, ms);
+				return { dispose: () => clearTimeout(timer) };
+			},
+		});
+		const fetchUserInfo = vi.fn(async () =>
+			ok({ data: { mid: 1, name: "阿甲", face: "", sign: "", live_room: { roomid: 5050 } } }),
 		);
-		login.api = { ...login.api, fetchUserCard } as unknown as Api;
+		const fetchRelationStat = vi.fn(async () => ok({ data: { mid: 1, follower: 7 } }));
+		login.api = { ...login.api, fetchUserInfo, fetchRelationStat } as unknown as Api;
 		const source = createBiliSource(deps);
 		const { ctx, state } = makeCtx([{ externalId: "1" }]);
 		await source.start(ctx);
@@ -613,8 +619,9 @@ describe("createBiliSource", () => {
 		);
 
 		expect(result).toMatchObject({ ok: true, name: "阿甲", followers: 7 });
-		expect(fetchUserCard).toHaveBeenCalledWith("1", expect.any(AbortSignal));
+		expect(fetchUserInfo).toHaveBeenCalledWith("1", undefined, expect.any(AbortSignal));
 		expect(state.get("profile:1")).toEqual({});
+		expect(state.get("room:1")).toBe("5050");
 		await source.stop();
 	});
 
@@ -659,7 +666,7 @@ describe("createBiliSource", () => {
 		const fetchUpDetails = vi.fn<Api["fetchUpDetails"]>(() => fan.promise);
 		login.api = {
 			...login.api,
-			fetchUserCard: async () => ok({ data: { card: { name: "阿甲", face: "" } } }),
+			fetchUserInfo: async () => ok({ data: { mid: 1, name: "阿甲", face: "" } }),
 			fetchUpDetails,
 		} as unknown as Api;
 		const source = createBiliSource(deps);

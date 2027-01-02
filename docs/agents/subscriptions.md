@@ -97,7 +97,7 @@ B 站来源只在同一身份至少有一条启用中的订阅开了封面提醒
 | | B 站 | 拓展 |
 |---|---|---|
 | 新建时 | 路由调 `ProfileRefresh.refreshSubscription` 立刻经来源 `fetchProfile` 刷这一条，失败不回滚新建 | 面板把解析门里挑中的候选（`{ id, name, avatar?, fans? }`，头像是 data URL）预填成 `SubscriptionCreateRequest` 的 `cachedProfile { name, avatarUrl?, followers? }`，随 `POST /api/subscriptions` 交进来（data URL 是个网址，所以放 `avatarUrl`），`seedExtensionProfile` 经资料缓存写口的 `seed` 种资料：排在同一条队里，轮到时还没有资料才种、头像这时才存进图库；拓展收到新建通知就先报了的不动 |
-| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站每轮取整张用户卡（名字、头像、签名、粉丝数），开启粉丝团名称提醒时按需查询粉丝牌名，其他时候从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
+| 之后 | `ProfileRefresh` 按 `profileRefreshCron` 经登记表调各来源的 `fetchProfile` 刷新启用中的订阅；B 站通过 WBI 空间资料获取名字、头像和签名，用返回的有效房号补齐订阅的房号缓存，另查关系统计获取粉丝数（失败时保留已有数值，不写新样本），开启粉丝团名称提醒时按需查询粉丝牌名，其他时候从来源自己的 `ctx.state` 带入 | 拓展实现 `fetchProfile` 时也走这条定时刷新；没实现就靠 `ctx.reportProfile` 主动报送。两条来路写同一份资料缓存，资料缓存与时序进同一份 `followers-refreshed` 快照。事件里带的作者只上卡、不改资料（决策 54） |
 | 头像存的是 | `avatar`：抓进图库的引用；头像来源地址与引用记在 B 站自己的 `ctx.state` 的 `profile:<uid>`（`bilibili/profile.ts` 的 `syncProfileAvatar`：480 宽、第一帧、webp 的缩放版，缩放版抓不到不回退原图）。只给订阅名单里的人抓头像、写状态；地址与引用没变就不重抓。核心资料缓存不存 `avatarUrl` | `avatar`：图库引用 `ImageRef`，面板从 `/api/images/<ref>` 取；没有头像就**缺着 `avatar`**，不写空串。**卡片也读它**：动态与直播出卡时按订阅 id 读 `cachedProfile.avatar`（缺键就是没有），动态外层作者、开播 / 直播中 / 下播、会员、醒目留言卡的主播头像都读这一格，出卡时零网络 |
 | `followers` | 资料刷新来的粉丝数 | 可缺 —— 缺了写 0 就是在面板上印一句「0 粉丝」的假话 |
 

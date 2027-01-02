@@ -23,6 +23,10 @@ export interface UserInfoResponse {
 	code: number;
 	message?: string;
 	data?: {
+		mid?: number;
+		name?: string;
+		face?: string;
+		sign?: string;
 		live_room?: {
 			roomid?: number;
 		} | null;
